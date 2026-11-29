@@ -125,7 +125,7 @@ The start and end of one werdy day as UTC times. The phone works them out from i
 _Avoid_: day end, rollover
 
 **Under logged day**:
-A finished werdy day with due deeds where fewer than half of them carry a mark (Done, Partial or Missed). A day with a day note is never under logged.
+A finished werdy day with due deeds where fewer than half of them carry a mark (Done, Partial or Missed). A day with any note (a day note or a deed note), with any credit, is never under logged.
 _Avoid_: bad day, missed day (Missed is a mark)
 
 **Flag**:
