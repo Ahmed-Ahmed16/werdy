@@ -201,8 +201,7 @@ pub struct Sync {
 
 impl Sync {
     /// Caller generates a unique install id, for example 128 random bits as hex,
-    /// and saves it before use. Reinstall needs a new id. This crate has no random
-    /// source, so uniqueness across installs is the caller's explicit contract.
+    /// and saves it before use. Reinstall needs a new id.
     pub fn new(install: &str) -> Result<Self, SyncError> {
         rows::validate_install(install)?;
         Ok(Self {

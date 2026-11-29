@@ -272,7 +272,7 @@ mod tests {
             Err(SyncError::Invalid(_))
         ));
         // A mark is refused locally, so no request is sent.
-        let mut ops = WatcherOps::new("abc", 1_800_000_000_000).unwrap();
+        let mut ops = WatcherOps::new().unwrap();
         let id = ops.new_deed_key().unwrap();
         let mark = Pending {
             install: ops.install().to_owned(),
