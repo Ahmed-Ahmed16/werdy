@@ -1,6 +1,6 @@
 ## Shared text used on more than one screen.
 
-app-name = werdy
+app-name = وِردي
 demo-banner = بيانات تجريبية. سجلاتك الخاصة لا تتغير.
 demo-reset = إعادة البيانات التجريبية
 demo-leave = الخروج من التجربة

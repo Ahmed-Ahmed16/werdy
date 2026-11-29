@@ -69,7 +69,6 @@ range-ramadan = رمضان
 range-last-ten-nights = العشر الأواخر من رمضان
 range-dhul-hijjah-first-ten = العشر الأوائل من ذي الحجة
 range-dhul-hijjah-first-nine = التسع الأوائل من ذي الحجة
-# Open question for the owner: the last day of takbir (13 Dhul Hijjah?).
 range-dhul-hijjah-takbir = أيام التكبير
 range-arafah = عرفة
 range-tasua-and-ashura = تاسوعاء وعاشوراء

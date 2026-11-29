@@ -1,6 +1,6 @@
 # Arabic wording audit (2026-11-30)
 
-The owner said some Arabic wording does not make sense or is wrong. This audit reads every Arabic string werdy shows. Anything about religious wording that I am not sure of is marked `___` for the owner.
+The owner said some Arabic wording does not make sense or is wrong. This audit reads every Arabic string werdy shows. The wording questions the owner answered are listed below as applied.
 
 ## What was checked
 
@@ -19,16 +19,16 @@ The owner said some Arabic wording does not make sense or is wrong. This audit r
 | `locales/ar/deeds.ftl` | `editor-error-missing-deed` | لم يوجد هذا العمل. | هذا العمل غير موجود. | "لم يوجد" is a stiff past tense. The plain form says the deed is missing. |
 | `crates/werdy-app/public/delete-account.html`, `docs/store/delete-account.md` | (prose) | من تشاركهم سجلك ومن تتابعهم | من يدعمونك ومن تدعمهم | The role is دعم everywhere (#167). تابع is banned in the app by a test but was still in these pages. |
 
-## Not sure: owner decides
+## Owner decisions (2026-11-30), now applied
 
-| File | Key | Current text | Question |
+| File | Key | Change | Why |
 | --- | --- | --- | --- |
-| `reminders.ftl`, `sharing.ftl`, `whats-new.ftl`, `install` keys in `settings.ftl` | many | وِردي in some, `werdy` in others | Which one is the Arabic app name? `reminders-push-privacy`, `reminders-push-iphone`, `reminders-push-title` use Latin `werdy`; `install-*`, `sharing-qr-help`, `whats-new-*` use وِردي. `___` |
-| `sharing.ftl`, `first-run.ftl`, `settings.ftl`, `sheet.ftl` | `sharing-purpose`, `first-run-title`, `account-purpose`, `whats-new-0-2-0-sheet` | صحيفتك / صفحتك / سجلك / ورقتك | Four words for the person's own record. صحيفة also carries the "book of deeds" meaning. Pick one term. `___` |
-| `starter-sets.ftl` | `level-card-1-summary`, `deed-lv-wird-two-quarters` | الورد ربعين / الورد (ربعين) | Should it be ربعان (dual, nominative), or "ورد ربعين" as the sheet writes it? Copied from the Academy sheet, so I left it. `___` |
-| `starter-sets.ftl` | `deed-lv-friday-dua-imam` | الدعاء عند صعود الإمام | Likely means the imam going up the minbar: الدعاء عند صعود الإمام المنبر. `___` |
-| `starter-sets.ftl` | `deed-lv-fajr-dua-between` and others | الدعاء بين الأذانين | Common phrase (between the adhan and iqama), kept as the sheet has it. `___` only if the owner wants الأذان والإقامة |
-| `deeds.ftl` | `range-dhul-hijjah-takbir` | أيام التكبير | Already flagged in the file: does it end on 13 Dhul Hijjah? `___` |
+| `common.ftl`, `reminders.ftl` | `app-name`, `reminders-push-*` | `werdy` to وِردي | The app is werdy in English and وِردي in Arabic. `crates/werdy-app/README.md` updated to say so. |
+| `first-run.ftl`, `sharing.ftl`, `whats-new.ftl` | `first-run-title`, `first-run-level-empty`, `first-run-watcher-help`, `first-run-summary-title`, `sharing-purpose`, `sharing-request-consent*`, `whats-new-0-2-0-levels` | صفحتك / صحيفتك / ورقتك to سجلك | One word for the person's own record. |
+| `starter-sets.ftl` | `level-card-1-summary`, `deed-lv-wird-two-quarters` | ربعين to ربعان | Dual, nominative. |
+| `starter-sets.ftl` | `deed-lv-friday-dua-imam` | صعود الإمام to صعود الإمام للمنبر | Says what the imam climbs. |
+| `starter-sets.ftl` | `level-card-2-summary`, `deed-lv-*-dua-between` | بين الأذانين to بين الأذان والإقامة | The commonly known phrase. |
+| `deeds.ftl` | `range-dhul-hijjah-takbir` | No text change | The owner confirmed the days end on 13 Dhul Hijjah. The open question comment was removed. |
 
 ## Looked at and left alone
 

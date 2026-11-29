@@ -24,7 +24,7 @@ before adding other SVG shapes.
 `[application].name` in `Dioxus.toml` is the name source for this script. It
 generates `assets/icon/AndroidManifest.xml` with one application label; the
 launcher activity inherits it. Rerun the script after changing the name.
-The existing `app-name` Fluent messages use the same brand in both languages.
+The `app-name` Fluent message is werdy in English and وِردي in Arabic.
 
 In dx 0.7.10, `bundled_app_name()` uses the Cargo binary name in PascalCase,
 so `werdy-app` becomes `WerdyApp`. The default Android manifest gives both
