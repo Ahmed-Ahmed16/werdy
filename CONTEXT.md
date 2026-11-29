@@ -9,7 +9,7 @@ The person whose deeds and marks these are. Only the owner adds deeds and marks 
 _Avoid_: user (too vague), student, child
 
 **Watcher**:
-A person who sees another person's sheet and reports. A family watcher, allowed by the owner, reads only. A cohort watcher (a mentor) reads everything of every student in the cohort and writes their deeds and notes, never marks, and never hard deletes (0053). The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
+A person who sees another person's sheet and reports. A family watcher, allowed by the owner, reads only. A cohort watcher (a mentor) reads everything of every student in the cohort and writes their deeds and notes, never marks, and never hard deletes (0053). It may also set deed weights and catch up switches (0055). The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
 _Avoid_: parent (a watcher need not be one), follower, supervisor, teacher
 
 **Share code**:
@@ -147,5 +147,13 @@ _Avoid_: alert, reminder (reminders are for deeds)
 ## Reports
 
 **Score**:
-For a set of werdy days, the sum of mark fractions over the number of due deeds, as a rounded percentage. Worship and life work deeds count the same; a report can split the score by category.
+For a set of werdy days, the sum of weight times mark fraction over the sum of the weights of the due deeds, as a rounded percentage. Worship and life work deeds are scored together; a report can split the score by category, weighted inside each category.
 _Avoid_: points, progress, rate
+
+**Weight**:
+How much a deed counts in the score: a whole number from 1 to 5, default 1. A partial mark earns that fraction of the weight. A late mark uses the weight the deed had on its day. A cohort watcher may set it (0055).
+_Avoid_: points, importance, priority
+
+**Catch up**:
+A mark made on the next werdy day for yesterday's deed, which raises yesterday's fraction by the caught up part times the catch up factor (stored as data, default 0.5). On by default, with a switch per deed. Only the next day counts.
+_Avoid_: backfill, makeup, qada (that is a prayer)
