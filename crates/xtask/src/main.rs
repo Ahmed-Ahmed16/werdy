@@ -4,6 +4,7 @@
 
 mod apk;
 mod cli;
+mod cohort;
 mod gates;
 mod pr;
 mod process;
@@ -38,5 +39,9 @@ fn run(command: Command) -> Result<(), String> {
             timeout_mins,
         } => pr::wait_review(number, timeout_mins),
         Command::ReleaseCheckTag { tag } => release::run_check_tag(&tag),
+        Command::CohortList => cohort::list(),
+        Command::CohortCreate { name } => cohort::create(&name),
+        Command::CohortAddMentor { cohort, email } => cohort::add_mentor(&cohort, &email),
+        Command::CohortRemoveMentor { cohort, email } => cohort::remove_mentor(&cohort, &email),
     }
 }

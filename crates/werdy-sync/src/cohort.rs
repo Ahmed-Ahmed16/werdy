@@ -335,7 +335,10 @@ mod tests {
     fn cohort_wide_batches_refuse_notes_and_long_batches_are_refused() {
         let mut ops = ops();
         let note = ops
-            .note(day(1), DayNote::new("x", ExcuseCredit::None, day(1)).unwrap())
+            .note(
+                day(1),
+                DayNote::new("x", ExcuseCredit::None, day(1)).unwrap(),
+            )
             .unwrap();
         assert!(check_watcher_batch(std::slice::from_ref(&note)).is_ok());
         assert!(check_cohort_batch(std::slice::from_ref(&note)).is_err());

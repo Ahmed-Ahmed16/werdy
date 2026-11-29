@@ -369,7 +369,8 @@ fn a_locked_deed_gets_its_own_error() {
         check_rpc_status("werdy_sync_push", StatusCode::FORBIDDEN, locked),
         Err(SyncError::Locked)
     );
-    let other = br#"{"code":"42501","message":"cohort installs are reserved","details":null,"hint":null}"#;
+    let other =
+        br#"{"code":"42501","message":"cohort installs are reserved","details":null,"hint":null}"#;
     assert_eq!(
         check_rpc_status("werdy_sync_push", StatusCode::FORBIDDEN, other),
         Err(SyncError::Http(403))

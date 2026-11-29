@@ -163,8 +163,8 @@ mod tests {
 
     #[tokio::test]
     async fn bad_input_is_refused_before_the_network() {
-        let backend = SupabaseBackend::new("https://example.invalid", "sb_publishable_test", "jwt")
-            .unwrap();
+        let backend =
+            SupabaseBackend::new("https://example.invalid", "sb_publishable_test", "jwt").unwrap();
         assert!(matches!(
             backend.set_student_cohort("", None).await,
             Err(SyncError::Invalid(_))
@@ -186,9 +186,7 @@ mod tests {
             },
         };
         assert!(matches!(
-            backend
-                .watcher_push("s", std::slice::from_ref(&mark))
-                .await,
+            backend.watcher_push("s", std::slice::from_ref(&mark)).await,
             Err(SyncError::Invalid(_))
         ));
         assert!(matches!(
