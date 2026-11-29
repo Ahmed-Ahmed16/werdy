@@ -9,7 +9,7 @@ The person whose deeds and marks these are. Only the owner adds deeds and marks 
 _Avoid_: user (too vague), student, child
 
 **Watcher**:
-A person who sees another person's sheet and reports. A family watcher, allowed by the owner, reads only. A cohort watcher (a mentor) reads everything of every student in the cohort and writes their deeds and notes, never marks, and never hard deletes (0053). The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
+A person who sees another person's sheet and reports. A family watcher, allowed by the owner, reads only. A cohort watcher (a mentor) reads everything of every student in the cohort and writes their deeds and notes, never marks, and never hard deletes (0053). It may also set deed weights and catch up switches (0055). The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
 _Avoid_: parent (a watcher need not be one), follower, supervisor, teacher
 
 **Share code**:
@@ -112,12 +112,16 @@ _Avoid_: half done, in progress
 The state of the current werdy day until its Fajr ends it. Unmarked deeds on an in progress day are open, not missed.
 _Avoid_: pending, incomplete
 
-**Day note**:
-A short free text note the owner attaches to one werdy day, such as "I was ill". At most one per day.
+**Note**:
+A short free text note the owner attaches to one werdy day and to the yellow deeds (Partial) it explains, such as "I was ill, so only two pages". A day can have several. Each note has its own excuse credit.
 _Avoid_: comment, journal, excuse (the excuse is the credit, not the note)
 
+**Legacy day note**:
+A note written before decision 0054. It has no deed list, so it covers every due deed on its day. At most one per day. Its score never changes.
+_Avoid_: old note, whole day note
+
 **Excuse credit**:
-An optional value the owner gives a day with a day note: none, half or full. It lifts every due deed on that day that is not Done to at least that value.
+An optional value the owner gives a note: none, half or full. It lifts each deed the note covers to at least that value; a deed that is Done stays 1. On a legacy day note it lifts every due deed on that day. Where several notes cover one deed, the best credit counts; credits never add up.
 _Avoid_: exemption, skip, pardon
 
 **Day boundary**:
@@ -143,5 +147,13 @@ _Avoid_: alert, reminder (reminders are for deeds)
 ## Reports
 
 **Score**:
-For a set of werdy days, the sum of mark fractions over the number of due deeds, as a rounded percentage. Worship and life work deeds count the same; a report can split the score by category.
+For a set of werdy days, the sum of weight times mark fraction over the sum of the weights of the due deeds, as a rounded percentage. Worship and life work deeds are scored together; a report can split the score by category, weighted inside each category.
 _Avoid_: points, progress, rate
+
+**Weight**:
+How much a deed counts in the score: a whole number from 1 to 5, default 1. A partial mark earns that fraction of the weight. A late mark uses the weight the deed had on its day. A cohort watcher may set it (0055).
+_Avoid_: points, importance, priority
+
+**Catch up**:
+A mark made on the next werdy day for yesterday's deed, which raises yesterday's fraction by the caught up part times the catch up factor (stored as data, default 0.5). On by default, with a switch per deed. Only the next day counts.
+_Avoid_: backfill, makeup, qada (that is a prayer)

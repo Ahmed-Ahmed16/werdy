@@ -37,7 +37,7 @@ editor-error-name-too-long = الاسم طويل جدًا. اختصره ثم ا�
 editor-error-no-weekday = اختر يومًا واحدًا على الأقل.
 editor-error-invalid-target = اختر هدفًا صالحًا.
 editor-error-rule-change = تعذر إجراء هذا التغيير اليوم.
-editor-error-missing-deed = لم يوجد هذا العمل.
+editor-error-missing-deed = هذا العمل غير موجود.
 editor-data-failed = تعذر تحميل خيارات التعديل.
 schedule-every-day-sentence = مستحق كل يوم.
 schedule-weekdays-sentence = مستحق كل { $days }.
@@ -69,7 +69,6 @@ range-ramadan = رمضان
 range-last-ten-nights = العشر الأواخر من رمضان
 range-dhul-hijjah-first-ten = العشر الأوائل من ذي الحجة
 range-dhul-hijjah-first-nine = التسع الأوائل من ذي الحجة
-# Open question for the owner: the last day of takbir (13 Dhul Hijjah?).
 range-dhul-hijjah-takbir = أيام التكبير
 range-arafah = عرفة
 range-tasua-and-ashura = تاسوعاء وعاشوراء

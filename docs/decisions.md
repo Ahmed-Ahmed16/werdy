@@ -2,6 +2,60 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0055 (2026-11-29): Deeds carry a weight, and a late catch up can lift yesterday (replaces 0008)
+Weights are back (#105, #214). The owner settled the points below in chat on 2026-11-29.
+
+* **Weight.** Every deed has a weight, a whole number from 1 to 5, default 1. The owner can edit it on any deed.
+* **Score.** The score of a set of werdy days is the sum of weight times mark fraction over the sum of the weights of the due deeds, shown as a percent. With every weight at 1 it equals the old score, so owners who never touch a weight see no change.
+* **Partial marks.** A partial mark earns a fraction of the weight: 3 of 5 on a deed of weight 2 earns 1.2 of 2. Only numbers shown to the person are rounded to whole numbers; the sums inside stay exact.
+* **Categories.** The split by category is weighted inside each category. The headline score is computed from all due deeds together, not as the average of the category scores.
+* **Per deed rate and consistency** ignore weight (0026 still holds).
+* **Late marks use the day's weight.** A mark for a past day uses the weight the deed had on that day, not today's. A weight change applies from today on, like every deed change (0020). A deed's weight history is dated, as its other rules are.
+* **Excuse credit** (0028) lifts the fraction first, then the weight applies. To confirm by the owner (proposed on #105, Q3, not yet answered).
+* **"What did I miss" order** (0012 and the reports): worst first by lost weight, which is weight times (1 minus the fraction). A tie goes to the earlier time slot. To confirm by the owner (#105, Q8, not yet answered).
+* **Rounding.** Exact fractions throughout, rounded half up once at the end, for display only. This keeps scoring rule 5 (round, never truncate). To confirm by the owner (#105, Q10, not yet answered).
+* **Catch up.** A deed can allow catch up. It is on by default, with a per deed switch to turn it off. Which deeds have it off is `___` (the friend has not named them; nothing is guessed). A catch up is a mark made on the next werdy day only, for yesterday's deed. It raises yesterday's fraction by the caught up part times the catch up factor, capped at 1. The factor is stored as data (default 0.5), never a constant in code, and the factor in force when the catch up is made is saved with it, so a later change never moves a past score. Example: half done yesterday and the other half caught up today scores 0.5 + 0.5 x 0.5 = 0.75. A catch up is also a late mark (0021) when it passes the 2 day limit, and it carries the "added later" sign.
+* **Cohort watchers may set weights and catch up switches.** A cohort watcher (decision 0053, #215, merged) has admin rights over deeds and notes (never marks), so weights and catch up switches are two more deed fields they can set. A family watcher stays read only (0006, 0033, 0039). A change applies at once, with no approval by the owner. Each change records who made it and when, and the owner sees that. When the owner and a watcher differ, the watcher's value holds. With two or more watchers, the latest change wins, and the change record shows who made it. Who counts as a cohort watcher, and the row level security for it, come from 0053; this decision adds no separate rule.
+* **Open:** whether the owner can still edit a value a watcher set, or only until a watcher changes it: `___`. Until it is answered, the build keeps the owner's editor open on those fields and records every change.
+* **Starter sets** keep the sheets' الدرجة column as the default weight only once the owner chooses to map it (#106 holds the transcription); until then every starter deed has weight 1. `___`: how the sheets' 1, 2, 5 and 10 point values fit a 1 to 5 scale.
+
+Why: the owner wants the main deeds to count more, and a friend asked for it with split marks, a gentle next day catch up and a watcher who can set weights. A weighted average over due deeds keeps the rule that fixed Werd's bug (only due deeds count) and keeps every number a pure, tested function. Whole weights from 1 to 5 stay readable. Rejected: points as large numbers (the sheets' day totals do not follow from the weights, #106), weights that change past scores (0020), a catch up of more than one day (the owner and friend chose the next day only), an approval step for watcher changes (the friend said it applies at once). Revisit: the three to confirm points, the owner edit question, and if the 1 to 5 range proves too narrow.
+
+## 0054 (2026-11-29): Notes cover chosen deeds, not the whole day
+Revises 0028. From now on a day can hold several notes. Each note covers a set of deeds the owner picks, and carries its own text and its own excuse credit: none, half or full. Day notes written before this change stay exactly as they are, so no old score moves. Decided by the owner on #217 (answers of 2026-11-28 and 2026-11-29); the numbered cases below are the design answers D1 to D3 and the questions Q1 to Q5 on that issue.
+
+**What stays from 0028.** The credit values (none, half, full), that the owner chooses the credit and werdy does not check it, the "added later" sign for a note or credit entered more than 2 days after its day (0021), the note sign in the sheet, the strip and reports, and that a watcher sees note text, sign and credit, read only (0039). Rejected again: hiding excused days from reports, and a fixed credit.
+
+**What changes.**
+* A note covers deeds. Adding a note on a day opens a picker of that day's yellow deeds: due deeds marked Partial, including a deed first marked Missed and later caught up, which shows yellow. Red deeds (Missed, unmarked) are not in the picker. Letting a note cover red deeds is parked as #218.
+* A day can have several notes. The owner picks the credit for each note (D1).
+* A deed can sit in more than one note on a day. The best credit among its notes counts; credits never add up.
+* Right after a deed turns yellow on a day that already has a note, the app prompts the owner to add that deed to a note (Q4). The owner can say no, and a deed that is not in any note scores by its mark alone.
+* If a covered deed's mark changes later, the note keeps the deed, and the deed's color follows its new mark (D2). A deed that became Done is worth 1 anyway, so the note lifts nothing for it. A deed that became Missed is still covered and still lifted by the note's credit, since the note holds it; the owner can remove the deed from the note to undo that.
+* A deed that is not due on the note's day, or whose id no longer exists, is ignored in the score. It stays stored.
+* Old day notes (the single note per day of 0028) are kept as a legacy note: they have no deed list and cover every due deed on their day, exactly as before. They are not rewritten, not converted, and not counted against the new notes. A day may hold a legacy note and new notes together. The owner can still edit or remove a legacy note; the app does not offer to create a new one (adding a note always uses the picker).
+* For cohort support (#215), any note on a day, legacy or new, with any credit including none, stops that day counting as under logged (D3).
+
+**The scoring rule (rule 6, replaces the 0028 form).** Scoring stays a pure function. For a due deed `x` with rule `r` on a past werdy day `d`:
+
+```
+mark(x, d)   = fraction of the mark of x on d, or 0 if unmarked   (0 to 1)
+legacy(d)    = credit of the legacy note on d, or 0 if none
+covered(x,d) = the largest credit among the new notes on d whose deed list holds x, or 0 if none
+value(x, d)  = max( mark(x, d), legacy(d), covered(x, d) )
+```
+
+The day's earned total is the sum of `value` over deeds due on `d`, and the score is earned over the number of due deeds, as before (rules 1 to 5 are unchanged). A credit of none is 0, so it lifts nothing. A Partial keeps the higher of its own fraction and the credit. Done stays 1.
+
+Why: a sick or travelling owner should not lose a whole day's score for the one deed they could not do, and a note on a deed they did carry out should not forgive deeds they skipped for no reason. A note per deed says what the excuse is for. Taking the best credit instead of adding keeps every value between 0 and 1 and keeps the rule easy to explain. Keeping old notes as they are keeps 0020: past scores never move.
+
+Known cost: because a note covers yellow deeds only (Q1), a day with illness and every deed Missed gets no credit, where 0028 gave one. The owner accepted this on 2026-11-28 and parked red deeds as #218. A legacy note on an old day still works as it did.
+
+Open, written as `___` until the owner decides: whether one day has a cap on the number of notes (the spec assumes none beyond the text limit of 8 KB per note, as sync has today); the wording of the prompt in Arabic and English.
+
+Revisit: with #218 (red deeds in a note), or if the prompt after a yellow mark feels noisy.
+
+
 ## 0053 (2026-11-29): Cohorts, and a watcher with admin rights over a cohort's students
 A **cohort** is a label on a student, such as "cohort 1". Only a watcher sets it. The student can not change it, and there is no join code and no join or leave flow. A student is in at most one cohort. A watcher of a cohort (a mentor) follows every student in it, not each student one by one. A cohort has at most 3 watchers, and the 3 is a setting stored as data (0024). The watcher role keeps its Support name in the app (#167).
 
@@ -211,6 +265,8 @@ The owner chose Dioxus 0.7 (all Rust) for the UI, and to ship the web build firs
 ## 0028 (2026-10-27): A day note with an optional excuse credit
 The owner can attach one free text note to any werdy day ("I was ill", "travelling"). With the note, the owner may choose an excuse credit for that day: none (the default, the day counts as usual), half, or full. The credit lifts every due deed on that day that is not Done to at least that value: Missed or unmarked becomes 0.5 or 1, a Partial keeps the higher of its own fraction and the credit, and Done stays 1. The day keeps its marks and shows a note sign in the sheet, the strip and reports, so a credit is never hidden. A note or credit added more than 2 days late carries the "added later" sign, as marks do (0021). The choice is the owner's conscience; werdy does not check it. Why: a sick person or traveller is rewarded for what they used to do (Bukhari 2996), and an owner who was ill should not see that day as a wall of red; an explicit, visible credit is clearer than leaving such days out. Later versions may add notes per category or per deed. A watcher sees the note text, sign and credit, read only (0033). Rejected: hiding excused days from reports (hides history), a fixed credit with no choice (too rigid). This adds scoring rule 6.
 
+Revised by 0054 (2026-11-29): new notes cover chosen deeds and a day can hold several. This entry stands for notes written before 0054, which keep covering the whole day.
+
 ## 0027 (2026-10-27): Supabase Free tier accepted, with our own backups
 Follows 0016. The owner accepted Supabase's Free tier for v1 after research on 2026-10-27: 500 MB database, 50,000 monthly active users, the Google provider included, and native Android sign in through an ID token. The two gaps are handled by us: a scheduled `supabase db dump` is our backup (Free has none), and pausing after 7 days of low activity is tolerated because the app works offline while the server sleeps. Every table has row level security, and the client ships only the new publishable key. Conflict order in sync uses the server's time, not the phone's, so a phone with a wrong or changed clock cannot make an old mark win; the offset between phone and server is measured on each sync and a large offset is logged. The Sync module speaks werdy operations, not tables, so moving to werdy's own Rust server later is a contained change. Why: zero cost now, standard Postgres underneath, and Google only sign in means no password hashes to migrate. Revisit: real users' data needing managed backups, unwanted pausing, more than 2 projects, or a change in Supabase's terms.
 
@@ -271,6 +327,8 @@ The day rolls over at the computed Fajr time for the owner's location, not at mi
 A deed's schedule is one of: every day; given weekdays (Fridays, Monday and Thursday); or a Hijri date range (Ramadan, the last ten nights, the first ten of Dhul Hijjah, Ayyam al Bid). Hijri dates are computed on the device, with a plus or minus one day setting for local moon sighting. Why: these cover every case in Werd's measured bug and the owner's own sheet. Rejected for v1: "N times a week" goals, because the deed would then be due per week, which changes the scoring model.
 
 ## 0008 (2026-10-27): Every deed weighs the same in v1
+Replaced by 0055 (2026-11-29): deeds carry a weight.
+
 No points. Each due deed counts one, and a partial mark counts its fraction. Why: simpler to read and to test, and it still answers what was done and what was missed. Note: the 44% versus 66% example in `docs/context/werd-behaviour.md` uses Werd's points, so werdy's tests count deeds, not points. Revisit: if the owner wants the main prayers to weigh more (a weight field, default 1, would add it).
 
 ## 0007 (2026-10-27): Deeds have a time slot and a fixed category

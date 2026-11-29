@@ -283,16 +283,18 @@ fn web_batch_keeps_only_prayers_and_uses_private_text_in_both_languages() -> Tes
             .collect(),
         ..Plan::default()
     };
-    for (language, prayer, last_text) in [
+    for (language, name, prayer, last_text) in [
         (
             "en",
+            "werdy",
             "Dhuhr",
             "Isha deeds are waiting. Open werdy to keep getting reminders.",
         ),
         (
             "ar",
+            "وِردي",
             "الظهر",
-            "أعمال العشاء تنتظرك. افتح werdy لتستمر التذكيرات.",
+            "أعمال العشاء تنتظرك. افتح وِردي لتستمر التذكيرات.",
         ),
     ] {
         owner.settings.language = language.into();
@@ -306,7 +308,7 @@ fn web_batch_keeps_only_prayers_and_uses_private_text_in_both_languages() -> Tes
         })?;
         assert_eq!(batch.len(), 4);
         assert!(batch.iter().all(|row| !row.body.contains("Read 2 pages")));
-        assert!(batch.iter().all(|row| row.title == "werdy"));
+        assert!(batch.iter().all(|row| row.title == name));
         assert_eq!(
             batch[0].title,
             texts.get(Language::from_code(language), "reminders-push-title", &[])
