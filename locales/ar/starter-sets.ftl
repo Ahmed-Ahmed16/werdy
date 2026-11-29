@@ -133,7 +133,7 @@ deed-home-adhkar = ذكر دخول البيت والخروج منه
 deed-food-adhkar = ذكر الطعام والشراب
 deed-riding-adhkar = ذكر الركوب
 deed-mosque-adhkar = ذكر دخول المسجد والخروج منه
-deed-walking-to-mosque-adhkar = ذكر الخروج إلى المسجد
+deed-walking-to-mosque-adhkar = ذكر المشي إلى المسجد
 
 ## Friday.
 
@@ -284,9 +284,9 @@ deed-lv-waking-adhkar = ذكر الاستيقاظ
 deed-lv-toilet-adhkar = ذكر الخلاء
 deed-lv-dressing-adhkar = ذكر لبس الثوب وخلعه
 deed-lv-wudu-adhkar = ذكر الوضوء
-deed-lv-home-adhkar = ذكر دخول المنزل والخروج
+deed-lv-home-adhkar = ذكر دخول المنزل والخروج منه
 deed-lv-mosque-adhkar = ذكر المسجد (دخول وخروج)
-deed-lv-mosque-enter-leave-adhkar = ذكر دخول المسجد والخروج
+deed-lv-mosque-enter-leave-adhkar = ذكر دخول المسجد والخروج منه
 deed-lv-walking-to-mosque-adhkar = ذكر المشي إلى المسجد
 deed-lv-food-adhkar = ذكر الأكل والشرب
 deed-lv-riding-adhkar = ذكر الركوب
