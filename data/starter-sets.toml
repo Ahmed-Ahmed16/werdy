@@ -1968,6 +1968,19 @@ deeds = ["sunnah_after_maghrib", "lv_maghrib_sunnah_after"]
 slot = "isha"
 deeds = ["sunnah_after_isha", "lv_isha_sunnah_after"]
 
+# Deeds a Support person can add in one tap (0053), in groups.
+[[support_picks]]
+group = "fasting"
+deeds = ["fasting_monday_thursday", "fasting_ayyam_al_bid"]
+
+[[support_picks]]
+group = "prayer"
+deeds = ["duha", "qiyam", "witr"]
+
+[[support_picks]]
+group = "quran-knowledge"
+deeds = ["quran_reading", "quran_review", "attending_lesson", "reviewing_lessons"]
+
 [[sets]]
 key = "five_prayers"
 name = "set-five-prayers"

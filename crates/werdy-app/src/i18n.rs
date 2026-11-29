@@ -77,6 +77,7 @@ const ARABIC: &[&str] = &[
     include_str!("../../../locales/ar/first-run.ftl"),
     include_str!("../../../locales/ar/settings.ftl"),
     include_str!("../../../locales/ar/reminders.ftl"),
+    include_str!("../../../locales/ar/cohort.ftl"),
 ];
 const ENGLISH: &[&str] = &[
     include_str!("../../../locales/en/whats-new.ftl"),
@@ -90,6 +91,7 @@ const ENGLISH: &[&str] = &[
     include_str!("../../../locales/en/first-run.ftl"),
     include_str!("../../../locales/en/settings.ftl"),
     include_str!("../../../locales/en/reminders.ftl"),
+    include_str!("../../../locales/en/cohort.ftl"),
 ];
 
 /// All translations, loaded once at start.

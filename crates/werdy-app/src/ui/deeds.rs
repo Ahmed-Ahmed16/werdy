@@ -150,14 +150,16 @@ fn DeedListRow(deed: Deed) -> Element {
             .status_on(app.today, &app.data.settings.calendar, &app.data.marks)
             .is_on_sheet();
     let id = deed.id;
+    let locked = super::cohort::is_locked(id);
     rsx! {
         div { class: "deeds-list-row",
-            button { class: "deeds-row-main", onclick: move |_| actions.view(|state| state.show_screen(Screen::Editor(Some(id)))),
+            button { class: "deeds-row-main", disabled: locked, onclick: move |_| actions.view(|state| state.show_screen(Screen::Editor(Some(id)))),
                 span { class: "deed-name", "{name}" }
                 span { class: "deeds-meta", "{category} · {schedule}" }
                 span { class: "deeds-meta", "{recent_line}" }
                 if let Some(target) = target { span { class: "deeds-meta", "{target}" } }
             }
+            if locked { super::cohort::LockedTag {} }
             if not_due { span { class: "not-due-tag", {i18n.t("deeds-not-due")} } }
             if archived {
                 button { class: "secondary-button", onclick: move |_| {

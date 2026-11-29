@@ -401,6 +401,9 @@ fn DeedRow(row: SheetRow) -> Element {
                     if let Some(tag) = row.tag {
                         span { class: "schedule-tag", {i18n.t(row_tag_key(tag))} }
                     }
+                    if super::cohort::is_locked(deed_id) {
+                        super::cohort::LockedTag {}
+                    }
                     if row.added_later {
                         span {
                             class: "late-sign",

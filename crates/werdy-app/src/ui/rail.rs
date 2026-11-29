@@ -12,6 +12,7 @@ pub fn Rail() -> Element {
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
     let screen = state.read().screen;
+    let support = use_context::<super::cohort::CohortHandle>().has_support();
 
     rsx! {
         nav { class: "rail",
@@ -28,6 +29,12 @@ pub fn Rail() -> Element {
                 onclick: move |_| actions.view(|state| state.show_screen(Screen::Deeds)),
                 {i18n.t("nav-deeds")}
             }
+            if support {
+                button { class: "rail-item", aria_current: if screen == Screen::Support { Some("page") } else { None },
+                    onclick: move |_| actions.view(|state| state.show_screen(Screen::Support)),
+                    {i18n.t("nav-support")}
+                }
+            }
             button { class: "rail-item", aria_current: if screen == Screen::Settings { Some("page") } else { None },
                 onclick: move |_| actions.view(|state| state.show_screen(Screen::Settings)),
                 {i18n.t("nav-settings")}
@@ -43,9 +50,10 @@ pub fn BottomNav() -> Element {
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
     let screen = state.read().screen;
+    let support = use_context::<super::cohort::CohortHandle>().has_support();
 
     rsx! {
-        nav { class: "bottom-nav", aria_label: i18n.t("nav-label"),
+        nav { class: "bottom-nav", aria_label: i18n.t("nav-label"), style: if support { "--nav-items: 4" } else { "" },
             button { class: "bottom-item", aria_current: if screen == Screen::Sheet { Some("page") } else { None },
                 onclick: move |_| actions.view(|state| state.show_screen(Screen::Sheet)),
                 {i18n.t("nav-sheet")}
@@ -57,6 +65,12 @@ pub fn BottomNav() -> Element {
             button { class: "bottom-item", aria_current: if matches!(screen, Screen::Deeds | Screen::Editor(_)) { Some("page") } else { None },
                 onclick: move |_| actions.view(|state| state.show_screen(Screen::Deeds)),
                 {i18n.t("nav-deeds")}
+            }
+            if support {
+                button { class: "bottom-item", aria_current: if screen == Screen::Support { Some("page") } else { None },
+                    onclick: move |_| actions.view(|state| state.show_screen(Screen::Support)),
+                    {i18n.t("nav-support")}
+                }
             }
         }
     }

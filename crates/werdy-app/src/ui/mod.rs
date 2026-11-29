@@ -2,6 +2,7 @@
 //! back to it; they hold no scoring.
 
 mod account;
+mod cohort;
 mod context;
 mod deeds;
 mod first_run;
@@ -348,6 +349,18 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_context_provider(|| state);
     use_context_provider(|| clock_slot);
     sheet::provide_fold_choices(state.peek().today);
+    let cohort_version = use_signal(|| 0_u32);
+    use_context_provider(|| {
+        let app = state.peek();
+        let source = if mode == platform::DataMode::Demo {
+            crate::cohort::FakeCohorts::demo(app.today, app.data.settings.language == "en")
+        } else {
+            // The backed source plugs in here once it lands.
+            crate::cohort::FakeCohorts::empty()
+        };
+        cohort::CohortHandle::new(source, cohort_version)
+    });
+    use_context_provider(|| Signal::new(cohort::SupportUi::default()));
     let sharing = sharing::use_sharing();
 
     let settings = &state.read().data.settings;
@@ -376,7 +389,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::FirstRunLevel | Screen::FirstRunExtras | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
-                Screen::Deeds | Screen::Editor(_) | Screen::Settings => "page-content",
+                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::Support => "page-content",
             },
                 sharing::WatchRequestPrompt {}
                 if mode == platform::DataMode::Demo {
@@ -417,6 +430,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::Reports => rsx! { reports::ReportsScreen {} },
                     Screen::Deeds => rsx! { deeds::MyDeeds {} },
                     Screen::Settings => rsx! { settings::SettingsScreen {} },
+                    Screen::Support => rsx! { cohort::SupportScreen {} },
                     Screen::Editor(id) => rsx! { deeds::DeedEditor { key: "{id:?}", id } },
                 }
             }

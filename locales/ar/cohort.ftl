@@ -1,0 +1,91 @@
+# Support: the people who follow a cohort (decision 0053). The role is called Support (الدعم).
+nav-support = الدعم
+support-title = الدعم
+support-cohorts-label = اختيار الدفعة
+support-cohort-tab = { $name } · { $count }
+support-prayers = الصلوات
+support-sunnah = السنن الرواتب
+support-periods = مدة الصلوات
+support-period-yesterday = أمس
+support-period-three-days = 3 أيام
+support-period-week = أسبوع
+support-period-month = شهر
+support-caption-yesterday = أمس
+support-caption-three-days = آخر 3 أيام · كل مربع يوم
+support-caption-week = آخر أسبوع · كل مربع يوم
+support-caption-month = آخر 30 يومًا · كل مربع يوم
+support-caption-cohort = { $caption } · متوسط الدفعة
+support-legend-good = 80% فأكثر
+support-legend-mid = من 50% إلى 79%
+support-legend-low = أقل من 50%
+support-legend-empty = لا شيء مستحق
+support-prayer-percent = { $prayer }، { $percent }
+support-no-score = لا شيء مستحق
+support-students = كل الطلاب
+support-students-hint = صلوات أمس · الأسبوع
+support-student-link = فتح صفحة { $name }
+support-no-students = لا طلاب في هذه الدفعة بعد.
+support-student-count =
+    { $count ->
+        [one] طالب واحد
+        [two] طالبان
+        [few] { $count } طلاب
+        [many] { $count } طالبًا
+       *[other] { $count } طالب
+    }
+support-back = رجوع
+support-month = آخر 30 يومًا
+support-month-average = متوسط 30 يومًا
+support-calendar-label = أيام الشهر
+support-day-label = { $day }، { $percent }
+support-deeds-yesterday = أمس
+support-marks-note = العلامات للطالب وحده
+support-deeds-empty = لا أعمال مستحقة أمس.
+support-mark-open = لم يُسجَّل
+support-by-support = أضافه الدعم
+support-edit = تعديل الورد
+support-edit-name = اسم الورد
+support-save = حفظ
+support-cancel = إلغاء
+support-archive = أرشفة الورد
+support-error-name = اكتب اسمًا للورد.
+support-error = تعذّر حفظ التغيير. حاول مرة أخرى.
+support-add-cohort = ورد للدفعة
+support-add-student = ورد لـ{ $name } وحده
+support-add-title = ورد جديد
+support-add-close = إغلاق
+support-add-for = لمن هذا الورد؟
+support-add-whole = { $name } كلها
+support-add-one-student = طالب واحد
+support-add-pick-student = اختر من القائمة
+support-add-student-label = الطالب
+support-add-custom = ورد بالاسم والجدول الذي تريده
+support-add-name = اسم الورد
+support-add-schedule = الجدول
+support-add-every-day = كل يوم
+support-add-mon-thu = الاثنين والخميس
+support-add-submit = إضافة
+support-add-done = تمت الإضافة.
+support-add-note-cohort = يظهر عند كل طالب من اليوم، ولا يستطيع الطالب تعديله.
+support-add-note-student = يظهر عند الطالب من اليوم، ولا يستطيع تعديله.
+cohort-pick-fasting = صيام
+cohort-pick-prayer = صلاة
+cohort-pick-quran-knowledge = قرآن وعلم
+support-locked = من الدعم
+support-card-title = الدعم
+support-card-sub = من يتابعك في الدفعة
+support-card-add = أضف الدعم ببريده
+support-card-hint = يصل الطلب إلى الدعم، وتبدأ المتابعة بعد قبوله. ويمكن للدعم أن يضيفك ببريدك أيضًا.
+support-card-signin = سجّل الدخول لتضيف الدعم.
+support-card-after = بعد القبول
+support-card-cohort-sub = يتابعك فريق الدعم
+support-card-sees = يرى الدعم ورقتك وتقاريرك وملاحظاتك.
+support-card-adds = يضيف أورادًا تظهر عندك مقفلة.
+support-card-marks = لا يضع علامات بدلًا منك.
+support-wd-saturday = س
+support-wd-sunday = ح
+support-wd-monday = ن
+support-wd-tuesday = ث
+support-wd-wednesday = ر
+support-wd-thursday = خ
+support-wd-friday = ج

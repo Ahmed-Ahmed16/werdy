@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    Band, CalendarSettings, DayDot, DeedId, DeedRule, Error, Mark, OwnerRecords, PrayerPeriod,
+    Band, CalendarSettings, DeedId, DeedRule, Error, Mark, OwnerRecords, PrayerPeriod,
     Report, Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report, pooled_score,
     prayers_score, sunnah_score,
 };
@@ -234,10 +234,6 @@ pub struct StudentRow {
     pub week: Option<u8>,
 }
 
-fn yesterday_tone(percent: Option<u8>) -> Tone {
-    Tone::of(percent)
-}
-
 pub fn student_row(
     student: &StudentInfo,
     today: WerdyDay,
@@ -250,7 +246,7 @@ pub fn student_row(
         yesterday: block
             .lines
             .into_iter()
-            .map(|line| (line.slot, yesterday_tone(line.cells.first().copied().flatten())))
+            .map(|line| (line.slot, Tone::of(line.cells.first().copied().flatten())))
             .collect(),
         week: week.overall.percent,
     })
@@ -364,16 +360,6 @@ pub fn deed_rows(student: &StudentInfo, day: WerdyDay) -> Vec<DeedRow> {
         .collect();
     rows.sort_by_key(|(place, row)| (!row.prayer, *place, row.id));
     rows.into_iter().map(|(_, row)| row).collect()
-}
-
-/// Dot colour kind for a prayer's yesterday cell, from a score.
-pub fn dot_of(percent: Option<u8>) -> DayDot {
-    match percent {
-        None => DayDot::NotDue,
-        Some(100..) => DayDot::Done,
-        Some(0) => DayDot::Missed,
-        Some(_) => DayDot::Partial,
-    }
 }
 
 mod fake;

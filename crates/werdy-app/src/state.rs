@@ -153,6 +153,8 @@ pub enum Screen {
     Reports,
     /// Deed list.
     Deeds,
+    /// Support: the cohort dashboard and its students (decision 0053).
+    Support,
     /// Device settings.
     Settings,
     /// New or existing deed editor.

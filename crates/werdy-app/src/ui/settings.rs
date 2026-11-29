@@ -76,6 +76,7 @@ pub fn SettingsScreen() -> Element {
             {install}
             {reminders}
             super::account::AccountSection {}
+            super::cohort::SupportCard {}
             super::sharing::SharingSection {}
             div { class: "settings-card",
                 fieldset { class: "settings-row",
