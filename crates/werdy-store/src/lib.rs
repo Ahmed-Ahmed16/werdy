@@ -263,6 +263,7 @@ impl OwnerData {
             deeds: &self.deeds,
             marks: &self.marks,
             day_notes: &self.day_notes,
+            deed_notes: &[],
             calendar: self.settings.calendar.clone(),
         }
     }
