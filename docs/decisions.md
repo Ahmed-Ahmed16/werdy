@@ -2,6 +2,33 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0053 (2026-11-29): Cohorts, and a watcher with admin rights over a cohort's students
+A **cohort** is a label on a student, such as "cohort 1". Only a watcher sets it. The student can not change it, and there is no join code and no join or leave flow. A student is in at most one cohort. A watcher of a cohort (a mentor) follows every student in it, not each student one by one. A cohort has at most 3 watchers, and the 3 is a setting stored as data (0024). The watcher role keeps its Support name in the app (#167).
+
+This revises four earlier entries (also marked in them):
+* 0006 and 0018: a watcher was read only, and "watchers assigning deeds" was out of v1. For a cohort student, the watcher now reads and writes the student's deeds, marks and day notes, and adds deeds for the whole cohort. Writing means editing. Deleting a student's data is `___` (not asked yet).
+* 0033 and 0039: a watcher saw the note text read only. A cohort watcher now also writes notes.
+* 0006 and 0039: the owner could revoke a share at any time. The student can not end a cohort watcher's access for now. Only a watcher takes a student out of the cohort. Sharing between family members is unchanged: it stays read only and revocable.
+
+**Row level security changes, in plain words.**
+1. A watcher of a cohort may read and write the deeds, marks, day notes and excuse credits of every student in that cohort, and nobody else's.
+2. Every deed records who added it. A deed a watcher added can not be edited, archived or deleted by the student. A deed the student added stays theirs.
+3. Only a watcher may change which cohort a student is in. The student's own writes can not touch that field.
+4. The student can not remove a cohort watcher. The share revoke right from 0006 does not reach cohort access.
+5. The server refuses a fourth watcher for a cohort, reading the limit from the setting.
+6. A student can read their cohort name and who its watchers are. This is `___` to confirm with the owner.
+7. The phone uploads day boundary times for the owner's own rows. The owner writes them, the cohort watchers read them.
+
+**Deeds for a cohort.** A watcher adds a deed to the cohort once, and every student in it gets their own copy, locked for the student. Later edits by the watcher reach every student, from that day on, because past scores never move (0020). A student who joins the cohort later gets the cohort's deeds. What happens to the locked copies when a student leaves a cohort is `___`.
+
+**Under logged day and flag.** A finished werdy day is under logged when it has due deeds and fewer than half of them carry a mark (Done, Partial or Missed). A day with no marks is the same case. A day with a day note (0028) is never under logged, and it breaks a run. A student is flagged when their most recent finished days include a run of 2 under logged days in a row. The flag clears when a later finished day is not under logged. The half and the 2 are settings stored as data. The checks are pure tested functions over marks, due deeds and notes, like every number in werdy.
+
+**Day boundaries.** The server can not compute Fajr, because location and method stay on the phone (0010). So, like reminder times in 0042, the phone uploads the start and end of each werdy day as UTC times, and the server judges a day finished only after its uploaded end. No coordinates leave the phone. The times do hint at a rough longitude, which the owner accepted on 2026-11-29. A student whose phone has not uploaded a day has no judgment for that day: it is neither under logged nor logged.
+
+**Warnings.** When a student is flagged, the watchers and the student both get a warning, in the app and as a push outside it (0042 is the push path). Each person turns their own warnings on or off. A watcher can not turn off the student's. The push path on Android is `___` until the spec ticket for warnings checks what exists.
+
+Why: the first cohort had no app, so people took a long time to start tracking. The next cohort should track from day one, and mentors need to see who forgets. The owner chose a wide admin role, one label per student, and a locked deed, to keep the first version simple, and answered the open points in chat on 2026-11-28 and 2026-11-29 (#215). Rejected: join codes, a student who picks or leaves a cohort, a student who revokes a watcher, and warnings only for the watcher. Revisit: if students need to leave a cohort or end access (add a way that a mentor must also see), if a watcher should write less than everything, or if the flag rule misses students who log in a pattern the rule does not see.
+
 ## 0052 (2026-11-26): An older build keeps syncing past rows it cannot read
 A pull reads each row on its own. When a row holds something this build does not know, such as a schedule kind added in a newer version (0047), the phone keeps that row as it came, unread, and goes on with the rest of the stream. It never pushes anything because of a row it could not read: a deed whose first rule it cannot read stays hidden on that phone, and a deed it already showed keeps its last rule it could read. After the app updates, the kept rows are read again on the next sync, without starting the pull from zero. Watching another person's sheet also skips rows it cannot read, but a watched sheet is not saved: reopening it after a restart pulls it again from the start.
 
@@ -132,6 +159,8 @@ A deed with a target shows three controls: done, a number button and missed. Don
 ## 0039 (2026-10-28): Watchers see day note text
 The owner decided that a watcher sees day note text as well as marks, late signs and excuse credits, read only. The note explains late and excused days, and the owner chooses whom to share with. Sharing needs sign in for both people and can be revoked. Location and prayer method still never leave the phone (0010). Without that location a watched view uses the device's civil date for today, and says so. Revisit: if owners ask for finer control over which notes a watcher sees.
 
+Revised by 0053 (2026-11-29): a watcher of a cohort also writes the student's notes, and the student can not revoke that access.
+
 ## 0038 (2026-10-28): Reminders: when they fire
 Prayer slot reminders for Fajr, Dhuhr, Asr, Maghrib and Isha fire at that prayer plus 0 to 120 minutes, with defaults revised by 0042. Morning, night and any_time slot reminders use a clock time picked by the owner. Deed reminders also use a clock time picked by the owner. One slot notification covers the deeds in that slot that are due and not marked Done. A deed reminder fires only if that deed is due and not Done. Partial still needs a reminder. The dated rule, schedule and marks are checked for the werdy day at the notification time, using the Fajr boundary. A delay that crosses midnight keeps its source prayer date in its stable id.
 
@@ -157,6 +186,8 @@ Adding `?demo` opens a complete sample sheet with history in a separate browser 
 
 ## 0033 (2026-10-28): A watcher sees the day note text
 When sharing is built (#24), a watcher sees the day note text as well as the note sign and the excuse credit, read only. The owner decided this on 2026-10-28. This closes the open question in 0028 and spec story 63g. Why: a watcher needs the owner's explanation to understand a credited day. Revisit: if the owner changes what a watcher may see.
+
+Revised by 0053 (2026-11-29): a watcher of a cohort also writes the student's notes.
 
 ## 0032 (2026-10-28): Umm al Qura for Saudi Arabia
 Saudi Arabia defaults to Umm al Qura. Its Fajr angle is 18.5 degrees, and its Isha rule is 90 minutes after Maghrib, or 120 minutes in Ramadan. Tests compare Makkah, Riyadh and Jeddah with published AlAdhan method 4 Fajr times within 2 minutes. The owner approved this on 2026-10-28. Why: the Saudi default now uses the method intended for that country rather than a fallback. Revisit: if published Saudi times differ by more than 2 minutes.
@@ -203,6 +234,8 @@ v1 offers starter deed sets that fill a new sheet in one tap (for example the fi
 ## 0018 (2026-10-27): v1 scope
 In v1: owner and watcher roles (a watcher is a parent or mentor, read only), the daily sheet, the deed editor with schedules and targets, the four reports, starter deed sets, reminders (local notifications per deed or time slot, no server needed), offline use, and Google sign in for sync and sharing, on Android and the web. Out of v1: a teacher role, watchers assigning deeds, chat between owner and watcher (v1.5 or v2), the academy link (later, and only with written permission, 0001), payments, subscriptions and ads. Why: a small v1 that the owner and family use daily, which can then be shown to the academy.
 
+Revised by 0053 (2026-11-29): for cohort students, a watcher may add deeds and write marks.
+
 ## 0017 (2026-10-27): v1 ships on Android and the web; iOS comes last
 Android and a web app ship together in v1. The web app serves iPhone users until a native iOS app exists, which is the last and hardest step. Why: family members use both kinds of phone. Consequence: the UI stack must build for Android and the web from one codebase, so the Dioxus versus Tauri 2 spike (0002) also checks a web build and Google sign in on the web, not only on Android.
 
@@ -238,6 +271,8 @@ The sheet is ordered by time slot (Fajr, morning, Dhuhr, Asr, Maghrib, Isha, nig
 
 ## 0006 (2026-10-27): v1 is for the owner and family, each on their own phone
 Each person has their own account and phone. A watcher (usually a parent) sees another person's sheet and reports, read only. The owner of the data creates a share code, the watcher enters it, and the owner can revoke it. Why: the owner wants family use, and consent belongs to the person whose data it is. Cost: v1 needs sign in and a sync server. Later versions let a watcher assign deeds.
+
+Revised by 0053 (2026-11-29): a cohort watcher reads and writes, and the student can not revoke that access. Family sharing stays as written here.
 
 ## 0005 (2026-10-27): Design before code
 The UI is one of the two main complaints about the existing app, so screens are designed (with Claude Design) and agreed before the first line of UI code.

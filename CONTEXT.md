@@ -9,7 +9,7 @@ The person whose deeds and marks these are. Only the owner adds deeds and marks 
 _Avoid_: user (too vague), student, child
 
 **Watcher**:
-A person the owner allowed to see their sheet and reports, read only. In a family, usually a parent. The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
+A person who sees another person's sheet and reports. A family watcher, allowed by the owner, reads only. A cohort watcher (a mentor) reads and writes the deeds, marks and notes of every student in the cohort (0053). The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
 _Avoid_: parent (a watcher need not be one), follower, supervisor, teacher
 
 **Share code**:
@@ -23,6 +23,18 @@ _Avoid_: invite, invitation, follow request, friend request
 **Share**:
 The link between one owner and one watcher that lets the watcher see. A share starts from a share code or an accepted watch request, and ends when the owner revokes it or the watcher stops watching.
 _Avoid_: connection, follow, subscription
+
+**Cohort**:
+A label on a student, such as "cohort 1", set only by a watcher. A student is in at most one cohort and can not change it. The watchers of a cohort follow every student in it, up to a limit kept as a setting (3 today).
+_Avoid_: group (taken by the daily sheet), class, team
+
+**Student**:
+The owner of the data when they are in a cohort. Same person as the owner, named this way only where a cohort watcher is involved.
+_Avoid_: member, trainee
+
+**Cohort deed**:
+A deed a watcher adds once for the whole cohort. Each student gets a copy that is locked for them, and later edits reach every copy from that day on.
+_Avoid_: shared deed, assigned deed
 
 ## Deeds
 
@@ -107,6 +119,22 @@ _Avoid_: comment, journal, excuse (the excuse is the credit, not the note)
 **Excuse credit**:
 An optional value the owner gives a day with a day note: none, half or full. It lifts every due deed on that day that is not Done to at least that value.
 _Avoid_: exemption, skip, pardon
+
+**Day boundary**:
+The start and end of one werdy day as UTC times. The phone works them out from its own location and uploads them, so the server can tell when a day is finished. Location itself is not uploaded.
+_Avoid_: day end, rollover
+
+**Under logged day**:
+A finished werdy day with due deeds where fewer than half of them carry a mark (Done, Partial or Missed). A day with a day note is never under logged.
+_Avoid_: bad day, missed day (Missed is a mark)
+
+**Flag**:
+The state of a student with 2 under logged days in a row (the 2 is a setting). It shows on the watcher's dashboard and sends a warning to the watchers and the student. It clears when a later finished day is not under logged.
+_Avoid_: alert, strike, red flag
+
+**Warning**:
+The in app message and the push that go out when a student is flagged. Each person turns their own off.
+_Avoid_: alert, reminder (reminders are for deeds)
 
 ## Reports
 
