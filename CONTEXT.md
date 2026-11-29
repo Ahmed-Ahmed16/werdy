@@ -132,6 +132,10 @@ _Avoid_: bad day, missed day (Missed is a mark)
 The state of a student with 2 under logged days in a row (the 2 is a setting). It shows on the watcher's dashboard and sends a warning to the watchers and the student. It clears when a later finished day is not under logged.
 _Avoid_: alert, strike, red flag
 
+**Prayers score** and **Sunnah score**:
+The score (as defined under Reports) over only the five fard prayer deeds, and over only their sunnah deeds. Always shown first, before other deeds, on the cohort dashboard and in a student's stats (0053).
+_Avoid_: prayer rate
+
 **Warning**:
 The in app message and the push that go out when a student is flagged. Each person turns their own off.
 _Avoid_: alert, reminder (reminders are for deeds)
