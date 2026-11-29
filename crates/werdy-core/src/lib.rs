@@ -71,6 +71,7 @@ mod deed;
 mod hijri;
 mod mark;
 mod note;
+mod prayer_score;
 mod report;
 mod score;
 mod sheet;
@@ -90,6 +91,9 @@ pub use deed::{
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
 pub use note::{DayNote, ExcuseCredit};
+pub use prayer_score::{
+    PrayerPeriod, PrayerScores, SunnahSource, group_sunnah, prayers_score, sunnah_score,
+};
 pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,
     PrayerTally, RankedDeeds, Report, ReportLead, ScoreBands, SeriesEntry, build_report,
