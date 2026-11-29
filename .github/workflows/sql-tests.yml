@@ -1,0 +1,57 @@
+name: SQL tests
+
+# Runs every migration on the real Supabase Postgres image (real auth schema)
+# and then every check in supabase/tests. Nothing here touches the live project.
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/sql-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.54.11
+      - name: Start a local database and apply every migration
+        shell: bash
+        run: |
+          # init writes supabase/config.toml for this run only (it is not committed).
+          supabase init --force
+          # gotrue stays: it creates the auth schema. The rest is not needed.
+          # supabase start applies supabase/migrations in file name order and fails on the first error.
+          supabase start -x realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Rerun the newest migration (must be safe to rerun)
+        shell: bash
+        run: |
+          newest=$(ls supabase/migrations/*.sql | sort | tail -n 1)
+          echo "rerun $newest"
+          psql -X -v ON_ERROR_STOP=1 -q -d "$DB_URL" -f "$newest"
+      - name: Run every check in supabase/tests
+        shell: bash
+        run: |
+          status=0
+          for file in $(ls supabase/tests/*.sql | sort); do
+            echo "::group::$file"
+            if psql -X -v ON_ERROR_STOP=1 -q -d "$DB_URL" -f "$file"; then
+              echo "PASS $file"
+            else
+              echo "::error file=$file::check failed"
+              status=1
+              # A failed script leaves its transaction open. This connection is gone, so the next file starts clean.
+            fi
+            echo "::endgroup::"
+          done
+          exit $status
