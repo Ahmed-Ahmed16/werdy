@@ -35,6 +35,7 @@ Known cost: because a note covers yellow deeds only (Q1), a day with illness and
 Open, written as `___` until the owner decides: whether one day has a cap on the number of notes (the spec assumes none beyond the text limit of 8 KB per note, as sync has today); the wording of the prompt in Arabic and English.
 
 Revisit: with #218 (red deeds in a note), or if the prompt after a yellow mark feels noisy.
+
 ## 0053 (2026-11-29): Cohorts, and a watcher with admin rights over a cohort's students
 A **cohort** is a label on a student, such as "cohort 1". Only a watcher sets it. The student can not change it, and there is no join code and no join or leave flow. A student is in at most one cohort. A watcher of a cohort (a mentor) follows every student in it, not each student one by one. A cohort has at most 3 watchers, and the 3 is a setting stored as data (0024). The watcher role keeps its Support name in the app (#167).
 
