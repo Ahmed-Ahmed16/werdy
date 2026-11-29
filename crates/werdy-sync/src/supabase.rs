@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::{Accepted, Backend, Batch, Pending, SyncError, invalid, rows};
 
 pub(crate) mod auth;
+mod cohort;
 pub(crate) mod sharing;
 
 /// Client for the sync and sharing RPCs in `supabase/migrations`.
@@ -254,6 +255,17 @@ fn check_status(status: StatusCode) -> Result<(), SyncError> {
 }
 
 fn check_rpc_status(function: &str, status: StatusCode, body: &[u8]) -> Result<(), SyncError> {
+    if status == StatusCode::FORBIDDEN && function == "werdy_sync_push" {
+        #[derive(Deserialize)]
+        struct RpcError {
+            message: String,
+        }
+        if let Ok(error) = serde_json::from_slice::<RpcError>(body)
+            && error.message == "deed is locked by a cohort watcher"
+        {
+            return Err(SyncError::Locked);
+        }
+    }
     if status == StatusCode::BAD_REQUEST {
         #[derive(Deserialize)]
         struct RpcError {
