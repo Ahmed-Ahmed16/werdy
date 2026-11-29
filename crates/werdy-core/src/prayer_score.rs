@@ -91,7 +91,10 @@ pub fn prayers_score(
     days: &[WerdyDay],
 ) -> Result<PrayerScores, Error> {
     let rows = prayer_grid(report, prayers, days)?;
-    let per_prayer: Vec<_> = rows.into_iter().map(|row| (row.prayer, row.score)).collect();
+    let per_prayer: Vec<_> = rows
+        .into_iter()
+        .map(|row| (row.prayer, row.score))
+        .collect();
     let parts: Vec<_> = per_prayer.iter().map(|(_, score)| *score).collect();
     Ok(PrayerScores {
         total: pooled_score(&parts)?,
@@ -110,9 +113,10 @@ pub fn sunnah_score(
 ) -> Result<PrayerScores, Error> {
     let mut per_prayer = Vec::new();
     for source in sunnah {
-        let known = source.deeds.iter().any(|id| {
-            report.per_deed_days.contains_key(id) || report.not_due.contains(id)
-        });
+        let known = source
+            .deeds
+            .iter()
+            .any(|id| report.per_deed_days.contains_key(id) || report.not_due.contains(id));
         if !known {
             continue;
         }

@@ -8,9 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    Band, CalendarSettings, DeedId, DeedRule, Error, Mark, OwnerRecords, PrayerPeriod,
-    Report, Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report, pooled_score,
-    prayers_score, sunnah_score,
+    Band, CalendarSettings, DeedId, DeedRule, Error, Mark, OwnerRecords, PrayerPeriod, Report,
+    Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report, pooled_score, prayers_score,
+    sunnah_score,
 };
 use werdy_store::{DeedName, OwnerData};
 
@@ -136,11 +136,7 @@ pub struct PrayerBlock {
     pub sunnah: Option<u8>,
 }
 
-fn report_of(
-    records: &OwnerData,
-    period: PrayerPeriod,
-    today: WerdyDay,
-) -> Result<Report, Error> {
+fn report_of(records: &OwnerData, period: PrayerPeriod, today: WerdyDay) -> Result<Report, Error> {
     build_report(
         &OwnerRecords {
             deeds: &records.deeds,
@@ -167,19 +163,19 @@ pub fn prayer_block(
     let mut sunnah = Vec::new();
     for records in students {
         let report = report_of(records, period, today)?;
-        for (slot, score) in prayers_score(&report, &fard_prayer_sources(records), &days)?.per_prayer
+        for (slot, score) in
+            prayers_score(&report, &fard_prayer_sources(records), &days)?.per_prayer
         {
             let cells = by_slot
                 .entry(slot.clone())
                 .or_insert_with(|| vec![Vec::new(); days.len() + 1]);
             cells[days.len()].push(score);
             for (index, day) in days.iter().enumerate() {
-                let day_score =
-                    prayers_score(&report, &fard_prayer_sources(records), &[*day])?
-                        .per_prayer
-                        .into_iter()
-                        .find(|(key, _)| *key == slot)
-                        .map(|(_, score)| score);
+                let day_score = prayers_score(&report, &fard_prayer_sources(records), &[*day])?
+                    .per_prayer
+                    .into_iter()
+                    .find(|(key, _)| *key == slot)
+                    .map(|(_, score)| score);
                 cells[index].extend(day_score);
             }
         }
@@ -234,10 +230,7 @@ pub struct StudentRow {
     pub week: Option<u8>,
 }
 
-pub fn student_row(
-    student: &StudentInfo,
-    today: WerdyDay,
-) -> Result<StudentRow, Error> {
+pub fn student_row(student: &StudentInfo, today: WerdyDay) -> Result<StudentRow, Error> {
     let block = prayer_block(&[&student.records], PrayerPeriod::Yesterday, today)?;
     let week = report_of(&student.records, PrayerPeriod::Week, today)?;
     Ok(StudentRow {

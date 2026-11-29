@@ -235,7 +235,11 @@ fn a_student_with_no_sunnah_deeds_shows_none() -> Result<(), Error> {
 #[test]
 fn a_sunnah_deed_that_is_not_due_is_skipped() -> Result<(), Error> {
     let mut student = Student::new()?;
-    student.deeds[2] = deed(3, "fajr", Schedule::Weekdays(std::collections::BTreeSet::new()))?;
+    student.deeds[2] = deed(
+        3,
+        "fajr",
+        Schedule::Weekdays(std::collections::BTreeSet::new()),
+    )?;
     let days = PrayerPeriod::Week.days(today()?);
     let one = [SunnahSource {
         prayer: SlotKey::new("fajr"),

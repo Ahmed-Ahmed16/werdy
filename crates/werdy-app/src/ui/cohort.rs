@@ -739,7 +739,9 @@ pub fn SupportCard() -> Element {
     let i18n = use_i18n();
     let handle = use_context::<CohortHandle>();
     let account = use_context::<crate::account::runtime::AccountHandle>();
-    let signed_in = use_context::<Signal<crate::account::runtime::AccountView>>().read().signed_in;
+    let signed_in = use_context::<Signal<crate::account::runtime::AccountView>>()
+        .read()
+        .signed_in;
     let cohort = handle.my_cohort();
     rsx! {
         section { class: "settings-card cohort-support-card", aria_labelledby: "support-card-title",

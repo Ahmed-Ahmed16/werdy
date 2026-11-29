@@ -2117,6 +2117,10 @@ textarea:focus-visible {
   font-weight: var(--weight-semibold);
   box-shadow: 0 6px 20px color-mix(in srgb, var(--overlay) 40%, transparent);
 }
+@media (max-width: 839px) {
+  /* Keep the button above the bottom navigation bar. */
+  .cohort-fab { bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-m)); }
+}
 .cohort-student-head { display: flex; align-items: center; gap: var(--gap-s); }
 .cohort-student-head .icon { width: 1.5rem; height: 1.5rem; }
 [dir="ltr"] .cohort-student-head .icon { transform: scaleX(-1); }

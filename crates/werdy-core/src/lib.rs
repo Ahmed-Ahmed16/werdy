@@ -92,7 +92,8 @@ pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
 pub use note::{DayNote, ExcuseCredit};
 pub use prayer_score::{
-    PrayerPeriod, PrayerScores, SunnahSource, group_sunnah, pooled_score, prayers_score, sunnah_score,
+    PrayerPeriod, PrayerScores, SunnahSource, group_sunnah, pooled_score, prayers_score,
+    sunnah_score,
 };
 pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,
