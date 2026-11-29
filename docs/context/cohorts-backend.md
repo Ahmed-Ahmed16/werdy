@@ -14,11 +14,13 @@ Deeds, rules, marks and notes are rows in each person's change stream, not table
 * The student can not revoke a cohort watcher (`werdy_share_revoke` refuses). Family shares are unchanged.
 * The settings rows for the flag work (`under_logged_percent` 50, `flag_run_days` 2, `boundary_days_ahead` 7) exist but nothing reads them yet (#235, #236, #238).
 
+* **Invite codes** (`20261201000100_cohort_invites.sql`): a watcher makes a one time code with `werdy_cohort_invite_create`, lists unused ones (no codes) with `werdy_cohort_invite_list`, and anyone signed in redeems it with `werdy_cohort_invite_redeem`. A full cohort refuses the redeem and the code stays unused.
+
 ## Owner steps
 
 1. Merge PR #241 first, then the cohorts PR. The migration deploys on merge to `main`.
 2. Each mentor signs in to werdy once, so an account exists.
-3. Create the cohorts and appoint mentors. Set `SUPABASE_DB_URL` to the database connection string, then:
+3. Create the cohorts and appoint the first mentor of each (more mentors can join with an invite code from the app). Set `SUPABASE_DB_URL` to the database connection string, then:
 
 ```powershell
 cargo xtask cohort create "Cohort 1"

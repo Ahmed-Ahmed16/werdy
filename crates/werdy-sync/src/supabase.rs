@@ -277,6 +277,9 @@ fn check_rpc_status(function: &str, status: StatusCode, body: &[u8]) -> Result<(
                 ("werdy_request_send", "P0001", "watch request limit reached") => {
                     return Err(SyncError::WatchRequestLimit);
                 }
+                ("werdy_cohort_invite_redeem", "P0001", "cohort watcher limit reached") => {
+                    return Err(SyncError::CohortFull);
+                }
                 ("werdy_sync_push", "22023", "operation id reused for different change") => {
                     return Err(SyncError::OperationReused);
                 }

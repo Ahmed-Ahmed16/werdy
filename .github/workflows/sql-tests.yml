@@ -33,12 +33,12 @@ jobs:
           # gotrue stays: it creates the auth schema. The rest is not needed.
           # supabase start applies supabase/migrations in file name order and fails on the first error.
           supabase start -x realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
-      - name: Rerun the newest migration (must be safe to rerun)
+      - name: Rerun the two newest migrations (must be safe to rerun)
         shell: bash
         run: |
-          newest=$(ls supabase/migrations/*.sql | sort | tail -n 1)
+          newest=$(ls supabase/migrations/*.sql | sort | tail -n 2)
           echo "rerun $newest"
-          psql -X -v ON_ERROR_STOP=1 -q -d "$DB_URL" -f "$newest"
+          for file in $newest; do psql -X -v ON_ERROR_STOP=1 -q -d "$DB_URL" -f "$file"; done
       - name: Run every check in supabase/tests
         shell: bash
         run: |
