@@ -2,6 +2,25 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0055 (2026-11-29): Deeds carry a weight, and a late catch up can lift yesterday (replaces 0008)
+Weights are back (#105, #214). The owner settled the points below in chat on 2026-11-29.
+
+* **Weight.** Every deed has a weight, a whole number from 1 to 5, default 1. The owner can edit it on any deed.
+* **Score.** The score of a set of werdy days is the sum of weight times mark fraction over the sum of the weights of the due deeds, shown as a percent. With every weight at 1 it equals the old score, so owners who never touch a weight see no change.
+* **Partial marks.** A partial mark earns a fraction of the weight: 3 of 5 on a deed of weight 2 earns 1.2 of 2. Only numbers shown to the person are rounded to whole numbers; the sums inside stay exact.
+* **Categories.** The split by category is weighted inside each category. The headline score is computed from all due deeds together, not as the average of the category scores.
+* **Per deed rate and consistency** ignore weight (0026 still holds).
+* **Late marks use the day's weight.** A mark for a past day uses the weight the deed had on that day, not today's. A weight change applies from today on, like every deed change (0020). A deed's weight history is dated, as its other rules are.
+* **Excuse credit** (0028) lifts the fraction first, then the weight applies. To confirm by the owner (proposed on #105, Q3, not yet answered).
+* **"What did I miss" order** (0012 and the reports): worst first by lost weight, which is weight times (1 minus the fraction). A tie goes to the earlier time slot. To confirm by the owner (#105, Q8, not yet answered).
+* **Rounding.** Exact fractions throughout, rounded half up once at the end, for display only. This keeps scoring rule 5 (round, never truncate). To confirm by the owner (#105, Q10, not yet answered).
+* **Catch up.** A deed can allow catch up. It is on by default, with a per deed switch to turn it off. Which deeds have it off is `___` (the friend has not named them; nothing is guessed). A catch up is a mark made on the next werdy day only, for yesterday's deed. It raises yesterday's fraction by the caught up part times the catch up factor, capped at 1. The factor is stored as data (default 0.5), never a constant in code, and the factor in force when the catch up is made is saved with it, so a later change never moves a past score. Example: half done yesterday and the other half caught up today scores 0.5 + 0.5 x 0.5 = 0.75. A catch up is also a late mark (0021) when it passes the 2 day limit, and it carries the "added later" sign.
+* **Watchers may edit weights and catch up switches.** This is the first write right a watcher gets, and it is narrow: weights and catch up switches only, nothing else. It applies at once, with no approval by the owner. Each change records who made it and when, and the owner sees that. When the owner and a watcher differ, the watcher's value holds. With two or more watchers, the latest change wins, and the change record shows who made it. Who counts as a watcher with write rights, and the row level security for it, come from the admin rights decision of #215 (its number is `___` until that decision lands); this decision adds no separate rule. It changes the read only rule of 0006, 0033, 0039 and the v1 scope only for these two fields.
+* **Open:** whether the owner can still edit a value a watcher set, or only until a watcher changes it: `___`. Until it is answered, the build keeps the owner's editor open on those fields and records every change.
+* **Starter sets** keep the sheets' الدرجة column as the default weight only once the owner chooses to map it (#106 holds the transcription); until then every starter deed has weight 1. `___`: how the sheets' 1, 2, 5 and 10 point values fit a 1 to 5 scale.
+
+Why: the owner wants the main deeds to count more, and a friend asked for it with split marks, a gentle next day catch up and a watcher who can set weights. A weighted average over due deeds keeps the rule that fixed Werd's bug (only due deeds count) and keeps every number a pure, tested function. Whole weights from 1 to 5 stay readable. Rejected: points as large numbers (the sheets' day totals do not follow from the weights, #106), weights that change past scores (0020), a catch up of more than one day (the owner and friend chose the next day only), an approval step for watcher changes (the friend said it applies at once). Revisit: the three to confirm points, the owner edit question, and if the 1 to 5 range proves too narrow.
+
 ## 0052 (2026-11-26): An older build keeps syncing past rows it cannot read
 A pull reads each row on its own. When a row holds something this build does not know, such as a schedule kind added in a newer version (0047), the phone keeps that row as it came, unread, and goes on with the rest of the stream. It never pushes anything because of a row it could not read: a deed whose first rule it cannot read stays hidden on that phone, and a deed it already showed keeps its last rule it could read. After the app updates, the kept rows are read again on the next sync, without starting the pull from zero. Watching another person's sheet also skips rows it cannot read, but a watched sheet is not saved: reopening it after a restart pulls it again from the start.
 
@@ -231,6 +250,8 @@ The day rolls over at the computed Fajr time for the owner's location, not at mi
 A deed's schedule is one of: every day; given weekdays (Fridays, Monday and Thursday); or a Hijri date range (Ramadan, the last ten nights, the first ten of Dhul Hijjah, Ayyam al Bid). Hijri dates are computed on the device, with a plus or minus one day setting for local moon sighting. Why: these cover every case in Werd's measured bug and the owner's own sheet. Rejected for v1: "N times a week" goals, because the deed would then be due per week, which changes the scoring model.
 
 ## 0008 (2026-10-27): Every deed weighs the same in v1
+Replaced by 0055 (2026-11-29): deeds carry a weight.
+
 No points. Each due deed counts one, and a partial mark counts its fraction. Why: simpler to read and to test, and it still answers what was done and what was missed. Note: the 44% versus 66% example in `docs/context/werd-behaviour.md` uses Werd's points, so werdy's tests count deeds, not points. Revisit: if the owner wants the main prayers to weigh more (a weight field, default 1, would add it).
 
 ## 0007 (2026-10-27): Deeds have a time slot and a fixed category

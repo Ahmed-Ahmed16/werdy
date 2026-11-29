@@ -9,7 +9,7 @@ The person whose deeds and marks these are. Only the owner adds deeds and marks 
 _Avoid_: user (too vague), student, child
 
 **Watcher**:
-A person the owner allowed to see their sheet and reports, read only. In a family, usually a parent. The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
+A person the owner allowed to see their sheet and reports. Read only, except that a watcher may edit deed weights and catch up switches (0055). In a family, usually a parent. The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
 _Avoid_: parent (a watcher need not be one), follower, supervisor, teacher
 
 **Share code**:
@@ -111,5 +111,13 @@ _Avoid_: exemption, skip, pardon
 ## Reports
 
 **Score**:
-For a set of werdy days, the sum of mark fractions over the number of due deeds, as a rounded percentage. Worship and life work deeds count the same; a report can split the score by category.
+For a set of werdy days, the sum of weight times mark fraction over the sum of the weights of the due deeds, as a rounded percentage. Worship and life work deeds are scored together; a report can split the score by category, weighted inside each category.
 _Avoid_: points, progress, rate
+
+**Weight**:
+How much a deed counts in the score: a whole number from 1 to 5, default 1. A partial mark earns that fraction of the weight. A late mark uses the weight the deed had on its day. A watcher may edit it.
+_Avoid_: points, importance, priority
+
+**Catch up**:
+A mark made on the next werdy day for yesterday's deed, which raises yesterday's fraction by the caught up part times the catch up factor (stored as data, default 0.5). On by default, with a switch per deed. Only the next day counts.
+_Avoid_: backfill, makeup, qada (that is a prayer)
