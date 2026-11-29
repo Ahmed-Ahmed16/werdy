@@ -362,3 +362,21 @@ fn only_the_exact_push_collision_requests_a_new_install() {
         );
     }
 }
+#[test]
+fn a_locked_deed_gets_its_own_error() {
+    let locked = br#"{"code":"42501","message":"deed is locked by a cohort watcher","details":null,"hint":null}"#;
+    assert_eq!(
+        check_rpc_status("werdy_sync_push", StatusCode::FORBIDDEN, locked),
+        Err(SyncError::Locked)
+    );
+    let other =
+        br#"{"code":"42501","message":"cohort installs are reserved","details":null,"hint":null}"#;
+    assert_eq!(
+        check_rpc_status("werdy_sync_push", StatusCode::FORBIDDEN, other),
+        Err(SyncError::Http(403))
+    );
+    assert_eq!(
+        check_rpc_status("werdy_watcher_push", StatusCode::FORBIDDEN, locked),
+        Err(SyncError::Http(403))
+    );
+}

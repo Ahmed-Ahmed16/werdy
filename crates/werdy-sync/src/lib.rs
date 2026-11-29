@@ -13,9 +13,14 @@
 
 #![forbid(unsafe_code)]
 
+mod cohort;
 mod email;
 mod fake;
 mod incoming;
+pub use cohort::{
+    Cohort, CohortPerson, CohortStudent, MyCohort, WATCHER_INSTALL_PREFIX, WatcherOps,
+    check_cohort_batch, check_watcher_batch,
+};
 pub use email::normalize_email;
 mod rows;
 mod watch;
@@ -54,6 +59,8 @@ pub enum SyncError {
     Invalid(String),
     Exhausted,
     WatchRequestLimit,
+    /// The deed or rule was added by a cohort watcher and is locked for the student.
+    Locked,
     OperationReused,
     Collision(Box<Collision>),
 }
@@ -69,6 +76,7 @@ impl std::fmt::Display for SyncError {
             }
             Self::Exhausted => formatter.write_str("sync counter exhausted"),
             Self::WatchRequestLimit => formatter.write_str("watch request limit reached"),
+            Self::Locked => formatter.write_str("deed is locked by a cohort watcher"),
         }
     }
 }

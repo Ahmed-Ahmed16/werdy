@@ -22,6 +22,9 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 | Read unresolved review threads on a PR | `cargo xtask pr comments <n>` | 1 when gh fails |
 | Same, with resolved threads and whole bodies | `cargo xtask pr comments <n> --all --full` | same |
 | Wait for CodeRabbit on the PR's newest commit | `cargo xtask pr wait-review <n> [--timeout-mins N]` | 1 on timeout |
+| List cohorts with mentors and student counts | `cargo xtask cohort list` | 1 when psql or the database fails |
+| Create a cohort | `cargo xtask cohort create "Cohort 3"` | 1 on a duplicate or bad name |
+| Appoint or remove a mentor by Google email | `cargo xtask cohort add-mentor "Cohort 1" a@gmail.com` and `cohort remove-mentor ...` | 1 over the limit, unknown cohort or bad email |
 | Check a release tag against the app version | `cargo xtask release check-tag <tag>` | 1 when they differ |
 
 ## What the output means
@@ -31,6 +34,12 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 * **pr comments**: one block per thread, `path:line`, marked `[resolved]` or `[outdated]`, with each comment's author, a three line summary and its link. The summary drops HTML and CodeRabbit's `<details>` logs; use `--full` before replying to a comment.
 * **release check-tag**: prints the version when the tag is `v` + the version in `crates/werdy-app/Cargo.toml`. The release workflow runs it first. To release, raise the version, merge, then push the tag (ask the owner first).
 * **pr wait-review**: checks CodeRabbit's check run every 30 seconds and prints a line when its state changes. `pr comments` shows only inline review threads. Read the debate review's round summary in the review body on the PR page. "Skipped" means CodeRabbit did not review this commit. Ask the owner before posting `@coderabbitai review`.
+
+* **cohort**: owner only, about once a year (decision 0053). Needs `psql` and `SUPABASE_DB_URL` (the database connection string, never printed). `add-mentor` reads the `cohort_watcher_limit` setting and refuses a mentor over it; a mentor must have signed in once so an account exists. Agents do not run it against the live database without the owner's word.
+
+## SQL tests
+
+`.github/workflows/sql-tests.yml` runs on every pull request that touches `supabase/**`. It starts the real Supabase Postgres image with the CLI (only the database and auth, on a GitHub runner), applies every migration in file name order, reruns the newest one to prove it is safe to rerun, then runs each `supabase/tests/*.sql` with psql and `ON_ERROR_STOP`. A failed check fails the job. Nothing touches the live project. Docker is not usable on the owner's PC, so do not try to run these locally: push and read the job.
 
 ## Releases
 

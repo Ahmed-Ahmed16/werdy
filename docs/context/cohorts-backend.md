@@ -1,0 +1,38 @@
+# Cohorts backend (decision 0053, tickets #232, #233, #234, #242)
+
+Migration: `supabase/migrations/20261201000000_cohorts.sql`. Checks: `supabase/tests/cohort_checks.sql`. Sync side: `crates/werdy-sync/src/cohort.rs` and `supabase/cohort.rs`. Owner tool: `cargo xtask cohort`.
+
+## How it works
+
+Deeds, rules, marks and notes are rows in each person's change stream, not tables. So, as with sharing, no client role can touch the new tables. Every access goes through a function that checks `auth.uid()`.
+
+* A cohort has at most N watchers. N is the `cohort_watcher_limit` setting (3). A trigger refuses a watcher over it, whoever inserts. If the setting row is missing the code falls back to 3.
+* A student is in at most one cohort (`werdy_cohort_students`, primary key on the student). A watcher sets it with `werdy_cohort_set_student`, and only for a student who accepted that watcher through the watch request flow. The student has no function to change it.
+* A cohort watcher reads a cohort student's stream with `werdy_watch_pull`, the same call a share uses.
+* `werdy_watcher_push` writes deeds, rules and notes into one student's stream. `werdy_cohort_push` writes deeds and rules once into the cohort log and into every student's stream. A student who joins later gets the log replayed. A mark, a setting, or a null row (a hard delete) is refused.
+* Watcher operations use an install that starts with `cohort_`. Deed ids under that install are locked for the student: `werdy_sync_push` refuses an edit of one (error 403, `SyncError::Locked`). A student's own phone can not use a `cohort_` install. When a watcher takes a student out of the cohort, the locks go and the copies stay.
+* The student can not revoke a cohort watcher (`werdy_share_revoke` refuses). Family shares are unchanged.
+* The settings rows for the flag work (`under_logged_percent` 50, `flag_run_days` 2, `boundary_days_ahead` 7) exist but nothing reads them yet (#235, #236, #238).
+
+## Owner steps
+
+1. Merge PR #241 first, then the cohorts PR. The migration deploys on merge to `main`.
+2. Each mentor signs in to werdy once, so an account exists.
+3. Create the cohorts and appoint mentors. Set `SUPABASE_DB_URL` to the database connection string, then:
+
+```powershell
+cargo xtask cohort create "Cohort 1"
+cargo xtask cohort add-mentor "Cohort 1" mentor@gmail.com
+cargo xtask cohort list
+```
+
+4. A mentor and a student connect with a watch request (the mentor asks, or the student enters the mentor's email), the other side accepts, then the mentor puts the student in the cohort in the app.
+
+## Running the checks
+
+Run `supabase/tests/cohort_checks.sql` as database owner on a test database, after all migrations. It rolls back. The checks were also run against an in memory Postgres (PGlite) with a stub `auth` schema, which also passed the existing sharing and watch request checks.
+
+## Open
+
+* Whether a student sees the watchers is `___` in 0053. `werdy_my_cohort` returns them for now.
+* A watcher can overwrite a student's note for the same day (last write wins, like two phones).
