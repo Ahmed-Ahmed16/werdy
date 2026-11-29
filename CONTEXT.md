@@ -105,7 +105,7 @@ A short free text note the owner attaches to one werdy day and to the yellow dee
 _Avoid_: comment, journal, excuse (the excuse is the credit, not the note)
 
 **Legacy day note**:
-A note written before decision 0053. It has no deed list, so it covers every due deed on its day. At most one per day. Its score never changes.
+A note written before decision 0054. It has no deed list, so it covers every due deed on its day. At most one per day. Its score never changes.
 _Avoid_: old note, whole day note
 
 **Excuse credit**:
