@@ -9,7 +9,7 @@ The person whose deeds and marks these are. Only the owner adds deeds and marks 
 _Avoid_: user (too vague), student, child
 
 **Watcher**:
-A person the owner allowed to see their sheet and reports. Read only, except that a watcher may edit deed weights and catch up switches (0055). In a family, usually a parent. The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
+A person the owner allowed to see their sheet and reports. Read only for family sharing. A cohort watcher has admin rights (0053) and may also set deed weights and catch up switches (0055). In a family, usually a parent. The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
 _Avoid_: parent (a watcher need not be one), follower, supervisor, teacher
 
 **Share code**:
@@ -115,7 +115,7 @@ For a set of werdy days, the sum of weight times mark fraction over the sum of t
 _Avoid_: points, progress, rate
 
 **Weight**:
-How much a deed counts in the score: a whole number from 1 to 5, default 1. A partial mark earns that fraction of the weight. A late mark uses the weight the deed had on its day. A watcher may edit it.
+How much a deed counts in the score: a whole number from 1 to 5, default 1. A partial mark earns that fraction of the weight. A late mark uses the weight the deed had on its day. A cohort watcher may set it (0055).
 _Avoid_: points, importance, priority
 
 **Catch up**:
