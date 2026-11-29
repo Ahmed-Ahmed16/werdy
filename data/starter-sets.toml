@@ -1949,6 +1949,25 @@ slot = "isha"
 on_time = "isha_on_time"
 congregation = ["lv_isha_congregation", "isha_congregation"]
 
+# The sunnah that goes with each fard prayer, for the sunnah score (0053).
+# The twelve rakaat of the rawatib, from set 2 and from the levels. `___`:
+# the owner confirms this list.
+[[sunnah_prayers]]
+slot = "fajr"
+deeds = ["sunnah_before_fajr", "lv_fajr_sunnah_before"]
+
+[[sunnah_prayers]]
+slot = "dhuhr"
+deeds = ["sunnah_before_dhuhr", "lv_dhuhr_sunnah_before_four", "lv_dhuhr_sunnah_before", "sunnah_after_dhuhr", "lv_dhuhr_sunnah_after"]
+
+[[sunnah_prayers]]
+slot = "maghrib"
+deeds = ["sunnah_after_maghrib", "lv_maghrib_sunnah_after"]
+
+[[sunnah_prayers]]
+slot = "isha"
+deeds = ["sunnah_after_isha", "lv_isha_sunnah_after"]
+
 [[sets]]
 key = "five_prayers"
 name = "set-five-prayers"

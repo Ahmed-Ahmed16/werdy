@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use werdy_core::{
     CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, Mark,
     MarkEntry, OwnerRecords, Period, PrayerPeriod, PrayerSource, Report, Schedule, ScoreBands,
-    SlotKey, SunnahSource, WerdyDay, build_report, prayers_score, sunnah_score,
+    SlotKey, SunnahSource, WerdyDay, build_report, pooled_score, prayers_score, sunnah_score,
 };
 
 const TODAY: (u8, u8) = (10, 27);
@@ -243,5 +243,23 @@ fn a_sunnah_deed_that_is_not_due_is_skipped() -> Result<(), Error> {
     }];
     let scores = sunnah_score(&student.report()?, &one, &days)?;
     assert_eq!(scores.total.percent, None);
+    Ok(())
+}
+
+#[test]
+fn pooling_weighs_by_due_count_and_empty_pools_have_no_percent() -> Result<(), Error> {
+    let mut student = Student::new()?;
+    let days = PrayerPeriod::ThreeDays.days(today()?);
+    for day in &days {
+        student.mark(1, *day, Mark::Done);
+    }
+    let full = prayers_score(&student.report()?, &fard()[..1], &days)?.total;
+    let none = prayers_score(&Student::new()?.report()?, &fard()[..1], &days[..1])?.total;
+    assert_eq!(full.percent, Some(100));
+    assert_eq!(none.percent, Some(0));
+    let pooled = pooled_score(&[full, none])?;
+    assert_eq!(pooled.due, 4);
+    assert_eq!(pooled.percent, Some(75));
+    assert_eq!(pooled_score(&[])?.percent, None);
     Ok(())
 }

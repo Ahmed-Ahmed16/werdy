@@ -39,6 +39,20 @@ pub struct Catalog {
     /// The five fard prayers in day order, for the reports block.
     #[serde(default)]
     pub fard_prayers: Vec<FardPrayer>,
+    /// The sunnah deeds that go with each prayer, for the sunnah score
+    /// (decision 0053). `___`: to confirm with the owner.
+    #[serde(default)]
+    pub sunnah_prayers: Vec<SunnahPrayer>,
+}
+
+/// The sunnah deeds of one prayer (decision 0053).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SunnahPrayer {
+    /// The prayer's time slot, which also names it.
+    pub slot: String,
+    /// Every deed key that counts as this prayer's sunnah.
+    pub deeds: Vec<String>,
 }
 
 /// Which deeds mark one fard prayer (decisions 0041 and 0048).
@@ -449,6 +463,19 @@ fn check_keys(catalog: &Catalog) -> Result<(), Error> {
     )?;
     for prayer in &catalog.fard_prayers {
         check_prayer(catalog, prayer)?;
+    }
+    for prayer in &catalog.sunnah_prayers {
+        if !catalog.slots.contains(&prayer.slot) {
+            return Err(Error::UnknownPrayerSlot {
+                slot: prayer.slot.clone(),
+            });
+        }
+        if let Some(key) = prayer.deeds.iter().find(|key| catalog.deed(key).is_none()) {
+            return Err(Error::UnknownPrayerDeed {
+                slot: prayer.slot.clone(),
+                deed: key.clone(),
+            });
+        }
     }
 
     let mut level_orders = BTreeSet::new();

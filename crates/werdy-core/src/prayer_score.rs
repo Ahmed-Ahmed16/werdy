@@ -65,7 +65,11 @@ pub struct PrayerScores {
     pub total: Score,
 }
 
-fn total_of(parts: &[Score]) -> Result<Score, Error> {
+/// Pools scores into one: the earned values and due counts add up, so a
+/// student who had more due deeds weighs more. Used for a whole cohort and
+/// for the five prayers together. Nothing due gives no percent.
+/// Returns `ScoreOverflow` if a total cannot fit.
+pub fn pooled_score(parts: &[Score]) -> Result<Score, Error> {
     let mut earned = ScoreValue::default();
     let mut due = 0usize;
     for part in parts {
@@ -90,7 +94,7 @@ pub fn prayers_score(
     let per_prayer: Vec<_> = rows.into_iter().map(|row| (row.prayer, row.score)).collect();
     let parts: Vec<_> = per_prayer.iter().map(|(_, score)| *score).collect();
     Ok(PrayerScores {
-        total: total_of(&parts)?,
+        total: pooled_score(&parts)?,
         per_prayer,
     })
 }
@@ -127,7 +131,7 @@ pub fn sunnah_score(
     }
     let parts: Vec<_> = per_prayer.iter().map(|(_, score)| *score).collect();
     Ok(PrayerScores {
-        total: total_of(&parts)?,
+        total: pooled_score(&parts)?,
         per_prayer,
     })
 }
