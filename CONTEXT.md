@@ -9,7 +9,7 @@ The person whose deeds and marks these are. Only the owner adds deeds and marks 
 _Avoid_: user (too vague), student, child
 
 **Watcher**:
-A person who sees another person's sheet and reports. A family watcher, allowed by the owner, reads only. A cohort watcher (a mentor) reads and writes the deeds, marks and notes of every student in the cohort (0053). The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
+A person who sees another person's sheet and reports. A family watcher, allowed by the owner, reads only. A cohort watcher (a mentor) reads everything of every student in the cohort and writes their deeds and notes, never marks, and never hard deletes (0053). The app shows this role as **Support** (Arabic **دعم**, #167); code and database names keep `watcher`.
 _Avoid_: parent (a watcher need not be one), follower, supervisor, teacher
 
 **Share code**:
@@ -33,7 +33,7 @@ The owner of the data when they are in a cohort. Same person as the owner, named
 _Avoid_: member, trainee
 
 **Cohort deed**:
-A deed a watcher adds once for the whole cohort. Each student gets a copy that is locked for them, and later edits reach every copy from that day on.
+A deed a watcher adds once for the whole cohort (or for one student). Each student gets a copy that is locked for them, and later edits reach every copy from that day on. A student who leaves the cohort keeps the copies, unlocked.
 _Avoid_: shared deed, assigned deed
 
 ## Deeds

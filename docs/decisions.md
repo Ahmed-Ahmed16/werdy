@@ -5,21 +5,26 @@ Newest first. Each entry: the decision, why, and what would make us revisit it.
 ## 0053 (2026-11-29): Cohorts, and a watcher with admin rights over a cohort's students
 A **cohort** is a label on a student, such as "cohort 1". Only a watcher sets it. The student can not change it, and there is no join code and no join or leave flow. A student is in at most one cohort. A watcher of a cohort (a mentor) follows every student in it, not each student one by one. A cohort has at most 3 watchers, and the 3 is a setting stored as data (0024). The watcher role keeps its Support name in the app (#167).
 
+**Who creates cohorts.** The owner creates cohorts and appoints their mentors by hand, about once a year. There are 2 cohorts today, with the same mentors. There is no screen for it; a small `cargo xtask` command may do it.
+
+**How a mentor and a student connect.** Through the existing watch request flow (`watch_me` and `watch_them`, `docs/context/sharing.md`), either way: the mentor asks to watch a student by Google email, or the student enters the mentor's email in settings and the mentor gets the request. The other side accepts, as today. Once connected, the mentor puts the student in a cohort, and from then on every mentor of that cohort follows the student.
+
 This revises four earlier entries (also marked in them):
-* 0006 and 0018: a watcher was read only, and "watchers assigning deeds" was out of v1. For a cohort student, the watcher now reads and writes the student's deeds, marks and day notes, and adds deeds for the whole cohort. Writing means editing. Deleting a student's data is `___` (not asked yet).
+* 0006 and 0018: a watcher was read only, and "watchers assigning deeds" was out of v1. For a cohort student, the watcher now reads everything (statistics, sheet, reports, notes) and writes the student's deeds and notes, adding a deed for one student or for the whole cohort. A watcher never writes marks: marks stay the student's only. A watcher never hard deletes: deeds and notes can only be archived by a watcher.
 * 0033 and 0039: a watcher saw the note text read only. A cohort watcher now also writes notes.
 * 0006 and 0039: the owner could revoke a share at any time. The student can not end a cohort watcher's access for now. Only a watcher takes a student out of the cohort. Sharing between family members is unchanged: it stays read only and revocable.
 
 **Row level security changes, in plain words.**
-1. A watcher of a cohort may read and write the deeds, marks, day notes and excuse credits of every student in that cohort, and nobody else's.
-2. Every deed records who added it. A deed a watcher added can not be edited, archived or deleted by the student. A deed the student added stays theirs.
+1. A watcher of a cohort may read everything of every student in that cohort, and write only deeds and notes (day notes, deed notes and excuse credits of those notes), and nobody else's. A watcher can not write marks.
+   * A watcher can not hard delete a deed or a note. A watcher may archive them.
+2. Every deed records who added it. A deed a watcher added, for one student or for the cohort, can not be edited, archived or deleted by the student. A deed the student added stays theirs.
 3. Only a watcher may change which cohort a student is in. The student's own writes can not touch that field.
 4. The student can not remove a cohort watcher. The share revoke right from 0006 does not reach cohort access.
 5. The server refuses a fourth watcher for a cohort, reading the limit from the setting.
 6. A student can read their cohort name and who its watchers are. This is `___` to confirm with the owner.
 7. The phone uploads day boundary times for the owner's own rows. The owner writes them, the cohort watchers read them.
 
-**Deeds for a cohort.** A watcher adds a deed to the cohort once, and every student in it gets their own copy, locked for the student. Later edits by the watcher reach every student, from that day on, because past scores never move (0020). A student who joins the cohort later gets the cohort's deeds. What happens to the locked copies when a student leaves a cohort is `___`.
+**Deeds for a cohort.** A watcher adds a deed to the cohort once, and every student in it gets their own copy, locked for the student. Later edits by the watcher reach every student, from that day on, because past scores never move (0020). A student who joins the cohort later gets the cohort's deeds. A watcher may also add or edit a deed for one student only, and that deed is locked for the student too. When a mentor takes a student out of a cohort, the student keeps the deed copies and they become unlocked.
 
 **Under logged day and flag.** A finished werdy day is under logged when it has due deeds and fewer than half of them carry a mark (Done, Partial or Missed). A day with no marks is the same case. A day with any note, a day note from 0028 or a deed note from 0054, with any credit, is never under logged, and it breaks a run. A student is flagged when their most recent finished days include a run of 2 under logged days in a row. The flag clears when a later finished day is not under logged. The half and the 2 are settings stored as data. The checks are pure tested functions over marks, due deeds and notes, like every number in werdy.
 
@@ -27,7 +32,7 @@ This revises four earlier entries (also marked in them):
 
 **Warnings.** When a student is flagged, the watchers and the student both get a warning, in the app and as a push outside it (0042 is the push path). Each person turns their own warnings on or off. A watcher can not turn off the student's. The push path on Android is `___` until the spec ticket for warnings checks what exists.
 
-Why: the first cohort had no app, so people took a long time to start tracking. The next cohort should track from day one, and mentors need to see who forgets. The owner chose a wide admin role, one label per student, and a locked deed, to keep the first version simple, and answered the open points in chat on 2026-11-28 and 2026-11-29 (#215). Rejected: join codes, a student who picks or leaves a cohort, a student who revokes a watcher, and warnings only for the watcher. Revisit: if students need to leave a cohort or end access (add a way that a mentor must also see), if a watcher should write less than everything, or if the flag rule misses students who log in a pattern the rule does not see.
+Why: the first cohort had no app, so people took a long time to start tracking. The next cohort should track from day one, and mentors need to see who forgets. The owner chose a wide admin role for deeds and notes, one label per student, and a locked deed, to keep the first version simple, and answered the open points in chat on 2026-11-28, 2026-11-29 and 2026-11-30 (#215). On 2026-11-30 he cut marks and hard deletes from the mentor's rights. Rejected: join codes, a student who picks or leaves a cohort, a student who revokes a watcher, and warnings only for the watcher. Revisit: if students need to leave a cohort or end access (add a way that a mentor must also see), if a mentor should write marks or delete, or if the flag rule misses students who log in a pattern the rule does not see.
 
 ## 0052 (2026-11-26): An older build keeps syncing past rows it cannot read
 A pull reads each row on its own. When a row holds something this build does not know, such as a schedule kind added in a newer version (0047), the phone keeps that row as it came, unread, and goes on with the rest of the stream. It never pushes anything because of a row it could not read: a deed whose first rule it cannot read stays hidden on that phone, and a deed it already showed keeps its last rule it could read. After the app updates, the kept rows are read again on the next sync, without starting the pull from zero. Watching another person's sheet also skips rows it cannot read, but a watched sheet is not saved: reopening it after a restart pulls it again from the start.
@@ -234,7 +239,7 @@ v1 offers starter deed sets that fill a new sheet in one tap (for example the fi
 ## 0018 (2026-10-27): v1 scope
 In v1: owner and watcher roles (a watcher is a parent or mentor, read only), the daily sheet, the deed editor with schedules and targets, the four reports, starter deed sets, reminders (local notifications per deed or time slot, no server needed), offline use, and Google sign in for sync and sharing, on Android and the web. Out of v1: a teacher role, watchers assigning deeds, chat between owner and watcher (v1.5 or v2), the academy link (later, and only with written permission, 0001), payments, subscriptions and ads. Why: a small v1 that the owner and family use daily, which can then be shown to the academy.
 
-Revised by 0053 (2026-11-29): for cohort students, a watcher may add deeds and write marks.
+Revised by 0053 (2026-11-29): for cohort students, a watcher may add deeds, though never write marks.
 
 ## 0017 (2026-10-27): v1 ships on Android and the web; iOS comes last
 Android and a web app ship together in v1. The web app serves iPhone users until a native iOS app exists, which is the last and hardest step. Why: family members use both kinds of phone. Consequence: the UI stack must build for Android and the web from one codebase, so the Dioxus versus Tauri 2 spike (0002) also checks a web build and Google sign in on the web, not only on Android.
@@ -272,7 +277,7 @@ The sheet is ordered by time slot (Fajr, morning, Dhuhr, Asr, Maghrib, Isha, nig
 ## 0006 (2026-10-27): v1 is for the owner and family, each on their own phone
 Each person has their own account and phone. A watcher (usually a parent) sees another person's sheet and reports, read only. The owner of the data creates a share code, the watcher enters it, and the owner can revoke it. Why: the owner wants family use, and consent belongs to the person whose data it is. Cost: v1 needs sign in and a sync server. Later versions let a watcher assign deeds.
 
-Revised by 0053 (2026-11-29): a cohort watcher reads and writes, and the student can not revoke that access. Family sharing stays as written here.
+Revised by 0053 (2026-11-29): a cohort watcher reads everything and writes deeds and notes (never marks), and the student can not revoke that access. Family sharing stays as written here.
 
 ## 0005 (2026-10-27): Design before code
 The UI is one of the two main complaints about the existing app, so screens are designed (with Claude Design) and agreed before the first line of UI code.
