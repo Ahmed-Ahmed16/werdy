@@ -1626,3 +1626,48 @@ fn collision_keeps_local_deed_separate_from_held_server_header() {
         }
     }
 }
+
+#[test]
+fn locked_rename_rolls_back_and_unrelated_changes_sync() {
+    struct LockedDeed(FakeBackend);
+    impl Backend for LockedDeed {
+        async fn push(&mut self, changes: &[Pending]) -> Result<Batch, SyncError> {
+            if changes
+                .iter()
+                .any(|op| matches!(&op.change, Change::Deed { .. } | Change::Rule { .. }))
+            {
+                return Err(SyncError::Locked);
+            }
+            self.0.push(changes).await
+        }
+        async fn pull(&mut self, cursor: u64) -> Result<Batch, SyncError> {
+            self.0.pull(cursor).await
+        }
+        async fn server_time(&mut self) -> Result<u64, SyncError> {
+            self.0.server_time().await
+        }
+    }
+
+    let mut records = history("Assigned");
+    let mut engine = Sync::new("phone").unwrap();
+    let mut backend = FakeBackend::new(1000);
+    sync(&mut engine, &mut backend, &mut records);
+    let mut backend = LockedDeed(backend);
+    records
+        .names
+        .insert(DeedId(1), DeedName::Text("Offline edit".into()));
+    records.set_mark(
+        DeedId(1),
+        day(),
+        Some(MarkEntry::new(Mark::Missed, day())),
+        2,
+    );
+    sync(&mut engine, &mut backend, &mut records);
+    assert_eq!(records.names[&DeedId(1)], DeedName::Text("Assigned".into()));
+    assert!(engine.outbox().is_empty());
+    let mut other = OwnerData::default();
+    sync(&mut Sync::new("second").unwrap(), &mut backend, &mut other);
+    assert_eq!(records.names, other.names);
+    assert_eq!(records.marks, other.marks);
+    assert_eq!(other.marks[&(DeedId(1), day())].mark, Mark::Missed);
+}
