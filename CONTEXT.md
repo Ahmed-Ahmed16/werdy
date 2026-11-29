@@ -121,7 +121,7 @@ An optional value the owner gives a day with a day note: none, half or full. It 
 _Avoid_: exemption, skip, pardon
 
 **Day boundary**:
-The start and end of one werdy day as UTC times. The phone works them out from its own location and uploads them, so the server can tell when a day is finished. Location itself is not uploaded.
+The start and end of one werdy day as UTC times. The phone works out the next 7 days (a setting) from its own location and uploads them, so the server can tell when a day is finished. Past the last one the server assumes 24 hour days. Location itself is not uploaded.
 _Avoid_: day end, rollover
 
 **Under logged day**:
