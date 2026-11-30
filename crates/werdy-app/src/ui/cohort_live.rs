@@ -154,7 +154,9 @@ fn receive(
         Err(werdy_sync::SyncError::Http(409))
             if matches!(
                 request,
-                Request::ArchiveNote(..) | Request::SaveDeedNote { .. }
+                Request::ArchiveNote(..)
+                    | Request::SaveDeedNote { .. }
+                    | Request::EditStarter { .. }
             ) =>
         {
             live.pending = None;
