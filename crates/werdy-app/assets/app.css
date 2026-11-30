@@ -1340,6 +1340,42 @@ textarea:focus-visible {
   padding: var(--gap-m);
 }
 
+/* Prayers then sunnah, above every other block (issue 244). */
+
+.report-prayers-first {
+  margin-block-end: var(--gap-m);
+}
+
+.report-score-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--gap-s);
+}
+
+.report-lead-score {
+  font-size: var(--size-headline);
+  line-height: 1;
+}
+
+.report-lead-score[data-band="good"] {
+  color: var(--mark-done);
+}
+
+.report-lead-score[data-band="mid"] {
+  color: var(--mark-partial);
+}
+
+.report-lead-score[data-band="low"] {
+  color: var(--mark-missed);
+}
+
+.report-prayer-name {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+}
+
 .report-block + .report-block {
   border-block-start: var(--stroke-thin) solid var(--border);
 }

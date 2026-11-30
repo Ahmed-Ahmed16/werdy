@@ -82,10 +82,12 @@ reports-weakest = Needs attention
 reports-strongest = Strongest
 reports-none-weak = Every due deed was done in full.
 reports-prayers = The five prayers
+reports-prayers-dots = Last days: { $range }
+reports-sunnah = The regular sunnah
 reports-prayers-missed-total =
     { $count ->
-        [one] 1 prayer missed or not marked in these days
-       *[other] { $count } prayers missed or not marked in these days
+        [one] 1 prayer missed or not marked in this period
+       *[other] { $count } prayers missed or not marked in this period
     }
 reports-prayer-missed = Missed { $count }
 reports-prayer-none-missed = None missed
