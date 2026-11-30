@@ -43,7 +43,8 @@ group-heart_and_character = القلب والأخلاق
 group-knowledge = العلم
 group-self_review = المحاسبة
 slot-count = { $marked } من { $total }
-slot-chip = { $slot } { $marked }/{ $total }
+slot-chip-name = { $slot }
+slot-chip-fraction = { $marked }/{ $total }
 slot-chip-label = { $slot }، عُلّم { $marked } من { $total }
 sheet-slots = أوقات اليوم
 sheet-fold-all = طي الكل
@@ -98,6 +99,8 @@ note-prompt-title = هل تريد إضافة { $deed } إلى ملاحظة؟
 note-prompt-choose = اختر الملاحظة التي تريد إضافة هذا العمل إليها.
 note-prompt-add = أضف إلى هذه الملاحظة
 note-prompt-no = لا، اترك العلامة كما هي
+note-hijri-day = { $weekday } { $hijri }
+note-prompt-new = ملاحظة جديدة لهذا العمل
 note-list-subtitle = { $date } · { $notes }
 note-count =
     { $count ->
@@ -133,6 +136,7 @@ note-save-deeds =
     }
 deed-note-add = إضافة ملاحظة لـ { $deed }
 deed-note-open = ملاحظة { $deed }
+deed-noted = عليه ملاحظة
 sheet-welcome-back = أهلًا بعودتك. ابدأ من يومك هذا.
 sheet-saying-source = المصدر: { $source }
 sheet-saying = { $text }

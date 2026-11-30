@@ -14,14 +14,13 @@ use crate::state::{AppState, SaveStatus, Screen};
 pub fn TodayCard() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let (summary, score, is_today, noted, note_late) = {
+    let (summary, score, is_today, note_late) = {
         let state = state.read();
         let notes = state.note_signs(state.viewing);
         (
             state.summary(),
             state.viewing_score(),
             state.is_today(),
-            notes.present,
             notes.late,
         )
     };
@@ -50,7 +49,6 @@ pub fn TodayCard() -> Element {
             div { class: "today-line",
                 h2 { class: "today-title", {i18n.t(title_key)} }
                 p { class: "today-counts", "{line}" }
-                if noted { span { class: "note-sign", role: "img", aria_label: i18n.t("note-sign"), {i18n.t("note-sign-symbol")} } }
                 if note_late { span { class: "late-sign", aria_label: i18n.t("mark-added-later"), {i18n.t("mark-added-later")} } }
                 match score {
                     Ok(Some(score)) => rsx! {

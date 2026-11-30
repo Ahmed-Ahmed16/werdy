@@ -629,13 +629,21 @@ impl AppState {
 
     /// Returns the sheet for the day on screen.
     pub fn sheet(&self) -> DailySheet {
-        daily_sheet(
+        let mut sheet = daily_sheet(
             &self.data.deeds,
             &self.data.marks,
             self.viewing,
             &self.slot_order,
             self.data.settings.calendar.clone(),
-        )
+        );
+        let prayers = crate::starter::fard_prayer_sources(&self.data);
+        let on_time: Vec<_> = prayers.iter().filter_map(|source| source.on_time).collect();
+        let congregation: Vec<_> = prayers
+            .iter()
+            .flat_map(|source| source.congregation.iter().copied())
+            .collect();
+        crate::sheet_view::prayers_first(&mut sheet, &on_time, &congregation);
+        sheet
     }
 
     /// Returns the sheet as shown: only unmarked deeds while that filter is on.

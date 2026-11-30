@@ -8,7 +8,7 @@ use fluent_bundle::FluentValue;
 use werdy_core::{DeedId, DeedNote, Error, ExcuseCredit, NoteId, WerdyDay};
 
 use super::context::{I18n, use_actions, use_i18n};
-use super::header::date_text;
+use super::header::hijri_day_text;
 use super::icons::{CrossIcon, HalfIcon, InfoIcon, NoteIcon, PencilIcon, PlusIcon};
 use crate::{
     platform,
@@ -91,6 +91,28 @@ impl NoteEditorKind {
     }
 }
 
+/// What Cancel in the editor does: back to the list once it has been shown
+/// and has notes to show, else close the sheet.
+fn cancel_to_list(list_seen: bool, has_notes: bool) -> bool {
+    list_seen && has_notes
+}
+
+/// The deeds ticked when the editor opens: the note's own deeds, the deed
+/// whose row opened it, or for a plain new note the yellow deeds that no
+/// note covers yet.
+fn first_selection(
+    kind: NoteEditorKind,
+    existing: Option<&[DeedId]>,
+    uncovered: &[DeedId],
+) -> Vec<DeedId> {
+    match (kind, existing) {
+        (_, Some(deeds)) => deeds.to_vec(),
+        (NoteEditorKind::New(Some(deed)), None) => vec![deed],
+        (NoteEditorKind::New(None), None) => uncovered.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
 /// Deeds that another note on the day covers, with that note's number as
 /// shown on its card (its place in the day's list, from one). The note being
 /// edited is left out.
@@ -119,11 +141,15 @@ pub fn NoteDialog(open: NoteOpen, on_close: EventHandler<()>) -> Element {
         .map(|deed| (deed, deed_name(&app.data, deed, &i18n)))
         .collect();
     let mut editor = use_signal(|| NoteEditorKind::first(open.start));
+    // Cancel goes back to the list only once the list has been on screen;
+    // a note opened from a deed row cancels back to the sheet.
+    let mut list_seen = use_signal(|| open.start == NoteStart::List);
+    let date = hijri_day_text(&i18n, day, app.data.settings.calendar.offset_on(day));
     let count = notes.len() + usize::from(legacy.is_some());
     let subtitle = i18n.t_with(
         "note-list-subtitle",
         &[
-            ("date", FluentValue::from(date_text(&i18n, day))),
+            ("date", FluentValue::from(date.clone())),
             (
                 "notes",
                 FluentValue::from(
@@ -136,6 +162,12 @@ pub fn NoteDialog(open: NoteOpen, on_close: EventHandler<()>) -> Element {
     use_effect(platform::open_note_dialog);
     rsx! {
         dialog { id: "note-dialog", class: "note-dialog", aria_labelledby: "note-title",
+            // The browser closes a modal dialog on Escape even when focus is
+            // outside it; this keeps the app's open state in step.
+            oncancel: move |event| {
+                event.prevent_default();
+                on_close.call(());
+            },
                 onkeydown: move |event| {
                     if event.key() == Key::Escape {
                         event.prevent_default();
@@ -147,15 +179,15 @@ pub fn NoteDialog(open: NoteOpen, on_close: EventHandler<()>) -> Element {
                     div {
                         h2 { id: "note-title", class: "note-heading", NoteIcon {} {i18n.t(title)} }
                         p { class: "note-date",
-                            if editor().is_some() { {date_text(&i18n, day)} } else { "{subtitle}" }
+                            if editor().is_some() { "{date}" } else { "{subtitle}" }
                         }
                     }
                     button { class: "icon-button sheet-close", aria_label: i18n.t("note-close"), onclick: move |_| on_close.call(()), CrossIcon {} }
                 }
                 if let Some(kind) = editor() {
                     NoteEditor { key: "{kind:?}", day, kind,
-                        on_cancel: move |_| if has_notes { editor.set(None) } else { on_close.call(()) },
-                        on_saved: move |_| editor.set(None),
+                        on_cancel: move |_| if cancel_to_list(list_seen(), has_notes) { editor.set(None) } else { on_close.call(()) },
+                        on_saved: move |_| { list_seen.set(true); editor.set(None); },
                     }
                 } else {
                     if let Some(note) = legacy {
@@ -235,10 +267,13 @@ fn NoteEditor(
             .map_or_else(String::new, |note| note.0.to_owned())
     });
     let mut credit = use_signal(|| existing.as_ref().map_or(ExcuseCredit::None, |note| note.1));
-    let selected = use_signal(|| match (kind, existing.as_ref()) {
-        (_, Some(note)) => note.2.clone(),
-        (NoteEditorKind::New(Some(deed)), None) => vec![deed],
-        _ => Vec::new(),
+    let uncovered = app.yellow_without_note(day);
+    let selected = use_signal(|| {
+        first_selection(
+            kind,
+            existing.as_ref().map(|note| note.2.as_slice()),
+            &uncovered,
+        )
     });
     let mut error = use_signal(|| None::<&'static str>);
     let mut candidates = app.note_candidates(day);
@@ -474,7 +509,35 @@ fn deed_name(records: &OwnerData, id: DeedId, i18n: &I18n) -> String {
 mod tests {
     use werdy_core::{DeedId, DeedNote, ExcuseCredit, NoteId, WerdyDay};
 
-    use super::other_note_numbers;
+    use super::{NoteEditorKind, cancel_to_list, first_selection, other_note_numbers};
+
+    #[test]
+    fn a_plain_new_note_ticks_the_yellow_deeds_without_a_note() {
+        let uncovered = [DeedId(4), DeedId(6)];
+        assert_eq!(
+            first_selection(NoteEditorKind::New(None), None, &uncovered),
+            uncovered.to_vec()
+        );
+        assert_eq!(
+            first_selection(NoteEditorKind::New(Some(DeedId(6))), None, &uncovered),
+            vec![DeedId(6)]
+        );
+        assert_eq!(
+            first_selection(
+                NoteEditorKind::Deed(NoteId(1)),
+                Some(&[DeedId(2)]),
+                &uncovered
+            ),
+            vec![DeedId(2)]
+        );
+    }
+
+    #[test]
+    fn cancel_from_a_row_note_goes_back_to_the_sheet() {
+        assert!(!cancel_to_list(false, true), "row note went to the list");
+        assert!(cancel_to_list(true, true));
+        assert!(!cancel_to_list(true, false));
+    }
 
     fn note(id: u128, deeds: &[u64]) -> Result<DeedNote, werdy_core::Error> {
         let day = WerdyDay::new(2026, 11, 30)?;
