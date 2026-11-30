@@ -149,9 +149,10 @@ pub struct DeedNote {
     day: WerdyDay,
     text: String,
     credit: ExcuseCredit,
-    deeds: Vec<DeedId>,
+    #[cfg_attr(feature = "serde", serde(rename = "deeds"))]
+    source_deeds: Vec<DeedId>,
     #[cfg_attr(feature = "serde", serde(skip_serializing))]
-    resolved_deeds: Vec<DeedId>,
+    deeds: Vec<DeedId>,
     entered_on: WerdyDay,
 }
 
@@ -185,7 +186,7 @@ impl DeedNote {
             day,
             text: text.to_owned(),
             credit,
-            resolved_deeds: deeds.clone(),
+            source_deeds: deeds.clone(),
             deeds,
             entered_on,
         })
@@ -213,32 +214,32 @@ impl DeedNote {
 
     /// Returns the covered deed ids, sorted, each once.
     pub fn deeds(&self) -> &[DeedId] {
-        &self.resolved_deeds
+        &self.deeds
     }
 
     /// Returns the stored ids, before any starter deed merge.
     pub fn source_deeds(&self) -> &[DeedId] {
-        &self.deeds
+        &self.source_deeds
     }
 
     /// Says whether this note covers the deed.
     pub fn covers(&self, deed: DeedId) -> bool {
-        self.resolved_deeds.binary_search(&deed).is_ok()
+        self.deeds.binary_search(&deed).is_ok()
     }
 
     /// Recomputes the covered deeds after loading starter aliases.
     pub fn resolve_deeds(&mut self, canonical: impl FnMut(DeedId) -> DeedId) {
-        self.resolved_deeds = self.deeds.iter().copied().map(canonical).collect();
-        self.resolved_deeds.sort_unstable();
-        self.resolved_deeds.dedup();
+        self.deeds = self.source_deeds.iter().copied().map(canonical).collect();
+        self.deeds.sort_unstable();
+        self.deeds.dedup();
     }
 
     /// Updates a local deed id after another tab claims its old id.
     pub fn move_deed_id(&mut self, old: DeedId, new: DeedId) {
-        if let Ok(index) = self.deeds.binary_search(&old) {
-            self.deeds[index] = new;
-            self.deeds.sort_unstable();
-            self.deeds.dedup();
+        if let Ok(index) = self.source_deeds.binary_search(&old) {
+            self.source_deeds[index] = new;
+            self.source_deeds.sort_unstable();
+            self.source_deeds.dedup();
             self.resolve_deeds(|id| id);
         }
     }
