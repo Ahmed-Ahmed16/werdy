@@ -26,8 +26,11 @@ declare
     leaving_owner uuid := gen_random_uuid();
     archived_owner uuid := gen_random_uuid();
     two_copy_owner uuid := gen_random_uuid();
+    replay_current uuid := gen_random_uuid();
+    replay_late uuid := gen_random_uuid();
     cohort uuid;
     former_cohort uuid;
+    replay_cohort uuid;
     student uuid;
     personal jsonb := pg_temp.starter_batch('phone', 1, 'quran_reading', 20753);
     template jsonb := pg_temp.starter_batch('cohort_mentor', 1, 'quran_reading', 20754);
@@ -48,6 +51,7 @@ declare
         '{change,Deed,row}', (template #> '{0,change,Deed,row}') ||
             '{"archived_from":20755,"name":{"text":"One page daily"}}'::jsonb);
     earlier_pick jsonb := pg_temp.starter_batch('cohort_earlier', 1, 'quran_reading', 20753);
+    replay_second jsonb := pg_temp.starter_batch('cohort_other', 1, 'quran_reading', 20755);
     first_copy_archive jsonb := jsonb_set(jsonb_set(template->0, '{operation}', '6'),
         '{change,Deed,row,archived_from}', '20755');
     second_copy_archive jsonb := jsonb_set(jsonb_set(earlier_pick->0, '{operation}', '3'),
@@ -60,13 +64,17 @@ begin
         (current_owner, 'current@starter.test'), (missing_owner, 'missing@starter.test'),
         (late_owner, 'late@starter.test'), (offline_owner, 'offline@starter.test'),
         (leaving_owner, 'leaving@starter.test'), (archived_owner, 'archived@starter.test'),
-        (two_copy_owner, 'two-copy@starter.test');
+        (two_copy_owner, 'two-copy@starter.test'),
+        (replay_current, 'replay-current@starter.test'), (replay_late, 'replay-late@starter.test');
     cohort := werdy_private.cohort_create('Starter test');
     perform werdy_private.cohort_appoint('Starter test', 'mentor@starter.test');
     perform werdy_private.cohort_appoint('Starter test', 'second@starter.test');
     former_cohort := werdy_private.cohort_create('Earlier starter test');
     perform werdy_private.cohort_appoint('Earlier starter test', 'mentor@starter.test');
-    foreach student in array array[current_owner, missing_owner, late_owner, offline_owner, leaving_owner, archived_owner, two_copy_owner] loop
+    replay_cohort := werdy_private.cohort_create('Replay starter test');
+    perform werdy_private.cohort_appoint('Replay starter test', 'mentor@starter.test');
+    foreach student in array array[current_owner, missing_owner, late_owner, offline_owner, leaving_owner,
+        archived_owner, two_copy_owner, replay_current, replay_late] loop
         insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
             values (student, mentor, 1, true);
     end loop;
@@ -131,8 +139,6 @@ begin
     exception when sqlstate 'PT409' then
         null;
     end;
-    perform public.werdy_cohort_push(cohort, stale_pick);
-
     foreach student in array array[current_owner, late_owner] loop
         if (select count(*) from public.werdy_sync_changes c where c.owner = student) <> 3
             or not exists (select 1 from public.werdy_sync_changes c where c.owner = student and c.pending = mark)
@@ -272,6 +278,27 @@ begin
     then
         raise exception 'the owner could not archive and restore without changing the other phone name';
     end if;
+
+    -- Both templates exist before the first is archived. A later enrollee sees
+    -- the same scoring periods as the student who received each edit live.
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', mentor, 'role', 'authenticated')::text, true);
+    perform public.werdy_cohort_set_student(replay_current, replay_cohort);
+    perform public.werdy_cohort_push(replay_cohort, template);
+    perform public.werdy_cohort_push(replay_cohort, replay_second);
+    perform public.werdy_cohort_push(replay_cohort, jsonb_build_array(
+        jsonb_set(first_copy_archive, '{change,Deed,row,archived_from}', '20756')));
+    perform public.werdy_cohort_set_student(replay_late, replay_cohort);
+    foreach student in array array[replay_current, replay_late] loop
+        if werdy_private.starter_active_days(
+                werdy_private.latest_starter_deed(student, template #> '{0,change,Deed,id}')->'row')
+                is distinct from '{[20754,20756)}'::int8multirange
+            or werdy_private.starter_active_days(
+                werdy_private.latest_starter_deed(student, replay_second #> '{0,change,Deed,id}')->'row')
+                is distinct from '{[20756,)}'::int8multirange
+        then
+            raise exception 'live and replayed templates must score one copy on each day';
+        end if;
+    end loop;
 end $$;
 
 rollback;

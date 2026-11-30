@@ -147,24 +147,27 @@ begin
             'Deed', pg_catalog.jsonb_set(deed_body, '{row}', header))), creator, null, locked);
 end $$;
 
--- Personal days come first. Older Support copies get the remaining days
--- first so changes to one copy can free days on another.
-create or replace function werdy_private.reconcile_starter_key(student uuid, starter text)
-returns void language plpgsql volatile set search_path = '' as $$
-declare
-    occupied int8multirange;
-    available int8multirange;
-    copy record;
-begin
+create or replace function werdy_private.personal_starter_days(student uuid, starter text)
+returns int8multirange language sql stable set search_path = '' as $$
     select coalesce(pg_catalog.range_agg(werdy_private.starter_active_days(latest.header)), '{}'::int8multirange)
-    into occupied from (
+    from (
         select distinct on (c.pending #> '{change,Deed,id}') c.pending #> '{change,Deed,row}' as header
         from public.werdy_sync_changes c
         where c.owner = student and c.pending->'change' ? 'Deed'
             and pg_catalog.left(c.pending #>> '{change,Deed,id,install}', 7) <> 'cohort_'
         order by c.pending #> '{change,Deed,id}', c.sequence desc
-    ) latest where latest.header->>'starter_key' = starter;
+    ) latest where latest.header->>'starter_key' = starter
+$$;
 
+-- Personal days come first. Older Support copies get the remaining days
+-- first so changes to one copy can free days on another.
+create or replace function werdy_private.reconcile_starter_key(student uuid, starter text)
+returns void language plpgsql volatile set search_path = '' as $$
+declare
+    occupied int8multirange := werdy_private.personal_starter_days(student, starter);
+    available int8multirange;
+    copy record;
+begin
     for copy in
         select s.base_header, werdy_private.latest_starter_deed(student, s.deed_id) as current_deed
         from werdy_private.cohort_starter_skips s
@@ -205,7 +208,10 @@ begin
                         and o.pending #> '{change,Deed,id}' = target_deed_id
                     order by o.seq desc limit 1;
             end if;
-            overlap := werdy_private.starter_overlap_days(student, candidate);
+            -- Another Support copy may be archived by a later template event.
+            -- Keep both copies so projection can give each its own days.
+            overlap := werdy_private.starter_active_days(candidate->'row')
+                * werdy_private.personal_starter_days(student, candidate #>> '{row,starter_key}');
             if current_header is null and not pg_catalog.isempty(overlap) then
                 -- A finished personal deed cannot block later days. An
                 -- ongoing overlap means the student already tracks this pick.
@@ -275,6 +281,7 @@ revoke all on function werdy_private.starter_active_days(jsonb),
     werdy_private.keep_support_starter_intent(uuid,jsonb,jsonb),
     werdy_private.apply_cohort_template(uuid,werdy_private.cohort_ops,jsonb),
     werdy_private.publish_starter_header(uuid,jsonb,jsonb),
+    werdy_private.personal_starter_days(uuid,text),
     werdy_private.reconcile_starter_key(uuid,text),
     werdy_private.reconcile_changed_starters(uuid,bigint)
     from public, anon, authenticated;
