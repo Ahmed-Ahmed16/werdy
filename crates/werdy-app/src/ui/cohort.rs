@@ -556,7 +556,7 @@ pub fn SupportScreen() -> Element {
                             aria_selected: index == selected,
                             onclick: move |_| ui.write().cohort = index,
                             {i18n.t_with("support-cohort-tab", &[
-                                ("name", FluentValue::from(option.name.clone())),
+                                ("name", FluentValue::from(i18n.cohort_name(&option.name))),
                                 ("count", FluentValue::from(i18n.num(handle.roster_size(&option.id)))),
                             ])}
                         }
@@ -706,7 +706,7 @@ fn StudentScreen(id: String) -> Element {
     let cohort_name = cohorts
         .iter()
         .find(|cohort| cohort.id == student.cohort)
-        .map(|cohort| cohort.name.clone())
+        .map(|cohort| i18n.cohort_name(&cohort.name))
         .unwrap_or_default();
     let block = blocks_for(&[&student], ui.read().period, today);
     let calendar = month_calendar(&student.records, today).ok();
@@ -956,7 +956,7 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
     };
     let cohort_name = cohorts
         .get(ui.read().cohort)
-        .map(|cohort| cohort.name.clone())
+        .map(|cohort| i18n.cohort_name(&cohort.name))
         .unwrap_or_default();
     let note = if whole() || !one_student && picked().is_empty() {
         "support-add-note-cohort"
@@ -1131,7 +1131,7 @@ pub fn SupportCard() -> Element {
                     div { class: "cohort-support-head",
                         span { class: "cohort-support-badge", "data-solid": true, aria_hidden: "true", GlyphIcon { path: PEOPLE_ICON } }
                         div { class: "cohort-student-main",
-                            strong { "{name}" }
+                            strong { {i18n.cohort_name(&name)} }
                             span { class: "cohort-caption", {i18n.t("support-card-cohort-sub")} }
                         }
                     }
