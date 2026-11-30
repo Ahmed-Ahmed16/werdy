@@ -9,7 +9,8 @@ Deeds, rules, marks and notes are rows in each person's change stream, not table
 * A cohort has at most N watchers. N is the `cohort_watcher_limit` setting (3). A trigger refuses a watcher over it, whoever inserts. If the setting row is missing the code falls back to 3.
 * A student is in at most one cohort (`werdy_cohort_students`, primary key on the student). A watcher sets it with `werdy_cohort_set_student`. Assigning or moving a student requires a watch request in which the student and the assigning mentor both chose cohort Support. A watcher of the current cohort can remove the student. The student has no function to change it.
 * A cohort watcher reads a cohort student's stream with `werdy_watch_pull`, the same call a share uses.
-* `werdy_watcher_push` writes deeds, rules and notes into one student's stream. `werdy_cohort_push` writes deeds and rules once into the cohort log and into every student's stream. A student who joins later gets the log replayed. A mark, a setting, or a null row (a hard delete) is refused.
+* `werdy_watcher_push` writes deeds, rules and legacy day notes into one student's stream. For legacy day notes, the last accepted edit wins. `werdy_cohort_push` writes deeds and rules once into the cohort log and into every student's stream. A student who joins later gets the log replayed. A mark, a setting, or a null row (a hard delete) is refused.
+* `werdy_watcher_save_deed_note` saves a deed note for one student when the stream cursor still matches the picker. If the student's records changed, Support must refresh before saving again. `werdy_watcher_archive_deed_note` archives the exact note Support read.
 * Watcher operations use an install that starts with `cohort_`. Deed ids under that install are locked for the student: `werdy_sync_push` refuses an edit of one (error 403, `SyncError::Locked`). A student's own phone can not use a `cohort_` install. When a watcher takes a student out of the cohort, the locks go and the copies stay.
 * The student can not revoke a cohort watcher (`werdy_share_revoke` refuses). Family shares are unchanged.
 * The settings rows for the flag work (`under_logged_percent` 50, `flag_run_days` 2, `boundary_days_ahead` 7) exist but nothing reads them yet (#235, #236, #238).
@@ -46,4 +47,3 @@ Run `supabase/tests/cohort_checks.sql` as database owner on a test database, aft
 ## Open
 
 * Whether a student sees the watchers is `___` in 0053. `werdy_my_cohort` returns them for now.
-* A watcher can overwrite a student's note for the same day (last write wins, like two phones).

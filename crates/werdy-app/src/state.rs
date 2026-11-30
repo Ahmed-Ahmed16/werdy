@@ -5,10 +5,11 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    CategoryKey, DailySheet, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, HijriOffset,
-    Mark, MarkEntry, Period, Report, Schedule, Score, ScoreBands, SlotKey, Target, TodaySummary,
-    Weekday, WerdyDay, build_report, convert_mark_for_target, daily_sheet, delete_deed,
-    finished_day_summary, kept_days, milestone_to_show, score, today_summary, welcome_after_gap,
+    CategoryKey, DailySheet, DayNote, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit,
+    HijriOffset, Mark, MarkEntry, NoteId, Period, Report, Schedule, Score, ScoreBands, SlotKey,
+    Target, TodaySummary, Weekday, WerdyDay, build_report, convert_mark_for_target, daily_sheet,
+    delete_deed, finished_day_summary, kept_days, milestone_to_show, score, today_summary,
+    welcome_after_gap,
 };
 use werdy_store::{
     ClockTime, DeedName, Digits, Location, OwnerData, PrayerMethod, Settings, SlotReminder, Store,
@@ -320,11 +321,17 @@ impl std::error::Error for EditorError {}
 pub enum NoteError {
     Invalid(Error),
     TooLong,
+    MissingNote,
+    Unavailable,
+    NotEligible,
 }
 
 impl From<Error> for NoteError {
     fn from(error: Error) -> Self {
-        Self::Invalid(error)
+        match error {
+            Error::NoteTooLong => Self::TooLong,
+            error => Self::Invalid(error),
+        }
     }
 }
 
@@ -333,11 +340,32 @@ impl std::fmt::Display for NoteError {
         match self {
             Self::Invalid(error) => error.fmt(formatter),
             Self::TooLong => formatter.write_str("note text exceeds 8192 bytes"),
+            Self::MissingNote => formatter.write_str("note no longer exists on this day"),
+            Self::Unavailable => formatter.write_str("could not save the note"),
+            Self::NotEligible => formatter.write_str("note can only add deeds marked Partial"),
         }
     }
 }
 
 impl std::error::Error for NoteError {}
+
+pub(crate) fn new_note_id(records: &OwnerData) -> Result<NoteId, NoteError> {
+    let mut bytes = [0; 16];
+    getrandom::getrandom(&mut bytes).map_err(|_| NoteError::Unavailable)?;
+    let id = NoteId(u128::from_le_bytes(bytes));
+    if id.0 <= u128::from(u64::MAX)
+        || records.deed_notes.iter().any(|note| note.id() == id)
+        || records.cleared_deed_notes.contains_key(&id)
+    {
+        return Err(NoteError::Unavailable);
+    }
+    Ok(id)
+}
+
+pub struct NoteSigns {
+    pub present: bool,
+    pub late: bool,
+}
 
 /// One pending change to a deed until storage accepts it.
 #[derive(Clone, Debug, PartialEq)]
@@ -761,6 +789,85 @@ impl AppState {
     /// Note attached to the viewed day.
     pub fn viewing_note(&self) -> Option<&DayNote> {
         self.data.day_notes.get(&self.viewing)
+    }
+
+    pub fn deed_notes_on(&self, day: WerdyDay) -> impl Iterator<Item = &DeedNote> {
+        self.data
+            .deed_notes
+            .iter()
+            .filter(move |note| note.day() == day)
+    }
+
+    pub fn note_candidates(&self, day: WerdyDay) -> Vec<DeedId> {
+        werdy_core::yellow_deeds_on(&self.data.records(), day)
+    }
+
+    pub fn note_signs(&self, day: WerdyDay) -> NoteSigns {
+        let records = self.data.records();
+        NoteSigns {
+            present: werdy_core::day_has_any_note(&records, day),
+            late: werdy_core::day_has_late_note(&records, day),
+        }
+    }
+
+    pub fn save_deed_note(
+        &mut self,
+        day: WerdyDay,
+        id: Option<NoteId>,
+        text: &str,
+        credit: ExcuseCredit,
+        mut deeds: Vec<DeedId>,
+    ) -> Result<NoteId, NoteError> {
+        if day > self.today {
+            return Err(Error::InvalidDate.into());
+        }
+        let existing = id.map(|id| self.deed_note_on(day, id)).transpose()?;
+        let eligible = self.note_candidates(day);
+        deeds.sort_unstable();
+        deeds.dedup();
+        if deeds
+            .iter()
+            .any(|id| !eligible.contains(id) && !existing.is_some_and(|note| note.covers(*id)))
+        {
+            return Err(NoteError::NotEligible);
+        }
+        if let Some(note) = existing
+            && note.text() == text
+            && note.credit() == credit
+            && note.deeds() == deeds
+        {
+            return Ok(note.id());
+        }
+        let id = id.map_or_else(|| new_note_id(&self.data), Ok)?;
+        let note = DeedNote::new(id, day, text, credit, deeds, self.today)?;
+        self.write_deed_note(day, id, Some(note))?;
+        Ok(id)
+    }
+
+    pub fn delete_deed_note(&mut self, day: WerdyDay, id: NoteId) -> Result<(), NoteError> {
+        self.deed_note_on(day, id)?;
+        self.write_deed_note(day, id, None)
+    }
+
+    fn deed_note_on(&self, day: WerdyDay, id: NoteId) -> Result<&DeedNote, NoteError> {
+        self.deed_notes_on(day)
+            .find(|note| note.id() == id)
+            .ok_or(NoteError::MissingNote)
+    }
+
+    fn write_deed_note(
+        &mut self,
+        day: WerdyDay,
+        id: NoteId,
+        note: Option<DeedNote>,
+    ) -> Result<(), NoteError> {
+        self.data
+            .set_deed_note(id, note, crate::platform::change_time())
+            .map_err(|_| NoteError::Unavailable)?;
+        if day < self.today {
+            self.invalidate_kept_days();
+        }
+        Ok(())
     }
 
     /// Saves a changed note with the current day as its entry day.
@@ -1877,6 +1984,7 @@ impl AppState {
         for note in &mut self.data.deed_notes {
             note.move_deed_id(old_id, new_id);
         }
+        self.data.resolve_note_deeds();
         if let Some(DeedChange::Upsert { mut deed, name, .. }) = self.deed_changes.remove(&old_id) {
             deed.id = new_id;
             self.deed_changes.insert(
@@ -2165,8 +2273,8 @@ mod tests {
     use std::cell::Cell;
     use std::collections::BTreeSet;
     use werdy_core::{
-        CategoryKey, Deed, DeedId, DeedRule, Error, ExcuseCredit, HijriOffset, Mark, Period,
-        Schedule, SlotKey, Target, WerdyDay,
+        CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, HijriOffset, Mark,
+        Period, Schedule, SlotKey, Target, WerdyDay,
     };
     use werdy_store::{
         Digits, Location, MemoryStore, OwnerData, PrayerMethod, Store, StoreError, Theme,
@@ -4585,6 +4693,112 @@ mod tests {
             state.viewing_score()?.and_then(|score| score.percent),
             Some(20)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn picker_lists_only_partial_deeds_of_that_day() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        state.update_today(today()?.next()?);
+        state.tap(DeedId(1), Tap::Partial);
+        state.show_previous_day();
+        state.tap(DeedId(2), Tap::Partial);
+        state.tap(DeedId(3), Tap::Done);
+        state.tap(DeedId(4), Tap::Missed);
+        assert_eq!(state.note_candidates(state.viewing), vec![DeedId(2)]);
+        Ok(())
+    }
+
+    #[test]
+    fn picker_lists_a_missed_then_caught_up_deed() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        state.tap(DeedId(2), Tap::Missed);
+        assert!(state.note_candidates(state.viewing).is_empty());
+        state.tap(DeedId(2), Tap::Partial);
+        assert_eq!(state.note_candidates(state.viewing), vec![DeedId(2)]);
+        Ok(())
+    }
+
+    #[test]
+    fn add_second_note_on_same_day_keeps_the_first() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = started(&store)?;
+        let day = state.viewing;
+        state.tap(DeedId(2), Tap::Partial);
+        let first = state.save_deed_note(day, None, "Ill", ExcuseCredit::Half, vec![DeedId(2)])?;
+        let second =
+            state.save_deed_note(day, None, "Travel", ExcuseCredit::None, vec![DeedId(2)])?;
+        state.save_to(&store);
+        let restored = started(&store)?;
+        assert_ne!(first, second);
+        assert_eq!(restored.deed_notes_on(day).count(), 2);
+        assert!(
+            restored
+                .deed_notes_on(day)
+                .any(|note| note.id() == first && note.text() == "Ill")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn edit_credit_of_one_note_leaves_the_other() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        let day = state.viewing;
+        state.tap(DeedId(2), Tap::Partial);
+        state.tap(DeedId(3), Tap::Partial);
+        let first = state.save_deed_note(
+            day,
+            None,
+            "Ill",
+            ExcuseCredit::Half,
+            vec![DeedId(2), DeedId(3)],
+        )?;
+        let second =
+            state.save_deed_note(day, None, "Travel", ExcuseCredit::None, vec![DeedId(2)])?;
+        state.tap(DeedId(3), Tap::Missed);
+        state.save_deed_note(day, Some(first), "Ill", ExcuseCredit::Full, vec![DeedId(3)])?;
+        let first_note = state
+            .deed_notes_on(day)
+            .find(|note| note.id() == first)
+            .ok_or("first note missing")?;
+        assert_eq!(first_note.credit(), ExcuseCredit::Full);
+        assert_eq!(first_note.deeds(), &[DeedId(3)]);
+        let second_note = state
+            .deed_notes_on(day)
+            .find(|note| note.id() == second)
+            .ok_or("second note missing")?;
+        assert_eq!(second_note.credit(), ExcuseCredit::None);
+        assert_eq!(second_note.deeds(), &[DeedId(2)]);
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_note_stays_editable_and_keeps_its_score() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        state.update_today(today()?.next()?);
+        state.show_previous_day();
+        let day = state.viewing;
+        state
+            .data
+            .set_day_note(day, Some(DayNote::new("Ill", ExcuseCredit::Half, day)?), 1);
+        state.save_day_note(day, "Fever", ExcuseCredit::Half)?;
+        assert_eq!(state.viewing_note().map(DayNote::text), Some("Fever"));
+        assert_eq!(
+            state.viewing_score()?.and_then(|score| score.percent),
+            Some(50)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn note_added_three_days_late_shows_added_later() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        let day = state.viewing;
+        state.tap(DeedId(2), Tap::Partial);
+        state.update_today(day.next()?.next()?.next()?);
+        state.save_deed_note(day, None, "Ill", ExcuseCredit::Half, vec![DeedId(2)])?;
+        assert!(state.note_signs(day).late);
+        assert!(state.recent_week()?.late_noted_days.contains(&day));
         Ok(())
     }
 

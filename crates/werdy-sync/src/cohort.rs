@@ -5,11 +5,12 @@
 //! operations and [`check_watcher_batch`] refuses anything else before it
 //! leaves the phone. The server checks the same rules again.
 
-use serde::Deserialize;
 use std::collections::BTreeMap;
-use werdy_core::{DayBoundaryPlan, DayNote, DeedRule, WerdyDay};
 
-use crate::rows::{self, Change, DeedKey, DeedRow};
+use serde::Deserialize;
+use werdy_core::{DayBoundaryPlan, DayNote, DeedNote, DeedRule, WerdyDay};
+
+use crate::rows::{self, Change, DeedKey, DeedNoteRow, DeedRow};
 use crate::{Pending, SyncError, invalid};
 
 /// Every operation a watcher writes uses an install that starts with this, so
@@ -191,6 +192,32 @@ impl WatcherOps {
             note: Some(note),
         })
     }
+
+    /// Writes a note for one student using the keys from that student's sheet.
+    pub fn deed_note(
+        &mut self,
+        note: &DeedNote,
+        mut deeds: Vec<DeedKey>,
+    ) -> Result<Pending, SyncError> {
+        deeds.sort_unstable();
+        if deeds.len() != note.source_deeds().len()
+            || deeds.windows(2).any(|pair| pair[0] == pair[1])
+        {
+            return Err(invalid("a deed note must name each covered deed once"));
+        }
+        let change = Change::DeedNote {
+            id: note.id(),
+            note: Some(DeedNoteRow {
+                day: note.day(),
+                text: note.text().to_owned(),
+                credit: note.credit(),
+                deeds,
+                entered_on: note.entered_on(),
+            }),
+        };
+        rows::validate_capture_limits(&change)?;
+        self.pending(change)
+    }
 }
 
 /// Refuses what a watcher may not write: marks, settings, a delete of a deed or
@@ -213,10 +240,13 @@ pub fn check_watcher_batch(batch: &[Pending]) -> Result<(), SyncError> {
             Change::Deed { row: None, .. } => {
                 return Err(invalid("a watcher can not delete a deed, archive it"));
             }
-            Change::Note { note: None, .. } => {
+            Change::Note { note: None, .. } | Change::DeedNote { note: None, .. } => {
                 return Err(invalid("a watcher can not delete a note"));
             }
             Change::Mark { .. } => return Err(invalid("a watcher can not write marks")),
+            Change::StarterDeedAlias { .. } => {
+                return Err(invalid("a watcher can not merge deeds"));
+            }
             Change::Setting(_) | Change::ChosenSet { .. } => {
                 return Err(invalid("a watcher can not write settings"));
             }
@@ -234,10 +264,12 @@ pub fn check_watcher_batch(batch: &[Pending]) -> Result<(), SyncError> {
 /// Notes belong to one student, so a cohort wide batch holds deeds and rules only.
 pub fn check_cohort_batch(batch: &[Pending]) -> Result<(), SyncError> {
     check_watcher_batch(batch)?;
-    if batch
-        .iter()
-        .any(|pending| matches!(pending.change, Change::Note { .. }))
-    {
+    if batch.iter().any(|pending| {
+        matches!(
+            pending.change,
+            Change::Note { .. } | Change::DeedNote { .. }
+        )
+    }) {
         return Err(invalid("notes belong to one student"));
     }
     Ok(())

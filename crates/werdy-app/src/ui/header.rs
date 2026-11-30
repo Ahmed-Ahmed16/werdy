@@ -16,14 +16,13 @@ pub fn DayHeader(on_open_note: EventHandler<WerdyDay>) -> Element {
     let state = use_context::<Signal<AppState>>();
     let (viewing, is_today, hijri_offset, noted, note_late) = {
         let state = state.read();
+        let notes = state.note_signs(state.viewing);
         (
             state.viewing,
             state.is_today(),
             state.data.settings.calendar.offset_on(state.viewing),
-            state.viewing_note().is_some(),
-            state
-                .viewing_note()
-                .is_some_and(|note| note.is_late_for(state.viewing)),
+            notes.present,
+            notes.late,
         )
     };
     let date = date_text(&i18n, viewing);

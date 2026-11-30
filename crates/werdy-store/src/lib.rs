@@ -27,7 +27,7 @@ use werdy_core::{
 };
 
 /// Version of the JSON layout written by this code.
-pub const SCHEMA_VERSION: u32 = 14;
+pub const SCHEMA_VERSION: u32 = 15;
 
 /// Stable identity for a deed across installs and account sessions. It contains
 /// no account identity, credential, cursor or server revision.
@@ -195,6 +195,8 @@ pub struct OwnerData {
     pub cohort_locked_deeds: BTreeSet<DeedId>,
     /// Lasting deed identities. Kept with records when account state is removed.
     pub deed_keys: BTreeMap<DeedId, DeedKey>,
+    /// Duplicate starter deeds point to the copy kept by sync.
+    pub starter_deed_aliases: BTreeMap<DeedId, DeedId>,
     /// Demo seed identity. Normal records leave this empty.
     pub demo_generation: Option<String>,
     /// Setup is complete. Older saved records count as complete.
@@ -363,7 +365,8 @@ impl OwnerData {
         self.deed_notes.retain(|existing| existing.id() != id);
         self.deed_note_revisions.remove(&id);
         self.cleared_deed_notes.remove(&id);
-        if let Some(note) = note {
+        if let Some(mut note) = note {
+            note.resolve_deeds(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
             self.deed_notes.push(note);
             self.deed_notes.sort_unstable_by_key(DeedNote::id);
             self.deed_note_revisions.insert(id, changed_at);
@@ -389,9 +392,27 @@ impl OwnerData {
             .chain(
                 self.deed_notes
                     .iter()
-                    .flat_map(|note| note.deeds().iter().copied()),
+                    .flat_map(|note| note.source_deeds().iter().copied()),
+            )
+            .chain(
+                self.starter_deed_aliases
+                    .iter()
+                    .flat_map(|(&from, &into)| [from, into]),
             )
             .collect()
+    }
+
+    /// Records a starter merge. A cyclic replacement is ignored.
+    pub fn keep_starter_deed_alias(&mut self, from: DeedId, into: DeedId) {
+        if from != resolve_deed_alias(&self.starter_deed_aliases, into) {
+            self.starter_deed_aliases.insert(from, into);
+        }
+    }
+
+    pub fn resolve_note_deeds(&mut self) {
+        for note in &mut self.deed_notes {
+            note.resolve_deeds(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
+        }
     }
 
     /// Keeps one deed per starter key. A sheet set up on one device and an
@@ -433,6 +454,9 @@ impl OwnerData {
                 }
             }
         }
+        if !merges.is_empty() {
+            self.resolve_note_deeds();
+        }
         !merges.is_empty()
     }
 
@@ -456,9 +480,7 @@ impl OwnerData {
         self.fold_marks(copy, kept, unsent);
         self.fold_rule_edits(copy, kept);
         self.fold_live_state(copy, kept);
-        for note in &mut self.deed_notes {
-            note.move_deed_id(copy, kept);
-        }
+        self.keep_starter_deed_alias(copy, kept);
         // A name the owner typed on the copy beats a starter name.
         if let Some(DeedName::Text(text)) = self.names.remove(&copy)
             && !matches!(self.names.get(&kept), Some(DeedName::Text(_)))
@@ -595,6 +617,12 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
             merged.replace_deed_note(id, None, time)?;
         }
     }
+    for (&from, &into) in &local.starter_deed_aliases {
+        if !merged.starter_deed_aliases.contains_key(&from) {
+            merged.keep_starter_deed_alias(from, into);
+        }
+    }
+    merged.resolve_note_deeds();
     merged
         .deeds
         .retain(|deed| !merged.deleted_deeds.contains(&deed.id));
@@ -645,6 +673,17 @@ impl OwnerData {
         self.deed_keys = keys;
         Ok(())
     }
+}
+
+fn resolve_deed_alias(aliases: &BTreeMap<DeedId, DeedId>, original: DeedId) -> DeedId {
+    let mut deed = original;
+    for _ in 0..=aliases.len() {
+        let Some(&next) = aliases.get(&deed) else {
+            return deed;
+        };
+        deed = next;
+    }
+    original
 }
 
 fn note_change_time(data: &OwnerData, day: WerdyDay) -> u64 {
@@ -731,6 +770,8 @@ struct DataFile<S = Settings> {
     cohort_locked_deeds: BTreeSet<DeedId>,
     #[serde(default)]
     deed_keys: Vec<DeedKeyEntry>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    starter_deed_aliases: BTreeMap<DeedId, DeedId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     demo_generation: Option<String>,
     #[serde(default = "legacy_complete")]
@@ -819,6 +860,7 @@ impl<S> DataFile<S> {
             added_by: self.added_by,
             cohort_locked_deeds: self.cohort_locked_deeds,
             deed_keys: self.deed_keys,
+            starter_deed_aliases: self.starter_deed_aliases,
             demo_generation: self.demo_generation,
             first_run_complete: self.first_run_complete,
             first_run: self.first_run,
@@ -905,6 +947,7 @@ pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
                 key: key.clone(),
             })
             .collect(),
+        starter_deed_aliases: data.starter_deed_aliases.clone(),
         demo_generation: data.demo_generation.clone(),
         first_run_complete: data.first_run_complete,
         first_run: data.first_run.clone(),
@@ -1113,10 +1156,18 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         return Err(StoreError::Corrupt("invalid deed note id".into()));
     }
     deed_notes.sort_unstable_by_key(DeedNote::id);
+    let retained_alias_ids: BTreeSet<_> = file
+        .starter_deed_aliases
+        .iter()
+        .flat_map(|(&from, &into)| [from, into])
+        .collect();
     for entry in file.deed_keys {
         if (!deed_ids.contains(&entry.deed_id)
             && !deleted_deeds.contains(&entry.deed_id)
-            && !deed_notes.iter().any(|note| note.covers(entry.deed_id)))
+            && !deed_notes
+                .iter()
+                .any(|note| note.source_deeds().contains(&entry.deed_id))
+            && !retained_alias_ids.contains(&entry.deed_id))
             || entry.key.sequence == 0
             || entry.key.install.is_empty()
             || entry.key.install.len() > 128
@@ -1134,10 +1185,11 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
             return Err(StoreError::DuplicateEntry);
         }
     }
-    Ok(OwnerData {
+    let mut records = OwnerData {
         added_by: file.added_by,
         cohort_locked_deeds: file.cohort_locked_deeds,
         deed_keys,
+        starter_deed_aliases: BTreeMap::new(),
         demo_generation: file.demo_generation,
         first_run_complete: file.first_run_complete,
         first_run: file.first_run,
@@ -1161,7 +1213,12 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         last_welcome_day: file.last_welcome_day,
         last_seen_version: file.last_seen_version,
         settings: file.settings,
-    })
+    };
+    for (from, into) in file.starter_deed_aliases {
+        records.keep_starter_deed_alias(from, into);
+    }
+    records.resolve_note_deeds();
+    Ok(records)
 }
 
 /// A place that holds the owner's records.

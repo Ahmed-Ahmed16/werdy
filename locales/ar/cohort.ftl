@@ -137,7 +137,7 @@ support-note-date = اليوم
 support-note-add = إضافة ملاحظة
 support-note-edit = تعديل الملاحظة
 support-note-archive = أرشفة الملاحظة
-support-note-refresh = تغيّرت هذه الملاحظة. حدّث بيانات الطالب ثم حاول مرة أخرى.
+support-note-refresh = تغيّرت سجلات الطالب. حدّث بيانات الطالب ثم حاول مرة أخرى.
 
 support-refresh-failed = تعذر تحديث الدفعات. تظهر آخر بيانات تم تحميلها.
 support-students-incomplete = تعذر تحميل بعض السجلات. حدّث قائمة الطلاب وحاول مرة أخرى.

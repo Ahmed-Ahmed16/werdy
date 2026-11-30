@@ -131,7 +131,7 @@ support-note-date = Day
 support-note-add = Add note
 support-note-edit = Edit note
 support-note-archive = Archive note
-support-note-refresh = This note changed. Refresh the student view before trying again.
+support-note-refresh = The student's records changed. Refresh the student view before trying again.
 
 support-refresh-failed = Could not refresh cohorts. Showing the last loaded data.
 support-students-incomplete = Some records could not load. Refresh students to try again.

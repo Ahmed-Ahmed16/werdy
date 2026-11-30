@@ -349,6 +349,13 @@ impl Sync {
                 }
                 note.deeds.sort_unstable();
             }
+            if let Change::StarterDeedAlias { from, into } = change {
+                for deed in [from, into] {
+                    if conflicts.contains(deed) {
+                        deed.install = new_install.to_owned();
+                    }
+                }
+            }
         }
     }
 
@@ -633,7 +640,7 @@ impl Sync {
             cursor: self.cursor,
         };
         let mut collision = false;
-        // Keep each deed header and its pending rules in one atomic request.
+        // Keep a deed's rules or starter alias with its header or removal.
         let mut batches = std::collections::VecDeque::from(Self::push_batches(&self.outbox, 32));
         while let Some(batch) = batches.pop_front() {
             let receipt = match backend.push(&batch).await {
@@ -647,7 +654,7 @@ impl Sync {
                         }
                     } else if batch
                         .iter()
-                        .all(|op| matches!(op.change, Change::Deed { .. } | Change::Rule { .. }))
+                        .all(|op| Self::atomic_deed_group(&op.change).is_some())
                     {
                         staged.outbox.retain(|op| !batch.contains(op));
                     } else {
@@ -711,22 +718,18 @@ impl Sync {
         let mut batches: Vec<Vec<Pending>> = vec![Vec::new()];
         let mut grouped = std::collections::BTreeSet::new();
         for pending in outbox {
-            let group = match &pending.change {
-                Change::Deed { id, .. } | Change::Rule { id, .. } => {
+            let group = match Self::atomic_deed_group(&pending.change) {
+                Some(id) => {
                     if !grouped.insert(id.clone()) {
                         continue;
                     }
                     outbox
                         .iter()
-                        .filter(|pending| {
-                            matches!(&pending.change,
-                            Change::Deed { id: other, .. } | Change::Rule { id: other, .. }
-                            if other == id)
-                        })
+                        .filter(|pending| Self::atomic_deed_group(&pending.change) == Some(id))
                         .cloned()
                         .collect::<Vec<_>>()
                 }
-                _ => vec![pending.clone()],
+                None => vec![pending.clone()],
             };
             if let Some(batch) = batches.last_mut() {
                 if !batch.is_empty() && batch.len() + group.len() > limit {
@@ -740,6 +743,14 @@ impl Sync {
             .into_iter()
             .filter(|batch| !batch.is_empty())
             .collect()
+    }
+
+    fn atomic_deed_group(change: &Change) -> Option<&DeedKey> {
+        match change {
+            Change::Deed { id, .. } | Change::Rule { id, .. } => Some(id),
+            Change::StarterDeedAlias { from, .. } => Some(from),
+            _ => None,
+        }
     }
 
     fn validate_push(&self, pushed: &Batch) -> Result<(), SyncError> {

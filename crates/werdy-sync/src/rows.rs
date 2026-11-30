@@ -95,6 +95,10 @@ pub enum Change {
         id: NoteId,
         note: Option<DeedNoteRow>,
     },
+    StarterDeedAlias {
+        from: DeedKey,
+        into: DeedKey,
+    },
     Setting(Setting),
     ChosenSet {
         key: String,
@@ -109,6 +113,7 @@ pub(crate) enum RowKey {
     Mark(DeedKey, WerdyDay),
     Note(WerdyDay),
     DeedNote(NoteId),
+    StarterDeedAlias(DeedKey),
     Setting(u8),
     ChosenSet(String),
 }
@@ -143,6 +148,7 @@ impl Change {
             Self::Mark { id, day, .. } => RowKey::Mark(id.clone(), *day),
             Self::Note { day, .. } => RowKey::Note(*day),
             Self::DeedNote { id, .. } => RowKey::DeedNote(*id),
+            Self::StarterDeedAlias { from, .. } => RowKey::StarterDeedAlias(from.clone()),
             Self::ChosenSet { key, .. } => RowKey::ChosenSet(key.clone()),
             Self::Setting(setting) => RowKey::Setting(match setting {
                 Setting::Language(_) => 0,
@@ -228,6 +234,13 @@ pub(crate) fn validate_limits(change: &Change) -> Result<(), SyncError> {
                 }
             }
         }
+        Change::StarterDeedAlias { from, into } => {
+            validate_deed_key(from)?;
+            validate_deed_key(into)?;
+            if from == into {
+                return Err(invalid("starter deed aliases need distinct ids"));
+            }
+        }
         Change::Deed { row: Some(row), .. } => {
             match &row.name {
                 Some(DeedName::Text(name)) if name.len() > MAX_NAME_BYTES => {
@@ -301,6 +314,12 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
             rule: rule.clone(),
         }));
     }
+    for (&from, &into) in &records.starter_deed_aliases {
+        snapshot.push(Change::StarterDeedAlias {
+            from: engine.wire_id(from)?,
+            into: engine.wire_id(into)?,
+        });
+    }
     for local in &records.deleted_deeds {
         snapshot.push(Change::Deed {
             id: engine.wire_id(*local)?,
@@ -333,7 +352,7 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
     }));
     for note in &records.deed_notes {
         let mut deeds = note
-            .deeds()
+            .source_deeds()
             .iter()
             .map(|id| engine.wire_id(*id))
             .collect::<Result<Vec<_>, _>>()?;
@@ -431,6 +450,7 @@ fn retain_removals(snapshot: &mut Vec<Change>, previous: &[Change]) -> Result<()
                 key: key.clone(),
                 chosen: false,
             },
+            Change::StarterDeedAlias { .. } => continue,
             Change::Deed { id, .. } => Change::Deed {
                 id: id.clone(),
                 row: None,
@@ -561,6 +581,16 @@ fn project_changes(
             replace_deed(records, local, replacement);
         }
     }
+    records.starter_deed_aliases.clear();
+    for (change, _) in changes {
+        if let Change::StarterDeedAlias { from, into } = change {
+            let from = engine.local_id(from, records)?;
+            let into = engine.local_id(into, records)?;
+            if records.deleted_deeds.contains(&from) {
+                records.keep_starter_deed_alias(from, into);
+            }
+        }
+    }
     for (change, time) in changes {
         if matches!(change, Change::Mark { id, .. } | Change::Rule { id, .. } if deferred.contains(id))
         {
@@ -573,6 +603,7 @@ fn project_changes(
         }
     }
     records.deeds.sort_by_key(|deed| deed.id);
+    records.resolve_note_deeds();
     engine.remember_deed_keys(records);
     validate_records(records)
 }
