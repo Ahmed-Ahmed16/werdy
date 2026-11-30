@@ -14,6 +14,15 @@ create table if not exists werdy_private.cohort_starter_skips (
 alter table werdy_private.cohort_starter_skips enable row level security;
 revoke all on werdy_private.cohort_starter_skips from public, anon, authenticated;
 
+-- Writers lock sync heads before writing changes. Drain them in that order
+-- before the index locks the changes table for the rest of the transaction.
+do $$
+begin
+    if pg_catalog.current_setting('werdy.seed_support_starter_intent')::boolean then
+        lock table public.werdy_sync_heads in exclusive mode;
+    end if;
+end $$;
+
 create index if not exists werdy_sync_starter_header_history on public.werdy_sync_changes
     (owner, (pending #> '{change,Deed,id}'), sequence desc) where pending->'change' ? 'Deed';
 
@@ -624,25 +633,37 @@ $$;
 -- Follow the same origin proof as cohort_deed_creation. The latest header
 -- may be an owner edit since leaving, or a deletion with no intent to keep.
 create or replace function werdy_private.backfill_support_starter_intent()
-returns void language sql volatile set search_path = '' as $$
-    insert into werdy_private.cohort_starter_skips(owner, deed_id, base_header)
-        select origin.owner, origin.deed_id, live.header
-        from (
-            select distinct c.owner, c.pending #> '{change,Deed,id}' as deed_id
-            from public.werdy_sync_changes c
-            where c.cohort_locked is true and pg_catalog.left(c.install, 7) = 'cohort_'
-                and c.install <> 'cohort_server' and c.pending #> '{change,Deed,id}' is not null
-        ) origin
-        cross join lateral (
-            select c.pending #> '{change,Deed,row}' as header
-            from public.werdy_sync_changes c
-            where c.owner = origin.owner and c.pending->'change' ? 'Deed'
-                and c.pending #> '{change,Deed,id}' = origin.deed_id
-            order by c.sequence desc limit 1
-        ) live
-        where live.header->>'starter_key' is not null
-        on conflict (owner, deed_id) do nothing
-$$;
+returns void language plpgsql volatile set search_path = '' as $$
+declare
+    affected record;
+begin
+    for affected in
+        with seeded as (
+            insert into werdy_private.cohort_starter_skips(owner, deed_id, base_header)
+                select origin.owner, origin.deed_id, live.header
+                from (
+                    select distinct c.owner, c.pending #> '{change,Deed,id}' as deed_id
+                    from public.werdy_sync_changes c
+                    where c.cohort_locked is true and pg_catalog.left(c.install, 7) = 'cohort_'
+                        and c.install <> 'cohort_server' and c.pending #> '{change,Deed,id}' is not null
+                ) origin
+                cross join lateral (
+                    select c.pending #> '{change,Deed,row}' as header
+                    from public.werdy_sync_changes c
+                    where c.owner = origin.owner and c.pending->'change' ? 'Deed'
+                        and c.pending #> '{change,Deed,id}' = origin.deed_id
+                    order by c.sequence desc limit 1
+                ) live
+                where live.header->>'starter_key' is not null
+                on conflict (owner, deed_id) do nothing
+                returning owner, base_header->>'starter_key' as starter
+        )
+        select distinct owner, starter from seeded order by owner, starter
+    loop
+        perform 1 from public.werdy_sync_heads h where h.owner = affected.owner for update;
+        perform werdy_private.reconcile_starter_key(affected.owner, affected.starter);
+    end loop;
+end $$;
 revoke all on function werdy_private.backfill_support_starter_intent()
     from public, anon, authenticated;
 

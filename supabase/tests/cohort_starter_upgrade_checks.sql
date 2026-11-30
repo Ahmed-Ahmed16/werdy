@@ -24,7 +24,9 @@ declare
         '{change,Deed,id}', personal_id), '{change,Deed,row,created_on}', '20755');
     personal_mark jsonb := '{"install":"phone","operation":5,"change":{"Mark":{
         "id":{"install":"phone","sequence":1},"day":20755,"entry":{"mark":"done","entered_on":20755}}}}';
+    support_mark jsonb := jsonb_set(jsonb_set(personal_mark, '{operation}', '8'), '{change,Mark,id}', legacy_id);
     prior_head bigint;
+    first_pull jsonb;
 begin
     insert into auth.users(id, email) values
         (mentor, 'mentor@starter-upgrade.test'), (student, 'student@starter-upgrade.test');
@@ -53,6 +55,11 @@ begin
         '{change,Rule,id}', '{"install":"phone","sequence":2}'), student, null);
     perform werdy_private.append_change(student, jsonb_set(jsonb_set(owner_header, '{operation}', '3'),
         '{change,Deed}', jsonb_build_object('id', deleted_id, 'row', null)), student, null);
+    perform werdy_private.append_change(student, personal_deed, student, null);
+    perform werdy_private.append_change(student, jsonb_set(jsonb_set(jsonb_set(owner_rule, '{operation}', '6'),
+        '{change,Rule,id}', personal_id), '{change,Rule,from_day}', '20755'), student, null);
+    perform werdy_private.append_change(student, personal_mark, student, null);
+    perform werdy_private.append_change(student, support_mark, student, null);
     select last_sequence into prior_head from public.werdy_sync_heads where owner = student;
     if exists (select 1 from werdy_private.cohort_starter_skips where owner = student)
         or exists (select 1 from werdy_private.cohort_locks where owner = student) then
@@ -62,22 +69,27 @@ begin
     perform werdy_private.backfill_support_starter_intent();
     if (select count(*) from werdy_private.cohort_starter_skips where owner = student) <> 1
         or not exists (select 1 from werdy_private.cohort_starter_skips
-            where owner = student and deed_id = legacy_id and base_header = owner_header #> '{change,Deed,row}')
-        or prior_head is distinct from (select last_sequence from public.werdy_sync_heads where owner = student) then
-        raise exception 'upgrade must seed only the current Support starter without changing the stream';
+            where owner = student and deed_id = legacy_id and base_header = owner_header #> '{change,Deed,row}') then
+        raise exception 'upgrade must seed only the current Support starter and keep its unprojected intent';
     end if;
 
-    perform public.werdy_sync_push(jsonb_build_array(personal_deed,
-        jsonb_set(jsonb_set(jsonb_set(owner_rule, '{operation}', '6'),
-            '{change,Rule,id}', personal_id), '{change,Rule,from_day}', '20755'), personal_mark));
-    if (werdy_private.latest_starter_deed(student, legacy_id) #> '{row,archived_from}') is distinct from '20755'::jsonb
-        or not exists (select 1 from public.werdy_sync_changes where owner = student and pending = personal_mark) then
-        raise exception 'a personal starter uploaded after upgrade must keep its mark and exclude the Support overlap';
+    first_pull := public.werdy_sync_pull(prior_head);
+    if jsonb_array_length(first_pull->'changes') <> 1
+        or first_pull #> '{changes,0,pending,change,Deed,id}' is distinct from legacy_id
+        or first_pull #> '{changes,0,pending,change,Deed,row,cohort_deed,archived_from}' is distinct from '20755'::jsonb
+        or first_pull #> '{changes,0,pending,change,Deed,row,cohort_deed,cohort_locked}' is distinct from 'false'::jsonb
+    then
+        raise exception 'first pull after upgrade must show the corrected unlocked Support copy';
+    end if;
+    if (werdy_private.latest_starter_deed(student, personal_id)->'row') is distinct from personal_deed #> '{change,Deed,row}'
+        or (select count(*) from public.werdy_sync_changes where owner = student and pending in (personal_mark, support_mark)) <> 2 then
+        raise exception 'upgrade must preserve the personal header and both original marks';
     end if;
     perform werdy_private.backfill_support_starter_intent();
-    if not exists (select 1 from werdy_private.cohort_starter_skips
-        where owner = student and deed_id = legacy_id and base_header = owner_header #> '{change,Deed,row}') then
-        raise exception 'repeating upgrade must keep the saved intent instead of taking the projected archive';
+    if public.werdy_sync_pull(prior_head) is distinct from first_pull
+        or not exists (select 1 from werdy_private.cohort_starter_skips
+            where owner = student and deed_id = legacy_id and base_header = owner_header #> '{change,Deed,row}') then
+        raise exception 'repeating upgrade must preserve the projection and saved intent';
     end if;
 end $$;
 
