@@ -1,6 +1,9 @@
 -- Keep an existing starter deed and its marks when applying Support picks.
 begin;
 
+-- Only the first run needs to find Support copies from the previous schema.
+select pg_catalog.set_config('werdy.seed_support_starter_intent',
+    (pg_catalog.to_regclass('werdy_private.cohort_starter_skips') is null)::text, true);
 create table if not exists werdy_private.cohort_starter_skips (
     owner uuid not null references auth.users(id) on delete cascade,
     deed_id jsonb not null,
@@ -560,5 +563,37 @@ begin
         (select h.last_sequence from public.werdy_sync_heads h where h.owner = owner_id));
 end
 $$;
+
+-- Follow the same origin proof as cohort_deed_creation. The latest header
+-- may be an owner edit since leaving, or a deletion with no intent to keep.
+create or replace function werdy_private.backfill_support_starter_intent()
+returns void language sql volatile set search_path = '' as $$
+    insert into werdy_private.cohort_starter_skips(owner, deed_id, base_header)
+        select origin.owner, origin.deed_id, live.header
+        from (
+            select distinct c.owner, c.pending #> '{change,Deed,id}' as deed_id
+            from public.werdy_sync_changes c
+            where c.cohort_locked is true and pg_catalog.left(c.install, 7) = 'cohort_'
+                and c.install <> 'cohort_server' and c.pending #> '{change,Deed,id}' is not null
+        ) origin
+        cross join lateral (
+            select c.pending #> '{change,Deed,row}' as header
+            from public.werdy_sync_changes c
+            where c.owner = origin.owner and c.pending->'change' ? 'Deed'
+                and c.pending #> '{change,Deed,id}' = origin.deed_id
+            order by c.sequence desc limit 1
+        ) live
+        where live.header->>'starter_key' is not null
+        on conflict (owner, deed_id) do nothing
+$$;
+revoke all on function werdy_private.backfill_support_starter_intent()
+    from public, anon, authenticated;
+
+do $$
+begin
+    if pg_catalog.current_setting('werdy.seed_support_starter_intent')::boolean then
+        perform werdy_private.backfill_support_starter_intent();
+    end if;
+end $$;
 
 commit;
