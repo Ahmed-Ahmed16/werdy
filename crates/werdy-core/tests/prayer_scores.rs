@@ -67,6 +67,7 @@ impl Student {
                 deeds: &self.deeds,
                 marks: &self.marks,
                 day_notes: &self.notes,
+                deed_notes: &[],
                 calendar: CalendarSettings::default(),
             },
             PrayerPeriod::Month.report_period(),

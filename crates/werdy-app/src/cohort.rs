@@ -8,9 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    Band, CalendarSettings, DeedId, DeedRule, Error, Mark, OwnerRecords, PrayerPeriod, Report,
-    Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report, pooled_score, prayers_score,
-    sunnah_score,
+    Band, CalendarSettings, DeedId, DeedRule, Error, Mark, PrayerPeriod, Report, Score, ScoreBands,
+    SeriesEntry, SlotKey, WerdyDay, build_report, pooled_score, prayers_score, sunnah_score,
 };
 use werdy_store::{DeedName, OwnerData};
 
@@ -139,12 +138,7 @@ pub struct PrayerBlock {
 
 fn report_of(records: &OwnerData, period: PrayerPeriod, today: WerdyDay) -> Result<Report, Error> {
     build_report(
-        &OwnerRecords {
-            deeds: &records.deeds,
-            marks: &records.marks,
-            day_notes: &records.day_notes,
-            calendar: records.settings.calendar.clone(),
-        },
+        &records.records(),
         period.report_period(),
         0,
         today,
