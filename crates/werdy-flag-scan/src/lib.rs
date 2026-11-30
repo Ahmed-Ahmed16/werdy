@@ -12,6 +12,10 @@ use werdy_sync::{Batch, WatchView};
 /// A scan gap longer than this replays only its latest days.
 const REPLAY_DAYS: i64 = 62;
 
+/// At most this many day ends are stored: a full replay plus the longest
+/// upload window (366 days) fits.
+const KEPT_BOUNDARIES: usize = 450;
+
 #[derive(Deserialize)]
 struct ScanInput {
     under_logged_percent: u8,
@@ -293,12 +297,9 @@ impl FlagScan {
     /// since and the day ends a later replay may need, as
     /// `{"base_day": .., "replay": .., "boundaries": ..}`.
     pub fn progress(&self) -> Result<String, String> {
-        // Days up to the last judged one are never judged again.
-        let judged = self
-            .replay
-            .as_ref()
-            .map(|replay| replay.state.through)
-            .or(self.base_day);
+        // Days after the base day may be judged again: a settings change
+        // restarts a paused replay from there.
+        let judged = self.base_day;
         let earliest = self.replay.as_ref().map(|replay| replay.first);
         let boundaries: Vec<_> = self
             .known
@@ -306,6 +307,8 @@ impl FlagScan {
             .filter(|row| judged.is_none_or(|day| row.day > day))
             .filter(|row| earliest.is_none_or(|day| row.day >= day))
             .collect();
+        // The newest rows matter most. The server refuses more than 500.
+        let boundaries = &boundaries[boundaries.len().saturating_sub(KEPT_BOUNDARIES)..];
         serde_json::to_string(&serde_json::json!({
             "base_day": self.base_day,
             "replay": self.replay.as_ref().map(|replay| &replay.state),

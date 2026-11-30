@@ -266,6 +266,24 @@ begin
     end if;
 end $$;
 
+-- A student skipped for time goes first in the next claim, under a new lease.
+do $$
+declare scan jsonb := (select c.scan from gap_claims c where c.kind = 'early_note');
+begin
+    if public.werdy_flag_scan_release((scan->>'owner')::uuid, gen_random_uuid()) then
+        raise exception 'another lease released a student';
+    end if;
+    if public.werdy_flag_scan_release((scan->>'owner')::uuid, (scan->>'lease')::uuid) is distinct from true then
+        raise exception 'the current lease could not release its student';
+    end if;
+    if public.werdy_flag_scan_resume((scan->>'owner')::uuid, (scan->>'lease')::uuid) is not null then
+        raise exception 'a released lease still read the checkpoint';
+    end if;
+    if public.werdy_flag_scan_claim(1)->0->>'owner' is distinct from scan->>'owner' then
+        raise exception 'a released student was not claimed first';
+    end if;
+end $$;
+
 reset role;
 set local role authenticated;
 do $$

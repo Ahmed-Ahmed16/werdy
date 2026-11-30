@@ -13,12 +13,17 @@ Fix the four P2 findings the debate review left on PR #266 (commit a5c104c), tes
 
 Migration: `20261202070000_flag_scan_checkpoint_reuse.sql`. The resume output adds `boundaries` only when a newer worker stored some, so the worker deployed before it keeps working until the function deploy replaces it.
 
+## Review round 1 (two P1s)
+
+* **D1:** the stored day ends now cover every day after `base_day`, not only those after the replay's `through`, because a settings change restarts the replay from `base_day`. The list is capped at the newest 450 rows, under the server limit of 500.
+* **D2:** a claimed student skipped before its restore now calls `werdy_flag_scan_release`, which sets `picked_at` to 0 and replaces the lease. The next claim then takes that student first, so no student waits behind the same heavy one every tick.
+
 ## Files
 
 * `crates/werdy-core/src/day_boundaries.rs`, `crates/werdy-core/tests/flag_progress.rs`
 * `crates/werdy-flag-scan/src/lib.rs`, `crates/werdy-flag-scan/tests/scan.rs`
 * `supabase/functions/flag-scan/work.mjs`, `supabase/functions/flag-scan/scan.test.mjs`
-* `supabase/migrations/20261202070000_flag_scan_checkpoint_reuse.sql`, `supabase/tests/flag_scan_gap_checks.sql`
+* `supabase/migrations/20261202070000_flag_scan_checkpoint_reuse.sql` (also adds `werdy_flag_scan_release`), `supabase/tests/flag_scan_gap_checks.sql`
 
 ## Pending
 

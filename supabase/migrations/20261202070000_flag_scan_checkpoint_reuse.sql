@@ -1,7 +1,7 @@
 -- Follow up to the scan checkpoints (#260, #261). A finished scan that read
 -- no new change sends no checkpoint, and the stored one stays as it is. A
 -- scan also keeps the day ends that a later replay needs once the phone
--- uploads a new window.
+-- uploads a new window, and a student skipped for time goes first next.
 begin;
 
 -- Day boundary rows from earlier uploads, for days not yet judged.
@@ -90,13 +90,26 @@ begin
     return true;
 end $$;
 
+-- A student the worker skipped before reading anything goes first in the
+-- next claim. The new lease shuts out the skipped one.
+create or replace function public.werdy_flag_scan_release(student uuid, scan_lease uuid)
+returns boolean language plpgsql volatile security definer set search_path = '' as $$
+begin
+    update werdy_private.flag_scan_progress f
+        set picked_at = 0, lease = pg_catalog.gen_random_uuid()
+        where f.owner = student and f.lease = scan_lease;
+    return found;
+end $$;
+
 revoke all on function werdy_private.flag_scan_keep(uuid,bigint,text,jsonb)
     from public, anon, authenticated;
 revoke all on function public.werdy_flag_scan_finish(uuid,uuid,uuid,bigint,text,jsonb,text,jsonb),
-    public.werdy_flag_scan_resume(uuid,uuid)
+    public.werdy_flag_scan_resume(uuid,uuid),
+    public.werdy_flag_scan_release(uuid,uuid)
     from public, anon, authenticated;
 grant execute on function public.werdy_flag_scan_finish(uuid,uuid,uuid,bigint,text,jsonb,text,jsonb),
-    public.werdy_flag_scan_resume(uuid,uuid)
+    public.werdy_flag_scan_resume(uuid,uuid),
+    public.werdy_flag_scan_release(uuid,uuid)
     to service_role;
 
 notify pgrst, 'reload schema';

@@ -279,27 +279,45 @@ test("a checkpoint whose restore takes the whole budget still reads a page each 
   }
 });
 
-test("a tick that has spent its CPU budget does not restore the next student", async () => {
-  const first = new FakeStudent(longHistory(), { finishedDay: 731 });
-  const second = new FakeStudent(dailyDeed(1));
-  let resumed = 0;
+test("a student skipped for budget goes first on the next tick", async () => {
+  const heavy = new FakeStudent(longHistory(), { finishedDay: 731, flagRunDays: 3 });
+  const light = new FakeStudent(dailyDeed(1));
+  // Like werdy_flag_scan_claim: oldest pick first, then owner.
+  const students = { a: heavy, b: light };
+  const picked = { a: 1, b: 1 };
+  let tick = 1;
   let now = 0;
-  const counting = {
+  const slowHeavy = {
     resume: (saved, input) => {
-      resumed++;
-      now += CPU_BUDGET_MS;
+      if (JSON.parse(input).flag_run_days === 3) now += CPU_BUDGET_MS;
       return scanners.resume(saved, input);
     },
   };
   const rpc = async (name, body) => {
     if (name === "werdy_flag_scan_claim") {
-      const claims = [...JSON.parse(await first.rpc(name, body)), ...JSON.parse(await second.rpc(name, body))];
-      claims[1].owner = "second";
+      tick++;
+      const order = Object.keys(students).sort((x, y) => picked[x] - picked[y] || x.localeCompare(y));
+      const claims = [];
+      for (const owner of order) {
+        picked[owner] = tick;
+        claims.push({ ...JSON.parse(await students[owner].rpc(name, body))[0], owner });
+      }
       return JSON.stringify(claims);
     }
-    return (body.student === "second" ? second : first).rpc(name, { ...body, student: "student" });
+    const student = students[body.student];
+    if (name === "werdy_flag_scan_release") {
+      if (body.scan_lease !== `lease ${student.lease}`) return "false";
+      picked[body.student] = 0;
+      student.lease++;
+      return "true";
+    }
+    return student.rpc(name, { ...body, student: "student" });
   };
-  assert.deepEqual(await scanBatch(rpc, counting, () => now),
+  assert.deepEqual(await scanBatch(rpc, slowHeavy, () => now),
     { completed: 0, paused: 2, stale: 0, failed: 0, pages: 1 });
-  assert.equal(resumed, 1);
+  assert.equal(light.finished.length, 0);
+  assert.deepEqual(await scanBatch(rpc, slowHeavy, () => now),
+    { completed: 1, paused: 1, stale: 0, failed: 0, pages: 2 });
+  assert.equal(light.finished.length, 1);
+  assert.equal(heavy.stored.cursor, 1000);
 });

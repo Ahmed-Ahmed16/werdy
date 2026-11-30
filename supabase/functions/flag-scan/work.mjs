@@ -34,8 +34,13 @@ async function scanStudent(student, rpc, scanners, budget, clock) {
     }
   };
   // A restore costs CPU too, so a tick that has spent its budget leaves the
-  // rest of its students for later ticks.
-  if (budget.cpu >= CPU_BUDGET_MS || clock() >= budget.deadline) return "paused";
+  // rest of its students for later ticks. Releasing the claim puts each of
+  // them first in the next claim, so no student waits behind the same one.
+  if (budget.cpu >= CPU_BUDGET_MS || clock() >= budget.deadline) {
+    await rpc("werdy_flag_scan_release", { student: student.owner, scan_lease: student.lease })
+      .catch(() => "false");
+    return "paused";
+  }
   const saved = await rpc("werdy_flag_scan_resume", { student: student.owner, scan_lease: student.lease });
   if (JSON.parse(saved) === null) return "stale";
   const scanner = timed(() => scanners.resume(saved, JSON.stringify(student.input)));
