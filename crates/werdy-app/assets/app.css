@@ -1918,6 +1918,67 @@ textarea:focus-visible {
   outline-offset: var(--stroke-thin);
 }
 
+/* Week and month cells take the colour of the prayer's score band there. */
+
+.report-dot[data-kind="good"] {
+  background: var(--mark-done);
+}
+
+.report-dot[data-kind="mid"] {
+  background: var(--mark-partial);
+}
+
+.report-dot[data-kind="low"] {
+  background: var(--mark-missed);
+}
+
+/* A month or more of columns: tight cells, so thirty columns fit a phone
+   without scrolling the page sideways. On a narrow card the cells get too
+   small for icons, so they become plain coloured squares. */
+
+.report-lead-block {
+  container-type: inline-size;
+}
+
+.report-prayer-grid[data-density="dense"] {
+  gap: var(--bar-gap);
+  padding: var(--gap-xs);
+}
+
+.report-prayer-grid[data-density="dense"] .report-grid-date {
+  justify-self: center;
+  white-space: nowrap;
+}
+
+.report-prayer-grid[data-density="dense"] .report-grid-rail {
+  padding-inline-end: var(--gap-xs);
+}
+
+@container (max-width: 40rem) {
+  .report-prayer-grid[data-density="dense"] .report-dot {
+    border-radius: var(--radius-bar);
+  }
+
+  .report-prayer-grid[data-density="dense"] .report-dot svg,
+  .report-prayer-grid[data-density="dense"] .report-dot::before {
+    display: none;
+  }
+
+  .report-prayer-grid[data-density="dense"] .report-dot[data-kind="unmarked"],
+  .report-prayer-grid[data-density="dense"] .report-dot[data-kind="before"] {
+    border-width: var(--stroke-thin);
+  }
+
+  .report-prayer-grid[data-density="dense"] .report-dot[data-kind="none"] {
+    background: color-mix(in srgb, var(--border-strong) 35%, transparent);
+  }
+
+  .report-prayer-grid[data-density="dense"] .report-dot[data-sign="true"] {
+    outline-width: var(--stroke-thin);
+    outline-offset: 0;
+  }
+}
+
 .report-today-line {
   display: flex;
   flex-wrap: wrap;
