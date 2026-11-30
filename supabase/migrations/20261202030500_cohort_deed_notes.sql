@@ -39,44 +39,6 @@ begin
     return kind;
 end $$;
 
--- The caller holds the student's stream lock. An archived or deleted deed
--- may still be named by a saved note, so ownership comes from the history.
-create or replace function werdy_private.check_watcher_deed_note(owner_id uuid, op jsonb)
-returns void language plpgsql volatile set search_path = '' as $$
-declare
-    body jsonb := op #> '{change,DeedNote}';
-    current_note jsonb;
-begin
-    if exists (
-        select 1 from public.werdy_sync_changes c where c.owner = owner_id
-            and c.install = op->>'install' and c.operation = (op->>'operation')::numeric
-            and c.pending = op
-    ) then
-        return;
-    end if;
-    select c.pending #> '{change,DeedNote,note}' into current_note
-        from public.werdy_sync_changes c where c.owner = owner_id
-            and c.pending->'change' ? 'DeedNote'
-            and c.pending #> '{change,DeedNote,id}' = body->'id'
-        order by c.sequence desc limit 1;
-    if current_note = 'null'::jsonb then
-        raise exception 'note changed before save' using errcode = 'PT409';
-    end if;
-    if current_note is not null and current_note->'day' <> body #> '{note,day}' then
-        raise exception 'note day can not change' using errcode = '22023';
-    end if;
-    if exists (
-        select 1 from pg_catalog.jsonb_array_elements(body #> '{note,deeds}') as covered(deed)
-        where not exists (
-            select 1 from public.werdy_sync_changes c where c.owner = owner_id
-                and c.pending #> '{change,Deed,id}' = covered.deed
-                and c.pending #> '{change,Deed,row}' <> 'null'::jsonb
-        )
-    ) then
-        raise exception 'note deed must belong to this student' using errcode = '42501';
-    end if;
-end $$;
-
 create or replace function public.werdy_watcher_push(owner_id uuid, batch jsonb)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -103,12 +65,68 @@ begin
     end if;
     for op in select pg_catalog.jsonb_array_elements(batch) loop
         if op->'change' ? 'DeedNote' then
-            perform werdy_private.check_watcher_deed_note(owner_id, op);
-        else
-            perform werdy_private.check_watcher_deed(owner_id, false, op, batch);
+            raise exception 'a deed note needs a checked save' using errcode = '42501';
         end if;
+        perform werdy_private.check_watcher_deed(owner_id, false, op, batch);
         perform werdy_private.append_change(owner_id, op, caller, cohort);
     end loop;
+    return pg_catalog.jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.werdy_watcher_save_deed_note(
+    owner_id uuid, op jsonb, expected_cursor numeric, edit boolean)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare
+    body jsonb := op #> '{change,DeedNote}';
+    caller uuid := werdy_private.share_caller();
+    current_cursor bigint;
+    current_note jsonb;
+    receipt jsonb;
+begin
+    -- The same stream lock covers the sheet read by the picker and this save.
+    perform public.werdy_watcher_push(owner_id, '[]'::jsonb);
+    perform werdy_private.cohort_batch_check(pg_catalog.jsonb_build_array(op));
+    if body is null or edit is null or expected_cursor is null
+        or expected_cursor not between 0 and 9223372036854775807
+        or expected_cursor <> pg_catalog.trunc(expected_cursor) then
+        raise exception 'invalid deed note save' using errcode = '22023';
+    end if;
+    select c.pending into receipt from public.werdy_sync_changes c where c.owner = owner_id
+        and c.install = op->>'install' and c.operation = (op->>'operation')::numeric;
+    if found then
+        if receipt <> op then
+            raise exception 'operation id reused for different change' using errcode = '22023';
+        end if;
+        return pg_catalog.jsonb_build_object('ok', true);
+    end if;
+    select h.last_sequence into current_cursor from public.werdy_sync_heads h where h.owner = owner_id;
+    if coalesce(current_cursor, 0) <> expected_cursor then
+        raise exception 'student records changed before save' using errcode = 'PT409';
+    end if;
+    select c.pending #> '{change,DeedNote,note}' into current_note
+        from public.werdy_sync_changes c where c.owner = owner_id
+            and c.pending->'change' ? 'DeedNote'
+            and c.pending #> '{change,DeedNote,id}' = body->'id'
+        order by c.sequence desc limit 1;
+    if (edit and (current_note is null or current_note = 'null'::jsonb))
+        or (not edit and current_note is not null) then
+        raise exception 'note changed before save' using errcode = 'PT409';
+    end if;
+    if edit and current_note->'day' <> body #> '{note,day}' then
+        raise exception 'note day can not change' using errcode = '22023';
+    end if;
+    -- A saved note can still name a deed that was archived or deleted later.
+    if exists (
+        select 1 from pg_catalog.jsonb_array_elements(body #> '{note,deeds}') as covered(deed)
+        where not exists (
+            select 1 from public.werdy_sync_changes c where c.owner = owner_id
+                and c.pending #> '{change,Deed,id}' = covered.deed
+                and c.pending #> '{change,Deed,row}' <> 'null'::jsonb
+        )
+    ) then
+        raise exception 'note deed must belong to this student' using errcode = '42501';
+    end if;
+    perform werdy_private.append_change(owner_id, op, caller, null);
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
 
@@ -150,8 +168,9 @@ begin
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
 
-revoke all on function werdy_private.check_watcher_deed_note(uuid,jsonb),
+revoke all on function public.werdy_watcher_save_deed_note(uuid,jsonb,numeric,boolean),
     public.werdy_watcher_archive_deed_note(uuid,jsonb) from public, anon, authenticated;
-grant execute on function public.werdy_watcher_archive_deed_note(uuid,jsonb) to authenticated;
+grant execute on function public.werdy_watcher_save_deed_note(uuid,jsonb,numeric,boolean),
+    public.werdy_watcher_archive_deed_note(uuid,jsonb) to authenticated;
 notify pgrst, 'reload schema';
 commit;

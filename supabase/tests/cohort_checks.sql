@@ -583,7 +583,8 @@ select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'a
 set local role authenticated;
 select public.werdy_sync_push('[
     {"install":"student_note_deed","operation":1,"change":{"Deed":{"id":{"install":"student_note_deed","sequence":1},"row":{"created_on":20754,"archived_from":null,"past_archives":[],"name":{"text":"Read a page"},"starter_key":null}}}},
-    {"install":"student_note_deed","operation":2,"change":{"Rule":{"id":{"install":"student_note_deed","sequence":1},"from_day":20754,"rule":{"schedule":"every_day","target":null,"category":"quran","slot":"morning"}}}}
+    {"install":"student_note_deed","operation":2,"change":{"Rule":{"id":{"install":"student_note_deed","sequence":1},"from_day":20754,"rule":{"schedule":"every_day","target":null,"category":"quran","slot":"morning"}}}},
+    {"install":"student_note_deed","operation":3,"change":{"Mark":{"id":{"install":"student_note_deed","sequence":1},"day":20755,"entry":{"mark":{"partial":{"numerator":1,"denominator":2}},"entered_on":20755}}}}
 ]');
 reset role;
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
@@ -597,41 +598,65 @@ declare
     edited jsonb;
     archival jsonb;
     cursor bigint;
+    note_cursor bigint;
+    edited_cursor bigint;
+    latest_cursor bigint;
     changes jsonb;
 begin
     cursor := (public.werdy_watch_pull(student, 0, 100)->>'cursor')::bigint;
-    perform public.werdy_watcher_push(student, jsonb_build_array(note));
-    perform public.werdy_watcher_push(student, jsonb_build_array(note));
+    perform public.werdy_watcher_save_deed_note(student, note, cursor, false);
+    perform public.werdy_watcher_save_deed_note(student, note, cursor, false);
     changes := public.werdy_watch_pull(student, cursor, 100)->'changes';
     if jsonb_array_length(changes) <> 1 or changes->0->'pending' is distinct from note then
         raise exception 'watcher deed note was not stored exactly once';
     end if;
+    note_cursor := (changes->0 #>> '{stamp,sequence}')::bigint;
 
-    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', other_student,
+    perform public.test_refused(format('select public.werdy_watcher_save_deed_note(%L, %L, %L, false)', other_student,
+        note, public.werdy_watch_pull(other_student, 0, 100)->>'cursor'), '42501');
+    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', student,
         jsonb_build_array(note)), '42501');
     perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', cohort,
         jsonb_build_array(note)), '22023');
     perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', student,
         '[{"install":"cohort_deed_note","operation":2,"change":{"Mark":{"id":{"install":"student_note_deed","sequence":1},"day":20755,"entry":null}}}]'), '42501');
     edited := jsonb_set(note, '{operation}', '2');
-    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', student,
-        jsonb_build_array(jsonb_set(edited, '{change,DeedNote,note}', 'null'))), '42501');
-    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', student,
-        jsonb_build_array(jsonb_set(edited, '{change,DeedNote,note,day}', '20756'))), '22023');
+    perform public.test_refused(format('select public.werdy_watcher_save_deed_note(%L, %L, %L, true)', student,
+        jsonb_set(edited, '{change,DeedNote,note}', 'null'), note_cursor), '42501');
+    perform public.test_refused(format('select public.werdy_watcher_save_deed_note(%L, %L, %L, false)', student,
+        edited, note_cursor), 'PT409');
+    perform public.test_refused(format('select public.werdy_watcher_save_deed_note(%L, %L, %L, true)', student,
+        jsonb_set(edited, '{change,DeedNote,note,day}', '20756'), note_cursor), '22023');
     edited := jsonb_set(edited, '{change,DeedNote,note,text}', '"Updated deed note"');
-    perform public.werdy_watcher_push(student, jsonb_build_array(edited));
+    perform public.werdy_watcher_save_deed_note(student, edited, note_cursor, true);
+    perform public.test_refused(format('select public.werdy_watcher_save_deed_note(%L, %L, %L, true)', student,
+        jsonb_set(note, '{operation}', '10'), note_cursor), 'PT409');
+    edited_cursor := (public.werdy_watch_pull(student, note_cursor, 100)->>'cursor')::bigint;
+
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', student, 'role', 'authenticated')::text, true);
+    perform public.werdy_sync_push('[{"install":"student_note_deed","operation":4,"change":{"Mark":{"id":{"install":"student_note_deed","sequence":1},"day":20755,"entry":{"mark":"missed","entered_on":20755}}}}]');
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', (select id from ct where name = 'm1'), 'role', 'authenticated')::text, true);
+    perform public.test_refused(format('select public.werdy_watcher_save_deed_note(%L, %L, %L, false)', student,
+        jsonb_set(jsonb_set(note, '{operation}', '11'), '{change,DeedNote,id}', '52'), edited_cursor), 'PT409');
+    changes := public.werdy_watch_pull(student, note_cursor, 100)->'changes';
+    if jsonb_array_length(changes) <> 2
+        or changes->0 #> '{pending,change,DeedNote}' is distinct from edited #> '{change,DeedNote}'
+        or changes->1 #>> '{pending,change,Mark,entry,mark}' is distinct from 'missed' then
+        raise exception 'changing a mark changed the saved deed note coverage';
+    end if;
 
     archival := jsonb_set(edited, '{operation}', '3');
     perform public.test_refused(format('select public.werdy_watcher_archive_deed_note(%L,%L)', student,
         jsonb_set(note, '{operation}', '3')), 'PT409');
     perform public.werdy_watcher_archive_deed_note(student, archival);
     perform public.werdy_watcher_archive_deed_note(student, archival);
-    perform public.werdy_watcher_push(student, jsonb_build_array(edited));
-    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', student,
-        jsonb_build_array(jsonb_set(edited, '{operation}', '4'))), 'PT409');
+    perform public.werdy_watcher_save_deed_note(student, edited, note_cursor, true);
+    latest_cursor := (public.werdy_watch_pull(student, edited_cursor, 100)->>'cursor')::bigint;
+    perform public.test_refused(format('select public.werdy_watcher_save_deed_note(%L, %L, %L, true)', student,
+        jsonb_set(edited, '{operation}', '4'), latest_cursor), 'PT409');
     changes := public.werdy_watch_pull(student, cursor, 100)->'changes';
-    if jsonb_array_length(changes) <> 3
-        or changes->2 #> '{pending,change,DeedNote,note}' is distinct from 'null'::jsonb then
+    if jsonb_array_length(changes) <> 4
+        or changes->3 #> '{pending,change,DeedNote,note}' is distinct from 'null'::jsonb then
         raise exception 'watcher archive must clear the active note exactly once';
     end if;
 end $$;
