@@ -346,7 +346,7 @@ mod tests {
                 store
             });
             let state = use_signal(|| crate::state::AppState::start(memory.as_ref(), day, vec![]));
-            let store: Signal<Rc<dyn Store>> = use_signal(|| memory.clone());
+            let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
             let actions = super::Actions::new(state, store);
             use_hook(move || {
                 memory.fail_next_save.set(true);
@@ -384,7 +384,7 @@ mod tests {
                 store
             });
             let state = use_signal(|| crate::state::AppState::start(memory.as_ref(), day, vec![]));
-            let store: Signal<Rc<dyn Store>> = use_signal(|| memory.clone());
+            let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
             let actions = super::Actions::new(state, store);
             use_hook(move || {
                 let mut remote = memory.load().unwrap().unwrap();
