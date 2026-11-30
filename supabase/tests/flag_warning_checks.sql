@@ -10,11 +10,11 @@ insert into flag_people select kind, gen_random_uuid()
 insert into auth.users(id, email) select id, kind || '@flag-warning.test' from flag_people;
 insert into public.werdy_cohorts(name) values ('Warning cohort');
 insert into public.werdy_cohort_students(owner, cohort_id)
-    select id, c.id from flag_people, public.werdy_cohorts c
-    where kind in ('student', 'never_uploaded') and c.name = 'Warning cohort';
+    select p.id, c.id from flag_people p, public.werdy_cohorts c
+    where p.kind in ('student', 'never_uploaded') and c.name = 'Warning cohort';
 insert into public.werdy_cohort_watchers(cohort_id, watcher)
-    select c.id, id from flag_people, public.werdy_cohorts c
-    where kind in ('muted', 'mentor') and c.name = 'Warning cohort';
+    select c.id, p.id from flag_people p, public.werdy_cohorts c
+    where p.kind in ('muted', 'mentor') and c.name = 'Warning cohort';
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', id::text, true) from flag_people where kind = 'muted';
