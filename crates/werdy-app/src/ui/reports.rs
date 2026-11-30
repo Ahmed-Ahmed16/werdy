@@ -630,9 +630,9 @@ fn RankedBlock(report: Rc<Report>) -> Element {
 /// year a column per month, coloured by that prayer's score there. Each day
 /// uses the first congregation deed due that day, else the on time deed.
 /// Unmarked prayers and recorded X marks draw differently (#192); an X on a
-/// congregation day means prayed alone and draws grey, apart from the red of
-/// a missed prayer. Days before the owner's first mark are not logged yet,
-/// not missed (0050). Hidden when the owner has no prayer deed of either kind.
+/// congregation day means prayed alone. Days before the owner's first mark
+/// are not logged yet, not missed (0050). Hidden when the owner has no prayer
+/// deed of either kind.
 #[component]
 fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     let i18n = use_i18n();
@@ -1094,7 +1094,7 @@ fn prayer_dot_style(
         DayDot::Partial => ("partial", "reports-history-partial"),
         DayDot::Missed if unmarked && before => ("before", "reports-history-before"),
         DayDot::Missed if unmarked => ("unmarked", "reports-history-unmarked"),
-        DayDot::Missed if congregation => ("alone", "reports-prayer-alone"),
+        DayDot::Missed if congregation => ("missed", "reports-prayer-alone"),
         DayDot::Missed => ("missed", "reports-history-missed"),
         DayDot::NotDue => ("none", "reports-history-not-due"),
     }
@@ -1448,18 +1448,6 @@ mod tests {
         // 30 November 2025 to 29 November 2026: a lone day of last November, then twelve months.
         assert!(html.contains("style=\"--days: 13\""));
         assert!(html.contains("One column per month"));
-    }
-
-    #[test]
-    fn prayed_alone_draws_apart_from_a_missed_prayer() {
-        assert_eq!(
-            prayer_dot_style(DayDot::Missed, false, true, false),
-            ("alone", "reports-prayer-alone")
-        );
-        assert_eq!(
-            prayer_dot_style(DayDot::Missed, false, false, false),
-            ("missed", "reports-history-missed")
-        );
     }
 
     #[test]

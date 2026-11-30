@@ -27,7 +27,6 @@
   --mark-missed: #C2413A;
   --on-mark-missed: #FFFFFF;
   --mark-open: #8A958E;
-  --on-mark-open: #16201B;
   --danger: #A3332C;
   --qr-ink: #16201B;
   --qr-paper: #FFFFFF;
@@ -55,7 +54,6 @@
   --mark-missed: #E5736A;
   --on-mark-missed: #1C0705;
   --mark-open: #7C8983;
-  --on-mark-open: #08140D;
   --danger: #E5736A;
   --overlay: #000000;
   --overlay-opacity: 65%;
@@ -83,7 +81,6 @@
     --mark-missed: #E5736A;
     --on-mark-missed: #1C0705;
     --mark-open: #7C8983;
-    --on-mark-open: #08140D;
     --danger: #E5736A;
     --overlay: #000000;
     --overlay-opacity: 65%;

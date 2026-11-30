@@ -1869,13 +1869,6 @@ textarea:focus-visible {
   color: var(--on-mark-missed);
 }
 
-/* Prayed alone: a calm grey, so red stays for a missed prayer. */
-.report-dot[data-kind="alone"] {
-  border: 0;
-  background: var(--mark-open);
-  color: var(--on-mark-open);
-}
-
 .report-dot[data-kind="unmarked"] {
   border: var(--stroke-strong) solid var(--mark-missed);
   background: transparent;

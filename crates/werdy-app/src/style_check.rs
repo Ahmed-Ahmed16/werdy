@@ -72,7 +72,6 @@ fn text_and_background_token_pairs_pass_contrast_in_both_themes() {
         ("on-mark-done", "mark-done"),
         ("on-mark-partial", "mark-partial"),
         ("on-mark-missed", "mark-missed"),
-        ("on-mark-open", "mark-open"),
         ("danger", "bg"),
         ("danger", "surface"),
     ]);
@@ -113,7 +112,7 @@ fn raw_colours(css: &str) -> Vec<String> {
 #[test]
 fn every_colour_token_has_its_light_and_dark_value_in_css() {
     let tokens = colour_tokens();
-    assert_eq!(tokens.len(), 23, "colour table rows in tokens.md");
+    assert_eq!(tokens.len(), 22, "colour table rows in tokens.md");
     for (name, light, dark) in tokens {
         let light_rule = format!("--{name}: {light};");
         let dark_rule = format!("--{name}: {dark};");
