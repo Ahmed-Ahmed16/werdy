@@ -22,6 +22,23 @@ pub struct DeedRow {
     pub starter_key: Option<String>,
 }
 
+// Older apps hold cohort headers until they can enforce the lock. Keep the
+// surrounding deed id visible so they can also defer its rules and marks.
+fn read_deed_row<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<DeedRow>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Header {
+        Cohort { cohort_deed: DeedRow },
+        Ordinary(DeedRow),
+    }
+    Ok(
+        Option::<Header>::deserialize(input)?.map(|header| match header {
+            Header::Cohort { cohort_deed } => cohort_deed,
+            Header::Ordinary(row) => row,
+        }),
+    )
+}
+
 /// Each setting has its own conflict key. Location and prayer method stay local.
 /// Setup, demo identity, issued local ids and welcome notices also stay local.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,6 +55,7 @@ pub enum Setting {
 pub enum Change {
     Deed {
         id: DeedKey,
+        #[serde(default, deserialize_with = "read_deed_row")]
         row: Option<DeedRow>,
     },
     Rule {
@@ -271,8 +289,18 @@ fn validate_records(records: &OwnerData) -> Result<(), SyncError> {
 
 fn retain_removals(snapshot: &mut Vec<Change>, previous: &[Change]) -> Result<(), SyncError> {
     let keys: BTreeSet<_> = snapshot.iter().map(Change::key).collect();
+    let live_deeds: BTreeSet<_> = snapshot
+        .iter()
+        .filter_map(|change| match change {
+            Change::Deed { id, row: Some(_) } => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
     for old in previous.iter().filter(|old| !keys.contains(&old.key())) {
         let tombstone = match old {
+            // The deed tombstone already removes its history. A separate clear
+            // could reach the server even if it refuses the deed deletion.
+            Change::Mark { id, .. } if !live_deeds.contains(id) => continue,
             Change::Mark { id, day, .. } => Change::Mark {
                 id: id.clone(),
                 day: *day,

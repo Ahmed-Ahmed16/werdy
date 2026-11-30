@@ -166,6 +166,28 @@ fn held_deed_ids_cover_headers_rules_and_marks() {
 }
 
 #[test]
+fn cohort_header_needs_a_capable_reader_while_other_rows_keep_syncing() {
+    let mut rows = wire_history();
+    for row in &mut rows {
+        if let Some(header) = row.pointer_mut("/pending/change/Deed/row") {
+            let ordinary = header.take();
+            *header = serde_json::json!({"cohort_deed": ordinary});
+            assert!(serde_json::from_value::<werdy_sync::DeedRow>(header.clone()).is_err());
+        }
+    }
+    let mut engine = Sync::new("new_reader").unwrap();
+    let mut records = OwnerData::default();
+    sync(
+        &mut engine,
+        &mut WirePull(wire_page(rows.len() as u64, rows)),
+        &mut records,
+    );
+    assert_eq!(records.deeds.len(), 1);
+    assert_eq!(records.marks.len(), 1);
+    assert!(records.chosen_sets.contains("starter"));
+}
+
+#[test]
 fn unreadable_creation_rule_defers_deed_without_losing_readable_rows() {
     let mut rows = wire_history();
     let mut later = wire_rule(&rows);
@@ -1624,5 +1646,123 @@ fn collision_keeps_local_deed_separate_from_held_server_header() {
             }
             change => panic!("unexpected pending change {change:?}"),
         }
+    }
+}
+
+struct LockedDeed(FakeBackend);
+impl Backend for LockedDeed {
+    async fn push(&mut self, changes: &[Pending]) -> Result<Batch, SyncError> {
+        if changes
+            .iter()
+            .any(|op| matches!(&op.change, Change::Deed { .. } | Change::Rule { .. }))
+        {
+            return Err(SyncError::Locked);
+        }
+        self.0.push(changes).await
+    }
+    async fn pull(&mut self, cursor: u64) -> Result<Batch, SyncError> {
+        self.0.pull(cursor).await
+    }
+    async fn server_time(&mut self) -> Result<u64, SyncError> {
+        self.0.server_time().await
+    }
+}
+
+#[test]
+fn locked_rename_rolls_back_and_unrelated_changes_sync() {
+    let mut records = history("Assigned");
+    let mut engine = Sync::new("phone").unwrap();
+    let mut backend = FakeBackend::new(1000);
+    sync(&mut engine, &mut backend, &mut records);
+    let mut backend = LockedDeed(backend);
+    records
+        .names
+        .insert(DeedId(1), DeedName::Text("Offline edit".into()));
+    records.set_mark(
+        DeedId(1),
+        day(),
+        Some(MarkEntry::new(Mark::Missed, day())),
+        2,
+    );
+    sync(&mut engine, &mut backend, &mut records);
+    assert_eq!(records.names[&DeedId(1)], DeedName::Text("Assigned".into()));
+    assert!(engine.outbox().is_empty());
+    let mut other = OwnerData::default();
+    sync(&mut Sync::new("second").unwrap(), &mut backend, &mut other);
+    assert_eq!(records.names, other.names);
+    assert_eq!(records.marks, other.marks);
+    assert_eq!(other.marks[&(DeedId(1), day())].mark, Mark::Missed);
+}
+
+#[test]
+fn refused_deed_deletion_preserves_history_and_keeps_an_earlier_mark_clear() {
+    for legacy_queue in [false, true] {
+        let mut records = history("Assigned");
+        let deed = DeedId(1);
+        let cleared = day().next().unwrap();
+        records.set_mark(deed, cleared, Some(MarkEntry::new(Mark::Done, cleared)), 1);
+        let mut engine = Sync::new("phone").unwrap();
+        let mut backend = FakeBackend::new(1_000);
+        sync(&mut engine, &mut backend, &mut records);
+
+        // Batching can group this header with the later deletion. The explicit
+        // clear between them must still reach the server.
+        records
+            .names
+            .insert(deed, DeedName::Text("Offline rename".into()));
+        engine.capture(&records).unwrap();
+        records.set_mark(deed, cleared, None, 2);
+        engine.capture(&records).unwrap();
+
+        records.deeds.clear();
+        records.names.clear();
+        records.marks.clear();
+        records.mark_revisions.clear();
+        records.cleared_marks.clear();
+        records.deleted_deeds.insert(deed);
+        engine.capture(&records).unwrap();
+        assert!(matches!(
+            engine.outbox().last().map(|pending| &pending.change),
+            Some(Change::Deed { row: None, .. })
+        ));
+
+        if legacy_queue {
+            // Model a saved outbox from the build that generated a companion
+            // clear after the deletion header.
+            let mut saved = serde_json::to_value(&engine).unwrap();
+            let operation = saved["next_operation"].as_u64().unwrap();
+            let companion = Pending {
+                install: "phone".into(),
+                operation,
+                change: Change::Mark {
+                    id: records.deed_keys[&deed].clone(),
+                    day: day(),
+                    entry: None,
+                },
+            };
+            saved["observed"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::to_value(&companion.change).unwrap());
+            saved["outbox"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::to_value(companion).unwrap());
+            saved["next_operation"] = serde_json::json!(operation + 1);
+            engine = serde_json::from_value(saved).unwrap();
+        }
+
+        let mut backend = LockedDeed(backend);
+        sync(&mut engine, &mut backend, &mut records);
+        assert!(engine.outbox().is_empty());
+        assert!(!records.deleted_deeds.contains(&deed));
+        assert_eq!(records.names[&deed], DeedName::Text("Assigned".into()));
+        assert_eq!(records.marks[&(deed, day())].mark, Mark::Done);
+        assert!(records.cleared_marks.contains_key(&(deed, cleared)));
+
+        let mut reader = OwnerData::default();
+        sync(&mut Sync::new("other").unwrap(), &mut backend, &mut reader);
+        assert_eq!(reader.marks, records.marks);
+        assert_eq!(reader.cleared_marks, records.cleared_marks);
     }
 }

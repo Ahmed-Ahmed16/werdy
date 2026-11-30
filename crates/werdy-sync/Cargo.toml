@@ -12,6 +12,7 @@ repository.workspace = true
 supabase = ["dep:reqwest"]
 
 [dependencies]
+getrandom = { version = "0.2", features = ["js"] }
 werdy-core = { path = "../werdy-core", features = ["serde"] }
 werdy-store = { path = "../werdy-store" }
 serde = { version = "1.0.228", features = ["derive"] }

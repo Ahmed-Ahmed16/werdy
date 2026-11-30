@@ -666,6 +666,7 @@ mod tests {
             email: Some("sender@example.test".into()),
             direction: WatchDirection::WatchMe,
             created_at: 1,
+            cohort_consent: false,
         }
     }
 
@@ -947,6 +948,7 @@ mod tests {
                 email: Some("owner@example.test".into()),
                 direction,
                 created_at: 1,
+                cohort_consent: false,
             };
             sharing.receive(
                 &Request::Lists,

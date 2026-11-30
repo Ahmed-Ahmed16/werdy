@@ -32,6 +32,14 @@ cargo xtask <job>
       Check that the tag is v + the version in crates/werdy-app/Cargo.toml
       and print the version. The release workflow runs it first.
 
+  cohort list
+  cohort create <name>
+  cohort add-mentor <cohort> <email>
+  cohort remove-mentor <cohort> <email>
+      Create cohorts and appoint their mentors (decision 0053). Needs psql and
+      SUPABASE_DB_URL. Refuses a mentor over the cohort_watcher_limit setting.
+      Quote a name with spaces: cohort add-mentor \"Cohort 1\" a@gmail.com
+
   help
       Show this text.
 ";
@@ -56,6 +64,18 @@ pub enum Command {
     },
     ReleaseCheckTag {
         tag: String,
+    },
+    CohortList,
+    CohortCreate {
+        name: String,
+    },
+    CohortAddMentor {
+        cohort: String,
+        email: String,
+    },
+    CohortRemoveMentor {
+        cohort: String,
+        email: String,
     },
 }
 
@@ -95,6 +115,18 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         }),
         ["release", "check-tag", tag] => Ok(Command::ReleaseCheckTag {
             tag: (*tag).to_string(),
+        }),
+        ["cohort", "list"] => Ok(Command::CohortList),
+        ["cohort", "create", name] => Ok(Command::CohortCreate {
+            name: (*name).to_string(),
+        }),
+        ["cohort", "add-mentor", cohort, email] => Ok(Command::CohortAddMentor {
+            cohort: (*cohort).to_string(),
+            email: (*email).to_string(),
+        }),
+        ["cohort", "remove-mentor", cohort, email] => Ok(Command::CohortRemoveMentor {
+            cohort: (*cohort).to_string(),
+            email: (*email).to_string(),
         }),
         _ => Err(format!(
             "unknown command `{}`. Run `cargo xtask help`.",
@@ -201,6 +233,41 @@ mod tests {
             })
         );
         assert!(parse_words("release check-tag").is_err());
+    }
+
+    #[test]
+    fn cohort_commands_parse_with_quoted_names() {
+        let args: Vec<String> = ["cohort", "add-mentor", "Cohort 1", "a@b.test"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            parse(&args),
+            Ok(Command::CohortAddMentor {
+                cohort: "Cohort 1".to_string(),
+                email: "a@b.test".to_string()
+            })
+        );
+        assert_eq!(parse_words("cohort list"), Ok(Command::CohortList));
+        assert_eq!(
+            parse(&["cohort".into(), "create".into(), "Cohort 1".into()]),
+            Ok(Command::CohortCreate {
+                name: "Cohort 1".into(),
+            })
+        );
+        assert_eq!(
+            parse(&[
+                "cohort".into(),
+                "remove-mentor".into(),
+                "Cohort 1".into(),
+                "a@b.test".into()
+            ]),
+            Ok(Command::CohortRemoveMentor {
+                cohort: "Cohort 1".into(),
+                email: "a@b.test".into(),
+            })
+        );
+        assert!(parse_words("cohort add-mentor onlyone").is_err());
     }
 
     #[test]

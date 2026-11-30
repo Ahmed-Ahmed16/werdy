@@ -13,9 +13,14 @@
 
 #![forbid(unsafe_code)]
 
+mod cohort;
 mod email;
 mod fake;
 mod incoming;
+pub use cohort::{
+    Cohort, CohortInvite, CohortInviteInfo, CohortPerson, CohortStudent, JoinedCohort, MyCohort,
+    WATCHER_INSTALL_PREFIX, WatcherOps, check_cohort_batch, check_watcher_batch,
+};
 pub use email::normalize_email;
 mod rows;
 mod watch;
@@ -54,6 +59,10 @@ pub enum SyncError {
     Invalid(String),
     Exhausted,
     WatchRequestLimit,
+    /// The deed or rule was added by a cohort watcher and is locked for the student.
+    Locked,
+    /// The cohort already has the most watchers its setting allows.
+    CohortFull,
     OperationReused,
     Collision(Box<Collision>),
 }
@@ -69,6 +78,8 @@ impl std::fmt::Display for SyncError {
             }
             Self::Exhausted => formatter.write_str("sync counter exhausted"),
             Self::WatchRequestLimit => formatter.write_str("watch request limit reached"),
+            Self::CohortFull => formatter.write_str("cohort already has the most watchers"),
+            Self::Locked => formatter.write_str("deed is locked by a cohort watcher"),
         }
     }
 }
@@ -190,8 +201,7 @@ pub struct Sync {
 
 impl Sync {
     /// Caller generates a unique install id, for example 128 random bits as hex,
-    /// and saves it before use. Reinstall needs a new id. This crate has no random
-    /// source, so uniqueness across installs is the caller's explicit contract.
+    /// and saves it before use. Reinstall needs a new id.
     pub fn new(install: &str) -> Result<Self, SyncError> {
         rows::validate_install(install)?;
         Ok(Self {
@@ -371,6 +381,26 @@ impl Sync {
         self.local_only.push(change);
     }
 
+    fn discard_delete_mark_tombstones(&mut self) {
+        // Older snapshots derived mark clears after the deed deletion.
+        // Inspect capture order before push batching groups the headers.
+        let mut deleted = BTreeSet::new();
+        self.outbox.retain(|pending| match &pending.change {
+            Change::Deed { id, row } => {
+                if row.is_none() {
+                    deleted.insert(id.clone());
+                } else {
+                    deleted.remove(id);
+                }
+                true
+            }
+            Change::Mark {
+                id, entry: None, ..
+            } => !deleted.contains(id),
+            _ => true,
+        });
+    }
+
     fn quarantine_oversized(&mut self) {
         let blocked: std::collections::BTreeSet<_> = self
             .outbox
@@ -449,6 +479,7 @@ impl Sync {
     /// No state changes on invalid local input or counter exhaustion.
     pub fn capture(&mut self, records: &OwnerData) -> Result<(), SyncError> {
         let mut staged = self.clone();
+        staged.discard_delete_mark_tombstones();
         staged.quarantine_oversized();
         for (local, remote) in &records.deed_keys {
             rows::validate_install(&remote.install)?;
@@ -588,8 +619,27 @@ impl Sync {
         };
         let mut collision = false;
         // Keep each deed header and its pending rules in one atomic request.
-        for batch in self.push_batches() {
+        let mut batches = std::collections::VecDeque::from(Self::push_batches(&self.outbox, 32));
+        while let Some(batch) = batches.pop_front() {
             let receipt = match backend.push(&batch).await {
+                Err(SyncError::Locked) => {
+                    // A locked header or rule rejects its whole request. Retry each
+                    // deed separately so marks and other edits still reach the server.
+                    let groups = Self::push_batches(&batch, 1);
+                    if groups.len() > 1 {
+                        for group in groups.into_iter().rev() {
+                            batches.push_front(group);
+                        }
+                    } else if batch
+                        .iter()
+                        .all(|op| matches!(op.change, Change::Deed { .. } | Change::Rule { .. }))
+                    {
+                        staged.outbox.retain(|op| !batch.contains(op));
+                    } else {
+                        return Err(SyncError::Locked);
+                    }
+                    continue;
+                }
                 Err(SyncError::OperationReused) => {
                     collision = true;
                     break;
@@ -613,7 +663,7 @@ impl Sync {
             pushed = backend.push(&[]).await?;
         }
         if !collision {
-            self.validate_push(&pushed)?;
+            staged.validate_push(&pushed)?;
         }
         let pulled = backend.pull(self.cursor).await?;
         self.validate_pull(&pulled, pushed.cursor)?;
@@ -642,16 +692,16 @@ impl Sync {
         })
     }
 
-    fn push_batches(&self) -> Vec<Vec<Pending>> {
+    fn push_batches(outbox: &[Pending], limit: usize) -> Vec<Vec<Pending>> {
         let mut batches: Vec<Vec<Pending>> = vec![Vec::new()];
         let mut grouped = std::collections::BTreeSet::new();
-        for pending in &self.outbox {
+        for pending in outbox {
             let group = match &pending.change {
                 Change::Deed { id, .. } | Change::Rule { id, .. } => {
                     if !grouped.insert(id.clone()) {
                         continue;
                     }
-                    self.outbox
+                    outbox
                         .iter()
                         .filter(|pending| {
                             matches!(&pending.change,
@@ -664,7 +714,7 @@ impl Sync {
                 _ => vec![pending.clone()],
             };
             if let Some(batch) = batches.last_mut() {
-                if !batch.is_empty() && batch.len() + group.len() > 32 {
+                if !batch.is_empty() && batch.len() + group.len() > limit {
                     batches.push(group);
                 } else {
                     batch.extend(group);
@@ -681,7 +731,10 @@ impl Sync {
         if pushed.changes.len() != self.outbox.len() || pushed.cursor < self.cursor {
             return Err(invalid("incomplete push acknowledgement"));
         }
-        let pending: Vec<_> = self.push_batches().into_iter().flatten().collect();
+        let pending: Vec<_> = Self::push_batches(&self.outbox, 32)
+            .into_iter()
+            .flatten()
+            .collect();
         for (row, pending) in pushed.changes.iter().zip(&pending) {
             let accepted = row
                 .accepted()
