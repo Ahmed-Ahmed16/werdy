@@ -14,14 +14,14 @@ pub enum Reply {
 async fn load_student(
     backend: &SupabaseBackend,
     student: &str,
-) -> Result<werdy_store::OwnerData, SyncError> {
+) -> Result<(werdy_store::OwnerData, u64), SyncError> {
     let mut view = WatchView::new()?;
     loop {
         let page = backend.watch_pull(student, view.cursor(), 500).await?;
         let more = page.has_more;
         view.apply(page.batch())?;
         if !more {
-            return Ok(view.records().clone());
+            return Ok((view.records().clone(), view.cursor()));
         }
     }
 }
@@ -41,8 +41,9 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                 );
                 for student in &cohort.students {
                     match load_student(backend, &student.id).await {
-                        Ok(records) => {
+                        Ok((records, cursor)) => {
                             snapshot.records.insert(student.id.clone(), records);
+                            snapshot.student_cursors.insert(student.id.clone(), cursor);
                         }
                         // Let the account executor refresh its token and retry.
                         Err(error @ SyncError::Http(401)) => return Err(error),
@@ -66,6 +67,17 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
         }
         Request::ArchiveNote(student, expected) => {
             backend.archive_watched_note(student, expected).await?;
+            Ok(Reply::Changed)
+        }
+        Request::SaveDeedNote {
+            student,
+            operation,
+            expected_cursor,
+            edit,
+        } => {
+            backend
+                .save_watched_deed_note(student, operation, *expected_cursor, *edit)
+                .await?;
             Ok(Reply::Changed)
         }
         Request::Invite(id) => Ok(Reply::Invite(backend.create_cohort_invite(id).await?)),

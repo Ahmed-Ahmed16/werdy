@@ -16,7 +16,10 @@ use crate::ui::{
 #[derive(Clone)]
 enum StudentNoteEdit {
     Legacy(DayNote),
-    Deed(Option<DeedNote>),
+    Deed {
+        existing: Option<DeedNote>,
+        cursor: u64,
+    },
 }
 
 fn input_date(day: WerdyDay) -> String {
@@ -49,6 +52,7 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
     let Some(records) = live.snapshot.records.get(&student) else {
         return rsx! {};
     };
+    let cursor = live.snapshot.student_cursors.get(&student).copied();
     let blocked = live.busy || live.pending.is_some() || live.error == Some("support-note-refresh");
     let chosen = parse_input_date(&date()).filter(|day| *day <= today);
     let note = chosen.and_then(|day| records.day_notes.get(&day)).cloned();
@@ -98,9 +102,9 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
                  rsx! {
                 div { key: "{note.id().0}",
                     DeedNoteDetails { note: note.clone(), covered_deeds: covered_deed_names(note, records, &i18n) }
-                    if editor().is_none() {
+                    if editor().is_none() && let Some(cursor) = cursor {
                         button { class: "text-button", disabled: blocked,
-                            onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed(Some(existing.clone()))))),
+                            onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed { existing: Some(existing.clone()), cursor }))),
                             {i18n.t("note-edit")}
                         }
                     }
@@ -110,8 +114,8 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
             if let Some((day, StudentNoteEdit::Legacy(existing))) = editor() {
                 StudentNoteEditor { student: student.clone(), day, today, existing: Some(existing), blocked,
                     on_close: move |_| editor.set(None) }
-            } else if let Some((day, StudentNoteEdit::Deed(existing))) = editor() {
-                SupportDeedNoteEditor { student: student.clone(), day, today, existing, blocked,
+            } else if let Some((day, StudentNoteEdit::Deed { existing, cursor })) = editor() {
+                SupportDeedNoteEditor { student: student.clone(), day, today, existing, cursor, blocked,
                     on_close: move |_| editor.set(None) }
             } else if let Some(day) = chosen {
                 if let Some(note) = open_note {
@@ -120,9 +124,11 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
                         {i18n.t("note-edit-legacy")}
                     }
                 }
-                button { class: "primary-button", disabled: blocked,
-                    onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed(None)))),
-                    {i18n.t("note-add")}
+                if let Some(cursor) = cursor {
+                    button { class: "primary-button", disabled: blocked,
+                        onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed { existing: None, cursor }))),
+                        {i18n.t("note-add")}
+                    }
                 }
             }
         }
@@ -135,6 +141,7 @@ fn SupportDeedNoteEditor(
     day: WerdyDay,
     today: WerdyDay,
     existing: Option<DeedNote>,
+    cursor: u64,
     blocked: bool,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -189,9 +196,10 @@ fn SupportDeedNoteEditor(
                 Ok(note) => note,
                 Err(reason) => { error.set(Some(note_error_key(reason))); return; }
             };
-            let request = save_live.borrow_mut().save_student_deed_note(&save_student, save_existing.as_ref(), &note);
+            let request = save_live.borrow_mut().save_student_deed_note(&save_student, save_existing.as_ref(), &note, cursor);
             match request {
-                Ok(request) => { run(save_handle.clone(), request); on_close.call(()); }
+                Ok(Some(request)) => { run(save_handle.clone(), request); on_close.call(()); }
+                Ok(None) => on_close.call(()),
                 Err(_) => error.set(Some("note-save-error")),
             }
         },

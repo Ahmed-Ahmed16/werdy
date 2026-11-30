@@ -71,9 +71,11 @@ fn run_with_store(handle: CohortHandle, store: Rc<crate::account::AccountStore>,
     let generation = store.account.borrow().generation;
     if live.borrow().busy
         || live.borrow().generation != Some(generation)
-        || live.borrow().pending.as_ref().is_some_and(|pending| {
-            matches!(pending, Request::Push(..) | Request::ArchiveNote(..)) && pending != &request
-        })
+        || live
+            .borrow()
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.is_retryable_write() && pending != &request)
     {
         return;
     }
@@ -146,14 +148,19 @@ fn receive(
                 }
             }
         }
-        Err(werdy_sync::SyncError::Http(409)) if matches!(request, Request::ArchiveNote(..)) => {
+        Err(werdy_sync::SyncError::Http(409))
+            if matches!(
+                request,
+                Request::ArchiveNote(..) | Request::SaveDeedNote { .. }
+            ) =>
+        {
             live.pending = None;
             live.error = Some("support-note-refresh");
         }
         Err(error) => {
             use werdy_sync::SyncError;
             live.error = Some(error_key(&error));
-            let retry_write = matches!(request, Request::Push(..) | Request::ArchiveNote(..))
+            let retry_write = request.is_retryable_write()
                 && matches!(
                     error,
                     SyncError::Backend(_) | SyncError::Http(408 | 429 | 500..=599)

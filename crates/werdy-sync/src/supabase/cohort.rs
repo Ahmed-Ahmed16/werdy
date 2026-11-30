@@ -190,6 +190,40 @@ impl SupabaseBackend {
         ok_reply(&reply)
     }
 
+    /// Writes a note only while the student's stream still matches the picker.
+    pub async fn save_watched_deed_note(
+        &self,
+        owner_id: &str,
+        op: &Pending,
+        expected_cursor: u64,
+        edit: bool,
+    ) -> Result<(), SyncError> {
+        id_ok(owner_id)?;
+        check_watcher_batch(std::slice::from_ref(op))?;
+        if !matches!(op.change, crate::Change::DeedNote { note: Some(_), .. }) {
+            return Err(invalid("deed note required"));
+        }
+        #[derive(Serialize)]
+        struct SaveDeedNote<'a> {
+            owner_id: &'a str,
+            op: &'a Pending,
+            expected_cursor: u64,
+            edit: bool,
+        }
+        let reply = self
+            .rpc(
+                "werdy_watcher_save_deed_note",
+                &SaveDeedNote {
+                    owner_id,
+                    op,
+                    expected_cursor,
+                    edit,
+                },
+            )
+            .await?;
+        ok_reply(&reply)
+    }
+
     /// Adds or edits deeds and rules once for the whole cohort. Every student
     /// gets a locked copy, and so does a student who joins later.
     pub async fn cohort_push(&self, cohort: &str, batch: &[Pending]) -> Result<(), SyncError> {
