@@ -144,8 +144,8 @@ fn receive(
                     if matches!(request, Request::Redeem(_)) {
                         live.joined = true;
                     }
-                    if matches!(request, Request::SaveDeedNote { .. }) {
-                        live.note_draft = None;
+                    if let Request::SaveDeedNote { student, .. } = request {
+                        live.discard_note_draft(student);
                     }
                     return true;
                 }
@@ -401,8 +401,12 @@ mod tests {
     }
 
     fn draft() -> crate::cohort::live::SupportNoteDraft {
+        draft_for("student")
+    }
+
+    fn draft_for(student: &str) -> crate::cohort::live::SupportNoteDraft {
         crate::cohort::live::SupportNoteDraft {
-            student: "student".into(),
+            student: student.into(),
             day: werdy_core::WerdyDay::new(2026, 11, 30).unwrap(),
             original: None,
             text: "Travelled".into(),
@@ -416,10 +420,10 @@ mod tests {
         let live = live();
         let request = save_note_request();
         live.borrow_mut().pending = Some(request.clone());
-        live.borrow_mut().note_draft = Some(draft());
+        live.borrow_mut().keep_note_draft(draft());
 
         assert!(!receive(&live, 7, &request, Err(SyncError::Http(409))));
-        assert_eq!(live.borrow().note_draft, Some(draft()));
+        assert_eq!(live.borrow().note_draft("student"), Some(&draft()));
         assert_eq!(live.borrow().error, Some("support-note-refresh"));
 
         // The refresh that follows does not drop the draft either.
@@ -430,15 +434,16 @@ mod tests {
             &Request::Load,
             Ok(sharing::Reply::Cohort(Reply::Loaded(Snapshot::default())))
         ));
-        assert_eq!(live.borrow().note_draft, Some(draft()));
+        assert_eq!(live.borrow().note_draft("student"), Some(&draft()));
     }
 
     #[test]
-    fn a_saved_note_clears_supports_draft() {
+    fn a_saved_note_clears_only_that_students_draft() {
         let live = live();
         let request = save_note_request();
         live.borrow_mut().pending = Some(request.clone());
-        live.borrow_mut().note_draft = Some(draft());
+        live.borrow_mut().keep_note_draft(draft());
+        live.borrow_mut().keep_note_draft(draft_for("other"));
 
         assert!(receive(
             &live,
@@ -446,7 +451,8 @@ mod tests {
             &request,
             Ok(sharing::Reply::Cohort(Reply::Changed))
         ));
-        assert!(live.borrow().note_draft.is_none());
+        assert!(live.borrow().note_draft("student").is_none());
+        assert_eq!(live.borrow().note_draft("other"), Some(&draft_for("other")));
     }
 
     #[test]
