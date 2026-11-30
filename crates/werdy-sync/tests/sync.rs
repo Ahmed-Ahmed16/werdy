@@ -2119,3 +2119,42 @@ fn refused_deed_deletion_preserves_history_and_keeps_an_earlier_mark_clear() {
         assert_eq!(reader.cleared_marks, records.cleared_marks);
     }
 }
+
+#[test]
+fn a_saved_watch_view_resumes_to_the_same_records_as_a_full_replay() {
+    let mut rows = wire_history();
+    let next = rows.len() as u64 + 1;
+    rows.push(wire_row(
+        next,
+        serde_json::json!({"FutureDeedNote":{"id":83,"note":{"day":20754}}}),
+    ));
+    rows.push(wire_row(
+        next + 1,
+        serde_json::json!({"Setting":{"Language":"ar"}}),
+    ));
+    let cursor = rows.len() as u64;
+    let split = rows.len() / 2;
+    let mut full = werdy_sync::WatchView::new().unwrap();
+    full.apply(serde_json::from_value(wire_page(cursor, rows.clone())).unwrap())
+        .unwrap();
+
+    let mut first = werdy_sync::WatchView::new().unwrap();
+    first
+        .apply(serde_json::from_value(wire_page(split as u64, rows[..split].to_vec())).unwrap())
+        .unwrap();
+    let mut resumed = werdy_sync::WatchView::restore(&first.save().unwrap()).unwrap();
+    assert!(resumed == first);
+    resumed
+        .apply(serde_json::from_value(wire_page(cursor, rows[split..].to_vec())).unwrap())
+        .unwrap();
+    assert!(resumed == full);
+    assert_eq!(resumed.records().settings.language, "ar");
+
+    // A saved view with a held row keeps it and still matches.
+    let again = werdy_sync::WatchView::restore(&full.save().unwrap()).unwrap();
+    assert!(again == full);
+    assert!(matches!(
+        werdy_sync::WatchView::restore("{\"cursor\":1}"),
+        Err(SyncError::Invalid(_))
+    ));
+}

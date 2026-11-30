@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use werdy_core::{
     DAY_MILLIS, DayBoundary, DayBoundaryPlan, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit,
     FlagSettings, FlagState, OwnerRecords, Schedule, WerdyDay, flag_progress,
+    flag_progress_through,
 };
 
 #[test]
@@ -147,5 +148,73 @@ fn enabling_fajr_before_dawn_leaves_the_previous_label_unfinished() -> Result<()
     };
     assert_eq!(civil_plan.latest_finished(now)?, Some(earlier));
     assert_eq!(fajr_plan.latest_finished(now)?, Some(first_day));
+    Ok(())
+}
+
+#[test]
+fn a_missed_day_is_judged_as_if_it_had_just_finished() -> Result<(), Error> {
+    let first_day = WerdyDay::from_unix_days(10)?;
+    let window_day = WerdyDay::from_unix_days(14)?;
+    let plan = DayBoundaryPlan {
+        first_day,
+        boundaries: vec![DayBoundary {
+            day: window_day,
+            start_ms: 14 * DAY_MILLIS + 3_600_000,
+            end_ms: 15 * DAY_MILLIS + 3_600_000,
+        }],
+    };
+    let deeds = [Deed::new(
+        DeedId(1),
+        first_day,
+        DeedRule {
+            schedule: Schedule::EveryDay,
+            target: None,
+            category: werdy_core::CategoryKey::new("other"),
+            slot: werdy_core::SlotKey::new("any_time"),
+        },
+    )];
+    let records = OwnerRecords {
+        deeds: &deeds,
+        marks: &BTreeMap::new(),
+        day_notes: &BTreeMap::new(),
+        deed_notes: &[],
+        calendar: Default::default(),
+    };
+    let settings = FlagSettings::new(50, 2)?;
+    let day_12 = WerdyDay::from_unix_days(12)?;
+    let missed = flag_progress_through(&records, Some(&plan), settings, Some(day_12))?;
+    assert_eq!(missed.latest_finished_day, Some(day_12));
+    assert_eq!(missed.run_start, Some(first_day));
+    assert_eq!(missed.under_logged_days, 3);
+    assert_eq!(missed.state, FlagState::Flagged);
+    let now = 20 * DAY_MILLIS;
+    assert_eq!(
+        flag_progress_through(&records, Some(&plan), settings, plan.latest_finished(now)?)?,
+        flag_progress(&records, Some(&plan), settings, now)?
+    );
+    assert_eq!(
+        flag_progress_through(&records, None, settings, Some(day_12))?.state,
+        FlagState::Unknown
+    );
+
+    // Before the uploaded window, each earlier day is taken as 24 hours long.
+    let window_start = 14 * DAY_MILLIS + 3_600_000;
+    assert_eq!(
+        plan.finished_by(window_start)?,
+        Some(WerdyDay::from_unix_days(13)?)
+    );
+    assert_eq!(plan.finished_by(window_start - 1)?, Some(day_12));
+    assert_eq!(plan.finished_by(window_start - DAY_MILLIS)?, Some(day_12));
+    assert_eq!(
+        plan.finished_by(window_start - DAY_MILLIS - 1)?,
+        Some(WerdyDay::from_unix_days(11)?)
+    );
+    assert_eq!(
+        plan.finished_by(window_start - 3 * DAY_MILLIS)?,
+        Some(first_day)
+    );
+    assert_eq!(plan.finished_by(window_start - 3 * DAY_MILLIS - 1)?, None);
+    assert_eq!(plan.finished_by(now)?, plan.latest_finished(now)?);
+    assert_eq!(plan.finished_by(i64::MIN)?, None);
     Ok(())
 }
