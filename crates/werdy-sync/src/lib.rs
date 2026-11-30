@@ -348,6 +348,13 @@ impl Sync {
                 }
                 note.deeds.sort_unstable();
             }
+            if let Change::StarterDeedAlias { from, into } = change {
+                for deed in [from, into] {
+                    if conflicts.contains(deed) {
+                        deed.install = new_install.to_owned();
+                    }
+                }
+            }
         }
     }
 

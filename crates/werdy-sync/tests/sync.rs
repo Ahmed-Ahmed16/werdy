@@ -946,6 +946,116 @@ fn new_note_syncs_between_two_phones() {
     assert!(records.cleared_deed_notes.contains_key(&id));
 }
 
+fn duplicate_starter() -> OwnerData {
+    let mut records = history("prayer");
+    records.starter_keys.insert(DeedId(1), "prayer".into());
+    records.set_mark(
+        DeedId(1),
+        day(),
+        Some(MarkEntry::new(Mark::partial_without_target(), day())),
+        1,
+    );
+    records
+}
+
+#[test]
+fn starter_repair_cannot_resurrect_a_deleted_note() {
+    let mut backend = FakeBackend::new(100);
+    let (mut first, mut second) = (Sync::new("a").unwrap(), Sync::new("b").unwrap());
+    let (mut left, mut right) = (duplicate_starter(), duplicate_starter());
+    sync(&mut first, &mut backend, &mut left);
+    let id = NoteId(19);
+    let note = DeedNote::new(id, day(), "Ill", ExcuseCredit::Full, vec![DeedId(1)], day()).unwrap();
+    right.set_deed_note(id, Some(note), 1).unwrap();
+    sync(&mut second, &mut backend, &mut right);
+    sync(&mut first, &mut backend, &mut left);
+    assert!(left.merge_duplicate_starters(&first.unsent_marks(), &first.held_deed_ids()));
+    first.capture(&left).unwrap();
+    assert!(
+        first
+            .outbox()
+            .iter()
+            .any(|row| matches!(row.change, Change::StarterDeedAlias { .. }))
+    );
+    assert!(
+        !first
+            .outbox()
+            .iter()
+            .any(|row| matches!(row.change, Change::DeedNote { .. }))
+    );
+
+    right.set_deed_note(id, None, 2).unwrap();
+    sync(&mut second, &mut backend, &mut right);
+    sync(&mut first, &mut backend, &mut left);
+    sync(&mut second, &mut backend, &mut right);
+    assert!(left.cleared_deed_notes.contains_key(&id));
+    assert!(right.cleared_deed_notes.contains_key(&id));
+    assert!(left.deed_notes.is_empty() && right.deed_notes.is_empty());
+}
+
+#[test]
+fn note_for_a_merged_starter_keeps_credit_in_either_delivery_order() {
+    for note_arrives_first in [false, true] {
+        let mut backend = FakeBackend::new(100);
+        let (mut first, mut second) = (Sync::new("a").unwrap(), Sync::new("b").unwrap());
+        let (mut left, mut right) = (duplicate_starter(), duplicate_starter());
+        sync(&mut first, &mut backend, &mut left);
+        sync(&mut second, &mut backend, &mut right);
+        let id = NoteId(88);
+        let note =
+            DeedNote::new(id, day(), "Ill", ExcuseCredit::Full, vec![DeedId(1)], day()).unwrap();
+        right.set_deed_note(id, Some(note), 1).unwrap();
+        if note_arrives_first {
+            sync(&mut second, &mut backend, &mut right);
+        }
+        sync(&mut first, &mut backend, &mut left);
+        assert!(left.merge_duplicate_starters(&first.unsent_marks(), &first.held_deed_ids()));
+        sync(&mut first, &mut backend, &mut left);
+        sync(&mut second, &mut backend, &mut right);
+        sync(&mut first, &mut backend, &mut left);
+        for records in [&left, &right] {
+            let restored = werdy_store::from_json(&werdy_store::to_json(records).unwrap()).unwrap();
+            let note = &restored.deed_notes[0];
+            assert_eq!(note.deeds(), &[restored.deeds[0].id]);
+            assert_ne!(note.source_deeds(), note.deeds());
+            let score =
+                werdy_core::score(&restored.records(), &[day()], day().next().unwrap()).unwrap();
+            assert_eq!(score.percent, Some(100));
+        }
+    }
+}
+
+#[test]
+fn two_offline_notes_with_the_same_low_bits_keep_distinct_ids() {
+    let mut backend = FakeBackend::new(100);
+    let (mut first, mut second) = (Sync::new("first").unwrap(), Sync::new("second").unwrap());
+    let (mut left, mut right) = (history("first"), history("second"));
+    let left_id = NoteId((1 << 64) | 7);
+    let right_id = NoteId((2 << 64) | 7);
+    for (records, id, text) in [
+        (&mut left, left_id, "Ill"),
+        (&mut right, right_id, "Travel"),
+    ] {
+        let note =
+            DeedNote::new(id, day(), text, ExcuseCredit::None, vec![DeedId(1)], day()).unwrap();
+        records.set_deed_note(id, Some(note), 1).unwrap();
+    }
+
+    sync(&mut first, &mut backend, &mut left);
+    sync(&mut second, &mut backend, &mut right);
+    sync(&mut first, &mut backend, &mut left);
+    for records in [&left, &right] {
+        assert_eq!(
+            records
+                .deed_notes
+                .iter()
+                .map(DeedNote::id)
+                .collect::<Vec<_>>(),
+            [left_id, right_id]
+        );
+    }
+}
+
 #[test]
 fn watcher_sees_new_note_text_and_covered_deeds() {
     let mut records = history("shared");

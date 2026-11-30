@@ -80,8 +80,60 @@ impl DayNote {
 
 /// Stable id of a note that covers chosen deeds.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct NoteId(pub u64);
+pub struct NoteId(pub u128);
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for NoteId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if let Ok(legacy) = u64::try_from(self.0) {
+            serializer.serialize_u64(legacy)
+        } else {
+            serializer.serialize_str(&format!("{:032x}", self.0))
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for NoteId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct NoteIdVisitor;
+
+        impl serde::de::Visitor<'_> for NoteIdVisitor {
+            type Value = NoteId;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a note id")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, id: u64) -> Result<Self::Value, E> {
+                Ok(NoteId(id.into()))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Self::Value, E> {
+                if text.len() == 32
+                    && text
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                {
+                    let id = u128::from_str_radix(text, 16).map_err(E::custom)?;
+                    if id > u128::from(u64::MAX) {
+                        return Ok(NoteId(id));
+                    }
+                }
+                // JSON note tombstones written before wide ids used numeric object keys.
+                if text.len() <= 20 && text.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return text
+                        .parse::<u64>()
+                        .map(|id| NoteId(id.into()))
+                        .map_err(E::custom);
+                }
+                Err(E::custom("invalid note id"))
+            }
+        }
+
+        deserializer.deserialize_any(NoteIdVisitor)
+    }
+}
 
 /// Maximum UTF8 bytes in a note sent by sync.
 pub const MAX_NOTE_BYTES: usize = 8192;
@@ -98,6 +150,8 @@ pub struct DeedNote {
     text: String,
     credit: ExcuseCredit,
     deeds: Vec<DeedId>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing))]
+    resolved_deeds: Vec<DeedId>,
     entered_on: WerdyDay,
 }
 
@@ -121,13 +175,18 @@ impl DeedNote {
         if text.is_empty() && credit == ExcuseCredit::None {
             return Err(Error::EmptyDayNote);
         }
-        let deeds: BTreeSet<DeedId> = deeds.into_iter().collect();
+        let deeds: Vec<DeedId> = deeds
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         Ok(Self {
             id,
             day,
             text: text.to_owned(),
             credit,
-            deeds: deeds.into_iter().collect(),
+            resolved_deeds: deeds.clone(),
+            deeds,
             entered_on,
         })
     }
@@ -154,12 +213,24 @@ impl DeedNote {
 
     /// Returns the covered deed ids, sorted, each once.
     pub fn deeds(&self) -> &[DeedId] {
+        &self.resolved_deeds
+    }
+
+    /// Returns the stored ids, before any starter deed merge.
+    pub fn source_deeds(&self) -> &[DeedId] {
         &self.deeds
     }
 
     /// Says whether this note covers the deed.
     pub fn covers(&self, deed: DeedId) -> bool {
-        self.deeds.binary_search(&deed).is_ok()
+        self.resolved_deeds.binary_search(&deed).is_ok()
+    }
+
+    /// Recomputes the covered deeds after loading starter aliases.
+    pub fn resolve_deeds(&mut self, canonical: impl FnMut(DeedId) -> DeedId) {
+        self.resolved_deeds = self.deeds.iter().copied().map(canonical).collect();
+        self.resolved_deeds.sort_unstable();
+        self.resolved_deeds.dedup();
     }
 
     /// Updates a local deed id after another tab claims its old id.
@@ -168,6 +239,7 @@ impl DeedNote {
             self.deeds[index] = new;
             self.deeds.sort_unstable();
             self.deeds.dedup();
+            self.resolve_deeds(|id| id);
         }
     }
 

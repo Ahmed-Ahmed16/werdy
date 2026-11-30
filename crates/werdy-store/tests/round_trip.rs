@@ -76,6 +76,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         added_by: BTreeMap::from([(DeedId(1), "mentor".to_owned())]),
         cohort_locked_deeds: [DeedId(1)].into(),
         deed_keys: BTreeMap::new(),
+        starter_deed_aliases: BTreeMap::new(),
         demo_generation: None,
         first_run_complete: true,
         first_run: Default::default(),
@@ -146,6 +147,32 @@ fn new_note_round_trips_through_json() -> TestResult {
     let loaded = from_json(&to_json(&data)?)?;
     assert_eq!(loaded.records().deed_notes, &[note]);
     assert_eq!(loaded, data);
+    Ok(())
+}
+
+#[test]
+fn wide_and_legacy_note_ids_keep_distinct_wire_shapes() -> TestResult {
+    let wide = NoteId(u128::MAX);
+    let legacy = NoteId(u64::MAX.into());
+    assert_eq!(
+        serde_json::to_string(&wide)?,
+        "\"ffffffffffffffffffffffffffffffff\""
+    );
+    assert_eq!(serde_json::to_string(&legacy)?, "18446744073709551615");
+    let mut records = OwnerData::default();
+    records.set_deed_note(wide, None, 2)?;
+    records.set_deed_note(legacy, None, 3)?;
+    assert_eq!(from_json(&to_json(&records)?)?, records);
+    for id in [
+        "\"fffffffffffffffffffffffffffffff\"",
+        "\"gggggggggggggggggggggggggggggggg\"",
+        "\"0000000000000000ffffffffffffffff\"",
+    ] {
+        assert!(
+            serde_json::from_str::<NoteId>(id).is_err(),
+            "invalid id {id}"
+        );
+    }
     Ok(())
 }
 

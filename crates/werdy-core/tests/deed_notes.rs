@@ -38,7 +38,7 @@ fn mark(deed_id: u64, on: WerdyDay, mark: Mark) -> ((DeedId, WerdyDay), MarkEntr
 
 fn note(id: u64, on: WerdyDay, credit: ExcuseCredit, deeds: &[u64]) -> Result<DeedNote, Error> {
     DeedNote::new(
-        NoteId(id),
+        NoteId(id.into()),
         on,
         "ill",
         credit,
