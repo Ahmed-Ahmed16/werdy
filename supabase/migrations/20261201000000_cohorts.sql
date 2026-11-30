@@ -187,8 +187,7 @@ begin
             raise exception 'a watcher can not delete a deed' using errcode = '42501';
         end if;
     elsif kind = 'Note' then
-        if op #> '{change,Note,note}' = 'null'::jsonb or
-            (op #>> '{change,Note,note,text}' = '' and op #>> '{change,Note,note,credit}' = 'none') then
+        if op #> '{change,Note,note}' = 'null'::jsonb then
             raise exception 'a watcher can not delete a note' using errcode = '42501';
         end if;
     elsif kind <> 'Rule' then
@@ -389,7 +388,7 @@ begin
         where c.owner = owner_id and c.pending #> '{change,Note,day}' = expected #> '{change,Note,day}'
         order by c.sequence desc limit 1;
     if current_note is distinct from original then
-        raise exception 'note changed before archive' using errcode = '40001';
+        raise exception 'note changed before archive' using errcode = 'PT409';
     end if;
     insert into werdy_private.archived_cohort_notes(owner, install, operation, day, original_note, archived_by)
         values (owner_id, expected->>'install', (expected->>'operation')::numeric, note_day, original, caller);
