@@ -5,8 +5,10 @@
 //! operations and [`check_watcher_batch`] refuses anything else before it
 //! leaves the phone. The server checks the same rules again.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
-use werdy_core::{DayNote, DeedNote, DeedRule, WerdyDay};
+use werdy_core::{DayBoundaryPlan, DayNote, DeedNote, DeedRule, WerdyDay};
 
 use crate::rows::{self, Change, DeedKey, DeedNoteRow, DeedRow};
 use crate::{Pending, SyncError, invalid};
@@ -37,6 +39,15 @@ pub struct Cohort {
     pub name: String,
     pub watchers: Vec<CohortPerson>,
     pub students: Vec<CohortStudent>,
+}
+
+/// Flag rule inputs at the time a watcher loaded the cohort dashboard.
+#[derive(Clone, Debug, Deserialize)]
+pub struct CohortFlagContext {
+    pub under_logged_percent: u8,
+    pub flag_run_days: u16,
+    pub now_ms: i64,
+    pub plans: BTreeMap<String, DayBoundaryPlan>,
 }
 
 /// The student's own view: the cohort name and its watchers, read only.

@@ -2077,7 +2077,6 @@ textarea:focus-visible {
   padding-top: var(--gap-m);
 }
 .cohort-sunnah-name { font-size: var(--size-label); }
-.cohort-flagged-slot:empty { display: none; }
 .cohort-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
@@ -2136,9 +2135,11 @@ textarea:focus-visible {
   font: inherit;
   text-align: start;
 }
-.cohort-student-main { flex: 1; display: flex; flex-direction: column; gap: var(--gap-s); }
-.cohort-student-name { font-size: var(--size-title); font-weight: var(--weight-semibold); }
+.cohort-student-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap-s); }
+.cohort-student-name { font-size: var(--size-title); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .cohort-student-prayers { display: flex; gap: var(--gap-s); }
+.cohort-student-prayer-scores { display: flex; flex-wrap: wrap; gap: var(--gap-xs) var(--gap-m); }
+.cohort-flag { color: var(--danger); }
 .cohort-student-score {
   display: grid;
   gap: var(--gap-xs);

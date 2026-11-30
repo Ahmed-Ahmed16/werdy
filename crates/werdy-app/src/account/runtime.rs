@@ -239,10 +239,12 @@ async fn upload_day_boundaries(
     backend: &SupabaseBackend,
     settings: &werdy_store::Settings,
 ) -> Result<(), SyncError> {
-    let length = backend.day_boundary_window().await?;
-    let boundaries = crate::platform::day_boundaries(settings, length)
+    let upload = backend.begin_day_boundary_upload().await?;
+    let boundaries = crate::platform::day_boundaries(settings, upload.length)
         .map_err(|error| SyncError::Invalid(error.to_string()))?;
-    backend.replace_day_boundaries(&boundaries).await
+    backend
+        .replace_day_boundaries(&boundaries, upload.upload_order)
+        .await
 }
 
 pub(crate) fn save_refresh(

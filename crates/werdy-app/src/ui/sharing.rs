@@ -670,7 +670,9 @@ pub fn WatchedScreen() -> Element {
             if let Some(error)=data.error {p {role:"alert",{i18n.t(error)}}}
             if let Some(view)=data.view {
                 if let Ok(today)=crate::platform::today() {
-                    WatchedContent {view, today, language:i18n.language.code().to_owned()}
+                    div {"data-cursor": view.cursor(),
+                        ReadOnlyRecords {records: view.records().clone(), today, language:i18n.language.code().to_owned()}
+                    }
                 } else {p {role:"alert",{i18n.t("app-date-failed")}}}
             } else {p {role:"status",{i18n.t("sharing-loading")}}}
         }
@@ -679,7 +681,11 @@ pub fn WatchedScreen() -> Element {
 }
 
 #[component]
-fn WatchedContent(view: WatchView, language: String, today: werdy_core::WerdyDay) -> Element {
+pub(super) fn ReadOnlyRecords(
+    records: werdy_store::OwnerData,
+    language: String,
+    today: werdy_core::WerdyDay,
+) -> Element {
     let memory = use_hook(|| Rc::new(MemoryStore::default()));
     let mut state =
         use_signal(|| AppState::start(memory.as_ref(), today, crate::starter::slot_order()));
@@ -691,11 +697,9 @@ fn WatchedContent(view: WatchView, language: String, today: werdy_core::WerdyDay
     use_context_provider(|| Actions::read_only(state, store));
     use_context_provider(|| ReadOnly(true));
     super::sheet::provide_fold_choices(today);
-    let cursor = view.cursor();
     use_effect(use_reactive(
-        (&view, &language, &today),
-        move |(view, language, today)| {
-            let mut records = view.records().clone();
+        (&records, &language, &today),
+        move |(mut records, language, today)| {
             records.settings.language = language;
             let mut state = state.write();
             state.data = records;
@@ -720,7 +724,7 @@ fn WatchedContent(view: WatchView, language: String, today: werdy_core::WerdyDay
             .collect::<Vec<_>>()
     };
     rsx! {
-        div {"data-cursor":"{cursor}",
+        div {
             button {onclick:move |_|state.write().show_screen(Screen::Sheet),{i18n.t("nav-sheet")}}
             button {onclick:move |_|state.write().show_screen(Screen::Reports),{i18n.t("nav-reports")}}
             if state.read().screen==Screen::Reports {super::reports::ReportsScreen {}}

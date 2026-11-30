@@ -23,7 +23,19 @@ support-prayer-percent = { $prayer }، { $percent }
 support-no-score = لا شيء مستحق
 support-students = كل الطلاب
 support-students-hint = صلوات أمس · الأسبوع
-support-student-link = فتح صفحة { $name }. نتيجة الأسبوع { $percent }، { $status }
+support-row-prayers = الصلوات { $percent }
+support-row-sunnah = السنن { $percent }
+support-flagged = تنبيه
+support-flag-unknown = أوقات الأيام غير معروفة
+support-under-logged-days =
+    { $count ->
+        [zero] لا أيام ناقصة التسجيل
+        [one] يوم واحد ناقص التسجيل
+        [two] يومان ناقصا التسجيل
+        [few] { $count } أيام ناقصة التسجيل
+       *[other] { $count } يومًا ناقص التسجيل
+    }
+support-under-logged-at-least = { $count } يومًا ناقص التسجيل على الأقل
 support-no-students = لا طلاب في هذه الدفعة بعد.
 support-student-count =
     { $count ->
@@ -34,6 +46,7 @@ support-student-count =
        *[other] { $count } طالب
     }
 support-back = رجوع
+support-student-records = الورد والتقارير
 support-month = آخر 30 يومًا
 support-month-average = متوسط 30 يومًا
 support-calendar-label = أيام الشهر

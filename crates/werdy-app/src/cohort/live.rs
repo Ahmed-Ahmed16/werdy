@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{DeedId, DeedNote, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
-use werdy_sync::{Cohort, MyCohort, Pending, SyncError, WatcherOps};
+use werdy_sync::{Cohort, CohortFlagContext, MyCohort, Pending, SyncError, WatcherOps};
 
 use super::{CohortError, CohortInfo, CohortSource, DeedScope, NewDeed, StudentInfo};
 
@@ -41,6 +41,7 @@ pub struct Snapshot {
     pub records: BTreeMap<String, OwnerData>,
     pub student_cursors: BTreeMap<String, u64>,
     pub assignment_candidates: BTreeMap<String, Vec<werdy_sync::CohortPerson>>,
+    pub flag_context: Option<CohortFlagContext>,
 }
 
 impl Snapshot {

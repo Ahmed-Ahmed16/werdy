@@ -41,7 +41,7 @@ pub enum Error {
     OffsetBeforeLatest,
     /// Hijri range has a month outside 1 to 12 or days outside 1 to 30, or ends before it starts.
     InvalidHijriRange,
-    /// Flag run length must be at least one day.
+    /// Flag run length is outside the supported range.
     InvalidFlagRun,
 }
 
@@ -66,7 +66,7 @@ impl std::fmt::Display for Error {
             Self::InvalidHijriOffset => "Hijri offset must be from minus one to plus one day",
             Self::OffsetBeforeLatest => "Hijri offset change starts before the latest change",
             Self::InvalidHijriRange => "Hijri range is invalid",
-            Self::InvalidFlagRun => "flag run must be at least one day",
+            Self::InvalidFlagRun => "flag run is outside the supported range",
         };
         formatter.write_str(text)
     }
@@ -78,6 +78,7 @@ mod consistency;
 mod day;
 mod day_boundaries;
 mod deed;
+mod flag_progress;
 mod flags;
 mod hijri;
 mod mark;
@@ -94,12 +95,13 @@ pub use consistency::{
     welcome_after_gap,
 };
 pub use day::{LATE_SIGN_UP_DAYS, Weekday, WerdyDay, first_markable_day};
-pub use day_boundaries::{DayBoundary, day_boundaries};
+pub use day_boundaries::{DayBoundary, DayBoundaryPlan, day_boundaries};
 pub use deed::{
     CategoryKey, DayStatus, Deed, DeedId, DeedRule, Marks, Schedule, SlotKey, Target,
     active_deed_count, archived_deed_count, decrease_target_amount, delete_deed,
     increase_target_amount,
 };
+pub use flag_progress::{FlagProgress, FlagSettings, flag_progress};
 pub use flags::{
     DAY_MILLIS, FlagState, LoggedDay, estimated_finished_days, has_note, is_flagged,
     is_under_logged,

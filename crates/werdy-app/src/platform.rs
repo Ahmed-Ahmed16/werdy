@@ -951,6 +951,37 @@ mod tests {
     }
 
     #[test]
+    fn uploaded_fajr_boundary_stays_at_the_real_utc_instant_during_a_clock_change()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let date = WerdyDay::new(2026, 3, 29)?;
+        let utc_midnight = date.days_since_unix_epoch() * werdy_core::DAY_MILLIS;
+        let change = utc_midnight / 1000 + 3600;
+        let settings = Settings {
+            location: Location::new(Some("paris".to_owned()), Some("FR".to_owned()), 48.86, 2.35),
+            ..Settings::default()
+        };
+        let (calendar_date, place) =
+            super::calendar_parts(date, 0, &settings)?.ok_or("no place")?;
+        let utc_fajr =
+            werdy_calendar::fajr(calendar_date, place, super::method(settings.prayer_method))
+                .map_err(|error| format!("{error:?}"))?;
+        let actual =
+            super::boundary_start(
+                date,
+                &settings,
+                |seconds| {
+                    if seconds < change { 60 } else { 120 }
+                },
+            )?;
+        assert_eq!(
+            actual,
+            utc_midnight + i64::from(utc_fajr.minutes_since_midnight()) * 60_000
+        );
+        assert!(actual / 1000 > change);
+        Ok(())
+    }
+
+    #[test]
     fn autumn_back_uses_offset_at_fajr() -> Result<(), Box<dyn std::error::Error>> {
         let day = WerdyDay::new(2026, 10, 25)?;
         let settings = Settings {

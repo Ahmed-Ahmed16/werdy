@@ -14,7 +14,7 @@ fn backend() -> SupabaseBackend {
 }
 
 #[test]
-fn boundary_upload_contains_only_the_day_label_and_utc_times() {
+fn boundary_upload_contains_labels_times_and_order_without_location() {
     let rows = [werdy_core::DayBoundary {
         day: WerdyDay::from_unix_days(20_567).unwrap(),
         start_ms: 1_776_992_400_000,
@@ -22,19 +22,22 @@ fn boundary_upload_contains_only_the_day_label_and_utc_times() {
     }];
     let request = backend()
         .request(
-            "werdy_day_boundaries_replace",
-            &BoundaryReplacement { boundaries: &rows },
+            "werdy_day_boundaries_replace_ordered",
+            &BoundaryReplacement {
+                boundaries: &rows,
+                upload_order: 3,
+            },
         )
         .unwrap();
     assert_eq!(
         request.url().path(),
-        "/rest/v1/rpc/werdy_day_boundaries_replace"
+        "/rest/v1/rpc/werdy_day_boundaries_replace_ordered"
     );
     let body: serde_json::Value =
         serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
     assert_eq!(
         body,
-        serde_json::json!({"boundaries": [{
+        serde_json::json!({"upload_order": 3, "boundaries": [{
             "day": 20_567, "start_ms": 1_776_992_400_000_i64, "end_ms": 1_777_078_680_000_i64
         }]})
     );

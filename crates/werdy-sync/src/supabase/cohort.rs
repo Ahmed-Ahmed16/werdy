@@ -5,8 +5,8 @@
 use serde::Serialize;
 
 use crate::cohort::{
-    Cohort, CohortInvite, CohortInviteInfo, JoinedCohort, MyCohort, check_cohort_batch,
-    check_watcher_batch,
+    Cohort, CohortFlagContext, CohortInvite, CohortInviteInfo, JoinedCohort, MyCohort,
+    check_cohort_batch, check_watcher_batch,
 };
 use crate::{Pending, SupabaseBackend, SyncError, invalid};
 
@@ -44,6 +44,11 @@ fn id_ok(id: &str) -> Result<(), SyncError> {
 }
 
 impl SupabaseBackend {
+    pub async fn cohort_flag_context(&self) -> Result<CohortFlagContext, SyncError> {
+        self.rpc("werdy_cohort_flag_context", &super::TimeRequest {})
+            .await
+    }
+
     /// A watcher makes a one time code (10 characters, 24 hours, at most 5 unused
     /// per cohort) for another person to become a watcher of the cohort.
     pub async fn create_cohort_invite(&self, cohort: &str) -> Result<CohortInvite, SyncError> {
