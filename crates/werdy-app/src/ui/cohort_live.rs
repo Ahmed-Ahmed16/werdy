@@ -34,10 +34,13 @@ pub fn use_live_cohorts() {
         support_ui.set(super::cohort::SupportUi::default());
         handle.notify();
         if generation.is_some() {
-            let ops =
-                account.0.account.borrow().session.as_ref().map(|session| {
-                    WatcherOps::new(&session.user_id, crate::platform::change_time())
-                });
+            let ops = account
+                .0
+                .account
+                .borrow()
+                .session
+                .as_ref()
+                .map(|_| WatcherOps::new());
             match ops {
                 Some(Ok(ops)) => {
                     live.borrow_mut().ops = Some(ops);
@@ -187,11 +190,20 @@ pub fn AssignStudent(cohort: String) -> Element {
         return rsx! {};
     };
     let live = live.borrow();
-    let candidates = live.snapshot.assignment_candidates.get(&cohort).cloned().unwrap_or_default();
+    let candidates = live
+        .snapshot
+        .assignment_candidates
+        .get(&cohort)
+        .cloned()
+        .unwrap_or_default();
     let busy = live.busy;
     let assignment = live.snapshot.assignment(&cohort, &selected());
     let disabled = busy || assignment.is_none();
-    let visible_selection = if assignment.is_some() { selected() } else { String::new() };
+    let visible_selection = if assignment.is_some() {
+        selected()
+    } else {
+        String::new()
+    };
     let assign_handle = handle.clone();
 
     rsx! {
@@ -358,7 +370,7 @@ mod tests {
     #[test]
     fn failed_push_keeps_same_operation_for_retry() {
         let live = live();
-        let mut ops = WatcherOps::new("mentor", 1_800_000_000_000).unwrap();
+        let mut ops = WatcherOps::new().unwrap();
         let id = ops.new_deed_key().unwrap();
         let pending = ops
             .edit_rule(

@@ -307,7 +307,7 @@ mod tests {
                 mine: None,
                 ..Snapshot::default()
             },
-            ops: Some(WatcherOps::new("mentor", 1_800_000_000_000).unwrap()),
+            ops: Some(WatcherOps::new().unwrap()),
             ..LiveCohorts::default()
         }
     }

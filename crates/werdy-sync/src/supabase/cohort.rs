@@ -110,7 +110,8 @@ impl SupabaseBackend {
         cohort: &str,
     ) -> Result<Vec<crate::cohort::CohortPerson>, SyncError> {
         id_ok(cohort)?;
-        self.rpc("werdy_cohort_candidates", &CohortOnly { cohort }).await
+        self.rpc("werdy_cohort_candidates", &CohortOnly { cohort })
+            .await
     }
 
     /// Adds an eligible student without moving them from another cohort.
@@ -119,7 +120,8 @@ impl SupabaseBackend {
         owner_id: &str,
         cohort: &str,
     ) -> Result<(), SyncError> {
-        self.write_student_cohort(owner_id, Some(cohort), Some(true)).await
+        self.write_student_cohort(owner_id, Some(cohort), Some(true))
+            .await
     }
 
     /// Puts a connected student in a cohort, moves them, or takes them out
@@ -144,9 +146,42 @@ impl SupabaseBackend {
             id_ok(cohort)?;
         }
         let reply: serde_json::Value = self
-            .rpc("werdy_cohort_set_student", &SetStudent { owner_id, cohort, only_if_unassigned })
+            .rpc(
+                "werdy_cohort_set_student",
+                &SetStudent {
+                    owner_id,
+                    cohort,
+                    only_if_unassigned,
+                },
+            )
             .await?;
         ok_reply(&reply)
+    }
+
+    /// Archives the exact note the watcher saw. A changed note must be read again.
+    pub async fn archive_watched_note(
+        &self,
+        owner_id: &str,
+        expected: &Pending,
+    ) -> Result<(), SyncError> {
+        id_ok(owner_id)?;
+        check_watcher_batch(std::slice::from_ref(expected))?;
+        if !matches!(expected.change, crate::Change::Note { note: Some(_), .. }) {
+            return Err(invalid("note required"));
+        }
+        #[derive(Serialize)]
+        struct ArchiveNote<'a> {
+            owner_id: &'a str,
+            expected: &'a Pending,
+        }
+        ok_reply(
+            &self
+                .rpc(
+                    "werdy_watcher_archive_note",
+                    &ArchiveNote { owner_id, expected },
+                )
+                .await?,
+        )
     }
 
     /// Adds, edits or archives deeds and rules, and writes notes, for one
@@ -301,7 +336,7 @@ mod tests {
             Err(SyncError::Invalid(_))
         ));
         // A mark is refused locally, so no request is sent.
-        let mut ops = WatcherOps::new("abc", 1_800_000_000_000).unwrap();
+        let mut ops = WatcherOps::new().unwrap();
         let id = ops.new_deed_key().unwrap();
         let mark = Pending {
             install: ops.install().to_owned(),

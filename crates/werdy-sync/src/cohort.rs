@@ -68,34 +68,23 @@ pub struct JoinedCohort {
     pub name: String,
 }
 
-/// Builds the operations of one watcher. Install and numbers need no storage:
-/// the install comes from the watcher's account id, and operation numbers start
-/// from the clock in milliseconds times 1000, so two sessions never meet.
-/// Keep the returned operations until the server accepts them, and retry the
-/// same ones: a retry is safe, a rebuilt batch gets new numbers.
-#[derive(Clone, Debug)]
+/// A fresh namespace for one watcher session. Keep the original operations
+/// when retrying a request so the server can recognize the retry.
+#[derive(Debug)]
 pub struct WatcherOps {
     install: String,
     next: u64,
 }
 
 impl WatcherOps {
-    /// `watcher_id` is the watcher's account id. `now_ms` is Unix milliseconds.
-    pub fn new(watcher_id: &str, now_ms: u64) -> Result<Self, SyncError> {
-        let digits: String = watcher_id
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .collect();
-        if digits.is_empty() || digits.len() > 100 {
-            return Err(invalid("watcher id is empty or too long"));
-        }
-        let next = now_ms
-            .checked_mul(1000)
-            .filter(|n| *n > 0)
-            .ok_or_else(|| invalid("clock out of range"))?;
+    pub fn new() -> Result<Self, SyncError> {
+        let mut nonce = [0_u8; 16];
+        getrandom::getrandom(&mut nonce)
+            .map_err(|_| SyncError::Backend("watcher session randomness unavailable".into()))?;
+        let suffix = u128::from_be_bytes(nonce);
         Ok(Self {
-            install: format!("{WATCHER_INSTALL_PREFIX}{digits}"),
-            next,
+            install: format!("{WATCHER_INSTALL_PREFIX}{suffix:032x}"),
+            next: 1,
         })
     }
 
@@ -259,21 +248,20 @@ mod tests {
         }
     }
     fn ops() -> WatcherOps {
-        WatcherOps::new("1234abcd-0000-4000-8000-00000000ffff", 1_800_000_000_000).unwrap()
+        WatcherOps::new().unwrap()
+    }
+
+    #[test]
+    fn separate_watcher_sessions_have_distinct_operation_namespaces() {
+        assert_ne!(ops().install(), ops().install());
     }
 
     #[test]
     fn install_starts_with_the_cohort_prefix_and_has_no_dashes() {
-        assert_eq!(ops().install(), "cohort_1234abcd00004000800000000000ffff");
-    }
-
-    #[test]
-    fn bad_ids_and_clocks_are_errors_not_panics() {
-        assert!(WatcherOps::new("", 1).is_err());
-        assert!(WatcherOps::new("----", 1).is_err());
-        assert!(WatcherOps::new(&"a".repeat(101), 1).is_err());
-        assert!(WatcherOps::new("abc", 0).is_err());
-        assert!(WatcherOps::new("abc", u64::MAX).is_err());
+        let ops = ops();
+        let suffix = ops.install().strip_prefix(WATCHER_INSTALL_PREFIX).unwrap();
+        assert_eq!(suffix.len(), 32);
+        assert!(suffix.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 
     #[test]

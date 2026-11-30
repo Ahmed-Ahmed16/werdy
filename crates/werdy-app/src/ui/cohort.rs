@@ -291,7 +291,11 @@ fn SummaryTiles(summary: CohortSummary) -> Element {
         Tone::Empty
     };
     let tiles = [
-        ("support-summary-students", i18n.num(summary.students), Tone::Empty),
+        (
+            "support-summary-students",
+            i18n.num(summary.students),
+            Tone::Empty,
+        ),
         (
             "support-summary-average",
             percent_text(&i18n, summary.weekly_average),
@@ -429,7 +433,7 @@ pub fn SupportScreen() -> Element {
                 onclick: move |_| ui.write().adding = Some(DeedScope::Cohort(cohort.id.clone())),
                 {i18n.t("support-add-cohort")}
             }
-            if ui.read().adding.is_some() { AddDeedSheet { students: students.clone() } }
+            if let Some(scope) = ui.read().adding.clone() { AddDeedSheet { scope, students: students.clone() } }
         }
     }
 }
@@ -551,7 +555,7 @@ fn StudentScreen(id: String) -> Element {
                 onclick: move |_| ui.write().adding = Some(scope.clone()),
                 {i18n.t_with("support-add-student", &[("name", FluentValue::from(first_name))])}
             }
-            if ui.read().adding.is_some() { AddDeedSheet { students: vec![student.clone()] } }
+            if let Some(scope) = ui.read().adding.clone() { AddDeedSheet { scope, students: vec![student.clone()] } }
         }
     }
 }
@@ -636,15 +640,11 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
 
 /// Add a named deed with a schedule for the cohort or one student.
 #[component]
-fn AddDeedSheet(students: Vec<StudentInfo>) -> Element {
+fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
     let i18n = use_i18n();
     let handle = use_context::<CohortHandle>();
     let mut ui = use_context::<Signal<SupportUi>>();
     let app = use_context::<Signal<AppState>>();
-    let scope = ui.read().adding.clone();
-    let Some(scope) = scope else {
-        return rsx! {};
-    };
     let cohorts = handle.cohorts();
     let cohort = cohorts.get(ui.read().cohort).or(cohorts.first()).cloned();
     let one_student = students.len() == 1 && matches!(scope, DeedScope::Student(_));
