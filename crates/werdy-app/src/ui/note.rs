@@ -250,7 +250,7 @@ pub(super) fn covered_deed_names(note: &DeedNote, records: &OwnerData, i18n: &I1
         .collect()
 }
 
-fn deed_name(records: &OwnerData, id: werdy_core::DeedId, i18n: &I18n) -> String {
+fn deed_name(records: &OwnerData, id: DeedId, i18n: &I18n) -> String {
     match records.names.get(&id) {
         Some(DeedName::Key(key)) => i18n.t(key),
         Some(DeedName::Text(text)) => text.clone(),
