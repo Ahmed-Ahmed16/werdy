@@ -859,8 +859,8 @@ fn SunnahBlock(report: Rc<Report>, fresh: bool) -> Element {
 }
 
 /// Every deed other than the prayers and the sunnah, split into done,
-/// partial and missed, as three tiles. Days before the first mark are
-/// counted apart under the tiles.
+/// partial and missed, as three tiles that share out the logged days. Days
+/// before the first mark are counted apart under the tiles.
 #[component]
 fn RestTiles(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     let i18n = use_i18n();
@@ -881,9 +881,12 @@ fn RestTiles(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
         prayers.chain(sunnah).collect()
     };
     let split = deed_split(&report, &skip, first_marked);
-    let Some(shares) = split.shares() else {
+    if split.due() == 0 {
         return rsx! {};
-    };
+    }
+    // The tiles share out the logged days; days before the first mark are
+    // only counted, under the tiles.
+    let shares = split.logged_shares().unwrap_or_default();
     let tiles = [
         ("done", "reports-split-done", shares.done, split.done),
         (
@@ -1245,6 +1248,24 @@ mod tests {
                 "report-grid-date\" aria-hidden=\"true\">29<"
             ]
         ));
+    }
+
+    #[test]
+    fn rest_tiles_add_to_one_hundred_when_the_period_straddles_the_first_mark() {
+        let html = rendered(&["quran"], "en", Some(29));
+        let block = html
+            .split("id=\"reports-rest-title\"")
+            .nth(1)
+            .and_then(|tail| tail.split("</section>").next())
+            .unwrap_or_default();
+        assert!(block.contains("Not marked yet"), "{block}");
+        let total: u32 = block
+            .split("report-tile-value\">")
+            .skip(1)
+            .filter_map(|tail| tail.split('%').next())
+            .filter_map(|number| number.trim().parse::<u32>().ok())
+            .sum();
+        assert_eq!(total, 100, "{block}");
     }
 
     #[test]
