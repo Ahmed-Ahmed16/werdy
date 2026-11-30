@@ -26,4 +26,6 @@ The orchestrator session asked for the four Support screens of the design canvas
 
 ## Review fix (debate review D1, P1)
 
-A ready pick such as Quran reading gave a student who already tracks that starter deed a second copy, and both counted. Now `add_deed` (fake and live) refuses a ready pick with `AlreadyTracked` when any targeted student has an active deed with that starter key, and the live source refuses a ready pick for a cohort until every student's records have loaded. The sheet says why. Still open: a student who joins the cohort later gets the cohort's deeds replayed by the server, which this client check can not see; that needs a server side check (supabase/, out of this PR).
+A ready pick such as Quran reading could give a student a second scored copy. The owner decided to keep the student's existing deed and marks. The server checks for overlapping active days with the same starter key while it holds the student's stream lock. A cohort pick still reaches other students. A skipped template stays skipped when its rules change or the student rejoins. For a single student, the sheet shows that the deed is already tracked.
+
+A starter deed created offline can sync after Support created its copy, even after the student leaves. The server accepts the personal deed and marks, then archives only the overlapping days on the Support copy. The Support copy keeps its marks and days outside the overlap. Both the student's and Support's reports read the archive from the same stream.

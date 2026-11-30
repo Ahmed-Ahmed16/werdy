@@ -455,37 +455,30 @@ impl CohortSource for LiveCohorts {
         if matches!(&deed.name, DeedName::Text(name) if name.trim().is_empty()) {
             return Err(CohortError::EmptyName);
         }
-        let targets: Vec<&str> = match scope {
+        let count = match scope {
             DeedScope::Cohort(id) => self
                 .snapshot
                 .cohorts
                 .iter()
                 .find(|cohort| &cohort.id == id)
-                .map(|cohort| cohort.students.iter().map(|s| s.id.as_str()).collect())
+                .map(|cohort| cohort.students.len())
                 .ok_or(CohortError::UnknownStudent)?,
             DeedScope::Student(id) => {
-                self.snapshot
-                    .records
-                    .get(id)
-                    .ok_or(CohortError::UnknownStudent)?;
-                vec![id.as_str()]
-            }
-        };
-        if let Some(key) = &deed.starter_key {
-            // Every targeted record must be known, or a student who already
-            // tracks this deed could get a second copy that counts twice.
-            for student in &targets {
                 let records = self
                     .snapshot
                     .records
-                    .get(*student)
-                    .ok_or(CohortError::Unavailable)?;
-                if crate::cohort::tracks_starter(records, key, today) {
+                    .get(id)
+                    .ok_or(CohortError::UnknownStudent)?;
+                if deed
+                    .starter_key
+                    .as_deref()
+                    .is_some_and(|key| crate::cohort::tracks_starter(records, key, today))
+                {
                     return Err(CohortError::AlreadyTracked);
                 }
+                1
             }
-        }
-        let count = targets.len();
+        };
         let ops = self.ops()?;
         let id = ops.new_deed_key().map_err(|_| CohortError::Unavailable)?;
         let batch = ops
@@ -1001,28 +994,20 @@ mod tests {
             rule: rule(),
             starter_key: Some("quran_reading".into()),
         };
-        for scope in [
-            DeedScope::Cohort("c".into()),
-            DeedScope::Student("s".into()),
-        ] {
-            assert_eq!(
-                live.add_deed(&scope, pick.clone(), day()),
-                Err(CohortError::AlreadyTracked)
-            );
-            assert!(live.pending.is_none());
-        }
-        let other = NewDeed {
-            starter_key: Some("duha".into()),
-            ..pick
-        };
         assert_eq!(
-            live.add_deed(&DeedScope::Cohort("c".into()), other, day()),
+            live.add_deed(&DeedScope::Student("s".into()), pick.clone(), day()),
+            Err(CohortError::AlreadyTracked)
+        );
+        assert!(live.pending.is_none());
+        assert_eq!(
+            live.add_deed(&DeedScope::Cohort("c".into()), pick, day()),
             Ok(1)
         );
+        assert!(live.pending.is_some());
     }
 
     #[test]
-    fn a_ready_pick_waits_until_every_student_record_has_loaded() {
+    fn a_cohort_ready_pick_lets_the_server_check_unloaded_students() {
         let mut live = source();
         live.snapshot.cohorts[0].students.push(CohortStudent {
             id: "unavailable".into(),
@@ -1036,9 +1021,9 @@ mod tests {
         };
         assert_eq!(
             live.add_deed(&DeedScope::Cohort("c".into()), pick, day()),
-            Err(CohortError::Unavailable)
+            Ok(2)
         );
-        assert!(live.pending.is_none());
+        assert!(live.pending.is_some());
     }
 
     #[test]

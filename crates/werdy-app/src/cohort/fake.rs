@@ -202,18 +202,18 @@ impl CohortSource for FakeCohorts {
             DeedScope::Cohort(id) => student.cohort == *id,
             DeedScope::Student(id) => student.id == *id,
         };
-        if let Some(key) = &deed.starter_key
-            && self
-                .students
-                .iter()
-                .filter(|student| wanted(student))
-                .any(|student| crate::cohort::tracks_starter(&student.records, key, today))
-        {
-            return Err(CohortError::AlreadyTracked);
-        }
+        let mut found = false;
         let mut added = 0;
-        for student in &mut self.students {
-            if !wanted(student) {
+        for student in self.students.iter_mut().filter(|student| wanted(student)) {
+            found = true;
+            if deed
+                .starter_key
+                .as_deref()
+                .is_some_and(|key| crate::cohort::tracks_starter(&student.records, key, today))
+            {
+                if matches!(scope, DeedScope::Student(_)) {
+                    return Err(CohortError::AlreadyTracked);
+                }
                 continue;
             }
             let id = student.records.next_deed_id();
@@ -229,10 +229,10 @@ impl CohortSource for FakeCohorts {
             student.support_deeds.insert(id);
             added += 1;
         }
-        if added == 0 {
-            Err(CohortError::UnknownStudent)
-        } else {
+        if found {
             Ok(added)
+        } else {
+            Err(CohortError::UnknownStudent)
         }
     }
 

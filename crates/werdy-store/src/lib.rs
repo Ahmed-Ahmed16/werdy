@@ -29,6 +29,9 @@ use werdy_core::{
 /// Version of the JSON layout written by this code.
 pub const SCHEMA_VERSION: u32 = 15;
 
+/// Reserved namespace for deed identities created by Support.
+pub const WATCHER_INSTALL_PREFIX: &str = "cohort_";
+
 /// Stable identity for a deed across installs and account sessions. It contains
 /// no account identity, credential, cursor or server revision.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -423,6 +426,7 @@ impl OwnerData {
     /// move to the kept deed. On a day both have, a mark not yet sent (in
     /// `unsent`) wins, otherwise the later change. Returns whether anything changed.
     /// Groups with a deed in `held` wait so unreadable edits are not lost.
+    /// Support copies keep their own history even after a student leaves.
     pub fn merge_duplicate_starters(
         &mut self,
         unsent: &BTreeSet<(DeedId, WerdyDay)>,
@@ -430,6 +434,13 @@ impl OwnerData {
     ) -> bool {
         let mut groups: BTreeMap<&str, Vec<DeedId>> = BTreeMap::new();
         for deed in &self.deeds {
+            if self
+                .deed_keys
+                .get(&deed.id)
+                .is_some_and(|key| key.install.starts_with(WATCHER_INSTALL_PREFIX))
+            {
+                continue;
+            }
             if let Some(key) = self.starter_keys.get(&deed.id) {
                 groups.entry(key).or_default().push(deed.id);
             }

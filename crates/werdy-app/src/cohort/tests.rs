@@ -359,19 +359,18 @@ fn a_ready_pick_never_gives_a_student_a_second_copy_of_a_tracked_starter_deed() 
         .collect();
     let (first, second) = (ids[0].clone(), ids[1].clone());
 
-    // Every demo student already reads Quran: the pick is refused for all.
+    // Every demo student already reads Quran.
     assert_eq!(
         source.add_deed(
             &DeedScope::Cohort("cohort-1".into()),
             pick("quran_reading")?,
             today()?
         ),
-        Err(CohortError::AlreadyTracked)
+        Ok(0)
     );
     assert_eq!(tracked(&source, &first, "quran_reading")?, 1);
 
-    // One student tracks Duha and the other does not: refused for the
-    // cohort and for that student, allowed for the other one.
+    // One student tracks Duha. The same cohort pick reaches everyone else.
     source
         .add_deed(&DeedScope::Student(first.clone()), pick("duha")?, today()?)
         .map_err(|error| format!("{error:?}"))?;
@@ -381,15 +380,12 @@ fn a_ready_pick_never_gives_a_student_a_second_copy_of_a_tracked_starter_deed() 
             pick("duha")?,
             today()?
         ),
-        Err(CohortError::AlreadyTracked)
+        Ok(ids.len() - 1)
     );
     assert_eq!(
         source.add_deed(&DeedScope::Student(first.clone()), pick("duha")?, today()?),
         Err(CohortError::AlreadyTracked)
     );
-    source
-        .add_deed(&DeedScope::Student(second.clone()), pick("duha")?, today()?)
-        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(tracked(&source, &first, "duha")?, 1);
     assert_eq!(tracked(&source, &second, "duha")?, 1);
     Ok(())

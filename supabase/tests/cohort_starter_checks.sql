@@ -1,0 +1,131 @@
+begin;
+set local request.jwt.claim.sub = '';
+
+create temporary table cohort_starter_fixture (unused integer);
+
+create function pg_temp.starter_batch(sender text, number integer, starter text, day integer)
+returns jsonb language sql as $$
+    select jsonb_build_array(
+        jsonb_build_object('install', sender, 'operation', number, 'change', jsonb_build_object(
+            'Deed', jsonb_build_object('id', jsonb_build_object('install', sender, 'sequence', number),
+                'row', jsonb_build_object('created_on', day, 'archived_from', null, 'past_archives', '[]'::jsonb,
+                    'name', '{"text":"Quran reading"}'::jsonb, 'starter_key', starter)))),
+        jsonb_build_object('install', sender, 'operation', number + 1, 'change', jsonb_build_object(
+            'Rule', jsonb_build_object('id', jsonb_build_object('install', sender, 'sequence', number),
+                'from_day', day, 'rule', '{"schedule":"every_day","target":null,"category":"quran","slot":"morning"}'::jsonb))))
+$$;
+
+do $$
+declare
+    mentor uuid := gen_random_uuid();
+    other_mentor uuid := gen_random_uuid();
+    current_owner uuid := gen_random_uuid();
+    missing_owner uuid := gen_random_uuid();
+    late_owner uuid := gen_random_uuid();
+    offline_owner uuid := gen_random_uuid();
+    leaving_owner uuid := gen_random_uuid();
+    cohort uuid;
+    student uuid;
+    personal jsonb := pg_temp.starter_batch('phone', 1, 'quran_reading', 20753);
+    template jsonb := pg_temp.starter_batch('cohort_mentor', 1, 'quran_reading', 20754);
+    stale_pick jsonb := pg_temp.starter_batch('cohort_other', 1, 'quran_reading', 20754);
+    mark jsonb := '{"install":"phone","operation":3,"change":{"Mark":{"id":{"install":"phone","sequence":1},"day":20754,"entry":{"mark":"done","entered_on":20754}}}}';
+    template_edit jsonb := jsonb_set(jsonb_set(template->1, '{operation}', '3'), '{change,Rule,from_day}', '20755');
+    offline_batch jsonb := pg_temp.starter_batch('phone', 1, 'quran_reading', 20755)
+        || jsonb_build_array(jsonb_set(jsonb_set(mark, '{change,Mark,day}', '20755'), '{change,Mark,entry,entered_on}', '20755'));
+    personal_archive jsonb := jsonb_set(jsonb_set(offline_batch->0, '{operation}', '4'),
+        '{change,Deed,row,archived_from}', '20756');
+    template_rename jsonb := jsonb_set(jsonb_set(template->0, '{operation}', '4'),
+        '{change,Deed,row,name,text}', '"Read a page"');
+    acknowledgement jsonb;
+begin
+    insert into auth.users(id, email) values
+        (mentor, 'mentor@starter.test'), (other_mentor, 'second@starter.test'),
+        (current_owner, 'current@starter.test'), (missing_owner, 'missing@starter.test'),
+        (late_owner, 'late@starter.test'), (offline_owner, 'offline@starter.test'),
+        (leaving_owner, 'leaving@starter.test');
+    cohort := werdy_private.cohort_create('Starter test');
+    perform werdy_private.cohort_appoint('Starter test', 'mentor@starter.test');
+    perform werdy_private.cohort_appoint('Starter test', 'second@starter.test');
+    foreach student in array array[current_owner, missing_owner, late_owner, offline_owner, leaving_owner] loop
+        insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
+            values (student, mentor, 1, true);
+    end loop;
+    foreach student in array array[current_owner, late_owner] loop
+        perform set_config('request.jwt.claims', jsonb_build_object('sub', student, 'role', 'authenticated')::text, true);
+        perform public.werdy_sync_push(personal || jsonb_build_array(mark));
+    end loop;
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', mentor, 'role', 'authenticated')::text, true);
+    perform public.werdy_cohort_set_student(current_owner, cohort);
+    perform public.werdy_cohort_set_student(missing_owner, cohort);
+    perform public.werdy_cohort_set_student(offline_owner, cohort);
+    perform public.werdy_cohort_set_student(leaving_owner, cohort);
+    perform public.werdy_cohort_push(cohort, template);
+    perform public.werdy_cohort_push(cohort, template);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', offline_owner, 'role', 'authenticated')::text, true);
+    acknowledgement := public.werdy_sync_push(offline_batch);
+    if jsonb_array_length(acknowledgement->'changes') <> 3
+        or public.werdy_sync_push(offline_batch) is distinct from acknowledgement then
+        raise exception 'the offline personal batch did not keep its receipts on retry';
+    end if;
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', mentor, 'role', 'authenticated')::text, true);
+    perform public.werdy_cohort_set_student(leaving_owner, null);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', leaving_owner, 'role', 'authenticated')::text, true);
+    perform public.werdy_sync_push(offline_batch || jsonb_build_array(personal_archive));
+    acknowledgement := public.werdy_sync_pull(0);
+    if acknowledgement #> '{changes,7,pending,change,Deed,row,cohort_deed,past_archives}'
+            is distinct from '[[20755,20756]]'::jsonb
+        or acknowledgement #>> '{changes,7,pending,change,Deed,row,cohort_deed,cohort_locked}' is distinct from 'false'
+    then
+        raise exception 'owner sync after leaving did not preserve the unlocked copy outside the overlap';
+    end if;
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', mentor, 'role', 'authenticated')::text, true);
+    perform public.werdy_cohort_set_student(leaving_owner, cohort);
+    perform public.werdy_cohort_set_student(late_owner, cohort);
+    perform public.werdy_cohort_set_student(late_owner, null);
+    perform public.werdy_cohort_set_student(late_owner, cohort);
+    perform public.werdy_cohort_push(cohort, jsonb_build_array(template_edit));
+
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', other_mentor, 'role', 'authenticated')::text, true);
+    -- The second mentor picked the same starter using a snapshot before the first commit.
+    begin
+        perform public.werdy_watcher_push(missing_owner, stale_pick);
+        raise exception 'a stale single student pick duplicated a starter';
+    exception when sqlstate 'PT409' then
+        null;
+    end;
+    perform public.werdy_cohort_push(cohort, stale_pick);
+
+    foreach student in array array[current_owner, late_owner] loop
+        if (select count(*) from public.werdy_sync_changes c where c.owner = student) <> 3
+            or not exists (select 1 from public.werdy_sync_changes c where c.owner = student and c.pending = mark)
+            or exists (select 1 from werdy_private.cohort_locks l where l.owner = student) then
+            raise exception 'a skipped copy changed the personal deed or its marks';
+        end if;
+    end loop;
+    if (select count(*) from public.werdy_sync_changes c where c.owner = missing_owner) <> 3
+        or not exists (select 1 from public.werdy_sync_changes c where c.owner = missing_owner and c.pending = template_edit)
+        or (select count(*) from werdy_private.cohort_locks l where l.owner = missing_owner) <> 1 then
+        raise exception 'student without a starter must receive one complete, editable template';
+    end if;
+    acknowledgement := public.werdy_watch_pull(offline_owner, 0, 50);
+    if jsonb_array_length(acknowledgement->'changes') <> 7
+        or acknowledgement #> '{changes,4,pending}' is distinct from offline_batch->2
+        or acknowledgement #>> '{changes,5,pending,change,Deed,row,cohort_deed,archived_from}' is distinct from '20755'
+        or acknowledgement #>> '{changes,5,pending,change,Deed,row,cohort_deed,created_on}' is distinct from '20754'
+    then
+        raise exception 'offline starter did not preserve personal marks and stop Support scoring on the overlap';
+    end if;
+    perform public.werdy_cohort_push(cohort, jsonb_build_array(template_rename));
+    acknowledgement := public.werdy_watch_pull(leaving_owner, 0, 50);
+    if acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,past_archives}'
+            is distinct from '[[20755,20756]]'::jsonb
+        or acknowledgement #>> '{changes,-1,pending,change,Deed,row,cohort_deed,cohort_locked}' is distinct from 'true'
+        or acknowledgement #>> '{changes,-1,pending,change,Deed,row,cohort_deed,name,text}' is distinct from 'Read a page'
+        or acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,archived_from}' is distinct from 'null'::jsonb
+    then
+        raise exception 'rejoin and later edits lost the finite archive or later dates';
+    end if;
+end $$;
+
+rollback;

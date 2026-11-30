@@ -160,6 +160,15 @@ fn receive(
             live.pending = None;
             live.error = Some("support-note-refresh");
         }
+        Err(werdy_sync::SyncError::Http(409))
+            if matches!(
+                request,
+                Request::Push(crate::cohort::DeedScope::Student(_), _)
+            ) =>
+        {
+            live.pending = None;
+            live.error = Some("support-add-already-tracked");
+        }
         Err(error) => {
             use werdy_sync::SyncError;
             live.error = Some(error_key(&error));
