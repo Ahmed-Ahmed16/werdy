@@ -33,24 +33,7 @@ begin
 end $$;
 revoke all on function werdy_private.reconcile_starter_key(uuid,text) from public, anon, authenticated;
 
--- Repair students who already hold two copies of one starter from the same
--- day. Reconciling is a no op when the projection is already right, so a
--- rerun writes nothing.
-do $$
-declare
-    affected record;
-begin
-    for affected in
-        select s.owner, s.base_header->>'starter_key' as starter
-        from werdy_private.cohort_starter_skips s
-        where s.base_header is not null
-        group by s.owner, s.base_header->>'starter_key', s.base_header->>'created_on'
-        having pg_catalog.count(*) > 1
-        order by s.owner
-    loop
-        perform 1 from public.werdy_sync_heads h where h.owner = affected.owner for update;
-        perform werdy_private.reconcile_starter_key(affected.owner, affected.starter);
-    end loop;
-end $$;
+-- No repair of existing pairs: when this was written the live project had
+-- no cohort students, so no student held two same day copies.
 
 commit;
