@@ -164,3 +164,4 @@ support-card-send = Send
 cohort-pick-fasting = Fasting
 cohort-pick-prayer = Prayer
 cohort-pick-quran-knowledge = Quran and knowledge
+support-add-already-tracked = At least one student already tracks this deed, so it was not added a second time. Add it for each student on their own.

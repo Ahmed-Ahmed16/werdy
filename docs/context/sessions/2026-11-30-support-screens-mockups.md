@@ -23,3 +23,7 @@ The orchestrator session asked for the four Support screens of the design canvas
 * Stale error after success: fixed (`settle_error`, tested).
 * One student's failed pull: already handled on main (that student shows as unavailable). A failed candidates call still fails the whole load.
 * Hard coded em dash and the digits in the add deed count: already gone on main (`support-no-score`, and `t_with` formats numbers with the digits setting).
+
+## Review fix (debate review D1, P1)
+
+A ready pick such as Quran reading gave a student who already tracks that starter deed a second copy, and both counted. Now `add_deed` (fake and live) refuses a ready pick with `AlreadyTracked` when any targeted student has an active deed with that starter key, and the live source refuses a ready pick for a cohort until every student's records have loaded. The sheet says why. Still open: a student who joins the cohort later gets the cohort's deeds replayed by the server, which this client check can not see; that needs a server side check (supabase/, out of this PR).

@@ -60,7 +60,19 @@ pub enum CohortError {
     UnknownStudent,
     UnknownDeed,
     EmptyName,
+    /// A targeted student already tracks this starter deed, so a second copy
+    /// would count twice.
+    AlreadyTracked,
     Day(Error),
+}
+
+/// Whether the student has a deed from this starter key that is not archived
+/// on `day`. A ready pick is refused then, so the deed counts once.
+pub fn tracks_starter(records: &OwnerData, key: &str, day: WerdyDay) -> bool {
+    records.deeds.iter().any(|deed| {
+        !deed.is_archived_on(day)
+            && records.starter_keys.get(&deed.id).map(String::as_str) == Some(key)
+    })
 }
 
 /// The data seam between the Support screens and wherever cohorts live.

@@ -322,3 +322,75 @@ fn the_ready_picks_follow_the_data_file_and_keep_their_starter_keys() -> Result 
     }
     Ok(())
 }
+
+fn pick(key: &str) -> Result<NewDeed> {
+    let catalog = werdy_data::builtin()?;
+    super::support_picks(&catalog)
+        .into_iter()
+        .flat_map(|group| group.deeds)
+        .find(|(found, _)| found == key)
+        .map(|(_, deed)| deed)
+        .ok_or_else(|| format!("no ready pick {key}").into())
+}
+
+fn tracked(source: &FakeCohorts, student: &str, key: &str) -> Result<usize> {
+    let info = source
+        .students("cohort-1")
+        .into_iter()
+        .find(|info| info.id == student)
+        .ok_or("missing student")?;
+    Ok(info
+        .records
+        .deeds
+        .iter()
+        .filter(|deed| !deed.is_archived_on(today().unwrap_or(deed.created_on())))
+        .filter(|deed| info.records.starter_keys.get(&deed.id).map(String::as_str) == Some(key))
+        .count())
+}
+
+#[test]
+fn a_ready_pick_never_gives_a_student_a_second_copy_of_a_tracked_starter_deed() -> Result {
+    use super::CohortError;
+    let mut source = demo()?;
+    let ids: Vec<_> = source
+        .students("cohort-1")
+        .into_iter()
+        .map(|student| student.id)
+        .collect();
+    let (first, second) = (ids[0].clone(), ids[1].clone());
+
+    // Every demo student already reads Quran: the pick is refused for all.
+    assert_eq!(
+        source.add_deed(
+            &DeedScope::Cohort("cohort-1".into()),
+            pick("quran_reading")?,
+            today()?
+        ),
+        Err(CohortError::AlreadyTracked)
+    );
+    assert_eq!(tracked(&source, &first, "quran_reading")?, 1);
+
+    // One student tracks Duha and the other does not: refused for the
+    // cohort and for that student, allowed for the other one.
+    source
+        .add_deed(&DeedScope::Student(first.clone()), pick("duha")?, today()?)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        source.add_deed(
+            &DeedScope::Cohort("cohort-1".into()),
+            pick("duha")?,
+            today()?
+        ),
+        Err(CohortError::AlreadyTracked)
+    );
+    assert_eq!(
+        source.add_deed(&DeedScope::Student(first.clone()), pick("duha")?, today()?),
+        Err(CohortError::AlreadyTracked)
+    );
+    source
+        .add_deed(&DeedScope::Student(second.clone()), pick("duha")?, today()?)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(tracked(&source, &first, "duha")?, 1);
+    assert_eq!(tracked(&source, &second, "duha")?, 1);
+    Ok(())
+}

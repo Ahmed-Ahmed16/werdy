@@ -198,13 +198,22 @@ impl CohortSource for FakeCohorts {
         if matches!(&deed.name, DeedName::Text(text) if text.trim().is_empty()) {
             return Err(CohortError::EmptyName);
         }
+        let wanted = |student: &StudentInfo| match scope {
+            DeedScope::Cohort(id) => student.cohort == *id,
+            DeedScope::Student(id) => student.id == *id,
+        };
+        if let Some(key) = &deed.starter_key
+            && self
+                .students
+                .iter()
+                .filter(|student| wanted(student))
+                .any(|student| crate::cohort::tracks_starter(&student.records, key, today))
+        {
+            return Err(CohortError::AlreadyTracked);
+        }
         let mut added = 0;
         for student in &mut self.students {
-            let wanted = match scope {
-                DeedScope::Cohort(id) => student.cohort == *id,
-                DeedScope::Student(id) => student.id == *id,
-            };
-            if !wanted {
+            if !wanted(student) {
                 continue;
             }
             let id = student.records.next_deed_id();

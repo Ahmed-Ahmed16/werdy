@@ -138,7 +138,7 @@ impl CohortHandle {
         }
         let result = change(&mut *self.source.borrow_mut());
         if let Some(live) = &self.live {
-            settle_error(&mut live.borrow_mut(), result.is_ok());
+            settle_error(&mut live.borrow_mut(), result.as_ref().err().copied());
         }
         self.notify();
         if let Some(live) = &self.live {
@@ -153,13 +153,17 @@ impl CohortHandle {
 
 /// After a local change: a failure shows the save error, and a success clears
 /// an error left from an earlier failed change, so it does not stay on screen.
-fn settle_error(live: &mut crate::cohort::live::LiveCohorts, ok: bool) {
-    if ok {
-        if live.error == Some("support-error") {
-            live.error = None;
-        }
-    } else {
-        live.error = Some("support-error");
+/// A refusal the form explains itself (an empty name, a deed the student
+/// already tracks) leaves the banner as it is.
+fn settle_error(
+    live: &mut crate::cohort::live::LiveCohorts,
+    error: Option<crate::cohort::CohortError>,
+) {
+    use crate::cohort::CohortError;
+    match error {
+        None if live.error == Some("support-error") => live.error = None,
+        None | Some(CohortError::EmptyName | CohortError::AlreadyTracked) => {}
+        Some(_) => live.error = Some("support-error"),
     }
 }
 
@@ -971,10 +975,12 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
             };
             let today = app.read().today;
             let result = handle.change(|source| source.add_deed(&scope, deed, today));
-            if result.is_ok() {
-                ui.write().adding = None;
-            } else {
-                message.set(Some("support-error"));
+            match result {
+                Ok(_) => ui.write().adding = None,
+                Err(crate::cohort::CohortError::AlreadyTracked) => {
+                    message.set(Some("support-add-already-tracked"));
+                }
+                Err(_) => message.set(Some("support-error")),
             }
         }
     };
@@ -1257,13 +1263,16 @@ mod tests {
 
     #[test]
     fn a_successful_change_clears_the_earlier_save_error_only() {
+        use crate::cohort::CohortError;
         let mut live = crate::cohort::live::LiveCohorts::default();
-        settle_error(&mut live, false);
+        settle_error(&mut live, Some(CohortError::Unavailable));
         assert_eq!(live.error, Some("support-error"));
-        settle_error(&mut live, true);
+        settle_error(&mut live, None);
+        assert_eq!(live.error, None);
+        settle_error(&mut live, Some(CohortError::AlreadyTracked));
         assert_eq!(live.error, None);
         live.error = Some("support-refresh-failed");
-        settle_error(&mut live, true);
+        settle_error(&mut live, None);
         assert_eq!(live.error, Some("support-refresh-failed"));
     }
 

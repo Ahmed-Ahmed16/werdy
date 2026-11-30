@@ -170,3 +170,4 @@ support-card-send = إرسال
 cohort-pick-fasting = صيام
 cohort-pick-prayer = صلاة
 cohort-pick-quran-knowledge = قرآن وعلم
+support-add-already-tracked = عند طالب واحد على الأقل هذا الورد بالفعل، فلن يُضاف مرة ثانية. أضفه لكل طالب على حدة.
