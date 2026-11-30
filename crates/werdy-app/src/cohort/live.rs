@@ -12,6 +12,7 @@ pub enum Request {
     Push(DeedScope, Vec<Pending>),
     Invite(String),
     Redeem(String),
+    Assign { student: String, cohort: String },
 }
 
 #[derive(Default)]
@@ -19,6 +20,20 @@ pub struct Snapshot {
     pub cohorts: Vec<Cohort>,
     pub mine: Option<MyCohort>,
     pub records: BTreeMap<String, OwnerData>,
+    pub assignment_candidates: BTreeMap<String, Vec<werdy_sync::CohortPerson>>,
+}
+
+impl Snapshot {
+    pub fn assignment(&self, cohort: &str, student: &str) -> Option<Request> {
+        self.assignment_candidates
+            .get(cohort)?
+            .iter()
+            .any(|candidate| candidate.id == student)
+            .then(|| Request::Assign {
+                student: student.to_owned(),
+                cohort: cohort.to_owned(),
+            })
+    }
 }
 
 #[derive(Default)]
@@ -290,10 +305,30 @@ mod tests {
                 }],
                 records: [("s".into(), own)].into_iter().collect(),
                 mine: None,
+                ..Snapshot::default()
             },
             ops: Some(WatcherOps::new("mentor", 1_800_000_000_000).unwrap()),
             ..LiveCohorts::default()
         }
+    }
+
+    #[test]
+    fn assignment_requires_an_eligible_student_in_the_selected_cohort() {
+        let mut snapshot = source().snapshot;
+        snapshot.assignment_candidates.insert(
+            "c".into(),
+            vec![werdy_sync::CohortPerson {
+                id: "accepted".into(),
+                email: None,
+            }],
+        );
+
+        assert!(snapshot.assignment("c", "family-only").is_none());
+        assert!(snapshot.assignment("other", "accepted").is_none());
+        assert!(matches!(
+            snapshot.assignment("c", "accepted"),
+            Some(Request::Assign { student, cohort }) if student == "accepted" && cohort == "c"
+        ));
     }
 
     #[test]

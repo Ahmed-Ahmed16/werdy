@@ -20,6 +20,10 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                 ..Snapshot::default()
             };
             for cohort in &snapshot.cohorts {
+                snapshot.assignment_candidates.insert(
+                    cohort.id.clone(),
+                    backend.cohort_candidates(&cohort.id).await?,
+                );
                 for student in &cohort.students {
                     let mut view = WatchView::new()?;
                     loop {
@@ -42,6 +46,10 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                 DeedScope::Cohort(id) => backend.cohort_push(id, batch).await?,
                 DeedScope::Student(id) => backend.watcher_push(id, batch).await?,
             }
+            Ok(Reply::Changed)
+        }
+        Request::Assign { student, cohort } => {
+            backend.add_student_to_cohort(student, cohort).await?;
             Ok(Reply::Changed)
         }
         Request::Invite(id) => Ok(Reply::Invite(backend.create_cohort_invite(id).await?)),

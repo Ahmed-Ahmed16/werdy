@@ -168,3 +168,58 @@ fn the_student_side_lock_follows_the_support_deeds() -> Result {
     assert_eq!(source.locked_deeds(own).len(), 2);
     Ok(())
 }
+
+#[test]
+fn dashboard_pools_finished_scores_and_counts_explicit_yesterday_marks() -> Result {
+    use werdy_core::{Deed, Mark, MarkEntry};
+    use werdy_store::OwnerData;
+
+    let day = today()?;
+    let yesterday = day.previous()?;
+    let mut students = demo()?.students("cohort-1");
+    students.truncate(4);
+    let rule = students[0].records.deeds[0]
+        .rule_on(yesterday)
+        .cloned()
+        .ok_or("missing prayer rule")?;
+
+    for (student, due) in students.iter_mut().zip([2, 3, 0, 1]) {
+        student.records = OwnerData {
+            deeds: (1..=due)
+                .map(|id| Deed::new(DeedId(id), yesterday, rule.clone()))
+                .collect(),
+            ..OwnerData::default()
+        };
+    }
+    students[0].records.marks.insert(
+        (DeedId(1), yesterday),
+        MarkEntry::new(Mark::Missed, yesterday),
+    );
+    students[0].records.marks.insert(
+        (DeedId(2), yesterday),
+        MarkEntry::new(Mark::Done, yesterday),
+    );
+    students[1]
+        .records
+        .marks
+        .insert((DeedId(1), day), MarkEntry::new(Mark::Done, day));
+    students[3].records.marks.insert(
+        (DeedId(1), yesterday),
+        MarkEntry::new(Mark::Missed, yesterday),
+    );
+    let rows = students
+        .iter()
+        .map(|student| student_row(student, day))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    assert_eq!(
+        super::cohort_summary(&rows)?,
+        super::CohortSummary {
+            students: 4,
+            weekly_average: Some(17),
+            needs_attention: 2,
+            logged_yesterday: 2,
+        }
+    );
+    Ok(())
+}

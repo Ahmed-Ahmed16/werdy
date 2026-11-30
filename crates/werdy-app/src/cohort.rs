@@ -228,12 +228,14 @@ pub struct StudentRow {
     /// Yesterday's five prayers, in day order.
     pub yesterday: Vec<(SlotKey, Tone)>,
     /// All deeds over the last week.
-    pub week: Option<u8>,
+    pub week: Score,
+    pub logged_yesterday: bool,
 }
 
 pub fn student_row(student: &StudentInfo, today: WerdyDay) -> Result<StudentRow, Error> {
     let block = prayer_block(&[&student.records], PrayerPeriod::Yesterday, today)?;
     let week = report_of(&student.records, PrayerPeriod::Week, today)?;
+    let yesterday = today.previous().ok();
     Ok(StudentRow {
         id: student.id.clone(),
         name: student.name.clone(),
@@ -242,7 +244,33 @@ pub fn student_row(student: &StudentInfo, today: WerdyDay) -> Result<StudentRow,
             .into_iter()
             .map(|line| (line.slot, Tone::of(line.cells.first().copied().flatten())))
             .collect(),
-        week: week.overall.percent,
+        week: week.overall,
+        logged_yesterday: student
+            .records
+            .marks
+            .keys()
+            .any(|(_, day)| Some(*day) == yesterday),
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CohortSummary {
+    pub students: usize,
+    pub weekly_average: Option<u8>,
+    pub needs_attention: usize,
+    pub logged_yesterday: usize,
+}
+
+pub fn cohort_summary(rows: &[StudentRow]) -> Result<CohortSummary, Error> {
+    let scores: Vec<_> = rows.iter().map(|row| row.week).collect();
+    Ok(CohortSummary {
+        students: rows.len(),
+        weekly_average: pooled_score(&scores)?.percent,
+        needs_attention: rows
+            .iter()
+            .filter(|row| Tone::of(row.week.percent) == Tone::Low)
+            .count(),
+        logged_yesterday: rows.iter().filter(|row| row.logged_yesterday).count(),
     })
 }
 

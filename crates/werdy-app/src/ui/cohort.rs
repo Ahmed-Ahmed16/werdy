@@ -15,8 +15,9 @@ use werdy_store::DeedName;
 use super::context::{I18n, use_i18n};
 use super::icons::{CheckIcon, CrossIcon, HalfIcon};
 use crate::cohort::{
-    CalendarDay, CohortInfo, CohortSource, DeedRow, DeedScope, MarkKind, NewDeed, PrayerBlock,
-    StudentInfo, Tone, deed_rows, month_calendar, prayer_block, student_row,
+    CalendarDay, CohortInfo, CohortSource, CohortSummary, DeedRow, DeedScope, MarkKind, NewDeed,
+    PrayerBlock, StudentInfo, Tone, cohort_summary, deed_rows, month_calendar, prayer_block,
+    student_row,
 };
 use crate::state::AppState;
 
@@ -276,6 +277,58 @@ fn blocks_for(
     prayer_block(&records, period, today).ok()
 }
 
+#[component]
+fn SummaryTiles(summary: CohortSummary) -> Element {
+    let i18n = use_i18n();
+    let attention_tone = if summary.needs_attention > 0 {
+        Tone::Low
+    } else {
+        Tone::Empty
+    };
+    let logged_tone = if summary.students > 0 && summary.logged_yesterday == summary.students {
+        Tone::Good
+    } else {
+        Tone::Empty
+    };
+    let tiles = [
+        ("support-summary-students", i18n.num(summary.students), Tone::Empty),
+        (
+            "support-summary-average",
+            percent_text(&i18n, summary.weekly_average),
+            Tone::of(summary.weekly_average),
+        ),
+        (
+            "support-summary-attention",
+            i18n.num(summary.needs_attention),
+            attention_tone,
+        ),
+        (
+            "support-summary-logged",
+            i18n.num(summary.logged_yesterday),
+            logged_tone,
+        ),
+    ];
+    rsx! {
+        ul { class: "cohort-summary", aria_label: i18n.t("support-summary-label"),
+            for (key, amount, tone) in tiles {
+                li { key: "{key}",
+                    strong { "data-tone": tone.name(), "{amount}" }
+                    span { class: "cohort-caption", {i18n.t(key)} }
+                }
+            }
+        }
+    }
+}
+
+fn weekly_status(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Good => "support-status-good",
+        Tone::Mid => "support-status-mid",
+        Tone::Low => "support-status-low",
+        Tone::Empty => "support-no-score",
+    }
+}
+
 /// The Support tab: the cohort switch, the prayers card, then the students.
 #[component]
 pub fn SupportScreen() -> Element {
@@ -298,6 +351,11 @@ pub fn SupportScreen() -> Element {
         .iter()
         .filter_map(|student| student_row(student, today).ok())
         .collect();
+    let summary = if rows.len() == students.len() {
+        cohort_summary(&rows).ok()
+    } else {
+        None
+    };
     let selected = cohorts
         .iter()
         .position(|candidate| candidate.id == cohort.id)
@@ -323,6 +381,7 @@ pub fn SupportScreen() -> Element {
                 }
             }
             super::cohort_live::LiveStatus {}
+            if let Some(summary) = summary { SummaryTiles { summary } }
             if let Some(block) = block { PrayersCard { block, cohort: true } }
             // Space for the flagged students (#236, #238).
             section { class: "cohort-flagged-slot", aria_hidden: "true" }
@@ -335,11 +394,18 @@ pub fn SupportScreen() -> Element {
                 for row in rows {
                     {let id = row.id.clone();
                     let name = row.name.clone();
+                    let tone = Tone::of(row.week.percent);
+                    let status = i18n.t(weekly_status(tone));
+                    let percent = percent_text(&i18n, row.week.percent);
                     rsx! {
                         button {
                             key: "{row.id}",
                             class: "cohort-student",
-                            aria_label: i18n.t_with("support-student-link", &[("name", FluentValue::from(name.clone()))]),
+                            aria_label: i18n.t_with("support-student-link", &[
+                                ("name", FluentValue::from(name.clone())),
+                                ("status", FluentValue::from(status.clone())),
+                                ("percent", FluentValue::from(percent.clone())),
+                            ]),
                             onclick: move |_| ui.write().student = Some(id.clone()),
                             span { class: "cohort-student-main",
                                 span { class: "cohort-student-name", "{name}" }
@@ -349,13 +415,15 @@ pub fn SupportScreen() -> Element {
                                     }
                                 }
                             }
-                            strong { class: "cohort-percent", "data-tone": Tone::of(row.week).name(),
-                                {percent_text(&i18n, row.week)}
+                            span { class: "cohort-student-score",
+                                strong { class: "cohort-percent", "data-tone": tone.name(), "{percent}" }
+                                small { class: "cohort-caption", "{status}" }
                             }
                         }
                     }}
                 }
             }
+            super::cohort_live::AssignStudent { key: "{cohort.id}", cohort: cohort.id.clone() }
             button {
                 class: "cohort-fab",
                 onclick: move |_| ui.write().adding = Some(DeedScope::Cohort(cohort.id.clone())),
@@ -566,8 +634,7 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
     }
 }
 
-/// The add deed sheet: for the whole cohort or one student, a ready deed or
-/// one with a name and a schedule.
+/// Add a named deed with a schedule for the cohort or one student.
 #[component]
 fn AddDeedSheet(students: Vec<StudentInfo>) -> Element {
     let i18n = use_i18n();
@@ -598,10 +665,9 @@ fn AddDeedSheet(students: Vec<StudentInfo>) -> Element {
             Some(DeedScope::Student(picked()))
         }
     };
-    let catalog = crate::editor_data::catalog().ok();
-    let add: Rc<dyn Fn(NewDeed)> = {
+    let add = {
         let handle = handle.clone();
-        Rc::new(move |deed: NewDeed| {
+        move |deed: NewDeed| {
             let (mut message, mut ui) = (message, ui);
             let Some(scope) = target() else {
                 message.set(Some("support-add-pick-student"));
@@ -614,10 +680,8 @@ fn AddDeedSheet(students: Vec<StudentInfo>) -> Element {
             } else {
                 message.set(Some("support-error"));
             }
-        })
+        }
     };
-    let add_custom = add.clone();
-    let add_pick = add;
     let count = students.len();
     let cohort_name = cohorts
         .get(ui.read().cohort)
@@ -670,14 +734,14 @@ fn AddDeedSheet(students: Vec<StudentInfo>) -> Element {
                         let schedule = if mon_thu() {
                             Schedule::Weekdays([Weekday::Monday, Weekday::Thursday].into_iter().collect())
                         } else { Schedule::EveryDay };
-                        add_custom(NewDeed {
+                        add(NewDeed {
                             name: DeedName::Text(text),
                             rule: DeedRule { schedule, target: None, category: CategoryKey::new("other"), slot: SlotKey::new("any_time") },
                             starter_key: None,
                         });
                     },
-                    label { class: "editor-label", r#for: "support-add-name", {i18n.t("support-add-custom")} }
-                    input { id: "support-add-name", class: "editor-input", placeholder: i18n.t("support-add-name"), value: "{name}",
+                    label { class: "editor-label", r#for: "support-add-name", {i18n.t("support-add-name")} }
+                    input { id: "support-add-name", class: "editor-input", value: "{name}",
                         oninput: move |event| name.set(event.value()) }
                     label { class: "cohort-check",
                         input { r#type: "checkbox", checked: mon_thu(), onchange: move |event| mon_thu.set(event.checked()) }
@@ -686,37 +750,6 @@ fn AddDeedSheet(students: Vec<StudentInfo>) -> Element {
                     button { class: "primary-button", r#type: "submit", {i18n.t("support-add-submit")} }
                 }
                 if let Some(key) = message() { p { role: "alert", class: "cohort-error", {i18n.t(key)} } }
-                div { class: "cohort-picks",
-                    if let Some(catalog) = catalog {
-                        for group in catalog.support_picks.iter() {
-                            div { key: "{group.group}", class: "cohort-pick-group",
-                                h2 { class: "cohort-caption", {i18n.t(&format!("cohort-pick-{}", group.group))} }
-                                div { class: "cohort-pick-grid",
-                                    for key in group.deeds.iter() {
-                                        {let picked_deed = catalog.deed(key).and_then(|deed| {
-                                            crate::starter::rule(deed).map(|rule| (deed.name.clone(), rule))
-                                        });
-                                        let key = key.clone();
-                                        let add_pick = add_pick.clone();
-                                        picked_deed.map(|(name_key, rule)| {
-                                            let label = i18n.t(&name_key);
-                                            rsx! {
-                                                button { key: "{key}", r#type: "button", class: "cohort-pick",
-                                                    onclick: move |_| add_pick(NewDeed {
-                                                        name: DeedName::Key(name_key.clone()),
-                                                        rule: rule.clone(),
-                                                        starter_key: Some(key.clone()),
-                                                    }),
-                                                    "{label}"
-                                                }
-                                            }
-                                        })}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
                 p { class: "cohort-caption cohort-note", LockIcon {} " " {i18n.t(note)} }
             }
         }

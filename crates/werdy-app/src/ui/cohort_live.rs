@@ -178,6 +178,58 @@ pub fn LiveStatus() -> Element {
 }
 
 #[component]
+pub fn AssignStudent(cohort: String) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<CohortHandle>();
+    handle.subscribe();
+    let mut selected = use_signal(String::new);
+    let Some(live) = &handle.live else {
+        return rsx! {};
+    };
+    let live = live.borrow();
+    let candidates = live.snapshot.assignment_candidates.get(&cohort).cloned().unwrap_or_default();
+    let busy = live.busy;
+    let assignment = live.snapshot.assignment(&cohort, &selected());
+    let disabled = busy || assignment.is_none();
+    let visible_selection = if assignment.is_some() { selected() } else { String::new() };
+    let assign_handle = handle.clone();
+
+    rsx! {
+        section { class: "cohort-card", aria_labelledby: "support-assign-title",
+            h2 { id: "support-assign-title", class: "cohort-card-title", {i18n.t("support-assign-title")} }
+            if candidates.is_empty() {
+                p { class: "cohort-caption", {i18n.t("support-assign-empty")} }
+            } else {
+                form { onsubmit: move |event| {
+                    event.prevent_default();
+                    if let Some(request) = assignment.clone() {
+                        run(assign_handle.clone(), request);
+                    }
+                },
+                    label { class: "editor-label", r#for: "support-assign-student", {i18n.t("support-assign-student")} }
+                    select { id: "support-assign-student", class: "editor-input", value: "{visible_selection}", disabled: busy,
+                        onchange: move |event| selected.set(event.value()),
+                        option { value: "", {i18n.t("support-assign-pick")} }
+                        for student in candidates {
+                            option { key: "{student.id}", value: "{student.id}",
+                                {student.email.clone().unwrap_or_else(|| student.id.clone())}
+                            }
+                        }
+                    }
+                    button { r#type: "submit", class: "primary-button", disabled, {i18n.t("support-assign-add")} }
+                }
+            }
+            button {
+                class: "secondary-button",
+                disabled: busy,
+                onclick: move |_| run(handle.clone(), Request::Load),
+                {i18n.t("support-assign-refresh")}
+            }
+        }
+    }
+}
+
+#[component]
 pub fn InviteButton(cohort: String) -> Element {
     let i18n = use_i18n();
     let handle = use_context::<CohortHandle>();

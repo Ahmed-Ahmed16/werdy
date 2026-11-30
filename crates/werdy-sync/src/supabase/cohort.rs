@@ -22,6 +22,8 @@ struct Redeem<'a> {
 struct SetStudent<'a> {
     owner_id: &'a str,
     cohort: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    only_if_unassigned: Option<bool>,
 }
 #[derive(Serialize)]
 struct StudentBatch<'a> {
@@ -102,6 +104,24 @@ impl SupabaseBackend {
         self.rpc("werdy_my_cohort", &super::TimeRequest {}).await
     }
 
+    /// Lists accepted connections that can be added to this cohort.
+    pub async fn cohort_candidates(
+        &self,
+        cohort: &str,
+    ) -> Result<Vec<crate::cohort::CohortPerson>, SyncError> {
+        id_ok(cohort)?;
+        self.rpc("werdy_cohort_candidates", &CohortOnly { cohort }).await
+    }
+
+    /// Adds an eligible student without moving them from another cohort.
+    pub async fn add_student_to_cohort(
+        &self,
+        owner_id: &str,
+        cohort: &str,
+    ) -> Result<(), SyncError> {
+        self.write_student_cohort(owner_id, Some(cohort), Some(true)).await
+    }
+
     /// Puts a connected student in a cohort, moves them, or takes them out
     /// (`cohort` is `None`). Only a watcher may. A student who joins gets the
     /// cohort deeds. A student who leaves keeps them, unlocked.
@@ -110,12 +130,21 @@ impl SupabaseBackend {
         owner_id: &str,
         cohort: Option<&str>,
     ) -> Result<(), SyncError> {
+        self.write_student_cohort(owner_id, cohort, None).await
+    }
+
+    async fn write_student_cohort(
+        &self,
+        owner_id: &str,
+        cohort: Option<&str>,
+        only_if_unassigned: Option<bool>,
+    ) -> Result<(), SyncError> {
         id_ok(owner_id)?;
         if let Some(cohort) = cohort {
             id_ok(cohort)?;
         }
         let reply: serde_json::Value = self
-            .rpc("werdy_cohort_set_student", &SetStudent { owner_id, cohort })
+            .rpc("werdy_cohort_set_student", &SetStudent { owner_id, cohort, only_if_unassigned })
             .await?;
         ok_reply(&reply)
     }
