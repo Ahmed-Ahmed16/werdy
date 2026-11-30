@@ -144,6 +144,9 @@ fn receive(
                     if matches!(request, Request::Redeem(_)) {
                         live.joined = true;
                     }
+                    if matches!(request, Request::SaveDeedNote { .. }) {
+                        live.note_draft = None;
+                    }
                     return true;
                 }
             }
@@ -372,6 +375,67 @@ mod tests {
         let note = werdy_core::DayNote::new("Rest", werdy_core::ExcuseCredit::None, day).unwrap();
         let mut ops = WatcherOps::new().unwrap();
         Request::ArchiveNote("student".into(), ops.note(day, note).unwrap())
+    }
+
+    fn save_note_request() -> Request {
+        let Request::ArchiveNote(_, operation) = archive_request() else {
+            panic!("archive request changed shape");
+        };
+        Request::SaveDeedNote {
+            student: "student".into(),
+            operation: Box::new(operation),
+            expected_cursor: 3,
+            edit: false,
+        }
+    }
+
+    fn draft() -> crate::cohort::live::SupportNoteDraft {
+        crate::cohort::live::SupportNoteDraft {
+            student: "student".into(),
+            day: werdy_core::WerdyDay::new(2026, 11, 30).unwrap(),
+            note: None,
+            text: "Travelled".into(),
+            credit: werdy_core::ExcuseCredit::Half,
+            deeds: vec![werdy_core::DeedId(4)],
+        }
+    }
+
+    #[test]
+    fn cursor_conflict_keeps_supports_typed_note_draft() {
+        let live = live();
+        let request = save_note_request();
+        live.borrow_mut().pending = Some(request.clone());
+        live.borrow_mut().note_draft = Some(draft());
+
+        assert!(!receive(&live, 7, &request, Err(SyncError::Http(409))));
+        assert_eq!(live.borrow().note_draft, Some(draft()));
+        assert_eq!(live.borrow().error, Some("support-note-refresh"));
+
+        // The refresh that follows does not drop the draft either.
+        live.borrow_mut().busy = true;
+        assert!(!receive(
+            &live,
+            7,
+            &Request::Load,
+            Ok(sharing::Reply::Cohort(Reply::Loaded(Snapshot::default())))
+        ));
+        assert_eq!(live.borrow().note_draft, Some(draft()));
+    }
+
+    #[test]
+    fn a_saved_note_clears_supports_draft() {
+        let live = live();
+        let request = save_note_request();
+        live.borrow_mut().pending = Some(request.clone());
+        live.borrow_mut().note_draft = Some(draft());
+
+        assert!(receive(
+            &live,
+            7,
+            &request,
+            Ok(sharing::Reply::Cohort(Reply::Changed))
+        ));
+        assert!(live.borrow().note_draft.is_none());
     }
 
     #[test]

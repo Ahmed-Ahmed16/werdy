@@ -104,3 +104,45 @@ pub fn FoldChevron() -> Element {
         }
     }
 }
+
+/// A page with lines, for notes.
+#[component]
+pub fn NoteIcon() -> Element {
+    rsx! {
+        svg { class: "icon", view_box: "0 0 24 24", "aria-hidden": "true",
+            path { d: "M5 4h10l4 4v12H5z", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linejoin: "round" }
+            path { d: "M9 12h6M9 16h4", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round" }
+        }
+    }
+}
+
+/// Pencil, for editing.
+#[component]
+pub fn PencilIcon() -> Element {
+    rsx! {
+        svg { class: "icon", view_box: "0 0 24 24", "aria-hidden": "true",
+            path { d: "M4 20h4L19 9l-4-4L4 16z", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linejoin: "round" }
+        }
+    }
+}
+
+/// Plus, for adding.
+#[component]
+pub fn PlusIcon() -> Element {
+    rsx! {
+        svg { class: "icon", view_box: "0 0 24 24", "aria-hidden": "true",
+            path { d: "M12 5v14M5 12h14", fill: "none", stroke: "currentColor", stroke_width: "2.2", stroke_linecap: "round" }
+        }
+    }
+}
+
+/// Circle with an i, for hints.
+#[component]
+pub fn InfoIcon() -> Element {
+    rsx! {
+        svg { class: "icon", view_box: "0 0 24 24", "aria-hidden": "true",
+            circle { cx: "12", cy: "12", r: "9", fill: "none", stroke: "currentColor", stroke_width: "2" }
+            path { d: "M12 11v5M12 8v.5", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round" }
+        }
+    }
+}

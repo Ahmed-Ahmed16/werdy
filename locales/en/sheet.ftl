@@ -98,6 +98,35 @@ note-prompt-title = Add { $deed } to a note?
 note-prompt-choose = Choose which note should cover this deed.
 note-prompt-add = Add to this note
 note-prompt-no = No, keep the mark
+note-list-subtitle = { $date } · { $notes }
+note-count =
+    { $count ->
+        [0] No notes
+        [one] 1 note
+       *[other] { $count } notes
+    }
+note-card-title = Note { $number }
+note-credit-pill = Excuse: { $credit }
+note-empty = No notes on this day yet.
+note-yellow-hint = “{ $deed }” is partial and has no note yet.
+note-yellow-hint-add = Add a note
+note-how-to = Mark a deed partial (yellow) to write a note for it. A note can give it excuse credit.
+note-new = New note
+note-new-title = New note
+note-edit-title = Edit note
+note-pick-legend = Which deeds?
+note-pick-help = Only partial (yellow) deeds show here. Choose one or more. Each note has its own excuse.
+note-in-note = In note { $number }
+note-reason-label = Reason
+note-deed-credit-legend = How much does the excuse count?
+note-save-deeds =
+    { $count ->
+        [0] Save note
+        [one] Save note for 1 deed
+       *[other] Save note for { $count } deeds
+    }
+deed-note-add = Add a note for { $deed }
+deed-note-open = Note for { $deed }
 sheet-welcome-back = Welcome back. Pick up where you are today.
 sheet-saying-source = Source: { $source }
 sheet-saying = { $text }

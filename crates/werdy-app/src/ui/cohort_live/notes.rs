@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use werdy_core::{DayNote, DeedNote, ExcuseCredit, WerdyDay, yellow_deeds_on};
 
 use super::{CohortHandle, run, use_i18n};
+use crate::cohort::live::SupportNoteDraft;
 use crate::state::{NoteError, new_note_id};
 use crate::ui::{
     header::date_text,
@@ -19,6 +20,7 @@ enum StudentNoteEdit {
     Deed {
         existing: Option<DeedNote>,
         cursor: u64,
+        draft: Option<SupportNoteDraft>,
     },
 }
 
@@ -53,6 +55,10 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
         return rsx! {};
     };
     let cursor = live.snapshot.student_cursors.get(&student).copied();
+    let kept = live
+        .note_draft
+        .clone()
+        .filter(|draft| draft.student == student);
     let blocked = live.busy || live.pending.is_some() || live.error == Some("support-note-refresh");
     let chosen = parse_input_date(&date()).filter(|day| *day <= today);
     let note = chosen.and_then(|day| records.day_notes.get(&day)).cloned();
@@ -104,7 +110,7 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
                     DeedNoteDetails { note: note.clone(), covered_deeds: covered_deed_names(note, records, &i18n) }
                     if editor().is_none() && let Some(cursor) = cursor {
                         button { class: "text-button", disabled: blocked,
-                            onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed { existing: Some(existing.clone()), cursor }))),
+                            onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed { existing: Some(existing.clone()), cursor, draft: None }))),
                             {i18n.t("note-edit")}
                         }
                     }
@@ -114,9 +120,27 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
             if let Some((day, StudentNoteEdit::Legacy(existing))) = editor() {
                 StudentNoteEditor { student: student.clone(), day, today, existing: Some(existing), blocked,
                     on_close: move |_| editor.set(None) }
-            } else if let Some((day, StudentNoteEdit::Deed { existing, cursor })) = editor() {
-                SupportDeedNoteEditor { student: student.clone(), day, today, existing, cursor, blocked,
+            } else if let Some((day, StudentNoteEdit::Deed { existing, cursor, draft })) = editor() {
+                SupportDeedNoteEditor { student: student.clone(), day, today, existing, cursor, draft, blocked,
                     on_close: move |_| editor.set(None) }
+            } else if let (Some(draft), Some(cursor), false) = (kept, cursor, blocked) {
+                {let existing = draft.note.and_then(|id| records.deed_notes.iter().find(|note| note.id() == id).cloned());
+                 let resume_live = handle.live.clone();
+                 let discard_live = handle.live.clone();
+                 let discard_handle = handle.clone();
+                 rsx! {
+                    div { class: "note-hint", role: "status",
+                        span { {i18n.t("support-note-draft-kept")} }
+                        button { class: "ghost-button", onclick: move |_| {
+                            if let Some(live) = &resume_live { live.borrow_mut().note_draft = None; }
+                            editor.set(Some((draft.day, StudentNoteEdit::Deed { existing: existing.clone(), cursor, draft: Some(draft.clone()) })));
+                        }, {i18n.t("support-note-draft-resume")} }
+                        button { class: "ghost-button", onclick: move |_| {
+                            if let Some(live) = &discard_live { live.borrow_mut().note_draft = None; }
+                            discard_handle.notify();
+                        }, {i18n.t("support-note-draft-discard")} }
+                    }
+                 }}
             } else if let Some(day) = chosen {
                 if let Some(note) = open_note {
                     button { class: "secondary-button", disabled: blocked,
@@ -126,7 +150,7 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
                 }
                 if let Some(cursor) = cursor {
                     button { class: "primary-button", disabled: blocked,
-                        onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed { existing: None, cursor }))),
+                        onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed { existing: None, cursor, draft: None }))),
                         {i18n.t("note-add")}
                     }
                 }
@@ -142,25 +166,26 @@ fn SupportDeedNoteEditor(
     today: WerdyDay,
     existing: Option<DeedNote>,
     cursor: u64,
+    draft: Option<SupportNoteDraft>,
     blocked: bool,
     on_close: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let handle = use_context::<CohortHandle>();
-    let mut text = use_signal(|| {
-        existing
-            .as_ref()
-            .map_or_else(String::new, |note| note.text().to_owned())
+    let mut text = use_signal(|| match (&draft, &existing) {
+        (Some(draft), _) => draft.text.clone(),
+        (None, Some(note)) => note.text().to_owned(),
+        (None, None) => String::new(),
     });
-    let mut credit = use_signal(|| {
-        existing
-            .as_ref()
-            .map_or(ExcuseCredit::None, DeedNote::credit)
+    let mut credit = use_signal(|| match (&draft, &existing) {
+        (Some(draft), _) => draft.credit,
+        (None, Some(note)) => note.credit(),
+        (None, None) => ExcuseCredit::None,
     });
-    let selected = use_signal(|| {
-        existing
-            .as_ref()
-            .map_or_else(Vec::new, |note| note.deeds().to_vec())
+    let selected = use_signal(|| match (&draft, &existing) {
+        (Some(draft), _) => draft.deeds.clone(),
+        (None, Some(note)) => note.deeds().to_vec(),
+        (None, None) => Vec::new(),
     });
     let mut error = use_signal(|| None::<&'static str>);
     let Some(live) = handle.live.clone() else {
@@ -198,7 +223,19 @@ fn SupportDeedNoteEditor(
             };
             let request = save_live.borrow_mut().save_student_deed_note(&save_student, save_existing.as_ref(), &note, cursor);
             match request {
-                Ok(Some(request)) => { run(save_handle.clone(), request); on_close.call(()); }
+                Ok(Some(request)) => {
+                    // Kept until the save lands, so a conflict keeps the typing (#257).
+                    save_live.borrow_mut().note_draft = Some(SupportNoteDraft {
+                        student: save_student.clone(),
+                        day,
+                        note: save_existing.as_ref().map(DeedNote::id),
+                        text: text(),
+                        credit: credit(),
+                        deeds: selected(),
+                    });
+                    run(save_handle.clone(), request);
+                    on_close.call(());
+                }
                 Ok(None) => on_close.call(()),
                 Err(_) => error.set(Some("note-save-error")),
             }

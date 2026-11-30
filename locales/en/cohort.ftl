@@ -143,6 +143,9 @@ support-note-add = Add note
 support-note-edit = Edit note
 support-note-archive = Archive note
 support-note-refresh = The student's records changed. Refresh the student view before trying again.
+support-note-draft-kept = Your note was not saved yet. Your text is kept here to finish after the refresh.
+support-note-draft-resume = Continue the note
+support-note-draft-discard = Discard
 
 support-refresh-failed = Could not refresh cohorts. Showing the last loaded data.
 support-students-incomplete = Some records could not load. Refresh students to try again.

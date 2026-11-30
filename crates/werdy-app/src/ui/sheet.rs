@@ -6,7 +6,7 @@ use werdy_core::{RowTag, SheetRow, SheetSlot, SlotKey, WerdyDay};
 use werdy_store::DeedName;
 
 use super::context::{use_actions, use_i18n};
-use super::icons::{CheckIcon, FoldChevron};
+use super::icons::{CheckIcon, FoldChevron, NoteIcon};
 use super::marks::{CountEntry, CountTag, MarkButton};
 use crate::platform;
 use crate::sheet_view::{FoldChoices, SlotProgress, fold_all_opens, nearest_slot, section_views};
@@ -389,6 +389,17 @@ fn DeedRow(row: SheetRow) -> Element {
     let deed_id = row.deed_id;
     let mark = row.mark;
     let target = row.target.as_ref().map(|target| target.amount());
+    // Yellow deeds get a note button: the main way into notes per deed.
+    let note_open = super::note::use_note_open().filter(|_| !super::sharing::read_only());
+    let (day, yellow, noted) = {
+        let app = state.read();
+        let day = app.viewing;
+        (
+            day,
+            app.note_candidates(day).contains(&deed_id),
+            app.note_covering(day, deed_id).is_some(),
+        )
+    };
 
     rsx! {
         li {
@@ -410,6 +421,20 @@ fn DeedRow(row: SheetRow) -> Element {
                             aria_label: i18n.t("mark-added-later"),
                             {i18n.t("mark-added-later")}
                         }
+                    }
+                }
+                if let Some(mut note_open) = note_open.filter(|_| yellow) {
+                    button {
+                        id: super::note::deed_note_button_id(deed_id),
+                        class: "deed-note-button",
+                        "data-noted": if noted { "true" } else { "false" },
+                        aria_label: i18n.t_with(if noted { "deed-note-open" } else { "deed-note-add" }, &[("deed", FluentValue::from(name.clone()))]),
+                        title: i18n.t_with(if noted { "deed-note-open" } else { "deed-note-add" }, &[("deed", FluentValue::from(name.clone()))]),
+                        onclick: move |_| {
+                            let open = super::note::NoteOpen::for_deed(&state.read(), day, deed_id);
+                            note_open.set(Some(open));
+                        },
+                        NoteIcon {}
                     }
                 }
                 div { class: "deed-controls", dir: "ltr",

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use werdy_core::{DeedId, DeedNote, WerdyDay};
+use werdy_core::{DeedId, DeedNote, ExcuseCredit, NoteId, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::{Cohort, CohortFlagContext, MyCohort, Pending, SyncError, WatcherOps};
 
@@ -73,6 +73,18 @@ impl Snapshot {
     }
 }
 
+/// What Support typed in a deed note editor. It is kept until the save lands,
+/// so a stream cursor conflict does not throw the typing away (#257).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SupportNoteDraft {
+    pub student: String,
+    pub day: WerdyDay,
+    pub note: Option<NoteId>,
+    pub text: String,
+    pub credit: ExcuseCredit,
+    pub deeds: Vec<DeedId>,
+}
+
 #[derive(Default)]
 pub struct LiveCohorts {
     pub generation: Option<u64>,
@@ -83,6 +95,7 @@ pub struct LiveCohorts {
     pub pending: Option<Request>,
     pub busy: bool,
     pub error: Option<&'static str>,
+    pub note_draft: Option<SupportNoteDraft>,
 }
 
 pub fn locked_deeds(own: &OwnerData) -> BTreeSet<DeedId> {
