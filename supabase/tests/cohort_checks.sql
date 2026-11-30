@@ -259,7 +259,7 @@ begin
     end if;
     -- Same id, different body: refused.
     perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
-        replace(deed::text, 'Read a page', 'Other')), '22023');
+        jsonb_build_array(jsonb_set(deed, '{change,Deed,row,name,text}', '"Other"'))), '22023');
     -- A mark is refused.
     perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
         '[{"install":"cohort_m1","operation":9,"change":{"Mark":{"id":{"install":"cohort_m1","sequence":1},"day":20754,"entry":{"mark":"done","entered_on":20754}}}}]'), '42501');
@@ -378,7 +378,8 @@ declare s1 uuid := (select id from ct where name = 's1');
 begin
     -- The student reads the cohort name and its watchers, read only.
     mine := public.werdy_my_cohort();
-    if mine->>'name' <> 'Cohort 1' or jsonb_array_length(mine->'watchers') <> 3 then
+    if mine->>'name' is distinct from 'Cohort 1'
+        or jsonb_array_length(mine->'watchers') is distinct from 3 then
         raise exception 'student can not see the cohort: %', mine;
     end if;
     -- The student's own deed stays editable.
@@ -576,6 +577,57 @@ reset role;
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 's1';
 set local role authenticated;
 select public.test_refused($q$select public.werdy_sync_push('[{"install":"phone","operation":12,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":20},"row":null}}}]')$q$, '42501');
+reset role;
+
+-- A watcher of both cohorts still needs the student's consent to move them.
+select werdy_private.cohort_appoint('Cohort 2', 'm2@cohort.test');
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm2';
+set local role authenticated;
+select public.test_refused(format('select public.werdy_cohort_set_student(%L, %L)',
+    (select id from ct where name = 's1'), (select id from ct where name = 'c2')), '42501');
+reset role;
+
+-- A delayed retry of a deed from the old cohort cannot lock it again.
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
+set local role authenticated;
+do $$
+declare student uuid := (select id from ct where name = 's1');
+        target uuid := (select id from ct where name = 'c2');
+        before_cursor bigint;
+        original jsonb := '{"install":"cohort_m1","operation":1,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":1},"row":{"created_on":20754,"archived_from":null,"past_archives":[],"name":{"text":"Read a page"},"starter_key":null}}}}';
+begin
+    perform public.werdy_cohort_set_student(student, target);
+    before_cursor := (public.werdy_watch_pull(student, 0, 100)->>'cursor')::bigint;
+    perform public.werdy_watcher_push(student, jsonb_build_array(original));
+    if public.werdy_watch_pull(student, before_cursor, 100)->'changes' is distinct from '[]'::jsonb then
+        raise exception 'watcher retry added a new stream entry';
+    end if;
+end $$;
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 's1';
+set local role authenticated;
+select public.werdy_sync_push('[{"install":"phone","operation":1100,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":1},"row":{"created_on":20754,"archived_from":null,"past_archives":[],"name":{"text":"Still mine"},"starter_key":null}}}}]');
+reset role;
+
+-- A cohort only mentor can read the student's mark until dismissal.
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm2';
+set local role authenticated;
+do $$
+declare student uuid := (select id from ct where name = 's1');
+begin
+    if not exists (select 1 from jsonb_array_elements(public.werdy_watch_pull(student, 0, 100)->'changes') item
+        where item #>> '{pending,change,Mark,id,install}' = 'cohort_m1'
+            and item #>> '{pending,change,Mark,id,sequence}' = '1'
+            and item #>> '{pending,change,Mark,day}' = '20754'
+            and item #>> '{pending,change,Mark,entry,mark}' = 'done') then
+        raise exception 'cohort mentor can not read the student mark';
+    end if;
+end $$;
+reset role;
+select werdy_private.cohort_dismiss('Cohort 2', 'm2@cohort.test');
+set local role authenticated;
+select public.test_refused(format('select public.werdy_watch_pull(%L, 0, 100)',
+    (select id from ct where name = 's1')), '42501');
 reset role;
 
 -- Deleting a mentor's account cleans up. Clean install of no leaks: tables are closed.
