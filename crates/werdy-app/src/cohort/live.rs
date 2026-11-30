@@ -15,7 +15,7 @@ pub enum Request {
         operation: Box<Pending>,
         expected_cursor: u64,
     },
-    ArchiveNote(String, Pending),
+    ArchiveNote(String, Box<Pending>),
     SaveDeedNote {
         student: String,
         operation: Box<Pending>,
@@ -282,7 +282,10 @@ impl LiveCohorts {
             .ops()?
             .note(day, expected.clone())
             .map_err(|_| CohortError::Unavailable)?;
-        Ok(Request::ArchiveNote(student.to_owned(), operation))
+        Ok(Request::ArchiveNote(
+            student.to_owned(),
+            Box::new(operation),
+        ))
     }
 
     pub fn save_student_deed_note(
@@ -356,7 +359,10 @@ impl LiveCohorts {
             return Err(CohortError::Unavailable);
         }
         let operation = self.student_deed_note_operation(student, expected)?;
-        Ok(Request::ArchiveNote(student.to_owned(), operation))
+        Ok(Request::ArchiveNote(
+            student.to_owned(),
+            Box::new(operation),
+        ))
     }
 
     fn student_deed_note_operation(
