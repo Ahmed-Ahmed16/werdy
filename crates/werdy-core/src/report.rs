@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    CategoryKey, DeedId, Error, Fraction, OwnerRecords, Score, ScoreValue, SlotKey, WerdyDay, score,
+    CategoryKey, DeedId, Error, Fraction, OwnerRecords, Score, ScoreValue, SlotKey, WerdyDay,
+    day_has_any_note, day_has_late_note, score,
 };
 
 const THREE_DAYS: i64 = 3;
@@ -220,17 +221,12 @@ pub fn build_report(
     let (per_deed_days, not_due) = deed_day_history(records, &days);
     let noted_days = days
         .iter()
-        .filter(|day| records.day_notes.contains_key(day))
+        .filter(|day| day_has_any_note(records, **day))
         .copied()
         .collect();
     let late_noted_days = days
         .iter()
-        .filter(|day| {
-            records
-                .day_notes
-                .get(day)
-                .is_some_and(|note| note.is_late_for(**day))
-        })
+        .filter(|day| day_has_late_note(records, **day))
         .copied()
         .collect();
     Ok(Report {

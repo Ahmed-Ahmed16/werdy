@@ -268,6 +268,18 @@ pub fn day_has_any_note(records: &OwnerRecords<'_>, day: WerdyDay) -> bool {
     crate::flags::has_note(day, records.day_notes.get(&day), records.deed_notes)
 }
 
+/// Says whether any of the day's notes were entered more than two days later.
+pub fn day_has_late_note(records: &OwnerRecords<'_>, day: WerdyDay) -> bool {
+    records
+        .day_notes
+        .get(&day)
+        .is_some_and(|note| note.is_late_for(day))
+        || records
+            .deed_notes
+            .iter()
+            .any(|note| note.day() == day && note.is_late_for(day))
+}
+
 /// Lists the deeds a new note can cover on a day: due deeds marked Partial.
 ///
 /// A deed first marked Missed and later caught up shows yellow, so it is here.

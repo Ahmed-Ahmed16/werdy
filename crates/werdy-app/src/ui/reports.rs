@@ -361,7 +361,7 @@ pub(super) fn Series(
     let state = use_context::<Signal<AppState>>();
     let today_noted = {
         let state = state.read();
-        state.data.day_notes.contains_key(&state.today)
+        state.note_signs(state.today).present
     };
     let today_label = if today_noted {
         detail_label(&i18n, &i18n.t("reports-today"), &i18n.t("note-sign"))

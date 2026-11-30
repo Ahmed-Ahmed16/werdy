@@ -9,7 +9,7 @@ use werdy_store::{Digits, Store};
 use crate::i18n::{Language, Texts};
 use crate::state::EditorError;
 use crate::state::{AppState, NoteError};
-use werdy_core::{Consistency, Error, ExcuseCredit, Schedule, WerdyDay};
+use werdy_core::{Consistency, DeedId, Error, ExcuseCredit, NoteId, Schedule, WerdyDay};
 
 /// Text lookup in the current language.
 #[derive(Clone)]
@@ -148,15 +148,19 @@ impl Actions {
         let store = self.store.read().clone();
         let mut state = self.state;
         let mut state = state.write();
-        let today = crate::platform::today().inspect_err(|_| {
-            state.save_status = crate::state::SaveStatus::DateFailed;
-        })?;
+        let today =
+            crate::platform::today_with_settings(&state.data.settings).inspect_err(|_| {
+                state.save_status = crate::state::SaveStatus::DateFailed;
+            })?;
         state.update_today(today);
         if day > today {
             return Err(Error::InvalidDate.into());
         }
         change(&mut state)?;
         state.save_to(store.as_ref());
+        if state.save_status != crate::state::SaveStatus::Saved {
+            return Err(NoteError::Unavailable);
+        }
         Ok(())
     }
 
@@ -167,15 +171,42 @@ impl Actions {
         text: &str,
         credit: ExcuseCredit,
     ) -> Result<(), NoteError> {
-        self.change_note(day, |state| state.save_day_note(day, text, credit))
+        self.change_note(day, |state| {
+            if !state.data.day_notes.contains_key(&day) {
+                return Err(NoteError::MissingNote);
+            }
+            state.save_day_note(day, text, credit)
+        })
     }
 
     /// Deletes a note for the chosen day.
     pub fn delete_note(self, day: WerdyDay) -> Result<(), NoteError> {
         self.change_note(day, |state| {
+            if !state.data.day_notes.contains_key(&day) {
+                return Err(NoteError::MissingNote);
+            }
             state.delete_day_note(day);
             Ok(())
         })
+    }
+
+    pub fn save_deed_note(
+        self,
+        day: WerdyDay,
+        id: Option<NoteId>,
+        text: &str,
+        credit: ExcuseCredit,
+        deeds: Vec<DeedId>,
+    ) -> Result<(), NoteError> {
+        self.change_note(day, |state| {
+            state
+                .save_deed_note(day, id, text, credit, deeds)
+                .map(|_| ())
+        })
+    }
+
+    pub fn delete_deed_note(self, day: WerdyDay, id: NoteId) -> Result<(), NoteError> {
+        self.change_note(day, |state| state.delete_deed_note(day, id))
     }
 
     /// Changes only what is on screen, such as the day shown. Nothing is saved.

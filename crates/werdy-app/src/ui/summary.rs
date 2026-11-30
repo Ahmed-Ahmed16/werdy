@@ -16,14 +16,13 @@ pub fn TodayCard() -> Element {
     let state = use_context::<Signal<AppState>>();
     let (summary, score, is_today, noted, note_late) = {
         let state = state.read();
+        let notes = state.note_signs(state.viewing);
         (
             state.summary(),
             state.viewing_score(),
             state.is_today(),
-            state.viewing_note().is_some(),
-            state
-                .viewing_note()
-                .is_some_and(|note| note.is_late_for(state.viewing)),
+            notes.present,
+            notes.late,
         )
     };
     let title_key = if is_today {

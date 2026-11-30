@@ -631,7 +631,7 @@ pub fn scroll_to_top() {
     }
 }
 
-/// Opens the browser's modal dialog and puts focus on its note field.
+/// Opens the browser's modal dialog.
 pub fn open_note_dialog() {
     #[cfg(target_os = "android")]
     let _ = dioxus::document::eval(
@@ -639,15 +639,25 @@ pub fn open_note_dialog() {
          if (dialog instanceof HTMLDialogElement) {
              try {
                  dialog.showModal();
-                 document.getElementById('note-text')?.focus();
+                 (document.querySelector('#note-picker input') || document.getElementById('note-text'))?.focus();
              } catch (error) { console.error(error); }
          }",
     );
     #[cfg(target_arch = "wasm32")]
     {
+        use wasm_bindgen::JsCast;
+
         if let Some(dialog) = note_dialog() {
             match dialog.show_modal() {
-                Ok(()) => focus_element("note-text"),
+                Ok(()) => {
+                    if let Ok(Some(first)) = dialog.query_selector("#note-picker input")
+                        && let Some(input) = first.dyn_ref::<web_sys::HtmlElement>()
+                    {
+                        let _ = input.focus();
+                    } else {
+                        focus_element("note-text");
+                    }
+                }
                 Err(error) => web_sys::console::error_1(&error),
             }
         }

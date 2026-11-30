@@ -118,7 +118,7 @@ pub use report::{
     report_lead,
 };
 pub use score::{
-    OwnerRecords, Score, ScoreValue, TodaySummary, day_has_any_note, finished_day_summary, score,
-    should_prompt_for_note, today_summary, yellow_deeds_on,
+    OwnerRecords, Score, ScoreValue, TodaySummary, day_has_any_note, day_has_late_note,
+    finished_day_summary, score, should_prompt_for_note, today_summary, yellow_deeds_on,
 };
 pub use sheet::{DailySheet, RowTag, SheetRow, SheetSlot, daily_sheet};
