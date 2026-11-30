@@ -361,7 +361,7 @@ mod tests {
     fn a_watcher_keeps_to_cohort_installs_and_ids() {
         let mut ops = ops();
         let id = ops.new_deed_key().unwrap();
-        let mut own_install = ops.add_deed(&id, row(), day(1), rule()).unwrap();
+        let mut own_install = ops.add_deed(&id, row(), day(20754), rule()).unwrap();
         own_install[0].install = "phone".to_owned();
         assert!(check_watcher_batch(&own_install).is_err());
         let student_deed = DeedKey {
