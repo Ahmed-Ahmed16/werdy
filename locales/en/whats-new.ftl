@@ -6,6 +6,15 @@ whats-new-version = Version { $version }
 whats-new-close = Got it
 whats-new-region = What changed since your last visit
 
+## 0.5.0
+
+whats-new-0-5-0-notes = A note for each deed: every yellow deed has a note button where you write the reason and how much the excuse counts. The note button in the day header gathers all of the day's notes, and when you turn a deed yellow on a day that has a note, werdy asks whether to add it there.
+whats-new-0-5-0-reports = Reports now open with the five prayers, then the sunnah. The prayer grid covers the whole period you choose: a column per day for a month, per week for six months, per month for a year.
+whats-new-0-5-0-first-week = Days before your first mark show in a calm grey as "Not marked yet" and do not count as missed. The rest of your deeds get tiles for done, partial and missed.
+whats-new-0-5-0-support = The Support screens have a new look: students who need follow up come first, each student has tabs for the sheet, reports and notes, ready deeds add with one tap, and cohort names follow the app language.
+whats-new-0-5-0-warnings = When recent days are missing marks, werdy shows a warning to the student and to their Support. On Android it arrives as a notification even when werdy is closed, with no need for Google services. Turn it on or off in Settings, under Flag warnings.
+whats-new-0-5-0-saving = Safer saving with werdy open in more than one tab: each change saves in turn, so one tab never wipes what another wrote, and "Saving…" shows if a save takes a moment.
+
 ## 0.4.0
 
 whats-new-0-4-0-cohorts = Cohorts with Support: a Support person follows a whole cohort and sees each student's sheet, reports and notes.
