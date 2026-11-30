@@ -228,8 +228,10 @@ begin
 end $$;
 
 alter table public.werdy_shares add column if not exists cohort_consent boolean not null default false;
+alter table werdy_private.watch_requests add column if not exists cohort_consent boolean not null default false;
 
-create or replace function public.werdy_request_send(email text, direction text)
+create or replace function public.werdy_request_send(
+    email text, direction text, cohort_consent boolean)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
     caller uuid := werdy_private.share_caller();
@@ -237,6 +239,7 @@ declare
     normalized text := pg_catalog.lower(pg_catalog.btrim(email));
     own_email text;
     crossing werdy_private.watch_requests%rowtype;
+    consented boolean := coalesce($3, false);
 begin
     if direction is null or direction not in ('watch_me', 'watch_them') or normalized is null
         or pg_catalog.length(normalized) not between 3 and 254
@@ -255,7 +258,7 @@ begin
     perform werdy_private.watch_pair_lock(own_email, normalized);
     if exists(select 1 from public.werdy_shares s join auth.users u
         on u.id = case when direction = 'watch_me' then s.watcher else s.owner end
-        where s.cohort_consent and pg_catalog.lower(u.email) = normalized
+        where (s.cohort_consent or not consented) and pg_catalog.lower(u.email) = normalized
         and case when direction = 'watch_me' then s.owner = caller else s.watcher = caller end) then
         raise exception 'share already exists' using errcode = '22023';
     end if;
@@ -267,8 +270,10 @@ begin
     if crossing.id is not null then
         insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
             values(case when direction = 'watch_me' then caller else crossing.sender end,
-                case when direction = 'watch_me' then crossing.sender else caller end, now_ms, true)
-            on conflict (owner, watcher) do update set cohort_consent = true;
+                case when direction = 'watch_me' then crossing.sender else caller end, now_ms,
+                consented and crossing.cohort_consent)
+            on conflict (owner, watcher) do update set cohort_consent = true
+                where excluded.cohort_consent;
         delete from werdy_private.watch_requests r where r.id = crossing.id;
     else
         if exists(select 1 from werdy_private.watch_requests r
@@ -279,15 +284,17 @@ begin
             where r.sender = caller and r.expires_at > now_ms) >= 5 then
             raise exception 'watch request limit reached' using errcode = 'P0001';
         end if;
-        insert into werdy_private.watch_requests(sender, receiver_email, direction, created_at, expires_at)
-            values(caller, normalized, direction, now_ms, now_ms + 2592000000)
+        insert into werdy_private.watch_requests(sender, receiver_email, direction, created_at, expires_at,
+            cohort_consent)
+            values(caller, normalized, direction, now_ms, now_ms + 2592000000, consented)
             on conflict do nothing;
         if not found then raise exception 'watch request already waiting' using errcode = '22023'; end if;
     end if;
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
 
-create or replace function public.werdy_request_accept(request_id uuid)
+create or replace function public.werdy_request_accept(
+    request_id uuid, cohort_consent boolean)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
     caller uuid := werdy_private.share_caller();
@@ -317,11 +324,50 @@ begin
     end if;
     insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
         values(case when request.direction = 'watch_me' then request.sender else caller end,
-            case when request.direction = 'watch_me' then caller else request.sender end, now_ms, true)
-        on conflict (owner, watcher) do update set cohort_consent = true;
+            case when request.direction = 'watch_me' then caller else request.sender end, now_ms,
+            coalesce($2, false) and request.cohort_consent)
+        on conflict (owner, watcher) do update set cohort_consent = true
+            where excluded.cohort_consent;
     delete from werdy_private.watch_requests r where r.id = request.id;
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
+
+-- Calls from older clients keep the original read only contract.
+-- The overloads use distinct argument sets for PostgREST.
+create or replace function public.werdy_request_send(email text, direction text)
+returns jsonb language sql volatile security definer set search_path = '' as $$
+    select public.werdy_request_send(email, direction, false)
+$$;
+
+create or replace function public.werdy_request_accept(request_id uuid)
+returns jsonb language sql volatile security definer set search_path = '' as $$
+    select public.werdy_request_accept(request_id, false)
+$$;
+
+create or replace function public.werdy_request_incoming_with_consent()
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare
+    caller uuid := werdy_private.share_caller();
+    now_ms bigint := public.werdy_sync_server_time();
+    result jsonb;
+begin
+    delete from werdy_private.watch_requests r where r.expires_at <= now_ms;
+    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'id', r.id, 'email', sender.email, 'direction', r.direction, 'created_at', r.created_at,
+        'cohort_consent', r.cohort_consent)
+        order by r.created_at, r.id), '[]'::jsonb) into result
+        from werdy_private.watch_requests r join auth.users sender on sender.id = r.sender
+        join auth.users receiver on receiver.id = caller
+        where r.receiver_email = pg_catalog.lower(receiver.email);
+    return result;
+end $$;
+
+revoke all on function public.werdy_request_send(text,text,boolean),
+    public.werdy_request_accept(uuid,boolean), public.werdy_request_incoming_with_consent()
+    from public, anon, authenticated;
+grant execute on function public.werdy_request_send(text,text,boolean),
+    public.werdy_request_accept(uuid,boolean), public.werdy_request_incoming_with_consent()
+    to authenticated;
 
 -- A deed header and its first rule must land together. Keep the first rule
 -- on the creation day, including when changes are read one page at a time.

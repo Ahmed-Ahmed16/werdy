@@ -8,7 +8,7 @@ set local request.jwt.claim.sub = '';
 create temporary table ct(name text primary key, id uuid not null);
 grant select on ct to authenticated;
 insert into ct select n, pg_catalog.gen_random_uuid()
-    from unnest(array['m1','m2','m3','m4','s1','s2','s3','fam','x','c1','c2']) as n;
+    from unnest(array['m1','m2','m3','m4','s1','s2','s3','fam','x','y','c1','c2']) as n;
 insert into auth.users(id, email)
     select id, name || '@cohort.test' from ct where name not in ('c1','c2');
 
@@ -77,16 +77,88 @@ insert into public.werdy_shares(owner, watcher, created_at)
 insert into public.werdy_shares(owner, watcher, created_at)
     select s.id, m.id, 1 from ct s, ct m where s.name = 'x' and m.name = 'm1';
 
--- Confirm an earlier family share can become an explicit accepted request.
+-- An existing family share stays live through a legacy acceptance and an
+-- upgrade where both people explicitly consent.
 insert into public.werdy_shares(owner, watcher, created_at)
     select s.id, m.id, 1 from ct s, ct m where s.name = 's3' and m.name = 'm1';
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 's3';
+set local role authenticated;
+select public.test_refused($q$select public.werdy_request_send('m1@cohort.test', 'watch_me')$q$, '22023');
+select public.werdy_request_send('m1@cohort.test', 'watch_me', true);
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
+set local role authenticated;
+do $$
+declare c1 uuid := (select id from ct where name = 'c1');
+        s3 uuid := (select id from ct where name = 's3');
+        ordinary jsonb := public.werdy_request_incoming()->0;
+        modern jsonb := public.werdy_request_incoming_with_consent()->0;
+begin
+    if ordinary ? 'cohort_consent' or modern->>'cohort_consent' is distinct from 'true' then
+        raise exception 'incoming response does not preserve both contracts';
+    end if;
+    if public.werdy_request_accept((ordinary->>'id')::uuid)->>'ok' is distinct from 'true' then
+        raise exception 'legacy accept should retain family sharing';
+    end if;
+    if jsonb_array_length(public.werdy_watch_pull(s3, 0, 5)->'changes') <> 0 then
+        raise exception 'existing ordinary share lost access';
+    end if;
+    perform public.test_refused(format('select public.werdy_cohort_set_student(%L, %L)', s3, c1), '42501');
+end $$;
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 's3';
+set local role authenticated;
+select public.werdy_request_send('m1@cohort.test', 'watch_me', true);
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
+set local role authenticated;
+select public.werdy_request_accept((public.werdy_request_incoming_with_consent()->0->>'id')::uuid, true);
+reset role;
+do $$
+begin
+    if not exists (select 1 from public.werdy_shares s join ct student on student.id = s.owner
+        join ct mentor on mentor.id = s.watcher where student.name = 's3' and mentor.name = 'm1'
+            and s.cohort_consent and s.created_at = 1) then
+        raise exception 'explicit upgrade replaced or failed to update the family share';
+    end if;
+end $$;
+
+-- Projecting a mixed crossing into a share preserves read only access.
+-- A later crossing with explicit consent in both directions can upgrade it.
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'y';
 set local role authenticated;
 select public.werdy_request_send('m1@cohort.test', 'watch_me');
 reset role;
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
 set local role authenticated;
-select public.werdy_request_accept((public.werdy_request_incoming()->0->>'id')::uuid);
+select public.werdy_request_send('y@cohort.test', 'watch_them', true);
+do $$
+declare c1 uuid := (select id from ct where name = 'c1');
+        y uuid := (select id from ct where name = 'y');
+begin
+    if jsonb_array_length(public.werdy_watch_pull(y, 0, 5)->'changes') <> 0 then
+        raise exception 'mixed request did not establish a regular share';
+    end if;
+    perform public.test_refused(format('select public.werdy_cohort_set_student(%L, %L)', y, c1), '42501');
+end $$;
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'y';
+set local role authenticated;
+select public.werdy_request_send('m1@cohort.test', 'watch_me', true);
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
+set local role authenticated;
+select public.werdy_request_send('y@cohort.test', 'watch_them', true);
+do $$
+declare c1 uuid := (select id from ct where name = 'c1');
+        y uuid := (select id from ct where name = 'y');
+begin
+    if not exists (select 1 from jsonb_array_elements(public.werdy_cohort_candidates(c1)) candidate
+        where candidate->>'id' = y::text) then
+        raise exception 'explicit crossing is missing from enrollment candidates';
+    end if;
+    perform public.werdy_share_leave(y);
+end $$;
 reset role;
 
 -- m1, a watcher, connects students.
