@@ -78,10 +78,14 @@ pub fn flag_progress(
         }
         day = day.previous()?;
     }
-    progress.run_may_continue = progress.under_logged_days == u64::from(FLAG_HISTORY_DAYS)
-        && progress
-            .run_start
-            .is_some_and(|start| start > plan.first_day);
+    if progress.under_logged_days == u64::from(FLAG_HISTORY_DAYS)
+        && let Some(start) = progress.run_start
+        && start > plan.first_day
+    {
+        // One earlier day distinguishes an exact run at the limit from a longer one.
+        progress.run_may_continue =
+            is_under_logged(&logged_day(records, start.previous()?)?, settings.fraction);
+    }
     latest_run.reverse();
     progress.state = is_flagged(true, &latest_run, settings.fraction, settings.run_days)?;
     Ok(progress)

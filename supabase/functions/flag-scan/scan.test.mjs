@@ -7,7 +7,7 @@ import { scanBatch } from "./work.mjs";
 
 await init({ module_or_path: Uint8Array.from(atob(wasmBase64), (char) => char.charCodeAt(0)) });
 
-async function scanPhoneWithClosedApp(noteDay, finishedDay = 1) {
+async function scanPhoneWithClosedApp(noteDay, finishedDay = 1, flagRunDays = 2) {
   const deed = { install: "phone", sequence: 1 };
   const changes = [
     { Deed: { id: deed, row: {
@@ -30,7 +30,7 @@ async function scanPhoneWithClosedApp(noteDay, finishedDay = 1) {
     input: {
       now_ms: (finishedDay + 1) * 86400000,
       under_logged_percent: 50,
-      flag_run_days: 2,
+      flag_run_days: flagRunDays,
       plan: { first_day: 0, boundaries: [{ day: 0, start_ms: 0, end_ms: 86400000 }] },
     },
   };
@@ -88,4 +88,15 @@ test("a run reaching the scan limit reports a possible earlier start", async () 
   const [long] = await scanPhoneWithClosedApp(undefined, 370);
   assert.equal(long.run_start, 5);
   assert.equal(long.qualified_day, null);
+});
+
+test("a noted day separates two runs at the 366 day threshold", async () => {
+  const [first] = await scanPhoneWithClosedApp(undefined, 365, 366);
+  assert.equal(first.run_start, 0);
+  assert.equal(first.qualified_day, 365);
+  const [clear] = await scanPhoneWithClosedApp(366, 731, 366);
+  assert.equal(clear.run_start, null);
+  const [next] = await scanPhoneWithClosedApp(366, 732, 366);
+  assert.equal(next.run_start, 367);
+  assert.equal(next.qualified_day, 732);
 });
