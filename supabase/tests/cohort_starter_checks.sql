@@ -90,8 +90,16 @@ begin
     then
         raise exception 'owner sync after leaving did not preserve the unlocked copy outside the overlap';
     end if;
+    perform public.werdy_sync_push('[{"install":"phone","operation":5,"change":{"Deed":{"id":{"install":"cohort_mentor","sequence":1},"row":null}}}]');
     perform set_config('request.jwt.claims', jsonb_build_object('sub', mentor, 'role', 'authenticated')::text, true);
     perform public.werdy_cohort_set_student(leaving_owner, cohort);
+    acknowledgement := public.werdy_watch_pull(leaving_owner, 0, 50);
+    if acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,past_archives}'
+            is distinct from '[[20755,20756]]'::jsonb
+        or acknowledgement #>> '{changes,-1,pending,change,Deed,row,cohort_deed,cohort_locked}' is distinct from 'true'
+    then
+        raise exception 'rejoin restored a deleted copy without excluding the overlapping days';
+    end if;
     perform public.werdy_cohort_set_student(late_owner, cohort);
     perform public.werdy_cohort_set_student(late_owner, null);
     perform public.werdy_cohort_set_student(late_owner, cohort);

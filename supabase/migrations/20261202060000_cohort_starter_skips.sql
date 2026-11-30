@@ -298,6 +298,7 @@ declare
     observed_cohort uuid;
     logged werdy_private.cohort_ops%rowtype;
     rejoining boolean;
+    restored_deed jsonb;
     first_lock uuid;
     second_lock uuid;
 begin
@@ -356,6 +357,16 @@ begin
         end loop;
         if rejoining then
             perform werdy_private.publish_cohort_deed_state(owner_id, true);
+            -- The publisher may restore the raw template after a deletion.
+            for restored_deed in
+                select s.deed_id from werdy_private.cohort_starter_skips s
+                join werdy_private.cohort_locks l on l.owner = s.owner
+                    and l.deed_install = s.deed_id->>'install'
+                    and l.deed_sequence = (s.deed_id->>'sequence')::numeric
+                where s.owner = owner_id and s.excluded_days is not null
+            loop
+                perform werdy_private.apply_starter_exclusions(owner_id, restored_deed);
+            end loop;
         end if;
     end if;
     return pg_catalog.jsonb_build_object('ok', true);
