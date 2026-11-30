@@ -4,8 +4,8 @@ begin;
 create table if not exists werdy_private.cohort_starter_skips (
     owner uuid not null references auth.users(id) on delete cascade,
     deed_id jsonb not null,
-    -- A null range means the student never received this copy.
-    excluded_days int8multirange,
+    -- A null header means the student never received this copy.
+    base_header jsonb,
     primary key (owner, deed_id)
 );
 alter table werdy_private.cohort_starter_skips enable row level security;
@@ -41,46 +41,79 @@ returns int8multirange language sql stable set search_path = '' as $$
         where latest.header->>'starter_key' = candidate #>> '{row,starter_key}'
 $$;
 
-create or replace function werdy_private.keep_starter_exclusions(student uuid, target_deed_id jsonb, overlap int8multirange)
-returns void language sql volatile set search_path = '' as $$
-    insert into werdy_private.cohort_starter_skips as s values (student, target_deed_id, overlap)
-        on conflict (owner, deed_id) do update set excluded_days = s.excluded_days + excluded.excluded_days
+create or replace function werdy_private.starter_header_with_days(header jsonb, active_days int8multirange)
+returns jsonb language sql immutable set search_path = '' as $$
+    select header || pg_catalog.jsonb_build_object(
+        'past_archives', coalesce(pg_catalog.jsonb_agg(
+            pg_catalog.jsonb_build_array(pg_catalog.lower(span), pg_catalog.upper(span))
+            order by pg_catalog.lower(span)) filter (where not pg_catalog.upper_inf(span)), '[]'::jsonb),
+        'archived_from', pg_catalog.min(pg_catalog.lower(span)) filter (where pg_catalog.upper_inf(span)))
+    from pg_catalog.unnest(pg_catalog.int8multirange(pg_catalog.int8range((header->>'created_on')::bigint, null))
+        - active_days) as span
 $$;
 
--- Preserve the template operation and its receipt. A separate server header
--- projects the overlapping dates as archives for every stream reader.
+create or replace function werdy_private.latest_starter_deed(student uuid, target_deed_id jsonb)
+returns jsonb language sql stable set search_path = '' as $$
+    select c.pending #> '{change,Deed}' from public.werdy_sync_changes c
+    where c.owner = student and c.pending->'change' ? 'Deed'
+        and c.pending #> '{change,Deed,id}' = target_deed_id
+    order by c.sequence desc limit 1
+$$;
+
+-- Student updates and single student Support edits may echo the projected
+-- archives in their request. Save only the change from what they saw.
+create or replace function werdy_private.keep_support_starter_intent(
+    student uuid, candidate jsonb, previous_projection jsonb)
+returns void language plpgsql volatile set search_path = '' as $$
+declare
+    target_deed_id jsonb := candidate->'id';
+    header jsonb := candidate->'row';
+    old_intent jsonb;
+    previous_days int8multirange;
+    requested_days int8multirange;
+    intended_days int8multirange;
+begin
+    if header->>'starter_key' is null then return; end if;
+    select s.base_header into old_intent from werdy_private.cohort_starter_skips s
+        where s.owner = student and s.deed_id = target_deed_id;
+    if old_intent is not null and pg_catalog.jsonb_typeof(previous_projection) = 'object' then
+        previous_days := werdy_private.starter_active_days(previous_projection);
+        requested_days := werdy_private.starter_active_days(header);
+        intended_days := (werdy_private.starter_active_days(old_intent) - (previous_days - requested_days))
+            + (requested_days - previous_days);
+        if header->>'archived_from' is not null
+            and header->'archived_from' is distinct from previous_projection->'archived_from' then
+            intended_days := intended_days * pg_catalog.int8multirange(
+                pg_catalog.int8range(null, (header->>'archived_from')::bigint));
+        end if;
+        header := werdy_private.starter_header_with_days(header, intended_days);
+    end if;
+    insert into werdy_private.cohort_starter_skips values (student, target_deed_id, header)
+        on conflict (owner, deed_id) do update set base_header = excluded.base_header;
+end $$;
+
+-- Preserve the raw operation and its receipt. A separate server header
+-- projects overlapping dates as archives for every stream reader.
 create or replace function werdy_private.apply_starter_exclusions(student uuid, target_deed_id jsonb)
 returns void language plpgsql volatile set search_path = '' as $$
 declare
-    excluded_days int8multirange;
+    base_header jsonb;
     deed_body jsonb;
+    overlap int8multirange;
     header jsonb;
-    archives int8multirange;
-    past_archives jsonb;
-    archived_from bigint;
     creator uuid;
     locked boolean;
     next_event bigint;
 begin
-    select s.excluded_days into excluded_days from werdy_private.cohort_starter_skips s
+    select s.base_header into base_header from werdy_private.cohort_starter_skips s
         where s.owner = student and s.deed_id = target_deed_id;
-    if excluded_days is null then return; end if;
-    select c.pending #> '{change,Deed}' into deed_body
-        from public.werdy_sync_changes c where c.owner = student and c.pending->'change' ? 'Deed'
-            and c.pending #> '{change,Deed,id}' = target_deed_id order by c.sequence desc limit 1;
-    header := deed_body->'row';
-    if pg_catalog.jsonb_typeof(header) is distinct from 'object'
-        or not (werdy_private.starter_active_days(header) && excluded_days) then
-        return;
-    end if;
-
-    archives := pg_catalog.int8multirange(pg_catalog.int8range((header->>'created_on')::bigint, null))
-        - (werdy_private.starter_active_days(header) - excluded_days);
-    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(pg_catalog.lower(span), pg_catalog.upper(span))
-            order by pg_catalog.lower(span)) filter (where not pg_catalog.upper_inf(span)), '[]'::jsonb),
-        pg_catalog.min(pg_catalog.lower(span)) filter (where pg_catalog.upper_inf(span))
-        into past_archives, archived_from from pg_catalog.unnest(archives) as span;
-    header := header || pg_catalog.jsonb_build_object('archived_from', archived_from, 'past_archives', past_archives);
+    if base_header is null then return; end if;
+    deed_body := werdy_private.latest_starter_deed(student, target_deed_id);
+    if pg_catalog.jsonb_typeof(deed_body->'row') is distinct from 'object' then return; end if;
+    overlap := werdy_private.starter_overlap_days(student, pg_catalog.jsonb_set(deed_body, '{row}', base_header));
+    header := werdy_private.starter_header_with_days(base_header,
+        werdy_private.starter_active_days(base_header) - overlap);
+    if header = deed_body->'row' then return; end if;
 
     select l.added_by into creator from werdy_private.cohort_locks l where l.owner = student
         and l.deed_install = target_deed_id->>'install' and l.deed_sequence = (target_deed_id->>'sequence')::numeric;
@@ -108,15 +141,12 @@ declare
     overlap int8multirange;
 begin
     if exists (select 1 from werdy_private.cohort_starter_skips s
-        where s.owner = student and s.deed_id = target_deed_id and s.excluded_days is null)
+        where s.owner = student and s.deed_id = target_deed_id and s.base_header is null)
     then
         return;
     end if;
     if candidate #>> '{row,starter_key}' is not null then
-        select c.pending #> '{change,Deed,row}' into current_header
-            from public.werdy_sync_changes c where c.owner = student and c.pending->'change' ? 'Deed'
-                and c.pending #> '{change,Deed,id}' = target_deed_id
-            order by c.sequence desc limit 1;
+        current_header := werdy_private.latest_starter_deed(student, target_deed_id)->'row';
         if current_header is null or current_header = 'null'::jsonb then
             if batch is null then
                 -- Replay includes archives. Compare the final active days.
@@ -126,17 +156,26 @@ begin
                     order by o.seq desc limit 1;
             end if;
             overlap := werdy_private.starter_overlap_days(student, candidate);
-            if not pg_catalog.isempty(overlap) then
+            if current_header is null and not pg_catalog.isempty(overlap) then
                 -- A finished personal deed cannot block later days. An
                 -- ongoing overlap means the student already tracks this pick.
                 if pg_catalog.isempty(werdy_private.starter_active_days(candidate->'row') - overlap)
                     or exists (select 1 from pg_catalog.unnest(overlap) as span where pg_catalog.upper_inf(span))
                 then
-                    perform werdy_private.keep_starter_exclusions(student, target_deed_id, null);
+                    insert into werdy_private.cohort_starter_skips values (student, target_deed_id, null)
+                        on conflict (owner, deed_id) do update set base_header = null;
                     return;
                 end if;
-                perform werdy_private.keep_starter_exclusions(student, target_deed_id, overlap);
             end if;
+        end if;
+        if not exists (
+            select 1 from public.werdy_sync_changes c where c.owner = student
+                and c.install = template.install and c.operation = template.operation
+        ) then
+            perform werdy_private.keep_support_starter_intent(student, op #> '{change,Deed}', null);
+        elsif current_header = 'null'::jsonb then
+            -- The publisher will restore the current template after replay.
+            perform werdy_private.keep_support_starter_intent(student, candidate, null);
         end if;
     end if;
     if batch is null then
@@ -152,50 +191,41 @@ begin
     end if;
 end $$;
 
--- The owner can sync while Support has the stream, or after leaving.
--- Check the Support origin independently of the current lock.
-create or replace function werdy_private.archive_conflicting_support_starters(student uuid, previous_sequence bigint)
+-- An owner can add, archive or delete a personal starter while Support has
+-- the stream, or after leaving. Recheck the affected Support copies.
+create or replace function werdy_private.reconcile_changed_starters(student uuid, previous_sequence bigint)
 returns void language plpgsql volatile set search_path = '' as $$
 declare
-    saved_deed jsonb;
-    support jsonb;
-    overlap int8multirange;
+    target_deed_id jsonb;
 begin
-    for saved_deed in
-        select distinct on (c.pending #> '{change,Deed,id}') c.pending #> '{change,Deed}'
-        from public.werdy_sync_changes c
-        where c.owner = student and c.sequence > previous_sequence and c.pending->'change' ? 'Deed'
-        order by c.pending #> '{change,Deed,id}', c.sequence desc
+    for target_deed_id in
+        select s.deed_id
+        from werdy_private.cohort_starter_skips s
+        where s.owner = student and s.base_header is not null and exists (
+            select 1 from public.werdy_sync_changes c
+            where c.owner = student and c.sequence > previous_sequence and c.pending->'change' ? 'Deed'
+                and (c.pending #>> '{change,Deed,row,starter_key}' = s.base_header->>'starter_key'
+                    or c.pending #> '{change,Deed,id}' = s.deed_id
+                    or (c.pending #> '{change,Deed,row}' = 'null'::jsonb and exists (
+                        select 1 from public.werdy_sync_changes old
+                        where old.owner = student and old.pending->'change' ? 'Deed'
+                            and old.pending #> '{change,Deed,id}' = c.pending #> '{change,Deed,id}'
+                            and old.pending #>> '{change,Deed,row,starter_key}' = s.base_header->>'starter_key')))
+        )
+        order by s.deed_id
     loop
-        if pg_catalog.left(saved_deed #>> '{id,install}', 7) = 'cohort_' then
-            perform werdy_private.apply_starter_exclusions(student, saved_deed->'id');
-            continue;
-        end if;
-        if saved_deed #>> '{row,starter_key}' is null then continue; end if;
-        for support in
-            select latest.body from (
-                select distinct on (c.pending #> '{change,Deed,id}') c.pending #> '{change,Deed}' as body
-                from public.werdy_sync_changes c where c.owner = student and c.pending->'change' ? 'Deed'
-                    and pg_catalog.left(c.pending #>> '{change,Deed,id,install}', 7) = 'cohort_'
-                order by c.pending #> '{change,Deed,id}', c.sequence desc
-            ) latest where latest.body #>> '{row,starter_key}' = saved_deed #>> '{row,starter_key}'
-                and werdy_private.cohort_deed_creation(student, latest.body->'id') is not null
-        loop
-            overlap := werdy_private.starter_active_days(saved_deed->'row')
-                * werdy_private.starter_active_days(support->'row');
-            if pg_catalog.isempty(overlap) then continue; end if;
-            perform werdy_private.keep_starter_exclusions(student, support->'id', overlap);
-            perform werdy_private.apply_starter_exclusions(student, support->'id');
-        end loop;
+        perform werdy_private.apply_starter_exclusions(student, target_deed_id);
     end loop;
 end $$;
 
 revoke all on function werdy_private.starter_active_days(jsonb),
     werdy_private.starter_overlap_days(uuid,jsonb),
-    werdy_private.keep_starter_exclusions(uuid,jsonb,int8multirange),
+    werdy_private.starter_header_with_days(jsonb,int8multirange),
+    werdy_private.latest_starter_deed(uuid,jsonb),
+    werdy_private.keep_support_starter_intent(uuid,jsonb,jsonb),
     werdy_private.apply_cohort_template(uuid,werdy_private.cohort_ops,jsonb),
     werdy_private.apply_starter_exclusions(uuid,jsonb),
-    werdy_private.archive_conflicting_support_starters(uuid,bigint)
+    werdy_private.reconcile_changed_starters(uuid,bigint)
     from public, anon, authenticated;
 
 create or replace function public.werdy_watcher_push(owner_id uuid, batch jsonb)
@@ -234,6 +264,13 @@ begin
         ) and not pg_catalog.isempty(
             werdy_private.starter_overlap_days(owner_id, op #> '{change,Deed}')) then
             raise exception 'student already tracks this starter deed' using errcode = 'PT409';
+        end if;
+        if op #>> '{change,Deed,row,starter_key}' is not null and not exists (
+            select 1 from public.werdy_sync_changes c where c.owner = owner_id
+                and c.install = op->>'install' and c.operation = (op->>'operation')::numeric
+        ) then
+            perform werdy_private.keep_support_starter_intent(owner_id, op #> '{change,Deed}',
+                werdy_private.latest_starter_deed(owner_id, op #> '{change,Deed,id}')->'row');
         end if;
         perform werdy_private.append_change(owner_id, op, caller, cohort);
         if op->'change' ? 'Deed' then
@@ -363,7 +400,7 @@ begin
                 join werdy_private.cohort_locks l on l.owner = s.owner
                     and l.deed_install = s.deed_id->>'install'
                     and l.deed_sequence = (s.deed_id->>'sequence')::numeric
-                where s.owner = owner_id and s.excluded_days is not null
+                where s.owner = owner_id and s.base_header is not null
             loop
                 perform werdy_private.apply_starter_exclusions(owner_id, restored_deed);
             end loop;
@@ -431,6 +468,10 @@ begin
                     and (operation_json #>> '{change,Deed,row,created_on}')::integer <> creation_day then
                     raise exception 'deed creation day can not change' using errcode = '22023';
                 end if;
+                if operation_json #>> '{change,Deed,row,starter_key}' is not null then
+                    perform werdy_private.keep_support_starter_intent(owner_id, operation_json #> '{change,Deed}',
+                        werdy_private.latest_starter_deed(owner_id, deed_id)->'row');
+                end if;
                 if (operation_json #>> '{change,Rule,from_day}')::integer < creation_day then
                     raise exception 'rule precedes creation day' using errcode = '22023';
                 end if;
@@ -452,7 +493,7 @@ begin
     update public.werdy_sync_heads as h set last_sequence = head.last_sequence,
         last_received_at = head.last_received_at where h.owner = owner_id;
     if head.last_sequence > previous_sequence then
-        perform werdy_private.archive_conflicting_support_starters(owner_id, previous_sequence);
+        perform werdy_private.reconcile_changed_starters(owner_id, previous_sequence);
     end if;
     return pg_catalog.jsonb_build_object('changes', replies, 'cursor',
         (select h.last_sequence from public.werdy_sync_heads h where h.owner = owner_id));

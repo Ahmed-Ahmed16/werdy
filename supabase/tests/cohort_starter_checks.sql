@@ -38,6 +38,13 @@ declare
         '{change,Deed,row,archived_from}', '20756');
     template_rename jsonb := jsonb_set(jsonb_set(template->0, '{operation}', '4'),
         '{change,Deed,row,name,text}', '"Read a page"');
+    owner_support_header jsonb := jsonb_set(template->0, '{install}', '"phone"');
+    support_archive jsonb := jsonb_set(jsonb_set(owner_support_header, '{operation}', '4'),
+        '{change,Deed,row,archived_from}', '20755');
+    support_restore jsonb := jsonb_set(owner_support_header, '{operation}', '5');
+    student_rename jsonb := jsonb_set(jsonb_set(template->0, '{operation}', '5'),
+        '{change,Deed,row}', (template #> '{0,change,Deed,row}') ||
+            '{"archived_from":20755,"name":{"text":"One page daily"}}'::jsonb);
     acknowledgement jsonb;
 begin
     insert into auth.users(id, email) values
@@ -135,6 +142,18 @@ begin
     then
         raise exception 'offline starter did not preserve personal marks and stop Support scoring on the overlap';
     end if;
+    perform public.werdy_watcher_push(offline_owner, jsonb_build_array(student_rename));
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', offline_owner, 'role', 'authenticated')::text, true);
+    perform public.werdy_sync_push(jsonb_build_array(personal_archive));
+    acknowledgement := public.werdy_sync_pull(0);
+    if acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,past_archives}'
+            is distinct from '[[20755,20756]]'::jsonb
+        or acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,archived_from}' is distinct from 'null'::jsonb
+        or acknowledgement #>> '{changes,-1,pending,change,Deed,row,cohort_deed,name,text}' is distinct from 'One page daily'
+    then
+        raise exception 'archiving the personal starter did not restore later Support days or keep the new name';
+    end if;
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', mentor, 'role', 'authenticated')::text, true);
     perform public.werdy_cohort_push(cohort, jsonb_build_array(template_rename));
     acknowledgement := public.werdy_watch_pull(leaving_owner, 0, 50);
     if acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,past_archives}'
@@ -144,6 +163,17 @@ begin
         or acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,archived_from}' is distinct from 'null'::jsonb
     then
         raise exception 'rejoin and later edits lost the finite archive or later dates';
+    end if;
+    perform public.werdy_cohort_set_student(missing_owner, null);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', missing_owner, 'role', 'authenticated')::text, true);
+    perform public.werdy_sync_push(jsonb_build_array(support_archive));
+    perform public.werdy_sync_push(offline_batch);
+    perform public.werdy_sync_push(jsonb_build_array(support_restore));
+    acknowledgement := public.werdy_sync_pull(0);
+    if acknowledgement #>> '{changes,-1,pending,change,Deed,row,cohort_deed,archived_from}' is distinct from '20755'
+        or acknowledgement #>> '{changes,-1,pending,change,Deed,row,cohort_deed,cohort_locked}' is distinct from 'false'
+    then
+        raise exception 'restoring an unlocked Support deed made it count beside the personal starter';
     end if;
 end $$;
 
