@@ -16,6 +16,24 @@ pub const WORKTREES_DIR: &str = ".claude/worktrees";
 const MAIN: &str = "main";
 const REMOTE: &str = "origin";
 const BASE: &str = "origin/main";
+/// The most pull requests read from gh. Reaching it means the list may be
+/// cut off, so the command stops instead of missing an open pull request.
+const PR_LIMIT: usize = 1000;
+/// Ignored folders that only hold build output a build makes again.
+/// Any other ignored file (`.env`, a keystore, `.android-signing/`, the
+/// signed release build folder) keeps the worktree.
+const BUILD_OUTPUT_DIRS: &[&str] = &["target", "target-android", "node_modules"];
+const BUILD_OUTPUT_PATHS: &[&str] = &["supabase/functions/flag-scan/generated/"];
+/// Status options that list every untracked file whatever the user's git
+/// config says, and ignored paths with one line per ignored folder.
+const STATUS_ARGS: &[&str] = &[
+    "-c",
+    "status.showUntrackedFiles=all",
+    "status",
+    "--porcelain",
+    "--untracked-files=all",
+    "--ignored=matching",
+];
 
 /// One entry of `git worktree list --porcelain`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,13 +59,26 @@ pub struct PullRequest {
     pub branch: String,
     pub state: PrState,
     pub head: String,
+    /// The branch the pull request merges into.
+    pub base: String,
+    /// The head branch lives in a fork, not in this repository.
+    pub from_fork: bool,
+}
+
+/// What `git status` says about a worktree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cleanliness {
+    Clean,
+    /// Uncommitted or untracked changes.
+    Changes,
+    /// Ignored files outside build output, such as `.env` or a keystore.
+    IgnoredFiles,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeFacts {
     pub worktree: Worktree,
-    /// Uncommitted or untracked changes, ignored files not counted.
-    pub dirty: bool,
+    pub cleanliness: Cleanliness,
     /// HEAD is already part of `origin/main`.
     pub head_in_main: bool,
 }
@@ -82,6 +113,7 @@ pub enum Keep {
     OutsideWorktreesDir,
     Locked,
     Uncommitted,
+    IgnoredFiles,
     Detached,
     OpenPullRequest,
     NoPullRequest,
@@ -96,6 +128,9 @@ impl Keep {
             Keep::OutsideWorktreesDir => "not under .claude/worktrees",
             Keep::Locked => "locked",
             Keep::Uncommitted => "uncommitted or untracked changes",
+            Keep::IgnoredFiles => {
+                "ignored files that are not build output, such as .env or a keystore"
+            }
             Keep::Detached => "detached HEAD, no branch",
             Keep::OpenPullRequest => "pull request still open",
             Keep::NoPullRequest => "no pull request yet, may be a new session",
@@ -108,6 +143,8 @@ impl Keep {
 pub struct Removal {
     pub path: String,
     pub branch: String,
+    /// HEAD when the plan was made; a worktree that moved since is left alone.
+    pub head: String,
     pub state: PrState,
 }
 
@@ -117,9 +154,10 @@ pub struct Plan {
     pub keep_worktrees: Vec<(String, Keep)>,
     /// Entries whose folder is already gone.
     pub prune: Vec<String>,
-    pub delete_local: Vec<String>,
-    /// Remote branch names without `origin/`.
-    pub delete_remote: Vec<String>,
+    /// With the tip that was checked; a branch that moved since stays.
+    pub delete_local: Vec<Branch>,
+    /// Names without `origin/`, with the tip that was checked.
+    pub delete_remote: Vec<Branch>,
 }
 
 /// Paths from git use forward slashes; Windows paths are not case sensitive.
@@ -142,19 +180,49 @@ fn pulls_for<'a>(
     pulls.iter().filter(move |pull| pull.branch == branch)
 }
 
-fn has_open_pull(pulls: &[PullRequest], branch: &str) -> bool {
-    pulls_for(pulls, branch).any(|pull| pull.state == PrState::Open)
+/// An open pull request from this branch, or one that merges into it.
+/// Pull requests from forks count too: keeping more is always safe.
+fn in_open_pull(pulls: &[PullRequest], branch: &str) -> bool {
+    pulls
+        .iter()
+        .any(|pull| pull.state == PrState::Open && (pull.branch == branch || pull.base == branch))
 }
 
-/// A merged or closed pull request whose head is exactly this commit.
+/// A merged or closed pull request whose head is exactly this commit. Only
+/// pull requests from this repository count: a fork may reuse a branch name.
 fn finished_pull_at<'a>(
     pulls: &'a [PullRequest],
     branch: &str,
     tip: &str,
 ) -> Option<&'a PullRequest> {
-    pulls
+    pulls.iter().find(|pull| {
+        !pull.from_fork && pull.branch == branch && pull.state != PrState::Open && pull.head == tip
+    })
+}
+
+fn is_build_output(path: &str) -> bool {
+    BUILD_OUTPUT_PATHS
         .iter()
-        .find(|pull| pull.branch == branch && pull.state != PrState::Open && pull.head == tip)
+        .any(|prefix| path.starts_with(prefix))
+        || path
+            .trim_end_matches('/')
+            .split('/')
+            .any(|part| BUILD_OUTPUT_DIRS.contains(&part))
+}
+
+/// Reads `git status --porcelain --ignored=matching`. Any change or untracked
+/// file means `Changes`. An ignored path (`!!`) outside build output means
+/// `IgnoredFiles`, because `git worktree remove` deletes ignored files too.
+pub fn classify_status(porcelain: &str) -> Cleanliness {
+    let mut result = Cleanliness::Clean;
+    for line in porcelain.lines().filter(|line| !line.trim().is_empty()) {
+        match line.strip_prefix("!! ") {
+            Some(path) if is_build_output(path) => {}
+            Some(_) => result = Cleanliness::IgnoredFiles,
+            None => return Cleanliness::Changes,
+        }
+    }
+    result
 }
 
 /// Decides whether one worktree can go. A worktree goes only when its branch
@@ -176,8 +244,10 @@ fn judge_worktree(facts: &WorktreeFacts, all: &Facts) -> Result<Removal, Keep> {
     if worktree.locked {
         return Err(Keep::Locked);
     }
-    if facts.dirty {
-        return Err(Keep::Uncommitted);
+    match facts.cleanliness {
+        Cleanliness::Clean => {}
+        Cleanliness::Changes => return Err(Keep::Uncommitted),
+        Cleanliness::IgnoredFiles => return Err(Keep::IgnoredFiles),
     }
     let Some(branch) = worktree.branch.as_deref() else {
         return Err(Keep::Detached);
@@ -185,10 +255,11 @@ fn judge_worktree(facts: &WorktreeFacts, all: &Facts) -> Result<Removal, Keep> {
     if branch == MAIN {
         return Err(Keep::MainCheckout);
     }
-    if has_open_pull(&all.pulls, branch) {
+    if in_open_pull(&all.pulls, branch) {
         return Err(Keep::OpenPullRequest);
     }
-    let mut finished = pulls_for(&all.pulls, branch).filter(|pull| pull.state != PrState::Open);
+    let mut finished =
+        pulls_for(&all.pulls, branch).filter(|pull| !pull.from_fork && pull.state != PrState::Open);
     let Some(first) = finished.next() else {
         return Err(Keep::NoPullRequest);
     };
@@ -200,16 +271,18 @@ fn judge_worktree(facts: &WorktreeFacts, all: &Facts) -> Result<Removal, Keep> {
     Ok(Removal {
         path: worktree.path.clone(),
         branch: branch.to_string(),
+        head: worktree.head.clone(),
         state,
     })
 }
 
 /// A branch can go when nothing would be lost: its tip is in `origin/main`,
-/// or it is the head of a merged or closed pull request.
+/// or it is the head of a merged or closed pull request. It stays while an
+/// open pull request comes from it or merges into it.
 fn branch_is_done(branch: &Branch, pulls: &[PullRequest]) -> bool {
     branch.name != MAIN
         && branch.name != "HEAD"
-        && !has_open_pull(pulls, &branch.name)
+        && !in_open_pull(pulls, &branch.name)
         && (branch.in_main || finished_pull_at(pulls, &branch.name, &branch.tip).is_some())
 }
 
@@ -246,13 +319,13 @@ pub fn plan(facts: &Facts) -> Plan {
         .local_branches
         .iter()
         .filter(|b| !kept_branches.contains(b.name.as_str()) && branch_is_done(b, &facts.pulls))
-        .map(|b| b.name.clone())
+        .cloned()
         .collect();
     plan.delete_remote = facts
         .remote_branches
         .iter()
         .filter(|b| !kept_branches.contains(b.name.as_str()) && branch_is_done(b, &facts.pulls))
-        .map(|b| b.name.clone())
+        .cloned()
         .collect();
     plan
 }
@@ -291,11 +364,22 @@ pub fn parse_worktrees(porcelain: &str) -> Vec<Worktree> {
     worktrees
 }
 
-/// Reads `gh pr list --json headRefName,state,headRefOid`.
-pub fn parse_pulls(json: &str) -> Result<Vec<PullRequest>, String> {
+/// The fields `parse_pulls` reads from `gh pr list --json`.
+const PR_FIELDS: &str = "headRefName,state,headRefOid,baseRefName,isCrossRepository";
+
+/// Reads `gh pr list --json` with `PR_FIELDS`. A list of `limit` or more
+/// entries may be cut off, which could hide an open pull request, so it is
+/// an error.
+pub fn parse_pulls(json: &str, limit: usize) -> Result<Vec<PullRequest>, String> {
     let value: Value =
         serde_json::from_str(json).map_err(|error| format!("gh pr list gave bad JSON: {error}"))?;
     let items = value.as_array().ok_or("gh pr list did not give a list")?;
+    if items.len() >= limit {
+        return Err(format!(
+            "gh pr list returned {} pull requests, the limit; raise PR_LIMIT in crates/xtask/src/clean.rs",
+            items.len()
+        ));
+    }
     items
         .iter()
         .map(|item| {
@@ -311,10 +395,16 @@ pub fn parse_pulls(json: &str) -> Result<Vec<PullRequest>, String> {
                 "CLOSED" => PrState::Closed,
                 other => return Err(format!("unknown pull request state {other}")),
             };
+            let from_fork = item
+                .get("isCrossRepository")
+                .and_then(Value::as_bool)
+                .ok_or("gh pr list entry has no isCrossRepository")?;
             Ok(PullRequest {
                 branch: text("headRefName")?,
                 state,
                 head: text("headRefOid")?,
+                base: text("baseRefName")?,
+                from_fork,
             })
         })
         .collect()
@@ -359,6 +449,36 @@ fn git_in(dir: &str, args: &[&str]) -> Result<String, String> {
     git(&all)
 }
 
+fn status_of(dir: &str) -> Result<Cleanliness, String> {
+    Ok(classify_status(&git_in(dir, STATUS_ARGS)?))
+}
+
+/// Deletes a local branch only if it still points at `tip`.
+pub fn local_delete_args(branch: &Branch) -> Vec<String> {
+    vec![
+        "update-ref".to_string(),
+        "-d".to_string(),
+        format!("refs/heads/{}", branch.name),
+        branch.tip.clone(),
+    ]
+}
+
+/// Deletes remote branches in one push, each only if it still points at the
+/// tip that was checked. A branch that moved is refused by the remote.
+pub fn remote_delete_args(remote: &str, branches: &[&Branch]) -> Vec<String> {
+    let mut args = vec!["push".to_string(), remote.to_string()];
+    for branch in branches {
+        args.push(format!(
+            "--force-with-lease=refs/heads/{}:{}",
+            branch.name, branch.tip
+        ));
+    }
+    for branch in branches {
+        args.push(format!(":refs/heads/{}", branch.name));
+    }
+    args
+}
+
 /// Reads every fact `plan` needs. Fetches first so `origin/main` is current.
 fn gather() -> Result<Facts, String> {
     git(&["fetch", REMOTE, "--prune", "--quiet"])?;
@@ -370,20 +490,19 @@ fn gather() -> Result<Facts, String> {
         .ok_or("git listed no worktrees")?;
     let mut worktrees = Vec::new();
     for worktree in listed {
-        let (dirty, head_in_main) = if worktree.prunable {
-            (false, false)
+        let (cleanliness, head_in_main) = if worktree.prunable {
+            (Cleanliness::Clean, false)
         } else {
-            let status = git_in(&worktree.path, &["status", "--porcelain"])?;
             let in_main = capture(
                 "git",
                 ["merge-base", "--is-ancestor", worktree.head.as_str(), BASE],
             )?
             .success;
-            (!status.trim().is_empty(), in_main)
+            (status_of(&worktree.path)?, in_main)
         };
         worktrees.push(WorktreeFacts {
             worktree,
-            dirty,
+            cleanliness,
             head_in_main,
         });
     }
@@ -404,19 +523,16 @@ fn gather() -> Result<Facts, String> {
         ])?,
         "origin/",
     );
-    let pulls = parse_pulls(&capture_ok(
-        "gh",
-        [
-            "pr",
-            "list",
-            "--state",
-            "all",
-            "--limit",
-            "1000",
-            "--json",
-            "headRefName,state,headRefOid",
-        ],
-    )?)?;
+    let limit = PR_LIMIT.to_string();
+    let pulls = parse_pulls(
+        &capture_ok(
+            "gh",
+            [
+                "pr", "list", "--state", "all", "--limit", &limit, "--json", PR_FIELDS,
+            ],
+        )?,
+        PR_LIMIT,
+    )?;
     Ok(Facts {
         main_path,
         current_path,
@@ -475,12 +591,12 @@ fn print_plan(plan: &Plan) {
         }
     }
     println!("Local branches to delete ({}):", plan.delete_local.len());
-    for name in &plan.delete_local {
-        println!("  {name}");
+    for branch in &plan.delete_local {
+        println!("  {}", branch.name);
     }
     println!("Remote branches to delete ({}):", plan.delete_remote.len());
-    for name in &plan.delete_remote {
-        println!("  {REMOTE}/{name}");
+    for branch in &plan.delete_remote {
+        println!("  {REMOTE}/{}", branch.name);
     }
 }
 
@@ -490,8 +606,22 @@ fn carry_out(plan: &Plan) -> Result<(), String> {
     let mut failures = Vec::new();
     let mut stuck_branches = HashSet::new();
     for removal in &plan.remove_worktrees {
+        // Measuring sizes takes a while; look again right before removing.
+        let head = git_in(&removal.path, &["rev-parse", "HEAD"]).map(|h| h.trim().to_string());
+        let status = status_of(&removal.path);
+        if head.as_deref() != Ok(removal.head.as_str()) || status != Ok(Cleanliness::Clean) {
+            stuck_branches.insert(removal.branch.as_str());
+            println!("left {} alone: it changed since the plan", removal.path);
+            continue;
+        }
         // No --force: git itself refuses a worktree with changes.
-        match git(&["worktree", "remove", &removal.path]) {
+        match git(&[
+            "-c",
+            "status.showUntrackedFiles=all",
+            "worktree",
+            "remove",
+            &removal.path,
+        ]) {
             Ok(_) => println!("removed worktree {}", removal.path),
             Err(error) => {
                 stuck_branches.insert(removal.branch.as_str());
@@ -504,25 +634,22 @@ fn carry_out(plan: &Plan) -> Result<(), String> {
     {
         failures.push(format!("worktree prune: {error}"));
     }
-    for name in &plan.delete_local {
-        if stuck_branches.contains(name.as_str()) {
+    for branch in &plan.delete_local {
+        if stuck_branches.contains(branch.name.as_str()) {
             continue;
         }
-        match git(&["branch", "-D", name]) {
-            Ok(_) => println!("deleted branch {name}"),
-            Err(error) => failures.push(format!("branch {name}: {error}")),
+        match capture_ok("git", local_delete_args(branch)) {
+            Ok(_) => println!("deleted branch {}", branch.name),
+            Err(error) => failures.push(format!("branch {}: {error}", branch.name)),
         }
     }
-    let remote: Vec<&str> = plan
+    let remote: Vec<&Branch> = plan
         .delete_remote
         .iter()
-        .map(String::as_str)
-        .filter(|name| !stuck_branches.contains(name))
+        .filter(|branch| !stuck_branches.contains(branch.name.as_str()))
         .collect();
     if !remote.is_empty() {
-        let mut args = vec!["push", REMOTE, "--delete"];
-        args.extend(remote.iter());
-        match git(&args) {
+        match capture_ok("git", remote_delete_args(REMOTE, &remote)) {
             Ok(_) => println!("deleted {} remote branches", remote.len()),
             Err(error) => failures.push(format!("remote branches: {error}")),
         }
@@ -560,7 +687,11 @@ mod tests {
     fn facts_of(worktree: Worktree, dirty: bool, head_in_main: bool) -> WorktreeFacts {
         WorktreeFacts {
             worktree,
-            dirty,
+            cleanliness: if dirty {
+                Cleanliness::Changes
+            } else {
+                Cleanliness::Clean
+            },
             head_in_main,
         }
     }
@@ -570,6 +701,8 @@ mod tests {
             branch: format!("claude/{name}"),
             state,
             head: head.to_string(),
+            base: MAIN.to_string(),
+            from_fork: false,
         }
     }
 
@@ -626,6 +759,7 @@ mod tests {
             vec![Removal {
                 path: format!("{MAIN_PATH}/.claude/worktrees/done"),
                 branch: "claude/done".to_string(),
+                head: DONE.to_string(),
                 state: PrState::Merged,
             }]
         );
@@ -658,6 +792,177 @@ mod tests {
         ));
         assert!(plan.remove_worktrees.is_empty());
         assert_eq!(kept(&plan, "dirty"), Some(Keep::Uncommitted));
+    }
+
+    #[test]
+    fn ignored_files_outside_build_output_keep_a_merged_worktree() {
+        let mut secret = facts_of(tree("secret", DONE), false, true);
+        secret.cleanliness = Cleanliness::IgnoredFiles;
+        let plan = plan(&facts(
+            vec![secret],
+            vec![pull("secret", PrState::Merged, DONE)],
+        ));
+        assert!(plan.remove_worktrees.is_empty());
+        assert_eq!(kept(&plan, "secret"), Some(Keep::IgnoredFiles));
+    }
+
+    #[test]
+    fn status_with_only_build_output_is_clean() {
+        let status = "!! target/\n!! target-android/\n!! spikes/signin-dioxus/target/\n\
+                      !! web/node_modules/\n!! supabase/functions/flag-scan/generated/\n";
+        assert_eq!(classify_status(status), Cleanliness::Clean);
+        assert_eq!(classify_status(""), Cleanliness::Clean);
+    }
+
+    #[test]
+    fn status_with_a_secret_or_signing_folder_is_not_clean() {
+        for secret in [
+            ".env",
+            "release.jks",
+            "crates/werdy-app/upload.keystore",
+            ".android-signing/",
+            "target-release-signing/",
+            "spikes/signin-dioxus/run.log",
+        ] {
+            let status = format!("!! target/\n!! {secret}\n");
+            assert_eq!(
+                classify_status(&status),
+                Cleanliness::IgnoredFiles,
+                "{secret}"
+            );
+        }
+    }
+
+    #[test]
+    fn status_with_changes_or_untracked_files_has_changes() {
+        assert_eq!(classify_status(" M src/lib.rs\n"), Cleanliness::Changes);
+        assert_eq!(
+            classify_status("!! .env\n?? notes.md\n"),
+            Cleanliness::Changes
+        );
+    }
+
+    #[test]
+    fn status_args_ignore_the_user_untracked_files_setting() {
+        assert!(STATUS_ARGS.contains(&"status.showUntrackedFiles=all"));
+        assert!(STATUS_ARGS.contains(&"--untracked-files=all"));
+        assert!(STATUS_ARGS.contains(&"--ignored=matching"));
+    }
+
+    #[test]
+    fn a_pull_request_from_a_fork_does_not_approve_removing_a_worktree() {
+        let mut fork = pull("same-name", PrState::Closed, DONE);
+        fork.from_fork = true;
+        let mut all = facts(
+            vec![facts_of(tree("same-name", DONE), false, true)],
+            vec![fork],
+        );
+        all.local_branches = vec![branch("claude/same-name", LATER, false)];
+        let plan = plan(&all);
+        assert_eq!(kept(&plan, "same-name"), Some(Keep::NoPullRequest));
+        assert!(plan.delete_local.is_empty());
+    }
+
+    #[test]
+    fn a_branch_that_an_open_pull_request_merges_into_stays() {
+        let mut stacked = pull("child", PrState::Open, LATER);
+        stacked.base = "feature/base".to_string();
+        let mut all = facts(vec![], vec![stacked]);
+        all.local_branches = vec![branch("feature/base", DONE, true)];
+        all.remote_branches = all.local_branches.clone();
+        let plan = plan(&all);
+        assert!(plan.delete_local.is_empty());
+        assert!(plan.delete_remote.is_empty());
+    }
+
+    #[test]
+    fn deletes_name_the_tip_that_was_checked() {
+        let one = branch("claude/a", "111", true);
+        let two = branch("claude/b", "222", true);
+        assert_eq!(
+            local_delete_args(&one),
+            vec!["update-ref", "-d", "refs/heads/claude/a", "111"]
+        );
+        assert_eq!(
+            remote_delete_args("origin", &[&one, &two]),
+            vec![
+                "push",
+                "origin",
+                "--force-with-lease=refs/heads/claude/a:111",
+                "--force-with-lease=refs/heads/claude/b:222",
+                ":refs/heads/claude/a",
+                ":refs/heads/claude/b",
+            ]
+        );
+    }
+
+    /// Runs git in `dir` with a fixed identity, so the test needs no config.
+    fn git_at(dir: &std::path::Path, args: &[&str]) -> crate::process::Captured {
+        let mut all = vec![
+            "-C",
+            dir.to_str().unwrap(),
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.test",
+            "-c",
+            "commit.gpgsign=false",
+        ];
+        all.extend_from_slice(args);
+        capture("git", all).unwrap()
+    }
+
+    fn tip_of(dir: &std::path::Path, reference: &str) -> String {
+        git_at(dir, &["rev-parse", reference])
+            .stdout
+            .trim()
+            .to_string()
+    }
+
+    #[test]
+    fn a_branch_that_moved_after_the_plan_is_not_deleted() {
+        let root = std::env::temp_dir().join(format!("xtask-clean-{}", std::process::id()));
+        let remote = root.join("remote.git");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        assert!(git_at(&root, &["init", "-q", "--bare", "remote.git"]).success);
+        assert!(git_at(&work, &["init", "-q", "-b", "main"]).success);
+        assert!(
+            git_at(
+                &work,
+                &["remote", "add", "origin", remote.to_str().unwrap()]
+            )
+            .success
+        );
+        assert!(git_at(&work, &["commit", "-q", "--allow-empty", "-m", "one"]).success);
+        for name in ["moved", "still"] {
+            assert!(git_at(&work, &["branch", name]).success);
+            assert!(git_at(&work, &["push", "-q", "origin", name]).success);
+        }
+        let planned = |name: &str| branch(name, &tip_of(&work, "main"), true);
+        let (moved, still) = (planned("moved"), planned("still"));
+        // Another session commits to `moved` and pushes it after the plan.
+        assert!(git_at(&work, &["checkout", "-q", "moved"]).success);
+        assert!(git_at(&work, &["commit", "-q", "--allow-empty", "-m", "two"]).success);
+        assert!(git_at(&work, &["push", "-q", "origin", "moved"]).success);
+        assert!(git_at(&work, &["checkout", "-q", "main"]).success);
+
+        let args = local_delete_args(&moved);
+        let local_moved = git_at(&work, &args.iter().map(String::as_str).collect::<Vec<_>>());
+        let args = local_delete_args(&still);
+        let local_still = git_at(&work, &args.iter().map(String::as_str).collect::<Vec<_>>());
+        let args = remote_delete_args("origin", &[&moved, &still]);
+        git_at(&work, &args.iter().map(String::as_str).collect::<Vec<_>>());
+        let on_remote = git_at(&remote, &["branch", "--format=%(refname:short)"]).stdout;
+        let local = git_at(&work, &["branch", "--format=%(refname:short)"]).stdout;
+        // Test cleanup of its own temp folder, not a repo file.
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(!local_moved.success, "a moved local branch is refused");
+        assert!(local_still.success);
+        assert!(local.contains("moved") && !local.contains("still"));
+        assert!(on_remote.contains("moved"), "a moved remote branch stays");
+        assert!(!on_remote.contains("still"), "an unchanged one is deleted");
     }
 
     #[test]
@@ -762,13 +1067,10 @@ mod tests {
         all.remote_branches = names.to_vec();
         all.remote_branches.push(branch("HEAD", DONE, true));
         let plan = plan(&all);
-        let expected = vec![
-            "claude/done".to_string(),
-            "claude/squash".to_string(),
-            "old/merged".to_string(),
-        ];
-        assert_eq!(plan.delete_local, expected);
-        assert_eq!(plan.delete_remote, expected);
+        let expected = vec!["claude/done", "claude/squash", "old/merged"];
+        let names = |list: &[Branch]| list.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&plan.delete_local), expected);
+        assert_eq!(names(&plan.delete_remote), expected);
     }
 
     #[test]
@@ -802,13 +1104,28 @@ mod tests {
 
     #[test]
     fn pull_requests_are_read_from_gh_json() {
-        let json = r#"[{"headRefName":"claude/a","state":"MERGED","headRefOid":"111"},
-                       {"headRefName":"claude/b","state":"OPEN","headRefOid":"222"}]"#;
-        let pulls = parse_pulls(json).unwrap();
+        let json = r#"[{"headRefName":"claude/a","state":"MERGED","headRefOid":"111",
+                        "baseRefName":"main","isCrossRepository":false},
+                       {"headRefName":"claude/b","state":"OPEN","headRefOid":"222",
+                        "baseRefName":"claude/a","isCrossRepository":true}]"#;
+        let pulls = parse_pulls(json, PR_LIMIT).unwrap();
         assert_eq!(pulls[0], pull("a", PrState::Merged, "111"));
         assert_eq!(pulls[1].state, PrState::Open);
-        assert!(parse_pulls(r#"[{"headRefName":"a","state":"DRAFTY","headRefOid":"1"}]"#).is_err());
-        assert!(parse_pulls("not json").is_err());
+        assert_eq!(pulls[1].base, "claude/a");
+        assert!(pulls[1].from_fork);
+        let drafty = r#"[{"headRefName":"a","state":"DRAFTY","headRefOid":"1",
+                          "baseRefName":"main","isCrossRepository":false}]"#;
+        assert!(parse_pulls(drafty, PR_LIMIT).is_err());
+        assert!(parse_pulls("not json", PR_LIMIT).is_err());
+    }
+
+    #[test]
+    fn a_pull_request_list_at_the_limit_is_an_error() {
+        let one = r#"[{"headRefName":"a","state":"OPEN","headRefOid":"1",
+                       "baseRefName":"main","isCrossRepository":false}]"#;
+        assert!(parse_pulls(one, 2).is_ok());
+        let error = parse_pulls(one, 1).unwrap_err();
+        assert!(error.contains("limit"));
     }
 
     #[test]
