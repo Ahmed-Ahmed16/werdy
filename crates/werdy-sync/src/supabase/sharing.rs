@@ -48,12 +48,16 @@ pub struct WatchRequest {
     pub email: Option<String>,
     pub direction: WatchDirection,
     pub created_at: u64,
+    #[serde(default)]
+    pub cohort_consent: bool,
 }
 
 #[derive(Serialize)]
 struct SendWatch<'a> {
     email: &'a str,
     direction: WatchDirection,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cohort_consent: Option<bool>,
 }
 
 /// Mirrors the waiting sent request limit in werdy_request_send on the server.
@@ -71,6 +75,12 @@ pub struct SentWatchRequest {
 #[derive(Serialize)]
 struct RequestId<'a> {
     request_id: &'a str,
+}
+
+#[derive(Serialize)]
+struct AcceptWithConsent<'a> {
+    request_id: &'a str,
+    cohort_consent: bool,
 }
 
 #[derive(Serialize)]
@@ -111,6 +121,26 @@ impl SupabaseBackend {
         email: &str,
         direction: WatchDirection,
     ) -> Result<(), SyncError> {
+        self.send_watch_request_with_consent(email, direction, None)
+            .await
+    }
+
+    /// Send only after the sender chooses cohort Support.
+    pub async fn send_cohort_watch_request(
+        &self,
+        email: &str,
+        direction: WatchDirection,
+    ) -> Result<(), SyncError> {
+        self.send_watch_request_with_consent(email, direction, Some(true))
+            .await
+    }
+
+    async fn send_watch_request_with_consent(
+        &self,
+        email: &str,
+        direction: WatchDirection,
+        cohort_consent: Option<bool>,
+    ) -> Result<(), SyncError> {
         let email = normalize_email(email)?;
         outcome(
             self.rpc(
@@ -118,6 +148,7 @@ impl SupabaseBackend {
                 &SendWatch {
                     email: &email,
                     direction,
+                    cohort_consent,
                 },
             )
             .await?,
@@ -127,6 +158,16 @@ impl SupabaseBackend {
         self.rpc("werdy_request_incoming", &super::TimeRequest {})
             .await
     }
+    pub async fn incoming_watch_requests_with_consent(
+        &self,
+    ) -> Result<Vec<WatchRequest>, SyncError> {
+        self.rpc(
+            "werdy_request_incoming_with_consent",
+            &super::TimeRequest {},
+        )
+        .await
+    }
+
     pub async fn outgoing_watch_requests(&self) -> Result<Vec<SentWatchRequest>, SyncError> {
         self.rpc("werdy_request_outgoing", &super::TimeRequest {})
             .await
@@ -143,6 +184,20 @@ impl SupabaseBackend {
                 .await?,
         )
     }
+    /// Accept only after the recipient chooses cohort Support.
+    pub async fn accept_cohort_watch_request(&self, id: &str) -> Result<(), SyncError> {
+        outcome(
+            self.rpc(
+                "werdy_request_accept",
+                &AcceptWithConsent {
+                    request_id: id,
+                    cohort_consent: true,
+                },
+            )
+            .await?,
+        )
+    }
+
     pub async fn decline_watch_request(&self, id: &str) -> Result<(), SyncError> {
         outcome(
             self.rpc("werdy_request_decline", &RequestId { request_id: id })
@@ -271,9 +326,29 @@ mod tests {
                 serde_json::to_value(SendWatch {
                     email: "a@b",
                     direction: WatchDirection::WatchMe,
+                    cohort_consent: None,
                 })
                 .unwrap(),
                 serde_json::json!({"email":"a@b","direction":"watch_me"}),
+            ),
+            (
+                "werdy_request_send",
+                serde_json::to_value(SendWatch {
+                    email: "a@b",
+                    direction: WatchDirection::WatchMe,
+                    cohort_consent: Some(true),
+                })
+                .unwrap(),
+                serde_json::json!({"email":"a@b","direction":"watch_me","cohort_consent":true}),
+            ),
+            (
+                "werdy_request_accept",
+                serde_json::to_value(AcceptWithConsent {
+                    request_id: "id",
+                    cohort_consent: true,
+                })
+                .unwrap(),
+                serde_json::json!({"request_id":"id","cohort_consent":true}),
             ),
             (
                 "werdy_request_incoming",
@@ -316,6 +391,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(requests[0].direction, WatchDirection::WatchMe);
+        assert!(!requests[0].cohort_consent);
+        let cohort: WatchRequest = super::super::parse_response(
+            br#"{"id":"id","email":null,"direction":"watch_me","created_at":1,"cohort_consent":true}"#,
+        )
+        .unwrap();
+        assert!(cohort.cohort_consent);
         assert_eq!(
             serde_json::to_value(WatchDirection::WatchThem).unwrap(),
             "watch_them"
