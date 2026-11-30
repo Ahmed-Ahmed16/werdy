@@ -29,6 +29,37 @@ impl WatchView {
         &self.records
     }
 
+    /// Saves the stream state as JSON. The records are rebuilt from it on
+    /// restore, so a resumed view matches one that read every page.
+    pub fn save(&self) -> Result<String, SyncError> {
+        serde_json::to_string(&self.engine).map_err(|error| SyncError::Invalid(error.to_string()))
+    }
+
+    /// Rebuilds a view saved by [`Self::save`]. A view never captures or
+    /// pushes, so saved state with local rows is refused.
+    pub fn restore(saved: &str) -> Result<Self, SyncError> {
+        let mut engine: Sync =
+            serde_json::from_str(saved).map_err(|error| SyncError::Invalid(error.to_string()))?;
+        if !engine.outbox.is_empty() || !engine.local_only.is_empty() {
+            return Err(SyncError::Invalid(
+                "a watch view has no local rows".to_owned(),
+            ));
+        }
+        engine.retry_held()?;
+        // Local ids already handed out stay taken, as in a view that never stopped.
+        let mut records = OwnerData {
+            last_deed_id: engine
+                .bindings
+                .iter()
+                .map(|binding| binding.local.0)
+                .max()
+                .unwrap_or(0),
+            ..OwnerData::default()
+        };
+        rows::project(&mut engine, &mut records)?;
+        Ok(Self { engine, records })
+    }
+
     /// Pages must be complete through their cursor, including deferred headers.
     /// Bad input leaves both records and cursor untouched.
     pub fn apply(&mut self, page: Batch) -> Result<(), SyncError> {
