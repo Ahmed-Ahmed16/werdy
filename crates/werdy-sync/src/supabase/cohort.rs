@@ -120,6 +120,32 @@ impl SupabaseBackend {
         ok_reply(&reply)
     }
 
+    /// Archives the exact note the watcher saw. A changed note must be read again.
+    pub async fn archive_watched_note(
+        &self,
+        owner_id: &str,
+        expected: &Pending,
+    ) -> Result<(), SyncError> {
+        id_ok(owner_id)?;
+        check_watcher_batch(std::slice::from_ref(expected))?;
+        if !matches!(expected.change, crate::Change::Note { note: Some(_), .. }) {
+            return Err(invalid("note required"));
+        }
+        #[derive(Serialize)]
+        struct ArchiveNote<'a> {
+            owner_id: &'a str,
+            expected: &'a Pending,
+        }
+        ok_reply(
+            &self
+                .rpc(
+                    "werdy_watcher_archive_note",
+                    &ArchiveNote { owner_id, expected },
+                )
+                .await?,
+        )
+    }
+
     /// Adds, edits or archives deeds and rules, and writes notes, for one
     /// student. Marks and deletes are refused here and by the server.
     pub async fn watcher_push(&self, owner_id: &str, batch: &[Pending]) -> Result<(), SyncError> {

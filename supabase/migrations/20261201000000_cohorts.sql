@@ -77,6 +77,11 @@ create table if not exists werdy_private.cohort_ops (
     unique (cohort_id, install, operation)
 );
 
+alter table werdy_private.cohort_ops add column if not exists added_by uuid
+    references auth.users(id) on delete set null;
+alter table public.werdy_sync_changes add column if not exists cohort_added_by uuid;
+alter table public.werdy_sync_changes add column if not exists cohort_locked boolean;
+
 alter table werdy_private.cohort_settings enable row level security;
 alter table public.werdy_cohorts enable row level security;
 alter table public.werdy_cohort_watchers enable row level security;
@@ -117,14 +122,27 @@ $$;
 -- Puts one change at the end of an owner's stream. The same (install,
 -- operation) with the same body is a retry and does nothing. A different body
 -- is refused, as in werdy_sync_push.
-create or replace function werdy_private.append_change(owner_id uuid, op jsonb)
+create or replace function werdy_private.append_change(owner_id uuid, op jsonb,
+    who uuid, cohort uuid, locked boolean default null)
 returns void language plpgsql volatile security definer set search_path = '' as $$
 declare
     head public.werdy_sync_heads%rowtype;
     receipt public.werdy_sync_changes%rowtype;
+    kind text;
+    creator uuid := who;
 begin
     insert into public.werdy_sync_heads(owner) values (owner_id) on conflict (owner) do nothing;
     select h.* into strict head from public.werdy_sync_heads h where h.owner = owner_id for update;
+    if cohort is not null then
+        select k into strict kind from pg_catalog.jsonb_object_keys(op->'change') as k;
+        perform werdy_private.lock_deed(owner_id, op, kind, who, cohort);
+        if kind = 'Deed' then
+            select l.added_by into creator from werdy_private.cohort_locks l
+                where l.owner = owner_id and l.deed_install = op #>> '{change,Deed,id,install}'
+                    and l.deed_sequence = (op #>> '{change,Deed,id,sequence}')::numeric;
+            locked := true;
+        end if;
+    end if;
     select c.* into receipt from public.werdy_sync_changes c
         where c.owner = owner_id and c.install = op->>'install'
             and c.operation = (op->>'operation')::numeric;
@@ -140,9 +158,10 @@ begin
     head.last_sequence := head.last_sequence + 1;
     head.last_received_at := greatest(head.last_received_at,
         pg_catalog.floor(extract(epoch from pg_catalog.clock_timestamp()) * 1000)::bigint);
-    insert into public.werdy_sync_changes(owner, sequence, received_at, install, operation, pending)
+    insert into public.werdy_sync_changes(owner, sequence, received_at, install, operation, pending,
+        cohort_added_by, cohort_locked)
         values (owner_id, head.last_sequence, head.last_received_at, op->>'install',
-            (op->>'operation')::numeric, op);
+            (op->>'operation')::numeric, op, case when locked is not null then creator end, locked);
     update public.werdy_sync_heads h set last_sequence = head.last_sequence,
         last_received_at = head.last_received_at where h.owner = owner_id;
 end $$;
@@ -159,7 +178,7 @@ begin
     if not werdy_private.sync_valid(op, 'pending') then
         raise exception 'invalid sync operation' using errcode = '22023';
     end if;
-    if pg_catalog.left(op->>'install', 7) <> 'cohort_' then
+    if pg_catalog.left(op->>'install', 7) <> 'cohort_' or op->>'install' = 'cohort_server' then
         raise exception 'watcher installs start with cohort_' using errcode = '22023';
     end if;
     select k into strict kind from pg_catalog.jsonb_object_keys(op->'change') as k;
@@ -168,7 +187,8 @@ begin
             raise exception 'a watcher can not delete a deed' using errcode = '42501';
         end if;
     elsif kind = 'Note' then
-        if op #> '{change,Note,note}' = 'null'::jsonb then
+        if op #> '{change,Note,note}' = 'null'::jsonb or
+            (op #>> '{change,Note,note,text}' = '' and op #>> '{change,Note,note,credit}' = 'none') then
             raise exception 'a watcher can not delete a note' using errcode = '42501';
         end if;
     elsif kind <> 'Rule' then
@@ -208,6 +228,102 @@ begin
     end loop;
 end $$;
 
+alter table public.werdy_shares add column if not exists cohort_consent boolean not null default false;
+
+create or replace function public.werdy_request_send(email text, direction text)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare
+    caller uuid := werdy_private.share_caller();
+    now_ms bigint := public.werdy_sync_server_time();
+    normalized text := pg_catalog.lower(pg_catalog.btrim(email));
+    own_email text;
+    crossing werdy_private.watch_requests%rowtype;
+begin
+    if direction is null or direction not in ('watch_me', 'watch_them') or normalized is null
+        or pg_catalog.length(normalized) not between 3 and 254
+        or normalized !~ '^[^@[:space:]]+@[^@[:space:]]+$' then
+        raise exception 'invalid watch request' using errcode = '22023';
+    end if;
+    -- Reuse the owner head lock, as share codes do, to serialize sends for this sender.
+    insert into public.werdy_sync_heads(owner) values(caller) on conflict do nothing;
+    perform 1 from public.werdy_sync_heads h where h.owner = caller for update;
+    select pg_catalog.lower(u.email) into own_email from auth.users u where u.id = caller;
+    if normalized = own_email then
+        raise exception 'cannot request own email' using errcode = '22023';
+    end if;
+    -- Sends, revoke and leave for the same two people take this lock, so a
+    -- crossing send and a revoke cannot interleave.
+    perform werdy_private.watch_pair_lock(own_email, normalized);
+    if exists(select 1 from public.werdy_shares s join auth.users u
+        on u.id = case when direction = 'watch_me' then s.watcher else s.owner end
+        where s.cohort_consent and pg_catalog.lower(u.email) = normalized
+        and case when direction = 'watch_me' then s.owner = caller else s.watcher = caller end) then
+        raise exception 'share already exists' using errcode = '22023';
+    end if;
+    delete from werdy_private.watch_requests r where r.expires_at <= now_ms;
+    select r.* into crossing from werdy_private.watch_requests r join auth.users u on u.id = r.sender
+        where pg_catalog.lower(u.email) = normalized and r.receiver_email = own_email
+        and r.direction <> $2 and r.expires_at > now_ms
+        order by r.created_at, r.id limit 1 for update of r;
+    if crossing.id is not null then
+        insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
+            values(case when direction = 'watch_me' then caller else crossing.sender end,
+                case when direction = 'watch_me' then crossing.sender else caller end, now_ms, true)
+            on conflict (owner, watcher) do update set cohort_consent = true;
+        delete from werdy_private.watch_requests r where r.id = crossing.id;
+    else
+        if exists(select 1 from werdy_private.watch_requests r
+            where r.sender = caller and r.receiver_email = normalized and r.direction = $2) then
+            raise exception 'watch request already waiting' using errcode = '22023';
+        end if;
+        if (select pg_catalog.count(*) from werdy_private.watch_requests r
+            where r.sender = caller and r.expires_at > now_ms) >= 5 then
+            raise exception 'watch request limit reached' using errcode = 'P0001';
+        end if;
+        insert into werdy_private.watch_requests(sender, receiver_email, direction, created_at, expires_at)
+            values(caller, normalized, direction, now_ms, now_ms + 2592000000)
+            on conflict do nothing;
+        if not found then raise exception 'watch request already waiting' using errcode = '22023'; end if;
+    end if;
+    return pg_catalog.jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.werdy_request_accept(request_id uuid)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare
+    caller uuid := werdy_private.share_caller();
+    now_ms bigint := public.werdy_sync_server_time();
+    request werdy_private.watch_requests%rowtype;
+    owner_id uuid;
+    sender_id uuid;
+begin
+    select case when r.direction = 'watch_me' then r.sender else caller end, r.sender into owner_id, sender_id
+        from werdy_private.watch_requests r join auth.users u on u.id = caller
+        where r.id = request_id and r.receiver_email = pg_catalog.lower(u.email);
+    if owner_id is null then return pg_catalog.jsonb_build_object('ok', false); end if;
+    -- Lock order, the same everywhere: one head lock, then the pair lock, then
+    -- request rows. So accept cannot interleave or deadlock with revoke,
+    -- leave or a crossing send for the same two people.
+    insert into public.werdy_sync_heads(owner) values(owner_id) on conflict do nothing;
+    perform 1 from public.werdy_sync_heads h where h.owner = owner_id for update;
+    perform werdy_private.watch_pair_lock(
+        (select u.email from auth.users u where u.id = caller),
+        (select u.email from auth.users u where u.id = sender_id));
+    delete from werdy_private.watch_requests r where r.expires_at <= now_ms;
+    select r.* into request from werdy_private.watch_requests r join auth.users u on u.id = caller
+        where r.id = request_id and r.receiver_email = pg_catalog.lower(u.email)
+        and r.expires_at > now_ms for update of r;
+    if request.id is null then
+        return pg_catalog.jsonb_build_object('ok', false);
+    end if;
+    insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
+        values(case when request.direction = 'watch_me' then request.sender else caller end,
+            case when request.direction = 'watch_me' then caller else request.sender end, now_ms, true)
+        on conflict (owner, watcher) do update set cohort_consent = true;
+    delete from werdy_private.watch_requests r where r.id = request.id;
+    return pg_catalog.jsonb_build_object('ok', true);
+end $$;
+
 -- Writes deeds, rules and notes for ONE student. Marks and deletes refused.
 create or replace function public.werdy_watcher_push(owner_id uuid, batch jsonb)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
@@ -215,18 +331,69 @@ declare
     caller uuid := werdy_private.share_caller();
     cohort uuid;
     op jsonb;
-    kind text;
 begin
     perform werdy_private.cohort_batch_check(batch);
+    select s.cohort_id into cohort from public.werdy_cohort_students s where s.owner = owner_id;
+    if cohort is null or caller = owner_id or not werdy_private.cohort_watches(cohort, caller) then
+        raise exception 'cohort access denied' using errcode = '42501';
+    end if;
+    perform 1 from public.werdy_sync_heads h where h.owner = owner_id for update;
     select s.cohort_id into cohort from public.werdy_cohort_students s where s.owner = owner_id for share;
     if cohort is null or caller = owner_id or not werdy_private.cohort_watches(cohort, caller) then
         raise exception 'cohort access denied' using errcode = '42501';
     end if;
     for op in select pg_catalog.jsonb_array_elements(batch) loop
-        kind := werdy_private.watcher_op_kind(op);
-        perform werdy_private.append_change(owner_id, op);
-        perform werdy_private.lock_deed(owner_id, op, kind, caller, cohort);
+        perform werdy_private.append_change(owner_id, op, caller, cohort);
     end loop;
+    return pg_catalog.jsonb_build_object('ok', true);
+end $$;
+
+-- Keep the full note when Support takes it off the active sheet.
+create table if not exists werdy_private.archived_cohort_notes (
+    owner uuid not null references auth.users(id) on delete cascade,
+    install text not null,
+    operation numeric not null,
+    day integer not null,
+    original_note jsonb not null,
+    archived_by uuid references auth.users(id) on delete set null,
+    primary key (owner, install, operation)
+);
+alter table werdy_private.archived_cohort_notes enable row level security;
+revoke all on werdy_private.archived_cohort_notes from public, anon, authenticated;
+
+create or replace function public.werdy_watcher_archive_note(owner_id uuid, expected jsonb)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare
+    original jsonb := expected #> '{change,Note,note}';
+    note_day integer;
+    prior werdy_private.archived_cohort_notes%rowtype;
+    current_note jsonb;
+    caller uuid := werdy_private.share_caller();
+begin
+    -- This also holds the student's stream head until the archive commits.
+    perform public.werdy_watcher_push(owner_id, '[]'::jsonb);
+    perform werdy_private.cohort_batch_check(pg_catalog.jsonb_build_array(expected));
+    if not (expected->'change' ? 'Note') or original is null or original = 'null'::jsonb then
+        raise exception 'note required' using errcode = '22023';
+    end if;
+    note_day := (expected #>> '{change,Note,day}')::integer;
+    select a.* into prior from werdy_private.archived_cohort_notes a where a.owner = owner_id
+        and a.install = expected->>'install' and a.operation = (expected->>'operation')::numeric;
+    if found then
+        if prior.original_note <> original or prior.day <> note_day or prior.archived_by is distinct from caller then
+            raise exception 'operation id reused for different change' using errcode = '22023';
+        end if;
+        return pg_catalog.jsonb_build_object('ok', true);
+    end if;
+    select c.pending #> '{change,Note,note}' into current_note from public.werdy_sync_changes c
+        where c.owner = owner_id and c.pending #> '{change,Note,day}' = expected #> '{change,Note,day}'
+        order by c.sequence desc limit 1;
+    if current_note is distinct from original then
+        raise exception 'note changed before archive' using errcode = '40001';
+    end if;
+    insert into werdy_private.archived_cohort_notes(owner, install, operation, day, original_note, archived_by)
+        values (owner_id, expected->>'install', (expected->>'operation')::numeric, note_day, original, caller);
+    perform werdy_private.append_change(owner_id, pg_catalog.jsonb_set(expected, '{change,Note,note}', 'null'::jsonb), caller, null);
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
 
@@ -252,6 +419,12 @@ begin
         if kind = 'Note' then
             raise exception 'notes belong to one student' using errcode = '22023';
         end if;
+        if kind = 'Rule' and not exists (
+            select 1 from werdy_private.cohort_ops o where o.cohort_id = cohort
+                and o.pending #> '{change,Deed,id}' = op #> '{change,Rule,id}'
+        ) then
+            raise exception 'rule needs a deed in this cohort' using errcode = '42501';
+        end if;
         select o.* into logged from werdy_private.cohort_ops o
             where o.cohort_id = cohort and o.install = op->>'install'
                 and o.operation = (op->>'operation')::numeric;
@@ -261,28 +434,66 @@ begin
             end if;
             continue;
         end if;
-        insert into werdy_private.cohort_ops(cohort_id, install, operation, pending)
-            values (cohort, op->>'install', (op->>'operation')::numeric, op);
+        insert into werdy_private.cohort_ops(cohort_id, install, operation, pending, added_by)
+            values (cohort, op->>'install', (op->>'operation')::numeric, op, caller);
         for student in select s.owner from public.werdy_cohort_students s
             where s.cohort_id = cohort order by s.owner loop
-            perform werdy_private.append_change(student, op);
-            perform werdy_private.lock_deed(student, op, kind, caller, cohort);
+            perform werdy_private.append_change(student, op, caller, cohort);
         end loop;
     end loop;
     return pg_catalog.jsonb_build_object('ok', true);
+end $$;
+
+-- Update devices that already saw a deed. A rejoining student may have deleted
+-- an unlocked cohort deed. Use the cohort header to restore that copy.
+create or replace function werdy_private.publish_cohort_deed_state(owner_id uuid, locked boolean)
+returns void language plpgsql volatile security definer set search_path = '' as $$
+declare
+    deed record;
+    header jsonb;
+    next_event numeric;
+begin
+    for deed in
+        select l.*, latest.pending from werdy_private.cohort_locks l
+            join lateral (
+                select c.pending from public.werdy_sync_changes c
+                    where c.owner = l.owner and c.pending #>> '{change,Deed,id,install}' = l.deed_install
+                        and (c.pending #>> '{change,Deed,id,sequence}')::numeric = l.deed_sequence
+                    order by c.sequence desc limit 1
+            ) latest on true
+            where l.owner = owner_id order by l.deed_install, l.deed_sequence
+    loop
+        header := deed.pending #> '{change,Deed}';
+        if header->'row' = 'null'::jsonb and locked then
+            select o.pending #> '{change,Deed}' into header from werdy_private.cohort_ops o
+                where o.cohort_id = deed.cohort_id
+                    and o.pending #>> '{change,Deed,id,install}' = deed.deed_install
+                    and (o.pending #>> '{change,Deed,id,sequence}')::numeric = deed.deed_sequence
+                order by o.seq desc limit 1;
+        end if;
+        if header is null or header->'row' = 'null'::jsonb then
+            continue;
+        end if;
+        select h.last_sequence::numeric + 1 into next_event
+            from public.werdy_sync_heads h where h.owner = owner_id;
+        perform werdy_private.append_change(owner_id, pg_catalog.jsonb_build_object(
+            'install', 'cohort_server', 'operation', next_event,
+            'change', pg_catalog.jsonb_build_object('Deed', header)), deed.added_by, null, locked);
+    end loop;
 end $$;
 
 -- Puts a connected student in a cohort, moves them, or takes them out (cohort
 -- null). Only a watcher calls it. A new student must have accepted this
 -- watcher first (a share). A late joiner gets the cohort deeds. Leaving keeps
 -- the copies and unlocks them.
-create or replace function public.werdy_cohort_set_student(owner_id uuid, cohort uuid)
+create or replace function public.werdy_cohort_set_student(owner_id uuid, cohort uuid, only_if_unassigned boolean default false)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
     caller uuid := werdy_private.share_caller();
     current_cohort uuid;
-    op jsonb;
-    kind text;
+    observed_cohort uuid;
+    logged werdy_private.cohort_ops%rowtype;
+    rejoining boolean;
     first_lock uuid;
     second_lock uuid;
 begin
@@ -294,6 +505,7 @@ begin
         return pg_catalog.jsonb_build_object('ok', true);
     end if;
     -- Lock the cohorts involved in id order, then the student's head.
+    observed_cohort := current_cohort;
     first_lock := least(coalesce(current_cohort, cohort), coalesce(cohort, current_cohort));
     second_lock := greatest(coalesce(current_cohort, cohort), coalesce(cohort, current_cohort));
     perform 1 from public.werdy_cohorts c where c.id = first_lock for update;
@@ -303,6 +515,12 @@ begin
     insert into public.werdy_sync_heads(owner) values (owner_id) on conflict do nothing;
     perform 1 from public.werdy_sync_heads h where h.owner = owner_id for update;
     select s.cohort_id into current_cohort from public.werdy_cohort_students s where s.owner = owner_id;
+    if current_cohort is distinct from observed_cohort then
+        raise exception 'cohort membership changed' using errcode = '40001';
+    end if;
+    if only_if_unassigned and current_cohort is not null and current_cohort is distinct from cohort then
+        raise exception 'student already belongs to a cohort' using errcode = '22023';
+    end if;
     if current_cohort is not null and not werdy_private.cohort_watches(current_cohort, caller) then
         raise exception 'cohort access denied' using errcode = '42501';
     end if;
@@ -312,25 +530,46 @@ begin
             raise exception 'cohort access denied' using errcode = '42501';
         end if;
         if current_cohort is null and not exists (select 1 from public.werdy_shares s
-            where s.owner = owner_id and s.watcher = caller) then
+            where s.owner = owner_id and s.watcher = caller and s.cohort_consent for share of s) then
             raise exception 'student has not accepted this watcher' using errcode = '42501';
         end if;
     end if;
     if current_cohort is not distinct from cohort then
         return pg_catalog.jsonb_build_object('ok', true);
     end if;
-    -- Out of the old cohort: copies stay, locks go.
+    -- Keep current copies and notify devices that their locks changed.
+    perform werdy_private.publish_cohort_deed_state(owner_id, false);
     delete from werdy_private.cohort_locks l where l.owner = owner_id;
     delete from public.werdy_cohort_students s where s.owner = owner_id;
     if cohort is not null then
         insert into public.werdy_cohort_students(owner, cohort_id, set_by) values (owner_id, cohort, caller);
-        for op in select o.pending from werdy_private.cohort_ops o where o.cohort_id = cohort order by o.seq loop
-            select k into strict kind from pg_catalog.jsonb_object_keys(op->'change') as k;
-            perform werdy_private.append_change(owner_id, op);
-            perform werdy_private.lock_deed(owner_id, op, kind, caller, cohort);
+        select exists (select 1 from werdy_private.cohort_ops o
+            join public.werdy_sync_changes c on c.owner = owner_id and c.install = o.install
+                and c.operation = o.operation
+            where o.cohort_id = cohort) into rejoining;
+        for logged in select o.* from werdy_private.cohort_ops o where o.cohort_id = cohort order by o.seq loop
+            perform werdy_private.append_change(owner_id, logged.pending, logged.added_by, cohort);
         end loop;
+        if rejoining then
+            perform werdy_private.publish_cohort_deed_state(owner_id, true);
+        end if;
     end if;
     return pg_catalog.jsonb_build_object('ok', true);
+end $$;
+
+-- Students who accepted a watch request and can join this cohort.
+create or replace function public.werdy_cohort_candidates(cohort uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare caller uuid := werdy_private.share_caller();
+begin
+    if not werdy_private.cohort_watches(cohort, caller) then
+        raise exception 'cohort access denied' using errcode = '42501';
+    end if;
+    return (select coalesce(jsonb_agg(jsonb_build_object('id', s.owner, 'email', u.email)
+        order by u.email, s.owner), '[]'::jsonb)
+        from public.werdy_shares s join auth.users u on u.id = s.owner
+        where s.watcher = caller and s.cohort_consent and not exists
+            (select 1 from public.werdy_cohort_students cs where cs.owner = s.owner));
 end $$;
 
 -- The cohorts the caller watches, with their watchers and students.
@@ -367,6 +606,14 @@ begin
 end $$;
 
 -- A watcher of the student's cohort reads the whole stream, as a share does.
+create or replace function werdy_private.cohort_pending(c public.werdy_sync_changes)
+returns jsonb language sql immutable set search_path = '' as $$
+    select case when c.cohort_locked is null then c.pending else
+        pg_catalog.jsonb_set(c.pending, '{change,Deed,row}',
+            (c.pending #> '{change,Deed,row}') || pg_catalog.jsonb_build_object(
+                'added_by', c.cohort_added_by, 'cohort_locked', c.cohort_locked)) end
+$$;
+
 create or replace function public.werdy_watch_pull(owner_id uuid, after_cursor numeric, page_limit integer)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -392,10 +639,11 @@ begin
     select coalesce(h.last_sequence, 0) into head from public.werdy_sync_heads h where h.owner = owner_id;
     head := coalesce(head, 0);
     if after_cursor > head then raise exception 'cursor is ahead of server' using errcode = '22023'; end if;
-    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('pending', c.pending,
+    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('pending', werdy_private.cohort_pending(c.item),
         'stamp', pg_catalog.jsonb_build_object('received_at', c.received_at, 'sequence', c.sequence)) order by c.sequence), '[]'::jsonb),
         coalesce(pg_catalog.max(c.sequence), after_cursor::bigint)
-        into changes, next_cursor from (select stream.* from public.werdy_sync_changes stream
+        into changes, next_cursor from (select stream as item, stream.received_at, stream.sequence
+            from public.werdy_sync_changes stream
             where stream.owner = owner_id and stream.sequence > after_cursor and stream.sequence <= head
             order by stream.sequence limit page_limit) c;
     return pg_catalog.jsonb_build_object('changes', changes, 'cursor', next_cursor, 'has_more', next_cursor < head);
@@ -407,13 +655,13 @@ create or replace function public.werdy_share_revoke(watcher_id uuid)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare caller uuid := werdy_private.share_caller();
 begin
+    insert into public.werdy_sync_heads(owner) values(caller) on conflict do nothing;
+    perform 1 from public.werdy_sync_heads h where h.owner = caller for update;
     if exists (select 1 from public.werdy_cohort_students s
         join public.werdy_cohort_watchers w on w.cohort_id = s.cohort_id
         where s.owner = caller and w.watcher = watcher_id) then
         raise exception 'a cohort watcher can not be removed by the student' using errcode = '42501';
     end if;
-    insert into public.werdy_sync_heads(owner) values(caller) on conflict do nothing;
-    perform 1 from public.werdy_sync_heads h where h.owner = caller for update;
     perform werdy_private.watch_pair_lock(
         (select u.email from auth.users u where u.id = caller),
         (select u.email from auth.users u where u.id = watcher_id));
@@ -494,6 +742,30 @@ begin
 end
 $$;
 
+create or replace function public.werdy_sync_pull(after_cursor numeric)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare
+    owner_id uuid := auth.uid();
+    cursor bigint;
+    changes jsonb;
+begin
+    if owner_id is null then raise exception 'sign in required' using errcode = '42501'; end if;
+    if after_cursor is null or after_cursor < 0 or after_cursor > 9223372036854775807
+        or after_cursor <> pg_catalog.trunc(after_cursor) then
+        raise exception 'invalid sync cursor' using errcode = '22023';
+    end if;
+    select h.last_sequence into cursor from public.werdy_sync_heads as h where h.owner = owner_id;
+    cursor := coalesce(cursor, 0);
+    if after_cursor > cursor then raise exception 'cursor is ahead of server' using errcode = '22023'; end if;
+    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'pending', werdy_private.cohort_pending(c), 'stamp', pg_catalog.jsonb_build_object(
+            'received_at', c.received_at, 'sequence', c.sequence)) order by c.sequence), '[]'::jsonb)
+        into changes from public.werdy_sync_changes as c
+        where c.owner = owner_id and c.sequence > after_cursor and c.sequence <= cursor;
+    return pg_catalog.jsonb_build_object('changes', changes, 'cursor', cursor);
+end
+$$;
+
 -- Owner tools (ticket #242). Run as the database owner through `cargo xtask
 -- cohort`. No client role can call them.
 create or replace function werdy_private.cohort_create(cohort_name text)
@@ -543,11 +815,11 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 
 revoke all on all functions in schema werdy_private from public, anon, authenticated;
-revoke all on function public.werdy_watcher_push(uuid,jsonb), public.werdy_cohort_push(uuid,jsonb),
-    public.werdy_cohort_set_student(uuid,uuid), public.werdy_cohort_mine(), public.werdy_my_cohort()
+revoke all on function public.werdy_watcher_archive_note(uuid,jsonb), public.werdy_watcher_push(uuid,jsonb), public.werdy_cohort_push(uuid,jsonb),
+    public.werdy_cohort_candidates(uuid), public.werdy_cohort_set_student(uuid,uuid,boolean), public.werdy_cohort_mine(), public.werdy_my_cohort()
     from public, anon, authenticated;
-grant execute on function public.werdy_watcher_push(uuid,jsonb), public.werdy_cohort_push(uuid,jsonb),
-    public.werdy_cohort_set_student(uuid,uuid), public.werdy_cohort_mine(), public.werdy_my_cohort()
+grant execute on function public.werdy_watcher_archive_note(uuid,jsonb), public.werdy_watcher_push(uuid,jsonb), public.werdy_cohort_push(uuid,jsonb),
+    public.werdy_cohort_candidates(uuid), public.werdy_cohort_set_student(uuid,uuid,boolean), public.werdy_cohort_mine(), public.werdy_my_cohort()
     to authenticated;
 -- Replaced functions keep the grants of the originals, repeated here.
 revoke all on function public.werdy_sync_push(jsonb), public.werdy_watch_pull(uuid,numeric,integer),

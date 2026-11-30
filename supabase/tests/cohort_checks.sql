@@ -69,11 +69,13 @@ begin
     end if;
 end $$;
 -- Accepted watch requests: s1, s2, s3 each share with m1; s1 also with a family watcher.
-insert into public.werdy_shares(owner, watcher, created_at)
-    select s.id, m.id, 1 from ct s, ct m where s.name in ('s1','s2','s3') and m.name = 'm1';
+insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
+    select s.id, m.id, 1, true from ct s, ct m where s.name in ('s1','s2','s3') and m.name = 'm1';
 insert into public.werdy_shares(owner, watcher, created_at)
     select s.id, f.id, 1 from ct s, ct f where s.name = 's1' and f.name = 'fam';
--- s3 has NOT accepted m2.
+-- A family share still permits reads but does not establish cohort consent.
+insert into public.werdy_shares(owner, watcher, created_at)
+    select s.id, m.id, 1 from ct s, ct m where s.name = 'x' and m.name = 'm1';
 
 -- m1, a watcher, connects students.
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
@@ -85,7 +87,10 @@ declare c1 uuid := (select id from ct where name = 'c1');
         s3 uuid := (select id from ct where name = 's3');
         x uuid := (select id from ct where name = 'x');
 begin
-    -- A stranger who never accepted can not be put in a cohort.
+    if jsonb_array_length(public.werdy_cohort_candidates(c1)) <> 3 then
+        raise exception 'wrong enrollment candidates';
+    end if;
+    -- A family share alone does not allow enrollment.
     perform public.test_refused(format('select public.werdy_cohort_set_student(%L, %L)', x, c1), '42501');
     -- s3 accepted m1 in setup, so m1 may. First show a mentor without a share can not (m2 below).
     perform public.werdy_cohort_set_student(s1, c1);
@@ -155,6 +160,8 @@ begin
         '[{"install":"cohort_m1","operation":9,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":1},"row":null}}}]'), '42501');
     perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
         '[{"install":"cohort_m1","operation":9,"change":{"Note":{"day":20754,"note":null}}}]'), '42501');
+    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
+        '[{"install":"cohort_m1","operation":91,"change":{"Note":{"day":20754,"note":{"text":"","credit":"none","entered_on":20754}}}}]'), '42501');
     -- Archive works: a deed row with archived_from.
     perform public.werdy_watcher_push(s1, '[{"install":"cohort_m1","operation":4,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":1},"row":{"created_on":20754,"archived_from":20760,"past_archives":[],"name":{"text":"Read a page"},"starter_key":null}}}}]');
     -- Not under a cohort install: refused, and a student deed id is refused.
@@ -176,12 +183,16 @@ set local role authenticated;
 do $$
 declare c1 uuid := (select id from ct where name = 'c1');
         c2 uuid := (select id from ct where name = 'c2');
+        m1 uuid := (select id from ct where name = 'm1');
+        m2 uuid := (select id from ct where name = 'm2');
+        pulled jsonb;
         s2 uuid := (select id from ct where name = 's2');
         s3 uuid := (select id from ct where name = 's3');
         deed jsonb := '{"install":"cohort_m1","operation":20,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":20},"row":{"created_on":20754,"archived_from":null,"past_archives":[],"name":{"text":"Fajr with the group"},"starter_key":null}}}}';
         rule jsonb := '{"install":"cohort_m1","operation":21,"change":{"Rule":{"id":{"install":"cohort_m1","sequence":20},"from_day":20754,"rule":{"schedule":"every_day","target":null,"category":"prayer","slot":"fajr"}}}}';
         edit jsonb := '{"install":"cohort_m1","operation":22,"change":{"Rule":{"id":{"install":"cohort_m1","sequence":20},"from_day":20760,"rule":{"schedule":"every_day","target":{"amount":2,"unit":"page"},"category":"prayer","slot":"fajr"}}}}';
 begin
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', m2, 'role', 'authenticated')::text, true);
     perform public.werdy_cohort_push(c1, jsonb_build_array(deed, rule));
     perform public.werdy_cohort_push(c1, jsonb_build_array(deed, rule));
     -- s2 has the cohort deed and rule.
@@ -196,15 +207,23 @@ begin
     -- A watcher marks nothing, for the cohort either.
     perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', c1,
         '[{"install":"cohort_m1","operation":30,"change":{"Mark":{"id":{"install":"cohort_m1","sequence":20},"day":20754,"entry":{"mark":"done","entered_on":20754}}}}]'), '42501');
+    perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', c1,
+        jsonb_build_array(jsonb_set(rule, '{change,Rule,id,sequence}', '1'))), '42501');
     -- Notes are for one student.
     perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', c1,
         '[{"install":"cohort_m1","operation":31,"change":{"Note":{"day":20754,"note":{"text":"a","credit":"none","entered_on":1}}}}]'), '22023');
     -- Not a watcher of that cohort: stranger cohort id.
     perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', pg_catalog.gen_random_uuid(), jsonb_build_array(deed)), '42501');
     -- Late joiner s3 (accepted m1 in setup) gets the cohort deeds, edits included.
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', m1, 'role', 'authenticated')::text, true);
     perform public.werdy_cohort_set_student(s3, c1);
-    if jsonb_array_length(public.werdy_watch_pull(s3, 0, 50)->'changes') <> 3 then
+    pulled := public.werdy_watch_pull(s3, 0, 50);
+    if jsonb_array_length(pulled->'changes') <> 3 then
         raise exception 'late joiner did not get the cohort deeds';
+    end if;
+    if (pulled #>> '{changes,0,pending,change,Deed,row,added_by}') is distinct from m2::text
+        or (pulled #>> '{changes,0,pending,change,Deed,row,cohort_locked}') is distinct from 'true' then
+        raise exception 'late joiner did not get the original creator and lock';
     end if;
 end $$;
 reset role;
@@ -298,12 +317,27 @@ select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'a
 set local role authenticated;
 do $$
 declare s1 uuid := (select id from ct where name = 's1');
-        before_count integer;
+        m1 uuid := (select id from ct where name = 'm1');
+        m2 uuid := (select id from ct where name = 'm2');
+        before_cursor bigint;
+        unlocks jsonb;
 begin
-    before_count := jsonb_array_length(public.werdy_watch_pull(s1, 0, 100)->'changes');
+    before_cursor := (public.werdy_watch_pull(s1, 0, 100)->>'cursor')::bigint;
     perform public.werdy_cohort_set_student(s1, null);
-    if jsonb_array_length(public.werdy_watch_pull(s1, 0, 100)->'changes') <> before_count then
-        raise exception 'leaving removed the copies';
+    unlocks := public.werdy_watch_pull(s1, before_cursor, 100)->'changes';
+    if jsonb_array_length(unlocks) <> 2 or not exists (
+        select 1 from jsonb_array_elements(unlocks) change
+        where change #>> '{pending,change,Deed,id,sequence}' = '1'
+            and change #>> '{pending,change,Deed,row,archived_from}' = '20760'
+            and change #>> '{pending,change,Deed,row,added_by}' = m1::text
+            and change #>> '{pending,change,Deed,row,cohort_locked}' = 'false'
+    ) or not exists (
+        select 1 from jsonb_array_elements(unlocks) change
+        where change #>> '{pending,change,Deed,id,sequence}' = '20'
+            and change #>> '{pending,change,Deed,row,added_by}' = m2::text
+            and change #>> '{pending,change,Deed,row,cohort_locked}' = 'false'
+    ) then
+        raise exception 'leaving should preserve deeds and publish unlocked copies: %', unlocks;
     end if;
     perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1, '[]'), '42501');
 end $$;
@@ -311,10 +345,15 @@ reset role;
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 's1';
 set local role authenticated;
 do $$
+declare receipt jsonb;
 begin
     if public.werdy_my_cohort() is not null then raise exception 'student still in a cohort'; end if;
-    -- Unlocked now: the student edits and archives the former watcher deed.
-    perform public.werdy_sync_push('[{"install":"phone","operation":10,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":1},"row":{"created_on":20754,"archived_from":null,"past_archives":[],"name":{"text":"Mine now"},"starter_key":null}}}}]');
+    -- Unlocked now: the student edits the former watcher deed.
+    receipt := public.werdy_sync_push('[{"install":"phone","operation":10,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":1},"row":{"created_on":20754,"archived_from":null,"past_archives":[],"name":{"text":"Mine now"},"starter_key":null}}}}]');
+    if receipt->'changes' is distinct from public.werdy_sync_pull((receipt->>'cursor')::bigint - 1)->'changes' then
+        raise exception 'owner push receipt does not match the pull stream';
+    end if;
+    perform public.werdy_sync_push('[{"install":"phone","operation":11,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":20},"row":null}}}]');
 end $$;
 reset role;
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm2';
@@ -324,6 +363,63 @@ begin
     -- m2 has no share with s1, so after leaving m2 can not read.
     perform public.test_refused(format('select public.werdy_watch_pull(%L, 0, 10)', (select id from ct where name = 's1')), '42501');
 end $$;
+reset role;
+
+-- Archiving keeps the note and its credit and removes it from the active day.
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
+set local role authenticated;
+do $$
+declare
+    student uuid := (select id from ct where name = 's2');
+    note jsonb := '{"install":"cohort_archive","operation":1,"change":{"Note":{"day":20755,"note":{"text":"Keep this","credit":"half","entered_on":20755}}}}';
+    archival jsonb;
+    page jsonb;
+begin
+    perform public.werdy_watcher_push(student, jsonb_build_array(note));
+    archival := jsonb_set(note, '{operation}', '2');
+    perform public.test_refused(format('select public.werdy_watcher_archive_note(%L,%L)', student,
+        jsonb_set(archival,'{change,Note,note,text}','"Earlier"')), '40001');
+    perform public.werdy_watcher_archive_note(student, archival);
+    perform public.werdy_watcher_archive_note(student, archival);
+    page := public.werdy_watch_pull(student, 0, 100);
+    if (page->'changes'->-1 #> '{pending,change,Note,note}') is distinct from 'null'::jsonb then
+        raise exception 'archived note still active';
+    end if;
+end $$;
+reset role;
+do $$
+begin
+    if (select count(*) from werdy_private.archived_cohort_notes where
+        original_note = '{"text":"Keep this","credit":"half","entered_on":20755}') <> 1 then
+        raise exception 'archive did not preserve the original note exactly once';
+    end if;
+end $$;
+
+-- Rejoining restores a formerly unlocked cohort deed that the student deleted.
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
+set local role authenticated;
+do $$
+declare s1 uuid := (select id from ct where name = 's1');
+        c1 uuid := (select id from ct where name = 'c1');
+        m2 uuid := (select id from ct where name = 'm2');
+        before_cursor bigint;
+        restored jsonb;
+begin
+    before_cursor := (public.werdy_watch_pull(s1, 0, 100)->>'cursor')::bigint;
+    perform public.werdy_cohort_set_student(s1, c1);
+    select change #> '{pending,change,Deed,row}' into restored
+        from jsonb_array_elements(public.werdy_watch_pull(s1, before_cursor, 100)->'changes') change
+        where change #>> '{pending,change,Deed,id,sequence}' = '20';
+    if restored #>> '{name,text}' is distinct from 'Fajr with the group'
+        or restored->>'added_by' is distinct from m2::text
+        or restored->>'cohort_locked' is distinct from 'true' then
+        raise exception 'rejoining did not restore the cohort deed and lock: %', restored;
+    end if;
+end $$;
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 's1';
+set local role authenticated;
+select public.test_refused($q$select public.werdy_sync_push('[{"install":"phone","operation":12,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":20},"row":null}}}]')$q$, '42501');
 reset role;
 
 -- Deleting a mentor's account cleans up. Clean install of no leaks: tables are closed.
