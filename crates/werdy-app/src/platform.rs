@@ -18,6 +18,8 @@ mod android;
 pub(crate) mod android_bridge;
 #[cfg(target_os = "android")]
 mod android_reminders;
+#[cfg(target_os = "android")]
+mod android_warnings;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod web_reminders;
 
@@ -71,6 +73,31 @@ pub fn reminder_permission() -> Result<bool, String> {
 pub fn request_reminder_permission() {
     if let Err(error) = android_reminders::request_permission() {
         dioxus::prelude::warn!("Reminder permission failed: {error}");
+    }
+}
+
+/// Starts the background warning check on this phone with a device token.
+#[cfg(target_os = "android")]
+pub fn enable_phone_warnings(token: &str) -> Result<(), String> {
+    android_warnings::enable(token)
+}
+
+/// Stops the background warning check and forgets its device token.
+#[cfg(target_os = "android")]
+pub fn disable_phone_warnings() -> Result<(), String> {
+    android_warnings::disable()
+}
+
+#[cfg(target_os = "android")]
+pub fn phone_warnings_status() -> Result<crate::phone_warnings::PhoneStatus, String> {
+    android_warnings::status()
+}
+
+/// A signed out phone must not keep asking for the old account's warnings.
+pub fn stop_phone_warnings_on_sign_out() {
+    #[cfg(target_os = "android")]
+    if let Err(error) = android_warnings::disable() {
+        dioxus::prelude::warn!("Phone warnings could not stop: {error}");
     }
 }
 

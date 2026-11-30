@@ -28,6 +28,10 @@ fn start_worker() -> Option<mpsc::Sender<OwnerData>> {
                 if let Err(error) = replace(&owner, &texts) {
                     dioxus::prelude::warn!("Reminder scheduling failed: {error}");
                 }
+                let language = crate::i18n::Language::from_code(&owner.settings.language);
+                if let Err(error) = super::android_warnings::save_texts(&texts, language) {
+                    dioxus::prelude::warn!("Warning texts could not be saved: {error}");
+                }
             }
         }) {
         Ok(_) => Some(sender),

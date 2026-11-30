@@ -9,6 +9,8 @@ mod demo;
 mod editor_data;
 mod i18n;
 mod location;
+#[cfg(any(test, target_os = "android"))]
+mod phone_warnings;
 mod platform;
 #[cfg(test)]
 mod pwa_check;

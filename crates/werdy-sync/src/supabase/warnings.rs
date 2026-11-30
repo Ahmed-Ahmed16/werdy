@@ -47,6 +47,13 @@ impl SupabaseBackend {
             .await
     }
 
+    /// Registers this phone for background warning checks and returns its
+    /// device token. Only the token's hash is kept on the server.
+    pub async fn flag_device_register(&self) -> Result<String, SyncError> {
+        self.rpc("werdy_flag_device_register", &TimeRequest {})
+            .await
+    }
+
     pub async fn flag_push_subscribe(
         &self,
         subscription: &PushSubscription,
