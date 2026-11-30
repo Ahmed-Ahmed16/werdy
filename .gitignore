@@ -11,3 +11,4 @@ Thumbs.db
 /.android-signing/
 /target-release-signing/
 *.signing.local.*
+/supabase/functions/flag-scan/generated/

@@ -7,6 +7,12 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/functions/**'
+      - 'crates/werdy-core/**'
+      - 'crates/werdy-store/**'
+      - 'crates/werdy-sync/**'
+      - 'crates/werdy-flag-scan/**'
+      - 'Cargo.lock'
+      - '.github/actions/flag-scan/**'
       - '.github/workflows/supabase-deploy.yml'
   workflow_dispatch:
 
@@ -53,6 +59,11 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.54.11
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/flag-scan
       - name: Deploy Edge Functions
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -66,8 +77,8 @@ jobs:
             [[ -f "$entry" ]] || continue
             name=$(basename "$(dirname "$entry")")
             flags=()
-            # push-send checks its own bearer secret instead of a user JWT.
-            if [[ "$name" == push-send ]]; then
+            # Cron functions check their bearer secret instead of a user JWT.
+            if [[ "$name" == push-send || "$name" == flag-scan ]]; then
               flags+=(--no-verify-jwt)
             fi
             supabase functions deploy "$name" \

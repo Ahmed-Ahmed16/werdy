@@ -27,6 +27,8 @@ pub enum Request {
     Leave(String),
     Read(String, Box<WatchView>),
     DeleteAccount,
+    FlagPreference(bool),
+    DismissFlag(String),
 }
 pub enum Reply {
     Cohort(super::cohort::Reply),
@@ -39,6 +41,7 @@ pub enum Reply {
     Code(ShareCode),
     Changed,
     View(Box<WatchView>),
+    Flags(werdy_sync::FlagWarnings),
 }
 
 pub async fn execute(
@@ -135,5 +138,9 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
             backend.delete_account().await?;
             Ok(Reply::Changed)
         }
+        Request::FlagPreference(enabled) => {
+            Ok(Reply::Flags(backend.set_flag_warnings(*enabled).await?))
+        }
+        Request::DismissFlag(id) => Ok(Reply::Flags(backend.dismiss_flag_warning(id).await?)),
     }
 }

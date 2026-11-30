@@ -77,6 +77,7 @@ pub fn SettingsScreen() -> Element {
             {reminders}
             super::account::AccountSection {}
             super::cohort::SupportCard {}
+            super::flag_warnings::FlagWarningSettings {}
             super::cohort_live::RedeemCard {}
             super::sharing::SharingSection {}
             div { class: "settings-card",

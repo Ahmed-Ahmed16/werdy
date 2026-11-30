@@ -12,6 +12,8 @@ type DueReminder = {
   endpoint: string;
   p256dh: string;
   auth: string;
+  notice?: string;
+  lease?: string;
 };
 
 function requiredEnv(name: string): string {
@@ -58,8 +60,18 @@ Deno.serve(async (request) => {
     let dropped = 0;
     let claimMore = true;
     while (claimMore) {
-      const due = await rpc<DueReminder[]>("werdy_push_claim_due", { max_rows: CLAIM_SIZE }, url, key);
-      if (!Array.isArray(due)) throw new Error("Claim returned no array");
+      const prayers = await rpc<DueReminder[]>("werdy_push_claim_due", { max_rows: CLAIM_SIZE }, url, key);
+      if (!Array.isArray(prayers)) throw new Error("Claim returned no array");
+      const warnings = await rpc<DueReminder[]>("werdy_flag_push_claim", { max_rows: CLAIM_SIZE }, url, key)
+        .then((rows) => {
+          if (!Array.isArray(rows)) throw new Error("Warning claim returned no array");
+          return rows;
+        })
+        .catch(() => {
+          console.error("Warning push claim failed");
+          return [];
+        });
+      const due = [...prayers, ...warnings];
       claimed += due.length;
 
       const planned = planSends(due);
@@ -83,7 +95,14 @@ Deno.serve(async (request) => {
           signal: AbortSignal.timeout(10_000),
         });
         const action = classifyReply(response.status);
-        if (action === "sent") return "sent";
+        if (action === "sent") {
+          if (row.notice && row.lease) {
+            await rpc("werdy_flag_push_ack", {
+              notice_id: row.notice, subscription_id: row.subscription, lease_id: row.lease,
+            }, url, key);
+          }
+          return "sent";
+        }
         if (action === "drop_subscription") {
           await rpc<unknown>("werdy_push_drop_subscription", { id: row.subscription }, url, key);
           return "dropped";

@@ -73,6 +73,7 @@ pub struct Account {
     pub generation: u64,
     pub error: Option<&'static str>,
     pub signing_in: bool,
+    pub flag_warnings: Option<werdy_sync::FlagWarnings>,
 }
 
 impl Account {
