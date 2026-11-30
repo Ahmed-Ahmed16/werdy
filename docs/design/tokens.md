@@ -27,7 +27,8 @@ UI text is not a token: it lives in Fluent files per language and feature, `loca
 | `on-mark-partial` | `#3B2A00` | `#2A1D00` | Half circle icon on Partial |
 | `mark-missed` | `#C2413A` | `#E5736A` | Missed mark, low days |
 | `on-mark-missed` | `#FFFFFF` | `#1C0705` | Cross icon on Missed |
-| `mark-open` | `#8A958E` (outline) | `#7C8983` (outline) | Open deeds and today in progress, always dashed or outlined, never filled |
+| `mark-open` | `#8A958E` (outline) | `#7C8983` (outline) | Open deeds and today in progress, always dashed or outlined there. In the prayer report it also fills a prayer prayed alone, a calm grey beside the red of a missed prayer |
+| `on-mark-open` | `#16201B` | `#08140D` | Cross icon on a prayer prayed alone |
 | `danger` | `#A3332C` | `#E5736A` | Destructive text (stop sharing, delete) |
 | `overlay` | `#16201B` | `#000000` | Day note dialog shade |
 | `qr-ink` | `#16201B` | `#16201B` | Share QR squares; the same in both themes so cameras always read dark on light |

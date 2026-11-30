@@ -6,10 +6,11 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{
-    Band, DayDot, DeedId, DeedRank, MarkSplit, Period, PrayerDay, PrayerRow, Report, ReportLead,
-    ScoreBands, SeriesEntry, SunnahSource, WerdyDay, before_logging, categories_weakest_first,
-    deed_split, first_marked_day, nothing_logged, percent_change, prayer_grid, prayer_split,
-    prayers_score, ranked_deeds, report_lead, sunnah_score,
+    Band, DayDot, DeedId, DeedRank, GridStep, MarkSplit, Period, PrayerDay, Report, ReportLead,
+    Score, ScoreBands, SeriesEntry, SunnahSource, WerdyDay, before_logging,
+    categories_weakest_first, deed_split, first_marked_day, grid_layout, nothing_logged,
+    percent_change, prayer_column_scores, prayer_grid, prayer_split, prayers_score, ranked_deeds,
+    report_lead, sunnah_score,
 };
 use werdy_store::DeedName;
 
@@ -27,8 +28,6 @@ const PERIODS: [(Period, &str); 5] = [
     (Period::Year, "reports-year"),
 ];
 
-/// Day columns of the prayer grid, counted back from the period's last day.
-const PRAYER_GRID_DAYS: usize = 10;
 /// Deeds in each of the weakest and strongest lists.
 const RANKED_DEEDS: usize = 3;
 
@@ -625,13 +624,15 @@ fn RankedBlock(report: Rc<Report>) -> Element {
 
 /// The five prayers, first on the page (decisions 0049 and 0053, #244).
 ///
-/// One card: a grid with a prayer per row and a day per column for the
-/// period's last days, then a bar per prayer splitting the whole period into
-/// done, partial and missed. Each day uses the first congregation deed due
-/// that day, else the on time deed. Unmarked prayers and recorded X marks
-/// draw differently (#192); an X on a congregation day means prayed alone.
-/// Days before the owner's first mark are not logged yet, not missed (0050).
-/// Hidden when the owner has no prayer deed of either kind.
+/// One card: a grid with a prayer per row over the whole period, then a bar
+/// per prayer splitting the period into done, partial, alone and missed. Up
+/// to a month each column is a day; six months get a column per week and a
+/// year a column per month, coloured by that prayer's score there. Each day
+/// uses the first congregation deed due that day, else the on time deed.
+/// Unmarked prayers and recorded X marks draw differently (#192); an X on a
+/// congregation day means prayed alone and draws grey, apart from the red of
+/// a missed prayer. Days before the owner's first mark are not logged yet,
+/// not missed (0050). Hidden when the owner has no prayer deed of either kind.
 #[component]
 fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     let i18n = use_i18n();
@@ -655,36 +656,57 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
         .iter()
         .map(|split| split.missed)
         .fold(0, usize::saturating_add);
-    let start = report.days.len().saturating_sub(PRAYER_GRID_DAYS);
-    let grid_days = report.days.get(start..).unwrap_or_default().to_vec();
-    let shown_cells = |row: &PrayerRow| -> Vec<PrayerDay> {
-        row.days
-            .iter()
-            .filter(|cell| grid_days.contains(&cell.day))
-            .copied()
+    let layout = grid_layout(&report.days);
+    let by_day = layout.step == GridStep::Day;
+    let column_days: Vec<Vec<WerdyDay>> = layout
+        .columns
+        .iter()
+        .map(|column| column.days.clone())
+        .collect();
+    let share_rows: Vec<(String, Vec<ShareCell>)> = if by_day {
+        Vec::new()
+    } else {
+        let Ok(rows) = prayer_column_scores(&report, &prayers, &column_days) else {
+            return rsx! {};
+        };
+        rows.into_iter()
+            .map(|row| {
+                let cells = row
+                    .scores
+                    .iter()
+                    .zip(&column_days)
+                    .map(|(score, days)| {
+                        share_cell(&i18n, *score, report.bands, days, first_marked)
+                    })
+                    .collect();
+                (row.prayer.0, cells)
+            })
             .collect()
     };
-    let rows: Vec<(String, Vec<PrayerDay>)> = grid
-        .iter()
-        .map(|row| (row.prayer.0.clone(), shown_cells(row)))
-        .collect();
-    let congregation = rows
-        .iter()
-        .flat_map(|(_, cells)| cells)
-        .any(|cell| cell.congregation);
-    let before = rows
-        .iter()
-        .flat_map(|(_, cells)| cells)
-        .any(|cell| cell.unmarked && before_logging(cell.day, first_marked));
-    let unmarked = rows
-        .iter()
-        .flat_map(|(_, cells)| cells)
-        .any(|cell| cell.unmarked && !before_logging(cell.day, first_marked));
-    let range = grid_days
+    let day_rows: Vec<(String, Vec<PrayerDay>)> = if by_day {
+        grid.iter()
+            .map(|row| (row.prayer.0.clone(), row.days.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let cells = || grid.iter().flat_map(|row| row.days.iter());
+    let congregation = cells().any(|cell| cell.congregation);
+    let before = cells().any(|cell| cell.unmarked && before_logging(cell.day, first_marked));
+    let unmarked = cells().any(|cell| cell.unmarked && !before_logging(cell.day, first_marked));
+    let range = report
+        .days
         .first()
-        .zip(grid_days.last())
+        .zip(report.days.last())
         .map(|(first, last)| range_text(&i18n, *first, *last));
-    let columns = grid_days.len();
+    let caption = match layout.step {
+        GridStep::Day => "reports-prayers-by-day",
+        GridStep::Week => "reports-prayers-by-week",
+        GridStep::Month => "reports-prayers-by-month",
+    };
+    let columns = layout.columns.len();
+    let density = grid_density(columns);
+    let rail_size = if density == "dense" { "small" } else { "large" };
     rsx! {
         section { class: "report-block report-lead-block", aria_labelledby: "reports-prayers-title",
             ScoreHeading { id: "reports-prayers-title", title: i18n.t("reports-prayers"), percent: scores.total.percent, bands: report.bands, fresh }
@@ -693,28 +715,134 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
                     {i18n.t_with("reports-prayers-missed-total", &[("count", FluentValue::from(missed))])}
                 }
             }
-            div { class: "report-prayer-grid", style: "--days: {columns}",
+            div { class: "report-prayer-grid", "data-density": density, style: "--days: {columns}",
                 span { class: "report-grid-corner", aria_hidden: "true" }
-                for day in grid_days.iter() {
-                    span { key: "{day:?}", class: "report-grid-date", aria_hidden: "true", {i18n.num(day.date_parts().2)} }
-                }
-                for (slot, cells) in rows {
-                    span { key: "rail-{slot}", class: "report-grid-rail",
-                        PrayerIcon { slot: slot.clone(), tone: "none", size: "large" }
-                        span { class: "sr-only", {i18n.t(&format!("slot-{slot}"))} }
+                for (index, column) in layout.columns.iter().enumerate() {
+                    span { key: "date-{index}", class: "report-grid-date", aria_hidden: "true",
+                        if let Some(label) = column.label { {i18n.num(label)} }
                     }
+                }
+                for (slot, cells) in day_rows {
+                    GridRail { key: "rail-{slot}", slot: slot.clone(), size: rail_size }
                     for cell in cells {
                         PrayerDot { key: "{slot}-{cell.day:?}", cell, before: cell.unmarked && before_logging(cell.day, first_marked) }
                     }
                 }
+                for (slot, cells) in share_rows {
+                    GridRail { key: "rail-{slot}", slot: slot.clone(), size: rail_size }
+                    for (index, cell) in cells.into_iter().enumerate() {
+                        span { key: "{slot}-{index}", class: "report-dot", role: "img", "data-kind": cell.kind,
+                            aria_label: cell.label.clone(), title: cell.label
+                        }
+                    }
+                }
             }
             if let Some(range) = range {
-                p { class: "report-muted", {i18n.t_with("reports-prayers-dots", &[("range", FluentValue::from(range))])} }
+                p { class: "report-muted", {i18n.t_with(caption, &[("range", FluentValue::from(range))])} }
             }
-            PrayerLegend { congregation, before, unmarked }
+            if by_day {
+                PrayerLegend { congregation, before, unmarked }
+            } else {
+                ShareLegend { bands: report.bands, before }
+            }
             for (row, split) in grid.iter().zip(splits) {
                 PrayerSplitRow { key: "{row.prayer.0}", slot: row.prayer.0.clone(), percent: if fresh { None } else { row.score.percent }, bands: report.bands, split }
             }
+        }
+    }
+}
+
+/// Columns past this count draw small, tight cells without icons.
+const ROOMY_COLUMNS_MAX: usize = 10;
+
+/// How tightly the prayer grid packs its cells: `roomy` with icons up to ten
+/// columns, else `dense`, small tight cells that fit a month on a phone.
+fn grid_density(columns: usize) -> &'static str {
+    if columns <= ROOMY_COLUMNS_MAX {
+        "roomy"
+    } else {
+        "dense"
+    }
+}
+
+/// A week or month cell of the prayer grid.
+struct ShareCell {
+    kind: &'static str,
+    label: String,
+}
+
+/// How a week or month cell draws: `none` when the prayer was never due
+/// there, `before` when every day in it comes before the owner's first mark,
+/// else the band of the prayer's score there.
+fn share_kind(
+    score: Score,
+    bands: ScoreBands,
+    days: &[WerdyDay],
+    first_marked: Option<WerdyDay>,
+) -> &'static str {
+    match score.percent {
+        None => "none",
+        Some(_) if days.iter().all(|day| before_logging(*day, first_marked)) => "before",
+        Some(percent) => band_name(Some(bands.band(percent))),
+    }
+}
+
+fn share_cell(
+    i18n: &I18n,
+    score: Score,
+    bands: ScoreBands,
+    days: &[WerdyDay],
+    first_marked: Option<WerdyDay>,
+) -> ShareCell {
+    let kind = share_kind(score, bands, days, first_marked);
+    let date = days
+        .first()
+        .zip(days.last())
+        .map_or_else(String::new, |(first, last)| range_text(i18n, *first, *last));
+    let mark = match (kind, score.percent) {
+        ("before", _) => i18n.t("reports-history-before"),
+        (_, Some(percent)) => percent_text(i18n, percent),
+        (_, None) => i18n.t("reports-history-not-due"),
+    };
+    ShareCell {
+        kind,
+        label: i18n.t_with(
+            "reports-history-label",
+            &[
+                ("date", FluentValue::from(date)),
+                ("mark", FluentValue::from(mark)),
+            ],
+        ),
+    }
+}
+
+/// The prayer's icon at the start of a grid row, with its name for screen
+/// readers.
+#[component]
+fn GridRail(slot: String, size: &'static str) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        span { class: "report-grid-rail",
+            PrayerIcon { slot: slot.clone(), tone: "none", size }
+            span { class: "sr-only", {i18n.t(&format!("slot-{slot}"))} }
+        }
+    }
+}
+
+/// What a week or month cell's colour means, then the score bands.
+#[component]
+fn ShareLegend(bands: ScoreBands, before: bool) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        p { class: "report-muted", {i18n.t("reports-prayers-share-cell")} }
+        ul { class: "report-legend report-prayer-legend",
+            li { span { class: "report-dot", "data-kind": "good", aria_hidden: "true" } {i18n.t_with("reports-legend-good", &[("percent", FluentValue::from(bands.good))])} }
+            li { span { class: "report-dot", "data-kind": "mid", aria_hidden: "true" } {i18n.t_with("reports-legend-mid", &[("low", FluentValue::from(bands.mid)), ("high", FluentValue::from(bands.good))])} }
+            li { span { class: "report-dot", "data-kind": "low", aria_hidden: "true" } {i18n.t_with("reports-legend-low", &[("percent", FluentValue::from(bands.mid))])} }
+            if before {
+                li { span { class: "report-dot", "data-kind": "before", aria_hidden: "true" } {i18n.t("reports-history-before")} }
+            }
+            li { span { class: "report-dot", "data-kind": "none", aria_hidden: "true" } {i18n.t("reports-history-not-due")} }
         }
     }
 }
@@ -966,7 +1094,7 @@ fn prayer_dot_style(
         DayDot::Partial => ("partial", "reports-history-partial"),
         DayDot::Missed if unmarked && before => ("before", "reports-history-before"),
         DayDot::Missed if unmarked => ("unmarked", "reports-history-unmarked"),
-        DayDot::Missed if congregation => ("missed", "reports-prayer-alone"),
+        DayDot::Missed if congregation => ("alone", "reports-prayer-alone"),
         DayDot::Missed => ("missed", "reports-history-missed"),
         DayDot::NotDue => ("none", "reports-history-not-due"),
     }
@@ -1100,17 +1228,28 @@ mod tests {
 
     /// A sheet set up on 20 November and seen on 30 November, rendered. With
     /// `marked`, every deed is marked done on that day of November.
-    #[allow(clippy::unwrap_used)]
     fn rendered(
         sets: &'static [&'static str],
         language: &'static str,
         marked: Option<u8>,
+    ) -> String {
+        rendered_for(sets, language, marked, Period::Week)
+    }
+
+    /// The same sheet, with `period` chosen on the reports page.
+    #[allow(clippy::unwrap_used)]
+    fn rendered_for(
+        sets: &'static [&'static str],
+        language: &'static str,
+        marked: Option<u8>,
+        period: Period,
     ) -> String {
         #[component]
         fn Harness(
             sets: &'static [&'static str],
             language: &'static str,
             marked: Option<u8>,
+            period: Period,
         ) -> Element {
             use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
             let state = use_signal(|| {
@@ -1133,6 +1272,7 @@ mod tests {
                     }
                 }
                 app.today = WerdyDay::new(2026, 11, 30).unwrap();
+                app.report_period = period;
                 app
             });
             use_context_provider(|| state);
@@ -1147,6 +1287,7 @@ mod tests {
                 sets,
                 language,
                 marked,
+                period,
             },
         );
         dom.rebuild_in_place();
@@ -1248,6 +1389,77 @@ mod tests {
                 "report-grid-date\" aria-hidden=\"true\">29<"
             ]
         ));
+    }
+
+    #[test]
+    fn a_week_keeps_roomy_cells_and_a_month_or_more_packs_them_tight() {
+        assert_eq!(grid_density(3), "roomy");
+        assert_eq!(grid_density(7), "roomy");
+        assert_eq!(grid_density(10), "roomy");
+        assert_eq!(grid_density(12), "dense");
+        assert_eq!(grid_density(26), "dense");
+        assert_eq!(grid_density(30), "dense");
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_week_or_month_cell_takes_its_band_unless_it_is_all_before_the_first_mark() {
+        let bands = ScoreBands::default();
+        let days = [
+            WerdyDay::new(2026, 11, 1).unwrap(),
+            WerdyDay::new(2026, 11, 7).unwrap(),
+        ];
+        let score = |percent: Option<u8>| Score {
+            earned: werdy_core::ScoreValue::ZERO,
+            due: usize::from(percent.is_some()),
+            percent,
+        };
+        let first = Some(WerdyDay::new(2026, 11, 1).unwrap());
+        let later = Some(WerdyDay::new(2026, 11, 8).unwrap());
+        assert_eq!(share_kind(score(Some(100)), bands, &days, first), "good");
+        assert_eq!(share_kind(score(Some(0)), bands, &days, first), "low");
+        assert_eq!(share_kind(score(None), bands, &days, first), "none");
+        assert_eq!(share_kind(score(Some(0)), bands, &days, later), "before");
+        assert_eq!(share_kind(score(Some(0)), bands, &days, None), "before");
+    }
+
+    #[test]
+    fn a_month_draws_every_day_of_the_period_in_tight_cells() {
+        let html = rendered_for(&["five_prayers"], "ar", Some(25), Period::Month);
+        assert!(html.contains("data-density=\"dense\" style=\"--days: 30\""));
+        assert_eq!(html.matches("class=\"report-grid-date\"").count(), 30);
+        assert!(html.contains("كل عمود يوم، من 31 أكتوبر"), "{html}");
+        assert!(!html.contains("آخر الأيام"));
+    }
+
+    #[test]
+    fn six_months_draw_a_column_per_week_with_a_legend_line() {
+        let html = rendered_for(&["five_prayers"], "ar", Some(25), Period::SixMonths);
+        assert!(html.contains("style=\"--days: 26\""));
+        assert!(html.contains("كل عمود أسبوع"));
+        assert!(html.contains("لون الخانة"));
+        assert!(html.contains("report-dot\" role=\"img\" data-kind=\"low\""));
+        assert!(html.contains("report-dot\" role=\"img\" data-kind=\"none\""));
+    }
+
+    #[test]
+    fn a_year_draws_a_column_per_month() {
+        let html = rendered_for(&["five_prayers"], "en", Some(25), Period::Year);
+        // 30 November 2025 to 29 November 2026: a lone day of last November, then twelve months.
+        assert!(html.contains("style=\"--days: 13\""));
+        assert!(html.contains("One column per month"));
+    }
+
+    #[test]
+    fn prayed_alone_draws_apart_from_a_missed_prayer() {
+        assert_eq!(
+            prayer_dot_style(DayDot::Missed, false, true, false),
+            ("alone", "reports-prayer-alone")
+        );
+        assert_eq!(
+            prayer_dot_style(DayDot::Missed, false, false, false),
+            ("missed", "reports-history-missed")
+        );
     }
 
     #[test]

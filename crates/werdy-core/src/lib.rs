@@ -84,6 +84,7 @@ mod hijri;
 mod mark;
 mod mark_split;
 mod note;
+mod prayer_columns;
 mod prayer_score;
 mod report;
 mod score;
@@ -114,6 +115,9 @@ pub use mark_split::{
     prayer_split,
 };
 pub use note::{DayNote, DeedNote, ExcuseCredit, MAX_NOTE_BYTES, NoteId};
+pub use prayer_columns::{
+    GridColumn, GridLayout, GridStep, PrayerColumns, grid_layout, prayer_column_scores,
+};
 pub use prayer_score::{
     PrayerPeriod, PrayerScores, SunnahSource, group_sunnah, pooled_score, prayers_score,
     sunnah_score,
