@@ -3,8 +3,10 @@
 //! The skill in `.claude/skills/werdy-cli/` tells agents when to use it.
 
 mod apk;
+mod clean;
 mod cli;
 mod cohort;
+mod disk;
 mod gates;
 mod pr;
 mod process;
@@ -39,6 +41,8 @@ fn run(command: Command) -> Result<(), String> {
             timeout_mins,
         } => pr::wait_review(number, timeout_mins),
         Command::ReleaseCheckTag { tag } => release::run_check_tag(&tag),
+        Command::CleanMerged { yes } => clean::merged(yes),
+        Command::Disk => disk::run(),
         Command::CohortList => cohort::list(),
         Command::CohortCreate { name } => cohort::create(&name),
         Command::CohortAddMentor { cohort, email } => cohort::add_mentor(&cohort, &email),

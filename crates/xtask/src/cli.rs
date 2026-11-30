@@ -40,6 +40,18 @@ cargo xtask <job>
       SUPABASE_DB_URL. Refuses a mentor over the cohort_watcher_limit setting.
       Quote a name with spaces: cohort add-mentor \"Cohort 1\" a@gmail.com
 
+  clean merged [--yes]
+      List worktrees under .claude/worktrees whose pull request is merged
+      or closed and whose HEAD is in origin/main or at the pull request
+      head, with sizes, plus local and remote branches already merged.
+      Dry run by default; --yes removes them. Never touches a worktree
+      with uncommitted or untracked changes, the main checkout, main, or
+      a worktree with no pull request yet.
+
+  disk
+      Free space on the repo's drive and the biggest worktrees. Warns
+      under 20 GB.
+
   help
       Show this text.
 ";
@@ -65,6 +77,10 @@ pub enum Command {
     ReleaseCheckTag {
         tag: String,
     },
+    CleanMerged {
+        yes: bool,
+    },
+    Disk,
     CohortList,
     CohortCreate {
         name: String,
@@ -116,6 +132,13 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         ["release", "check-tag", tag] => Ok(Command::ReleaseCheckTag {
             tag: (*tag).to_string(),
         }),
+        ["clean", "merged", flags @ ..] => {
+            check_flags(flags, &["--yes"])?;
+            Ok(Command::CleanMerged {
+                yes: flags.contains(&"--yes"),
+            })
+        }
+        ["disk"] => Ok(Command::Disk),
         ["cohort", "list"] => Ok(Command::CohortList),
         ["cohort", "create", name] => Ok(Command::CohortCreate {
             name: (*name).to_string(),
@@ -268,6 +291,21 @@ mod tests {
             })
         );
         assert!(parse_words("cohort add-mentor onlyone").is_err());
+    }
+
+    #[test]
+    fn clean_merged_is_a_dry_run_unless_yes_is_given() {
+        assert_eq!(
+            parse_words("clean merged"),
+            Ok(Command::CleanMerged { yes: false })
+        );
+        assert_eq!(
+            parse_words("clean merged --yes"),
+            Ok(Command::CleanMerged { yes: true })
+        );
+        assert!(parse_words("clean merged --force").is_err());
+        assert!(parse_words("clean").is_err());
+        assert_eq!(parse_words("disk"), Ok(Command::Disk));
     }
 
     #[test]
