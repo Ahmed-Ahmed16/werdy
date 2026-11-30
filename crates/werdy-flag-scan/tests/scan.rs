@@ -262,6 +262,34 @@ fn a_student_warned_before_checkpoints_replays_from_the_last_flagged_day()
 }
 
 #[test]
+fn a_restored_scan_reads_upgraded_rules_without_another_page()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut rows = daily_deed();
+    let readable_rule = rows[1].0.clone();
+    rows[1].0["Rule"]["rule"]["schedule"] = "future_schedule".into();
+
+    let mut old_build = FlagScan::new()?;
+    old_build.apply_page(&page(&rows))?;
+    let input = input_on(3);
+    let old_steps: serde_json::Value = serde_json::from_str(&old_build.finish(&input)?)?;
+    assert_eq!(old_steps[0]["run_start"], serde_json::Value::Null);
+
+    // Model a newer build that can decode the rule kept in the saved view.
+    let mut checkpoint: serde_json::Value = serde_json::from_str(&old_build.checkpoint()?)?;
+    checkpoint["held"][0]["pending"]["change"] = readable_rule.clone();
+    let saved =
+        serde_json::json!({"checkpoint": checkpoint.to_string(), "base_day": 2, "replay": null});
+    let resumed = FlagScan::resume(&saved.to_string(), &input)?;
+    assert_eq!(resumed.cursor(), "2");
+
+    rows[1].0 = readable_rule;
+    let mut full = FlagScan::new()?;
+    full.apply_page(&page(&rows))?;
+    assert_eq!(resumed.finish(&input)?, full.finish(&input)?);
+    Ok(())
+}
+
+#[test]
 fn an_unreadable_checkpoint_restarts_from_the_first_change()
 -> Result<(), Box<dyn std::error::Error>> {
     let saved = serde_json::json!({"checkpoint": "{\"cursor\":9}", "base_day": 2, "replay": null});

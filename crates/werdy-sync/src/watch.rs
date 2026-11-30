@@ -45,6 +45,7 @@ impl WatchView {
                 "a watch view has no local rows".to_owned(),
             ));
         }
+        engine.retry_held()?;
         // Local ids already handed out stay taken, as in a view that never stopped.
         let mut records = OwnerData {
             last_deed_id: engine
