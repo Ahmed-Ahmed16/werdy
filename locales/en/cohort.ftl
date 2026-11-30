@@ -149,3 +149,18 @@ support-students-incomplete = Some records could not load. Refresh students to t
 support-student-unavailable = Student records unavailable
 support-invite-expiry-unavailable = Expiry time unavailable.
 support-invite-limit = This cohort has five active invite codes. Wait for one to be used or expire.
+
+# Support screens as in the design canvas (dashboard, one student, add deed, Support card).
+support-flagged-title = Need follow up · { $count }
+support-last-week = The last seven days
+support-manage = Manage the cohort
+support-all-stats = All stats
+support-student-tabs = Student page
+support-tab-sheet = Sheet
+support-tab-reports = Reports
+support-tab-notes = Notes
+support-add-custom = A deed with the name and schedule you want
+support-card-send = Send
+cohort-pick-fasting = Fasting
+cohort-pick-prayer = Prayer
+cohort-pick-quran-knowledge = Quran and knowledge

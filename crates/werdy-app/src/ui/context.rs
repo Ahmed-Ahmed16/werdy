@@ -32,6 +32,16 @@ impl I18n {
             .get_with_digits(self.language, self.digits, key, args)
     }
 
+    /// Texts outside a component, with western digits, for tests.
+    #[cfg(test)]
+    pub fn for_tests(texts: Rc<Texts>, language: Language) -> Self {
+        Self {
+            texts,
+            language,
+            digits: Digits::Western,
+        }
+    }
+
     pub fn num(&self, value: impl std::fmt::Display) -> String {
         crate::i18n::format_digits(&value.to_string(), self.digits)
     }

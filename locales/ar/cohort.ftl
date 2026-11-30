@@ -155,3 +155,18 @@ support-students-incomplete = تعذر تحميل بعض السجلات. حدّ�
 support-student-unavailable = سجلات الطالب غير متاحة
 support-invite-expiry-unavailable = وقت انتهاء الصلاحية غير متاح.
 support-invite-limit = لهذه الدفعة خمسة أكواد دعوة صالحة. انتظر حتى يُستخدم كود أو تنتهي صلاحيته.
+
+# Support screens as in the design canvas (dashboard, one student, add deed, Support card).
+support-flagged-title = يحتاجون متابعة · { $count }
+support-last-week = آخر سبعة أيام
+support-manage = إدارة الدفعة
+support-all-stats = كل الإحصاءات
+support-student-tabs = صفحة الطالب
+support-tab-sheet = الورقة
+support-tab-reports = التقارير
+support-tab-notes = الملاحظات
+support-add-custom = ورد بالاسم والجدول الذي تريده
+support-card-send = إرسال
+cohort-pick-fasting = صيام
+cohort-pick-prayer = صلاة
+cohort-pick-quran-knowledge = قرآن وعلم

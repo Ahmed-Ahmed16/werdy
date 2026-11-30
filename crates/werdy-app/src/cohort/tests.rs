@@ -293,3 +293,32 @@ fn dashboard_pools_finished_scores_and_counts_explicit_yesterday_marks() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn the_ready_picks_follow_the_data_file_and_keep_their_starter_keys() -> Result {
+    let catalog = werdy_data::builtin()?;
+    let groups = super::support_picks(&catalog);
+    let wanted: Vec<_> = catalog
+        .support_picks
+        .iter()
+        .map(|picks| (picks.group.clone(), picks.deeds.clone()))
+        .collect();
+    let got: Vec<_> = groups
+        .iter()
+        .map(|group| {
+            let keys = group.deeds.iter().map(|(key, _)| key.clone()).collect();
+            (group.group.clone(), keys)
+        })
+        .collect();
+    assert_eq!(got, wanted);
+    for (key, deed) in groups.iter().flat_map(|group| &group.deeds) {
+        let catalog_deed = catalog.deed(key).ok_or("missing deed")?;
+        assert_eq!(deed.starter_key.as_deref(), Some(key.as_str()));
+        assert_eq!(
+            deed.name,
+            werdy_store::DeedName::Key(catalog_deed.name.clone())
+        );
+        assert_eq!(Some(deed.rule.clone()), crate::starter::rule(catalog_deed));
+    }
+    Ok(())
+}

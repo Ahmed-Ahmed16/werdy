@@ -434,6 +434,45 @@ pub fn deed_rows(student: &StudentInfo, day: WerdyDay) -> Vec<DeedRow> {
     rows.into_iter().map(|(_, row)| row).collect()
 }
 
+/// One group of ready deeds in the add deed sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickGroup {
+    /// The group key; its title is the text `cohort-pick-<group>`.
+    pub group: String,
+    /// Each ready deed with its catalog key, as the sheet adds it.
+    pub deeds: Vec<(String, NewDeed)>,
+}
+
+/// The ready deeds a Support person can add with one tap, from
+/// `[[support_picks]]` in the data file. A key the catalog can not turn into
+/// a rule is left out, never guessed.
+pub fn support_picks(catalog: &werdy_data::Catalog) -> Vec<PickGroup> {
+    catalog
+        .support_picks
+        .iter()
+        .map(|picks| PickGroup {
+            group: picks.group.clone(),
+            deeds: picks
+                .deeds
+                .iter()
+                .filter_map(|key| {
+                    let deed = catalog.deed(key)?;
+                    let rule = crate::starter::rule(deed)?;
+                    Some((
+                        key.clone(),
+                        NewDeed {
+                            name: DeedName::Key(deed.name.clone()),
+                            rule,
+                            starter_key: Some(key.clone()),
+                        },
+                    ))
+                })
+                .collect(),
+        })
+        .filter(|group| !group.deeds.is_empty())
+        .collect()
+}
+
 mod fake;
 pub mod live;
 pub use fake::FakeCohorts;

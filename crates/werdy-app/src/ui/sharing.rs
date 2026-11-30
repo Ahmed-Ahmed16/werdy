@@ -326,9 +326,12 @@ fn refresh_view(mut sharing: Signal<Sharing>, store: Rc<crate::account::AccountS
 /// The "Their Google email" field and send buttons, shared by the sharing
 /// section and first run. `watch_them` adds "Ask to watch them"; `standalone`
 /// shows progress and send errors here, for screens without the section's own.
+/// `support` is the Support card in settings: one email field and one send
+/// button that asks for cohort Support, with the consent text under it.
 pub fn WatchRequestForm(
     #[props(default)] watch_them: bool,
     #[props(default)] standalone: bool,
+    #[props(default)] support: bool,
 ) -> Element {
     let i18n = use_i18n();
     let store = use_context::<AccountHandle>().0;
@@ -370,6 +373,31 @@ pub fn WatchRequestForm(
             "sharing-cohort-send-watch-them",
         ),
     ];
+    if support {
+        let store = store.clone();
+        return rsx! {
+            label { class: "cohort-support-label", r#for: input_id, {i18n.t("support-card-add")} }
+            div { class: "cohort-support-form",
+                input { id: input_id, class: "editor-input", r#type: "email", dir: "ltr", value: "{request_email}", disabled: busy,
+                    oninput: move |event| {
+                        let mut sharing = sharing.write();
+                        sharing.request_email = event.value();
+                        sharing.request_sent = false;
+                    }
+                }
+                button { class: "primary-button", disabled: busy, onclick: move |_| {
+                    let request = sharing.write().send_request(WatchDirection::WatchMe, WatchAccess::Cohort);
+                    if let Some(request) = request { run(sharing, store.clone(), request); }
+                }, {i18n.t("support-card-send")} }
+            }
+            p { class: "settings-hint", {i18n.t("sharing-cohort-consent")} }
+            if request_sent { p {role:"status",{i18n.t("sharing-request-sent")}} }
+            if busy { p {role:"status",{i18n.t("sharing-loading")}} }
+            if let Some(error) = send_error {
+                p {role:"alert",{i18n.t_with(error, &[("limit", fluent_bundle::FluentValue::from(WATCH_REQUEST_LIMIT))])}}
+            }
+        };
+    }
     rsx! {
         label { r#for: input_id, {i18n.t("sharing-request-email")} }
         input { id: input_id, dir: "ltr", value: "{request_email}", disabled: busy,
