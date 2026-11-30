@@ -1503,6 +1503,7 @@ impl AppState {
             .iter()
             .filter(|(_, key)| !wanted.contains(*key))
             .filter(|(id, _)| !self.data.cohort_locked_deeds.contains(id))
+            .filter(|(id, _)| !self.is_support_deed(**id))
             .filter_map(|(id, _)| {
                 self.data
                     .deeds
@@ -1707,11 +1708,15 @@ impl AppState {
         Ok(())
     }
 
-    fn support_restore_conflicts(&self, id: DeedId) -> bool {
+    fn is_support_deed(&self, id: DeedId) -> bool {
         self.data
             .deed_keys
             .get(&id)
             .is_some_and(|key| key.install.starts_with(werdy_store::WATCHER_INSTALL_PREFIX))
+    }
+
+    fn support_restore_conflicts(&self, id: DeedId) -> bool {
+        self.is_support_deed(id)
             && self
                 .data
                 .starter_keys
@@ -4707,6 +4712,54 @@ mod tests {
                 .count(),
             1
         );
+        Ok(())
+    }
+
+    #[test]
+    fn changing_an_unrelated_set_keeps_unlocked_support_starters() -> TestResult {
+        let store = MemoryStore::default();
+        let first_day = today()?;
+        let mut state = AppState::start(&store, first_day, slot_order());
+        let marked = state.save_deed(
+            None,
+            &EditorDraft {
+                name: "Quran reading".into(),
+                ..EditorDraft::default()
+            },
+        )?;
+        state.tap(marked, Tap::Done);
+        state.update_today(first_day.next()?);
+        let unmarked = state.save_deed(
+            None,
+            &EditorDraft {
+                name: "Duha".into(),
+                ..EditorDraft::default()
+            },
+        )?;
+        for (id, starter) in [(marked, "quran_reading"), (unmarked, "duha")] {
+            state.data.starter_keys.insert(id, starter.into());
+            state.data.deed_keys.insert(
+                id,
+                werdy_store::DeedKey {
+                    install: "cohort_mentor".into(),
+                    sequence: id.0,
+                },
+            );
+        }
+        state.save_to(&store);
+
+        state.toggle_set("five_prayers")?;
+
+        let active = [marked, unmarked].map(|id| {
+            state
+                .data
+                .deeds
+                .iter()
+                .any(|deed| deed.id == id && !deed.is_archived_on(state.today))
+        });
+        assert_eq!(active, [true, true]);
+        assert_eq!(state.data.marks[&(marked, first_day)].mark, Mark::Done);
+        assert!(state.data.chosen_sets.contains("five_prayers"));
         Ok(())
     }
 
