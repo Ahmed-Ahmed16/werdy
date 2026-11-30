@@ -80,12 +80,18 @@ impl DayNote {
 
 /// Stable id of a note that covers chosen deeds.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NoteId(pub u64);
+
+/// Maximum UTF8 bytes in a note sent by sync.
+pub const MAX_NOTE_BYTES: usize = 8192;
 
 /// A note on one werdy day that covers the deeds the owner chose (decision 0054).
 ///
 /// A day can hold several. Each has its own text and credit.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "crate::stored::DeedNoteData"))]
 pub struct DeedNote {
     id: NoteId,
     day: WerdyDay,
@@ -106,6 +112,9 @@ impl DeedNote {
         deeds: Vec<DeedId>,
         entered_on: WerdyDay,
     ) -> Result<Self, Error> {
+        if text.len() > MAX_NOTE_BYTES {
+            return Err(Error::NoteTooLong);
+        }
         if deeds.is_empty() {
             return Err(Error::NoteCoversNoDeeds);
         }
@@ -151,6 +160,15 @@ impl DeedNote {
     /// Says whether this note covers the deed.
     pub fn covers(&self, deed: DeedId) -> bool {
         self.deeds.binary_search(&deed).is_ok()
+    }
+
+    /// Updates a local deed id after another tab claims its old id.
+    pub fn move_deed_id(&mut self, old: DeedId, new: DeedId) {
+        if let Ok(index) = self.deeds.binary_search(&old) {
+            self.deeds[index] = new;
+            self.deeds.sort_unstable();
+            self.deeds.dedup();
+        }
     }
 
     /// Returns the werdy day when the note was entered.

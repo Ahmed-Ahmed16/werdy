@@ -33,6 +33,8 @@ pub enum Error {
     EmptyDayNote,
     /// A note covers no deeds.
     NoteCoversNoDeeds,
+    /// Note text exceeds the sync limit.
+    NoteTooLong,
     /// Hijri offset is outside minus one to plus one day.
     InvalidHijriOffset,
     /// Hijri offset change starts before the latest change.
@@ -60,6 +62,7 @@ impl std::fmt::Display for Error {
             Self::RestoreBeforeArchive => "restore starts before archive",
             Self::EmptyDayNote => "day note is empty and has no credit",
             Self::NoteCoversNoDeeds => "note covers no deeds",
+            Self::NoteTooLong => "note text exceeds 8192 bytes",
             Self::InvalidHijriOffset => "Hijri offset must be from minus one to plus one day",
             Self::OffsetBeforeLatest => "Hijri offset change starts before the latest change",
             Self::InvalidHijriRange => "Hijri range is invalid",
@@ -105,7 +108,7 @@ pub use flags::{
 };
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
-pub use note::{DayNote, DeedNote, ExcuseCredit, NoteId};
+pub use note::{DayNote, DeedNote, ExcuseCredit, MAX_NOTE_BYTES, NoteId};
 pub use prayer_score::{
     PrayerPeriod, PrayerScores, SunnahSource, group_sunnah, pooled_score, prayers_score,
     sunnah_score,

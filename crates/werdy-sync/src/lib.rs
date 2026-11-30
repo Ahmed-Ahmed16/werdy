@@ -31,7 +31,7 @@ mod supabase;
 
 pub use fake::FakeBackend;
 pub use incoming::{BatchRow, HeldRow};
-pub use rows::{Change, DeedKey, DeedRow, MAX_NAME_BYTES, MAX_NOTE_BYTES, Setting};
+pub use rows::{Change, DeedKey, DeedNoteRow, DeedRow, MAX_NAME_BYTES, MAX_NOTE_BYTES, Setting};
 #[cfg(feature = "supabase")]
 pub use supabase::PushSubscription;
 #[cfg(feature = "supabase")]
@@ -338,6 +338,17 @@ impl Sync {
             {
                 id.install = new_install.to_owned();
             }
+            if let Change::DeedNote {
+                note: Some(note), ..
+            } = change
+            {
+                for deed in &mut note.deeds {
+                    if conflicts.contains(deed) {
+                        deed.install = new_install.to_owned();
+                    }
+                }
+                note.deeds.sort_unstable();
+            }
         }
     }
 
@@ -376,7 +387,7 @@ impl Sync {
     pub fn local_only_errors(&self) -> Vec<SyncError> {
         self.local_only
             .iter()
-            .filter_map(|row| rows::validate_limits(row).err())
+            .filter_map(|row| rows::validate_capture_limits(row).err())
             .collect()
     }
 
@@ -409,12 +420,12 @@ impl Sync {
         let blocked: std::collections::BTreeSet<_> = self
             .outbox
             .iter()
-            .filter(|row| rows::validate_limits(&row.change).is_err())
+            .filter(|row| rows::validate_capture_limits(&row.change).is_err())
             .filter_map(|row| row.change.deed_id().cloned())
             .collect();
         let pending = std::mem::take(&mut self.outbox);
         for row in pending {
-            if rows::validate_limits(&row.change).is_err()
+            if rows::validate_capture_limits(&row.change).is_err()
                 || row.change.deed_id().is_some_and(|id| blocked.contains(id))
             {
                 self.keep_local(row.change);
@@ -514,7 +525,7 @@ impl Sync {
         let snapshot = rows::snapshot(&mut staged, records)?;
         let blocked: std::collections::BTreeSet<_> = snapshot
             .iter()
-            .filter(|row| rows::validate_limits(row).is_err())
+            .filter(|row| rows::validate_capture_limits(row).is_err())
             .filter_map(|row| row.deed_id().cloned())
             .collect();
         for change in &snapshot {
@@ -522,7 +533,7 @@ impl Sync {
                 staged.keep_local(change.clone());
                 continue;
             }
-            if rows::validate_limits(change).is_err() {
+            if rows::validate_capture_limits(change).is_err() {
                 staged.keep_local(change.clone());
                 continue;
             }
@@ -584,10 +595,10 @@ impl Sync {
     /// After capture, persist these domain identities with the same records.
     /// They survive deletion of the account session and sync cursor.
     pub fn remember_deed_keys(&self, records: &mut OwnerData) {
+        let ids = records.retained_deed_ids();
+        records.deed_keys.retain(|id, _| ids.contains(id));
         for binding in &self.bindings {
-            if records.deeds.iter().any(|deed| deed.id == binding.local)
-                || records.deleted_deeds.contains(&binding.local)
-            {
+            if ids.contains(&binding.local) {
                 records
                     .deed_keys
                     .insert(binding.local, binding.remote.clone());

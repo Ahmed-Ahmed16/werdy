@@ -708,6 +708,21 @@ pub(super) fn ReadOnlyRecords(
         },
     ));
     let i18n = use_i18n();
+    let notes = {
+        let state = state.read();
+        state
+            .data
+            .deed_notes
+            .iter()
+            .filter(|note| note.day() == state.viewing)
+            .map(|note| {
+                (
+                    note.clone(),
+                    super::note::covered_deed_names(note, &state.data, &i18n),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
     rsx! {
         div {
             button {onclick:move |_|state.write().show_screen(Screen::Sheet),{i18n.t("nav-sheet")}}
@@ -718,7 +733,10 @@ pub(super) fn ReadOnlyRecords(
                 super::summary::TodayCard {}
                 if let Some(note)=state.read().viewing_note() {
                     p {dir:"auto",{note.text()}}
-                    p {{i18n.t(match note.credit(){werdy_core::ExcuseCredit::None=>"note-credit-none",werdy_core::ExcuseCredit::Half=>"note-credit-half",werdy_core::ExcuseCredit::Full=>"note-credit-full"})}}
+                    p {{i18n.t(super::note::credit_key(note.credit()))}}
+                }
+                for (note, covered_deeds) in notes {
+                    super::note::DeedNoteDetails { key: "{note.id().0}", note, covered_deeds }
                 }
                 super::sheet::Sheet {}
             }
