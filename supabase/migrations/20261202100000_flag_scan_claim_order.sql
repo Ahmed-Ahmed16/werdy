@@ -1,8 +1,17 @@
 -- Follow up to 20261202090000 (PR #269 review). The claim returns students
--- in the order it picked them, so a student released with picked_at = 0 is
--- scanned first next tick. Before this the final aggregate had no order, and
--- a join could put that student behind a heavy restore again.
+-- in the order it picked them. Before this the final aggregate had no order,
+-- and a join could put a released student behind a heavy restore again.
+--
+-- A released student also keeps the priority it had before the claim,
+-- instead of dropping to 0 where the tie went by owner. With owners a < b < c
+-- and costly restores for a and b, that tie made a and b take turns forever
+-- and c was never reached. Now a student that ran moves behind the ones that
+-- waited, so every student is reached in turn.
 begin;
+
+-- The pick time a student had before its current claim.
+alter table werdy_private.flag_scan_progress
+    add column if not exists prior_picked_at bigint;
 
 create or replace function public.werdy_flag_scan_claim(max_rows integer)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
@@ -24,9 +33,10 @@ begin
         order by coalesce(f.picked_at, 0), s.owner
         limit max_rows for update of s skip locked
     ), claimed as (
-        insert into werdy_private.flag_scan_progress(owner, picked_at, lease)
+        insert into werdy_private.flag_scan_progress as f(owner, picked_at, lease)
             select owner, now_ms, pg_catalog.gen_random_uuid() from picked
-            on conflict (owner) do update set picked_at = excluded.picked_at, lease = excluded.lease
+            on conflict (owner) do update set prior_picked_at = f.picked_at,
+                picked_at = excluded.picked_at, lease = excluded.lease
             returning owner, lease
     )
     select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
@@ -42,10 +52,25 @@ begin
     return scans;
 end $$;
 
--- Same grants as 20261202040000; create or replace keeps them, and these
--- lines make a rerun on a fresh function safe too.
-revoke all on function public.werdy_flag_scan_claim(integer) from public, anon, authenticated;
-grant execute on function public.werdy_flag_scan_claim(integer) to service_role;
+-- A student the worker skipped before reading anything goes back to the
+-- priority it had before this claim. The new lease shuts out the skipped one.
+create or replace function public.werdy_flag_scan_release(student uuid, scan_lease uuid)
+returns boolean language plpgsql volatile security definer set search_path = '' as $$
+begin
+    update werdy_private.flag_scan_progress f
+        set picked_at = coalesce(f.prior_picked_at, 0), lease = pg_catalog.gen_random_uuid()
+        where f.owner = student and f.lease = scan_lease;
+    return found;
+end $$;
+
+-- Same grants as before; create or replace keeps them, and these lines make
+-- a rerun on a fresh function safe too.
+revoke all on function public.werdy_flag_scan_claim(integer),
+    public.werdy_flag_scan_release(uuid,uuid)
+    from public, anon, authenticated;
+grant execute on function public.werdy_flag_scan_claim(integer),
+    public.werdy_flag_scan_release(uuid,uuid)
+    to service_role;
 
 notify pgrst, 'reload schema';
 commit;
