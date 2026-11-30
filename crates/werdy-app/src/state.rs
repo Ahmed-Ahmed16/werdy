@@ -1489,7 +1489,7 @@ impl AppState {
             })
             .collect();
         for id in restore {
-            if !self.support_restore_conflicts(id) {
+            if !self.starter_restore_conflicts(id) {
                 self.restore_deed(id)?;
             }
         }
@@ -1693,7 +1693,7 @@ impl AppState {
 
     pub fn restore_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
         self.check_deed_editable(id)?;
-        if self.support_restore_conflicts(id) {
+        if self.starter_restore_conflicts(id) {
             return Err(EditorError::StarterAlreadyTracked);
         }
         let deed = self
@@ -1715,13 +1715,23 @@ impl AppState {
             .is_some_and(|key| key.install.starts_with(werdy_store::WATCHER_INSTALL_PREFIX))
     }
 
-    fn support_restore_conflicts(&self, id: DeedId) -> bool {
-        self.is_support_deed(id)
-            && self
-                .data
-                .starter_keys
-                .get(&id)
-                .is_some_and(|key| crate::cohort::tracks_starter(&self.data, key, self.today))
+    /// A restored starter would count beside another active copy of the same
+    /// starter until the next sync. The server gives personal copies the
+    /// shared days, but a local edit to a Support header would be sent as
+    /// the owner's intent, so both directions are refused on the device.
+    /// A copy that starts on a later day counts too, since the day can change
+    /// before the next sync.
+    fn starter_restore_conflicts(&self, id: DeedId) -> bool {
+        let Some(key) = self.data.starter_keys.get(&id) else {
+            return false;
+        };
+        self.data.deeds.iter().any(|deed| {
+            // An archive has no end day, so a copy archived on its first day
+            // from today on stays archived.
+            deed.id != id
+                && self.data.starter_keys.get(&deed.id) == Some(key)
+                && !deed.is_archived_on(deed.created_on().max(self.today))
+        })
     }
 
     pub fn delete_deed_confirmed(
@@ -3031,6 +3041,102 @@ mod tests {
                 .is_archived_on(tomorrow)
         );
         assert_eq!(state.data.marks[&(personal, today)].mark, Mark::Done);
+        Ok(())
+    }
+
+    #[test]
+    fn restoring_a_personal_starter_beside_an_active_support_copy_keeps_one_due() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = started(&store)?;
+        let personal = DeedId(1);
+        let support = state.save_deed(
+            None,
+            &EditorDraft {
+                name: "Support reading".into(),
+                ..EditorDraft::default()
+            },
+        )?;
+        for id in [personal, support] {
+            state.data.starter_keys.insert(id, "quran_reading".into());
+        }
+        state.data.deed_keys.insert(
+            support,
+            werdy_store::DeedKey {
+                install: "cohort_mentor".into(),
+                sequence: 1,
+            },
+        );
+        state.archive_deed(personal)?;
+        let tomorrow = today()?.next()?;
+        state.update_today(tomorrow);
+        let due_tomorrow = |state: &AppState| {
+            state
+                .data
+                .deeds
+                .iter()
+                .filter(|deed| [personal, support].contains(&deed.id))
+                .filter(|deed| {
+                    deed.is_due_on(tomorrow, &state.data.settings.calendar, &state.data.marks)
+                })
+                .count()
+        };
+
+        assert_eq!(
+            state.restore_deed(personal),
+            Err(EditorError::StarterAlreadyTracked)
+        );
+        state.restore_selected_deeds(&BTreeSet::from(["quran_reading".into()]))?;
+        assert_eq!(due_tomorrow(&state), 1);
+
+        state.data.cohort_locked_deeds.insert(support);
+        assert_eq!(
+            state.restore_deed(personal),
+            Err(EditorError::StarterAlreadyTracked)
+        );
+        assert_eq!(due_tomorrow(&state), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn restoring_a_personal_starter_before_a_support_copy_starts_keeps_one_due() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = started(&store)?;
+        let personal = DeedId(1);
+        let today = today()?;
+        let tomorrow = today.next()?;
+        let rule = state.data.deeds[0]
+            .rule_on(today)
+            .ok_or("missing rule")?
+            .clone();
+        let support = state.data.next_deed_id();
+        state.data.deeds.push(Deed::new(support, tomorrow, rule));
+        for id in [personal, support] {
+            state.data.starter_keys.insert(id, "quran_reading".into());
+        }
+        state.data.deed_keys.insert(
+            support,
+            werdy_store::DeedKey {
+                install: "cohort_mentor".into(),
+                sequence: 1,
+            },
+        );
+        state.archive_deed(personal)?;
+
+        assert_eq!(
+            state.restore_deed(personal),
+            Err(EditorError::StarterAlreadyTracked)
+        );
+        state.update_today(tomorrow);
+        let due = state
+            .data
+            .deeds
+            .iter()
+            .filter(|deed| [personal, support].contains(&deed.id))
+            .filter(|deed| {
+                deed.is_due_on(tomorrow, &state.data.settings.calendar, &state.data.marks)
+            })
+            .count();
+        assert_eq!(due, 1);
         Ok(())
     }
 
