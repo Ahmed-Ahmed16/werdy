@@ -94,7 +94,10 @@ pub use deed::{
     active_deed_count, archived_deed_count, decrease_target_amount, delete_deed,
     increase_target_amount,
 };
-pub use flags::{FinishedDay, FlagState, LoggedDay, is_flagged, is_under_logged};
+pub use flags::{
+    DAY_MILLIS, FlagState, LoggedDay, estimated_finished_days, has_note, is_flagged,
+    is_under_logged,
+};
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
 pub use note::{DayNote, DeedNote, ExcuseCredit, NoteId};

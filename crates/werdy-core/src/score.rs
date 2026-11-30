@@ -245,7 +245,7 @@ pub(crate) fn due_value(
 ///
 /// Cohort support (#215) uses this: a day with a note is not under logged.
 pub fn day_has_any_note(records: &OwnerRecords<'_>, day: WerdyDay) -> bool {
-    records.day_notes.contains_key(&day) || records.deed_notes.iter().any(|note| note.day() == day)
+    crate::flags::has_note(day, records.day_notes.get(&day), records.deed_notes)
 }
 
 /// Lists the deeds a new note can cover on a day: due deeds marked Partial.
