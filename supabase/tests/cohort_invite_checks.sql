@@ -37,14 +37,14 @@ begin
     foreach n in array array['a','b','c','d','e'] loop
         reply := public.werdy_cohort_invite_create(cohort);
         if length(reply->>'code') <> 10 or (reply->>'expires_at')::bigint <= 0 then
-            raise exception 'code shape wrong: %', reply;
+            raise exception 'code shape wrong';
         end if;
         insert into icode values (n, reply->>'code');
     end loop;
     perform public.test_refused(format('select public.werdy_cohort_invite_create(%L)', cohort), '22023');
     reply := public.werdy_cohort_invite_list(cohort);
     if jsonb_array_length(reply) <> 5 or strpos(reply::text, (select code from icode where name = 'a')) > 0 then
-        raise exception 'list wrong or leaks a code: %', reply;
+        raise exception 'list wrong or leaks a code';
     end if;
     -- A cohort the caller does not watch.
     perform public.test_refused(format('select public.werdy_cohort_invite_create(%L)', pg_catalog.gen_random_uuid()), '42501');
@@ -156,6 +156,65 @@ begin
         raise exception 'valid code refused once a seat is free';
     end if;
     perform public.test_refused('select * from werdy_private.cohort_invite_attempts', '42501');
+end $$;
+reset role;
+-- Dismissal revokes the departing mentor's invite and keeps the other invite.
+insert into icode values ('dismissal-cohort', werdy_private.cohort_create('Dismissal cohort')::text);
+select werdy_private.cohort_appoint('Dismissal cohort', 'w1@invite.test');
+select werdy_private.cohort_appoint('Dismissal cohort', 'w2@invite.test');
+
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from iu where name = 'w1';
+set local role authenticated;
+insert into icode
+    select 'dismissed-code', public.werdy_cohort_invite_create(code::uuid)->>'code'
+        from icode where name = 'dismissal-cohort';
+reset role;
+
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from iu where name = 'w2';
+set local role authenticated;
+insert into icode
+    select 'retained-code', public.werdy_cohort_invite_create(code::uuid)->>'code'
+        from icode where name = 'dismissal-cohort';
+reset role;
+
+select werdy_private.cohort_dismiss('Dismissal cohort', 'w1@invite.test');
+set local role authenticated;
+do $$
+declare cohort uuid := (select code::uuid from icode where name = 'dismissal-cohort');
+begin
+    if jsonb_array_length(public.werdy_cohort_invite_list(cohort)) <> 1 then
+        raise exception 'dismissal left the wrong number of unused invites';
+    end if;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from iu where name = 'x';
+set local role authenticated;
+do $$
+begin
+    if (public.werdy_cohort_invite_redeem((select code from icode where name = 'dismissed-code'))->>'ok')::boolean then
+        raise exception 'invite from dismissed mentor worked';
+    end if;
+end $$;
+reset role;
+
+select werdy_private.cohort_appoint('Dismissal cohort', 'w1@invite.test');
+set local role authenticated;
+do $$
+declare cohort uuid := (select code::uuid from icode where name = 'dismissal-cohort');
+        reply jsonb;
+begin
+    if (public.werdy_cohort_invite_redeem((select code from icode where name = 'dismissed-code'))->>'ok')::boolean then
+        raise exception 'reappointing a mentor revived the old invite';
+    end if;
+    if jsonb_array_length(public.werdy_cohort_mine()) <> 0 then
+        raise exception 'dismissed invite added a watcher';
+    end if;
+    reply := public.werdy_cohort_invite_redeem((select code from icode where name = 'retained-code'));
+    if (reply->>'ok')::boolean is distinct from true
+        or reply->>'id' is distinct from cohort::text then
+        raise exception 'dismissal revoked the other mentor invite';
+    end if;
 end $$;
 reset role;
 rollback;

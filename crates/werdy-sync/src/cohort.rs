@@ -126,6 +126,9 @@ impl WatcherOps {
         from_day: WerdyDay,
         rule: DeedRule,
     ) -> Result<Vec<Pending>, SyncError> {
+        if from_day != row.created_on {
+            return Err(invalid("first rule must start on the creation day"));
+        }
         let deed = self.pending(Change::Deed {
             id: id.clone(),
             row: Some(row),

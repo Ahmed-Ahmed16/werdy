@@ -381,6 +381,26 @@ impl Sync {
         self.local_only.push(change);
     }
 
+    fn discard_delete_mark_tombstones(&mut self) {
+        // Older snapshots derived mark clears after the deed deletion.
+        // Inspect capture order before push batching groups the headers.
+        let mut deleted = BTreeSet::new();
+        self.outbox.retain(|pending| match &pending.change {
+            Change::Deed { id, row } => {
+                if row.is_none() {
+                    deleted.insert(id.clone());
+                } else {
+                    deleted.remove(id);
+                }
+                true
+            }
+            Change::Mark {
+                id, entry: None, ..
+            } => !deleted.contains(id),
+            _ => true,
+        });
+    }
+
     fn quarantine_oversized(&mut self) {
         let blocked: std::collections::BTreeSet<_> = self
             .outbox
@@ -459,6 +479,7 @@ impl Sync {
     /// No state changes on invalid local input or counter exhaustion.
     pub fn capture(&mut self, records: &OwnerData) -> Result<(), SyncError> {
         let mut staged = self.clone();
+        staged.discard_delete_mark_tombstones();
         staged.quarantine_oversized();
         for (local, remote) in &records.deed_keys {
             rows::validate_install(&remote.install)?;
