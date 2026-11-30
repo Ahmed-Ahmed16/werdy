@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use werdy_core::{DeedId, DeedNote, ExcuseCredit, NoteId, WerdyDay};
+use werdy_core::{DeedId, DeedNote, ExcuseCredit, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::{Cohort, CohortFlagContext, MyCohort, Pending, SyncError, WatcherOps};
 
@@ -75,14 +75,110 @@ impl Snapshot {
 
 /// What Support typed in a deed note editor. It is kept until the save lands,
 /// so a stream cursor conflict does not throw the typing away (#257).
+/// `original` is the note as Support opened it, or none for a new note.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SupportNoteDraft {
     pub student: String,
     pub day: WerdyDay,
-    pub note: Option<NoteId>,
+    pub original: Option<DeedNote>,
     pub text: String,
     pub credit: ExcuseCredit,
     pub deeds: Vec<DeedId>,
+}
+
+/// A kept draft made ready to edit again on refreshed records.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResumedDraft {
+    /// The refreshed note the save will replace, or none for a new note.
+    pub existing: Option<DeedNote>,
+    pub text: String,
+    pub credit: ExcuseCredit,
+    pub deeds: Vec<DeedId>,
+    /// The student changed a field that Support also changed, to a
+    /// different value. Support's value is shown; the editor says so.
+    pub both_changed: bool,
+}
+
+/// Why a kept draft can not be resumed as it is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DraftProblem {
+    /// The student deleted the note Support was editing.
+    NoteDeleted,
+}
+
+impl SupportNoteDraft {
+    /// Rebases the draft on refreshed records. Each field Support did not
+    /// change takes the student's newer value, so resuming never writes an
+    /// old value back over the student's change. Deeds that are no longer
+    /// yellow and not already in the note are dropped. A note the student
+    /// deleted comes back only when `as_new` says Support chose to save a
+    /// new note.
+    pub fn rebase(&self, records: &OwnerData, as_new: bool) -> Result<ResumedDraft, DraftProblem> {
+        let refreshed = self.original.as_ref().and_then(|original| {
+            records
+                .deed_notes
+                .iter()
+                .find(|note| note.id() == original.id())
+                .cloned()
+        });
+        if self.original.is_some() && refreshed.is_none() && !as_new {
+            return Err(DraftProblem::NoteDeleted);
+        }
+        let mut both_changed = false;
+        let (text, credit, mut deeds) = match (&self.original, &refreshed) {
+            (Some(original), Some(theirs)) => (
+                merge_field(
+                    self.text.as_str(),
+                    original.text(),
+                    theirs.text(),
+                    &mut both_changed,
+                )
+                .to_owned(),
+                *merge_field(
+                    &self.credit,
+                    &original.credit(),
+                    &theirs.credit(),
+                    &mut both_changed,
+                ),
+                merge_field(
+                    &self.deeds,
+                    &original.deeds().to_vec(),
+                    &theirs.deeds().to_vec(),
+                    &mut both_changed,
+                )
+                .clone(),
+            ),
+            _ => (self.text.clone(), self.credit, self.deeds.clone()),
+        };
+        let eligible = werdy_core::yellow_deeds_on(&records.records(), self.day);
+        deeds.retain(|deed| {
+            eligible.contains(deed) || refreshed.as_ref().is_some_and(|note| note.covers(*deed))
+        });
+        Ok(ResumedDraft {
+            existing: refreshed,
+            text,
+            credit,
+            deeds,
+            both_changed,
+        })
+    }
+}
+
+/// Three way merge of one field: Support's value if Support changed it,
+/// else the student's.
+fn merge_field<'a, T: PartialEq + ?Sized>(
+    mine: &'a T,
+    original: &T,
+    theirs: &'a T,
+    both_changed: &mut bool,
+) -> &'a T {
+    if mine == original {
+        return theirs;
+    }
+    if theirs != original && theirs != mine {
+        *both_changed = true;
+    }
+    mine
 }
 
 #[derive(Default)]
@@ -188,6 +284,15 @@ impl LiveCohorts {
         note: &DeedNote,
         expected_cursor: u64,
     ) -> Result<Option<Request>, CohortError> {
+        // A kept draft is resumed or discarded first, so this save can not
+        // replace it.
+        if self
+            .note_draft
+            .as_ref()
+            .is_some_and(|draft| draft.student == student)
+        {
+            return Err(CohortError::Unavailable);
+        }
         let records = self
             .snapshot
             .records
@@ -449,7 +554,7 @@ impl CohortSource for LiveCohorts {
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
-    use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey};
+    use werdy_core::{CategoryKey, Deed, DeedRule, ExcuseCredit, Schedule, SlotKey};
     use werdy_sync::{Change, CohortStudent, DeedKey};
 
     fn day() -> WerdyDay {
@@ -621,6 +726,131 @@ mod tests {
             live.archive_student_deed_note("s", &note),
             Ok(Request::ArchiveNote(..))
         ));
+    }
+
+    /// The student "s" with deed 2 marked partial and a note on it.
+    fn noted_source(credit: werdy_core::ExcuseCredit) -> (LiveCohorts, DeedNote) {
+        use werdy_core::{Mark, MarkEntry, NoteId};
+        let mut live = source();
+        let student = live.snapshot.records.get_mut("s").unwrap();
+        student.set_mark(
+            DeedId(2),
+            day(),
+            Some(MarkEntry::new(Mark::partial_without_target(), day())),
+            1,
+        );
+        let note = DeedNote::new(NoteId(7), day(), "Ill", credit, vec![DeedId(2)], day()).unwrap();
+        student
+            .set_deed_note(note.id(), Some(note.clone()), 2)
+            .unwrap();
+        (live, note)
+    }
+
+    fn kept(original: Option<DeedNote>, text: &str, credit: ExcuseCredit) -> SupportNoteDraft {
+        SupportNoteDraft {
+            student: "s".into(),
+            day: day(),
+            original,
+            text: text.into(),
+            credit,
+            deeds: vec![DeedId(2)],
+        }
+    }
+
+    fn student_saves(live: &mut LiveCohorts, note: &DeedNote, text: &str, credit: ExcuseCredit) {
+        let newer =
+            DeedNote::new(note.id(), day(), text, credit, note.deeds().to_vec(), day()).unwrap();
+        live.snapshot
+            .records
+            .get_mut("s")
+            .unwrap()
+            .set_deed_note(note.id(), Some(newer), 3)
+            .unwrap();
+    }
+
+    #[test]
+    fn resumed_text_edit_keeps_the_students_newer_credit() {
+        let (mut live, note) = noted_source(ExcuseCredit::Half);
+        let draft = kept(Some(note.clone()), "Ill and travelling", ExcuseCredit::Half);
+        student_saves(&mut live, &note, "Ill", ExcuseCredit::Full);
+
+        let resumed = draft.rebase(&live.snapshot.records["s"], false).unwrap();
+        assert_eq!(resumed.text, "Ill and travelling");
+        assert_eq!(resumed.credit, ExcuseCredit::Full);
+        assert!(!resumed.both_changed);
+        assert_eq!(resumed.existing.unwrap().credit(), ExcuseCredit::Full);
+    }
+
+    #[test]
+    fn resumed_draft_says_when_both_sides_changed_the_same_field() {
+        let (mut live, note) = noted_source(ExcuseCredit::Half);
+        let draft = kept(Some(note.clone()), "Ill", ExcuseCredit::None);
+        student_saves(&mut live, &note, "Ill", ExcuseCredit::Full);
+
+        let resumed = draft.rebase(&live.snapshot.records["s"], false).unwrap();
+        assert_eq!(resumed.credit, ExcuseCredit::None);
+        assert!(resumed.both_changed);
+    }
+
+    #[test]
+    fn resumed_draft_drops_deeds_that_are_no_longer_yellow() {
+        let (live, _) = noted_source(ExcuseCredit::Half);
+        let mut draft = kept(None, "Travel", ExcuseCredit::Full);
+        draft.deeds = vec![DeedId(1), DeedId(2)];
+
+        let resumed = draft.rebase(&live.snapshot.records["s"], false).unwrap();
+        assert_eq!(resumed.deeds, vec![DeedId(2)]);
+    }
+
+    #[test]
+    fn a_deleted_note_comes_back_only_when_support_saves_it_as_new() {
+        let (mut live, note) = noted_source(ExcuseCredit::Half);
+        let draft = kept(Some(note.clone()), "Ill and travelling", ExcuseCredit::Half);
+        live.snapshot
+            .records
+            .get_mut("s")
+            .unwrap()
+            .set_deed_note(note.id(), None, 3)
+            .unwrap();
+
+        assert_eq!(
+            draft.rebase(&live.snapshot.records["s"], false),
+            Err(DraftProblem::NoteDeleted)
+        );
+        let as_new = draft.rebase(&live.snapshot.records["s"], true).unwrap();
+        assert!(as_new.existing.is_none());
+        assert_eq!(as_new.text, "Ill and travelling");
+    }
+
+    #[test]
+    fn a_kept_draft_blocks_saving_another_note_for_that_student() {
+        let (mut live, note) = noted_source(ExcuseCredit::Half);
+        live.note_draft = Some(kept(Some(note.clone()), "Typed", ExcuseCredit::Half));
+        let other = DeedNote::new(
+            werdy_core::NoteId(8),
+            day(),
+            "Other",
+            ExcuseCredit::Full,
+            vec![DeedId(2)],
+            day(),
+        )
+        .unwrap();
+
+        assert!(matches!(
+            live.save_student_deed_note("s", None, &other, 12),
+            Err(CohortError::Unavailable)
+        ));
+        assert!(
+            live.note_draft
+                .as_ref()
+                .is_some_and(|draft| draft.text == "Typed")
+        );
+        live.note_draft = None;
+        assert!(
+            live.save_student_deed_note("s", None, &other, 12)
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]

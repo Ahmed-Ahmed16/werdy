@@ -393,7 +393,7 @@ mod tests {
         crate::cohort::live::SupportNoteDraft {
             student: "student".into(),
             day: werdy_core::WerdyDay::new(2026, 11, 30).unwrap(),
-            note: None,
+            original: None,
             text: "Travelled".into(),
             credit: werdy_core::ExcuseCredit::Half,
             deeds: vec![werdy_core::DeedId(4)],

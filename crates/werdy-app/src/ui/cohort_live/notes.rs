@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use werdy_core::{DayNote, DeedNote, ExcuseCredit, WerdyDay, yellow_deeds_on};
 
 use super::{CohortHandle, run, use_i18n};
-use crate::cohort::live::SupportNoteDraft;
+use crate::cohort::live::{DraftProblem, ResumedDraft, SupportNoteDraft};
 use crate::state::{NoteError, new_note_id};
 use crate::ui::{
     header::date_text,
@@ -20,7 +20,7 @@ enum StudentNoteEdit {
     Deed {
         existing: Option<DeedNote>,
         cursor: u64,
-        draft: Option<SupportNoteDraft>,
+        draft: Option<Box<ResumedDraft>>,
     },
 }
 
@@ -60,6 +60,9 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
         .clone()
         .filter(|draft| draft.student == student);
     let blocked = live.busy || live.pending.is_some() || live.error == Some("support-note-refresh");
+    // While a draft is kept, other deed note edits wait, so they can not
+    // replace it before Support resumes or discards it.
+    let draft_kept = kept.is_some();
     let chosen = parse_input_date(&date()).filter(|day| *day <= today);
     let note = chosen.and_then(|day| records.day_notes.get(&day)).cloned();
     let note_days: BTreeSet<_> = records
@@ -109,7 +112,7 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
                 div { key: "{note.id().0}",
                     DeedNoteDetails { note: note.clone(), covered_deeds: covered_deed_names(note, records, &i18n) }
                     if editor().is_none() && let Some(cursor) = cursor {
-                        button { class: "text-button", disabled: blocked,
+                        button { class: "text-button", disabled: blocked || draft_kept,
                             onclick: move |_| editor.set(Some((day, StudentNoteEdit::Deed { existing: Some(existing.clone()), cursor, draft: None }))),
                             {i18n.t("note-edit")}
                         }
@@ -121,20 +124,25 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
                 StudentNoteEditor { student: student.clone(), day, today, existing: Some(existing), blocked,
                     on_close: move |_| editor.set(None) }
             } else if let Some((day, StudentNoteEdit::Deed { existing, cursor, draft })) = editor() {
-                SupportDeedNoteEditor { student: student.clone(), day, today, existing, cursor, draft, blocked,
+                SupportDeedNoteEditor { student: student.clone(), day, today, existing, cursor, draft: draft.map(|draft| *draft), blocked,
                     on_close: move |_| editor.set(None) }
             } else if let (Some(draft), Some(cursor), false) = (kept, cursor, blocked) {
-                {let existing = draft.note.and_then(|id| records.deed_notes.iter().find(|note| note.id() == id).cloned());
+                {let resumed = draft.rebase(records, false);
+                 let deleted = resumed == Err(DraftProblem::NoteDeleted);
+                 let resumed = resumed.or_else(|_| draft.rebase(records, true)).ok();
                  let resume_live = handle.live.clone();
                  let discard_live = handle.live.clone();
                  let discard_handle = handle.clone();
+                 let day = draft.day;
                  rsx! {
                     div { class: "note-hint", role: "status",
-                        span { {i18n.t("support-note-draft-kept")} }
-                        button { class: "ghost-button", onclick: move |_| {
-                            if let Some(live) = &resume_live { live.borrow_mut().note_draft = None; }
-                            editor.set(Some((draft.day, StudentNoteEdit::Deed { existing: existing.clone(), cursor, draft: Some(draft.clone()) })));
-                        }, {i18n.t("support-note-draft-resume")} }
+                        span { {i18n.t(if deleted { "support-note-draft-deleted" } else { "support-note-draft-kept" })} }
+                        if let Some(resumed) = resumed {
+                            button { class: "ghost-button", onclick: move |_| {
+                                if let Some(live) = &resume_live { live.borrow_mut().note_draft = None; }
+                                editor.set(Some((day, StudentNoteEdit::Deed { existing: resumed.existing.clone(), cursor, draft: Some(Box::new(resumed.clone())) })));
+                            }, {i18n.t(if deleted { "support-note-draft-as-new" } else { "support-note-draft-resume" })} }
+                        }
                         button { class: "ghost-button", onclick: move |_| {
                             if let Some(live) = &discard_live { live.borrow_mut().note_draft = None; }
                             discard_handle.notify();
@@ -166,7 +174,7 @@ fn SupportDeedNoteEditor(
     today: WerdyDay,
     existing: Option<DeedNote>,
     cursor: u64,
-    draft: Option<SupportNoteDraft>,
+    draft: Option<ResumedDraft>,
     blocked: bool,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -204,6 +212,7 @@ fn SupportDeedNoteEditor(
     let save_live = live.clone();
     let save_handle = handle.clone();
     let save_existing = existing.clone();
+    let both_changed = draft.as_ref().is_some_and(|draft| draft.both_changed);
 
     rsx! {
         form { onsubmit: move |event| {
@@ -228,7 +237,7 @@ fn SupportDeedNoteEditor(
                     save_live.borrow_mut().note_draft = Some(SupportNoteDraft {
                         student: save_student.clone(),
                         day,
-                        note: save_existing.as_ref().map(DeedNote::id),
+                        original: save_existing.clone(),
                         text: text(),
                         credit: credit(),
                         deeds: selected(),
@@ -240,6 +249,9 @@ fn SupportDeedNoteEditor(
                 Err(_) => error.set(Some("note-save-error")),
             }
         },
+            if both_changed {
+                p { class: "note-hint", role: "status", {i18n.t("support-note-draft-both-changed")} }
+            }
             DeedPicker { choices, selected, disabled: blocked }
             label { class: "editor-label", r#for: "support-deed-note-text", {i18n.t("note-text-label")} }
             textarea { id: "support-deed-note-text", class: "note-text", rows: "4", value: "{text}", disabled: blocked,

@@ -152,6 +152,9 @@ support-note-refresh = تغيّرت سجلات الطالب. حدّث بيانا
 support-note-draft-kept = لم تُحفظ ملاحظتك بعد. نصّك محفوظ هنا لتكمله بعد التحديث.
 support-note-draft-resume = أكمل الملاحظة
 support-note-draft-discard = تجاهل
+support-note-draft-deleted = حذف الطالب هذه الملاحظة. نصّك محفوظ، ويمكنك حفظه ملاحظةً جديدة.
+support-note-draft-as-new = احفظه ملاحظة جديدة
+support-note-draft-both-changed = غيّر الطالب أيضًا ما غيّرته في هذه الملاحظة. راجعها قبل الحفظ.
 
 support-refresh-failed = تعذر تحديث الدفعات. تظهر آخر بيانات تم تحميلها.
 support-students-incomplete = تعذر تحميل بعض السجلات. حدّث قائمة الطلاب وحاول مرة أخرى.

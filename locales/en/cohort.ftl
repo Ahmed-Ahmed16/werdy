@@ -146,6 +146,9 @@ support-note-refresh = The student's records changed. Refresh the student view b
 support-note-draft-kept = Your note was not saved yet. Your text is kept here to finish after the refresh.
 support-note-draft-resume = Continue the note
 support-note-draft-discard = Discard
+support-note-draft-deleted = The student deleted this note. Your text is kept, and you can save it as a new note.
+support-note-draft-as-new = Save as a new note
+support-note-draft-both-changed = The student also changed what you changed in this note. Check it before saving.
 
 support-refresh-failed = Could not refresh cohorts. Showing the last loaded data.
 support-students-incomplete = Some records could not load. Refresh students to try again.
