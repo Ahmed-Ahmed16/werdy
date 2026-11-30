@@ -342,6 +342,7 @@ pub fn WatchRequestForm(
         )
     });
     rsx! {
+        p { class: "settings-hint", {i18n.t("sharing-cohort-consent")} }
         label { r#for:"watch-email", {i18n.t("sharing-request-email")} }
         input { id:"watch-email",dir:"ltr",value:"{request_email}",disabled:busy,
             oninput:move |event| {
@@ -384,6 +385,9 @@ pub fn WatchRequestCard(
     rsx! {
         section { class: "settings-card watch-request-card", role: "region", aria_label: i18n.t("sharing-requests-region"),
             p { {i18n.t_with(request_consent_key(request.direction), &[("email", fluent_bundle::FluentValue::from(request.email.unwrap_or_else(||i18n.t("account-email-unknown"))))])} }
+            if request.direction == WatchDirection::WatchThem {
+                p { class: "settings-hint", {i18n.t("sharing-cohort-consent")} }
+            }
             div { class: "settings-options",
                 button { class: "secondary-button", disabled, onclick: {let store=store.clone();let id=request.id.clone();move |_|run(sharing,store.clone(),Request::Accept(id.clone()))}, {i18n.t("sharing-request-accept")} }
                 button { class: "secondary-button", disabled, onclick: {let id=request.id.clone();move |_|run(sharing,store.clone(),Request::Decline(id.clone()))}, {i18n.t("sharing-request-decline")} }

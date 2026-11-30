@@ -150,16 +150,25 @@ fn receive(
             live.error = Some("support-note-refresh");
         }
         Err(error) => {
+            use werdy_sync::SyncError;
             live.error = Some(error_key(&error));
-            if matches!(request, Request::Load) || matches!(error, werdy_sync::SyncError::Http(403))
-            {
+            let retry_write = matches!(request, Request::Push(..) | Request::ArchiveNote(..))
+                && matches!(
+                    error,
+                    SyncError::Backend(_) | SyncError::Http(408 | 429 | 500..=599)
+                );
+            if !retry_write {
+                live.pending = None;
+            }
+            if matches!(request, Request::Load) || matches!(error, SyncError::Http(401 | 403)) {
                 live.snapshot = Snapshot::default();
-                if matches!(error, werdy_sync::SyncError::Http(403)) {
-                    live.pending = None;
-                }
+                live.invite = None;
             }
         }
-        _ => live.error = Some("support-error"),
+        _ => {
+            live.pending = None;
+            live.error = Some("support-error");
+        }
     }
     false
 }
@@ -435,6 +444,28 @@ mod tests {
         };
         assert_eq!(batch, vec![pending]);
         assert_eq!(live.borrow().snapshot.cohorts.len(), 1);
+    }
+
+    #[test]
+    fn rejected_edit_releases_the_queue_for_other_actions() {
+        for (request, error) in [
+            (
+                Request::Push(crate::cohort::DeedScope::Student("student".into()), vec![]),
+                SyncError::Http(409),
+            ),
+            (
+                Request::Push(crate::cohort::DeedScope::Student("student".into()), vec![]),
+                SyncError::Invalid("bad input".into()),
+            ),
+            (Request::Invite("c".into()), SyncError::CohortFull),
+            (Request::Redeem("bad".into()), SyncError::Http(400)),
+        ] {
+            let live = live();
+            live.borrow_mut().pending = Some(request.clone());
+            assert!(!receive(&live, 7, &request, Err(error)));
+            assert!(live.borrow().pending.is_none());
+            assert!(!live.borrow().busy);
+        }
     }
 
     #[test]
