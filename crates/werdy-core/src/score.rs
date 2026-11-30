@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 
 use crate::mark::{compare_rationals, gcd};
 use crate::{
-    CalendarSettings, DayNote, DayStatus, Deed, DeedId, Error, Fraction, MarkEntry, Marks, WerdyDay,
+    CalendarSettings, DayNote, DayStatus, Deed, DeedId, DeedNote, Error, Fraction, MarkEntry,
+    Marks, WerdyDay,
 };
 
 /// Owner's deeds, marks, and day notes used by a score.
@@ -14,6 +15,8 @@ pub struct OwnerRecords<'a> {
     pub marks: &'a BTreeMap<(DeedId, WerdyDay), MarkEntry>,
     /// Day notes keyed by werdy day.
     pub day_notes: &'a BTreeMap<WerdyDay, DayNote>,
+    /// Notes that cover chosen deeds, several per day (decision 0054).
+    pub deed_notes: &'a [DeedNote],
     /// Calendar settings, such as the Hijri offset.
     pub calendar: CalendarSettings,
 }
@@ -219,15 +222,69 @@ pub(crate) fn due_value(
     day: WerdyDay,
     rule: &crate::DeedRule,
 ) -> Fraction {
-    let credit = records
+    let legacy = records
         .day_notes
         .get(&day)
         .map_or(Fraction::ZERO, |note| note.credit().exact_value());
+    let covered = records
+        .deed_notes
+        .iter()
+        .filter(|note| note.day() == day && note.covers(deed.id))
+        .map(|note| note.credit().exact_value())
+        .max()
+        .unwrap_or(Fraction::ZERO);
+    let credit = legacy.max(covered);
     let mark_value = records
         .marks
         .get(&(deed.id, day))
         .map_or(Fraction::ZERO, |entry| entry.mark.exact_value(rule));
     mark_value.max(credit)
+}
+
+/// Says whether any note, old or new, with any credit, is on the day.
+///
+/// Cohort support (#215) uses this: a day with a note is not under logged.
+pub fn day_has_any_note(records: &OwnerRecords<'_>, day: WerdyDay) -> bool {
+    records.day_notes.contains_key(&day) || records.deed_notes.iter().any(|note| note.day() == day)
+}
+
+/// Lists the deeds a new note can cover on a day: due deeds marked Partial.
+///
+/// A deed first marked Missed and later caught up shows yellow, so it is here.
+/// Missed, unmarked and Done deeds are not.
+pub fn yellow_deeds_on(records: &OwnerRecords<'_>, day: WerdyDay) -> Vec<DeedId> {
+    records
+        .deeds
+        .iter()
+        .filter(|deed| is_yellow_on(records, deed, day))
+        .map(|deed| deed.id)
+        .collect()
+}
+
+/// Says whether to ask the owner to add a deed to a note right after a mark
+/// change: the deed is yellow, the day has a new note, and no new note on the
+/// day covers the deed yet. A legacy note covers the whole day, so it alone
+/// never prompts.
+pub fn should_prompt_for_note(records: &OwnerRecords<'_>, deed: DeedId, day: WerdyDay) -> bool {
+    let day_notes = || records.deed_notes.iter().filter(|note| note.day() == day);
+    records
+        .deeds
+        .iter()
+        .find(|candidate| candidate.id == deed)
+        .is_some_and(|candidate| is_yellow_on(records, candidate, day))
+        && day_notes().next().is_some()
+        && !day_notes().any(|note| note.covers(deed))
+}
+
+fn is_yellow_on(records: &OwnerRecords<'_>, deed: &Deed, day: WerdyDay) -> bool {
+    let Some(rule) = deed.due_rule_on(day, &records.calendar, records.marks) else {
+        return false;
+    };
+    records
+        .marks
+        .get(&(deed.id, day))
+        .map(|entry| entry.mark.exact_value(rule))
+        .is_some_and(|value| value > Fraction::ZERO && value < Fraction::ONE)
 }
 
 pub(crate) fn score_from_totals(earned: ScoreValue, due: usize) -> Score {

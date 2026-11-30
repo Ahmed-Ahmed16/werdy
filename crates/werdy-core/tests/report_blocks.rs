@@ -69,6 +69,7 @@ impl Week {
                 deeds: &self.deeds,
                 marks: &self.marks,
                 day_notes: &self.notes,
+                deed_notes: &[],
                 calendar: CalendarSettings::default(),
             },
             Period::Week,

@@ -55,6 +55,7 @@ fn days_before_the_late_sign_up_week_are_not_missed() -> Result<(), Error> {
         deeds: std::slice::from_ref(&deed),
         marks: &marks,
         day_notes: &BTreeMap::new(),
+        deed_notes: &[],
         calendar: CalendarSettings::default(),
     };
 
