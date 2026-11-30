@@ -70,12 +70,24 @@ begin
 end $$;
 -- Accepted watch requests: s1, s2, s3 each share with m1; s1 also with a family watcher.
 insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
-    select s.id, m.id, 1, true from ct s, ct m where s.name in ('s1','s2','s3') and m.name = 'm1';
+    select s.id, m.id, 1, true from ct s, ct m where s.name in ('s1','s2') and m.name = 'm1';
 insert into public.werdy_shares(owner, watcher, created_at)
     select s.id, f.id, 1 from ct s, ct f where s.name = 's1' and f.name = 'fam';
 -- A family share still permits reads but does not establish cohort consent.
 insert into public.werdy_shares(owner, watcher, created_at)
     select s.id, m.id, 1 from ct s, ct m where s.name = 'x' and m.name = 'm1';
+
+-- Confirm an earlier family share can become an explicit accepted request.
+insert into public.werdy_shares(owner, watcher, created_at)
+    select s.id, m.id, 1 from ct s, ct m where s.name = 's3' and m.name = 'm1';
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 's3';
+set local role authenticated;
+select public.werdy_request_send('m1@cohort.test', 'watch_me');
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
+set local role authenticated;
+select public.werdy_request_accept((public.werdy_request_incoming()->0->>'id')::uuid);
+reset role;
 
 -- m1, a watcher, connects students.
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
@@ -95,6 +107,8 @@ begin
     -- s3 accepted m1 in setup, so m1 may. First show a mentor without a share can not (m2 below).
     perform public.werdy_cohort_set_student(s1, c1);
     perform public.werdy_cohort_set_student(s2, c1);
+    perform public.test_refused(format('select public.werdy_cohort_set_student(%L, %L, true)', s1,
+        (select id from ct where name = 'c2')), '22023');
     -- Idempotent.
     perform public.werdy_cohort_set_student(s1, c1);
     if jsonb_array_length(public.werdy_cohort_mine()) <> 2 then raise exception 'm1 watches two cohorts'; end if;
@@ -161,7 +175,7 @@ begin
     perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
         '[{"install":"cohort_m1","operation":9,"change":{"Note":{"day":20754,"note":null}}}]'), '42501');
     perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
-        '[{"install":"cohort_m1","operation":91,"change":{"Note":{"day":20754,"note":{"text":"","credit":"none","entered_on":20754}}}}]'), '42501');
+        '[{"install":"cohort_m1","operation":91,"change":{"Note":{"day":20754,"note":{"text":"","credit":"none","entered_on":20754}}}}]'), '22023');
     -- Archive works: a deed row with archived_from.
     perform public.werdy_watcher_push(s1, '[{"install":"cohort_m1","operation":4,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":1},"row":{"created_on":20754,"archived_from":20760,"past_archives":[],"name":{"text":"Read a page"},"starter_key":null}}}}]');
     -- Not under a cohort install: refused, and a student deed id is refused.
@@ -378,7 +392,7 @@ begin
     perform public.werdy_watcher_push(student, jsonb_build_array(note));
     archival := jsonb_set(note, '{operation}', '2');
     perform public.test_refused(format('select public.werdy_watcher_archive_note(%L,%L)', student,
-        jsonb_set(archival,'{change,Note,note,text}','"Earlier"')), '40001');
+        jsonb_set(archival,'{change,Note,note,text}','"Earlier"')), 'PT409');
     perform public.werdy_watcher_archive_note(student, archival);
     perform public.werdy_watcher_archive_note(student, archival);
     page := public.werdy_watch_pull(student, 0, 100);
