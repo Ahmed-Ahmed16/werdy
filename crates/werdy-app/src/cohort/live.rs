@@ -10,7 +10,12 @@ use super::{CohortError, CohortInfo, CohortSource, DeedScope, NewDeed, StudentIn
 pub enum Request {
     Load,
     Push(DeedScope, Vec<Pending>),
-    ArchiveNote(String, Pending),
+    EditStarter {
+        student: String,
+        operation: Box<Pending>,
+        expected_cursor: u64,
+    },
+    ArchiveNote(String, Box<Pending>),
     SaveDeedNote {
         student: String,
         operation: Box<Pending>,
@@ -29,7 +34,10 @@ impl Request {
     pub(crate) fn is_retryable_write(&self) -> bool {
         matches!(
             self,
-            Self::Push(..) | Self::ArchiveNote(..) | Self::SaveDeedNote { .. }
+            Self::Push(..)
+                | Self::EditStarter { .. }
+                | Self::ArchiveNote(..)
+                | Self::SaveDeedNote { .. }
         )
     }
 }
@@ -274,7 +282,10 @@ impl LiveCohorts {
             .ops()?
             .note(day, expected.clone())
             .map_err(|_| CohortError::Unavailable)?;
-        Ok(Request::ArchiveNote(student.to_owned(), operation))
+        Ok(Request::ArchiveNote(
+            student.to_owned(),
+            Box::new(operation),
+        ))
     }
 
     pub fn save_student_deed_note(
@@ -348,7 +359,10 @@ impl LiveCohorts {
             return Err(CohortError::Unavailable);
         }
         let operation = self.student_deed_note_operation(student, expected)?;
-        Ok(Request::ArchiveNote(student.to_owned(), operation))
+        Ok(Request::ArchiveNote(
+            student.to_owned(),
+            Box::new(operation),
+        ))
     }
 
     fn student_deed_note_operation(
@@ -375,6 +389,29 @@ impl LiveCohorts {
         self.ops()?
             .deed_note(note, deeds)
             .map_err(|_| CohortError::Unavailable)
+    }
+
+    fn queue_deed_header(&mut self, student: &str, operation: Pending) -> Result<(), CohortError> {
+        werdy_sync::check_watcher_batch(std::slice::from_ref(&operation))
+            .map_err(|_| CohortError::Unavailable)?;
+        let request = if matches!(&operation.change, werdy_sync::Change::Deed { row: Some(row), .. }
+            if row.starter_key.is_some())
+        {
+            let expected_cursor = *self
+                .snapshot
+                .student_cursors
+                .get(student)
+                .ok_or(CohortError::Unavailable)?;
+            Request::EditStarter {
+                student: student.to_owned(),
+                operation: Box::new(operation),
+                expected_cursor,
+            }
+        } else {
+            Request::Push(DeedScope::Student(student.to_owned()), vec![operation])
+        };
+        self.pending = Some(request);
+        Ok(())
     }
 
     fn header(
@@ -408,6 +445,7 @@ impl LiveCohorts {
                 past_archives: stored.past_archives().to_vec(),
                 name: records.names.get(&deed).cloned(),
                 starter_key: records.starter_keys.get(&deed).cloned(),
+                starter_edit: None,
                 added_by: None,
                 cohort_locked: None,
             },
@@ -464,10 +502,18 @@ impl CohortSource for LiveCohorts {
                 .map(|cohort| cohort.students.len())
                 .ok_or(CohortError::UnknownStudent)?,
             DeedScope::Student(id) => {
-                self.snapshot
+                let records = self
+                    .snapshot
                     .records
                     .get(id)
                     .ok_or(CohortError::UnknownStudent)?;
+                if deed
+                    .starter_key
+                    .as_deref()
+                    .is_some_and(|key| crate::cohort::tracks_starter(records, key, today))
+                {
+                    return Err(CohortError::AlreadyTracked);
+                }
                 1
             }
         };
@@ -482,6 +528,7 @@ impl CohortSource for LiveCohorts {
                     past_archives: vec![],
                     name: Some(deed.name),
                     starter_key: deed.starter_key,
+                    starter_edit: None,
                     added_by: None,
                     cohort_locked: None,
                 },
@@ -500,14 +547,11 @@ impl CohortSource for LiveCohorts {
         }
         let (id, mut row) = self.header(student, deed)?;
         row.name = Some(DeedName::Text(name.trim().to_owned()));
-        let batch = vec![
-            self.ops()?
-                .edit_deed(&id, row)
-                .map_err(|_| CohortError::Unavailable)?,
-        ];
-        werdy_sync::check_watcher_batch(&batch).map_err(|_| CohortError::Unavailable)?;
-        self.pending = Some(Request::Push(DeedScope::Student(student.to_owned()), batch));
-        Ok(())
+        let operation = self
+            .ops()?
+            .edit_deed(&id, row)
+            .map_err(|_| CohortError::Unavailable)?;
+        self.queue_deed_header(student, operation)
     }
 
     fn archive_deed(
@@ -529,14 +573,11 @@ impl CohortSource for LiveCohorts {
             .cloned()
             .ok_or(CohortError::UnknownDeed)?;
         stored.archive(today).map_err(CohortError::Day)?;
-        let batch = vec![
-            self.ops()?
-                .archive(&id, row, today)
-                .map_err(|_| CohortError::Unavailable)?,
-        ];
-        werdy_sync::check_watcher_batch(&batch).map_err(|_| CohortError::Unavailable)?;
-        self.pending = Some(Request::Push(DeedScope::Student(student.to_owned()), batch));
-        Ok(())
+        let operation = self
+            .ops()?
+            .archive(&id, row, today)
+            .map_err(|_| CohortError::Unavailable)?;
+        self.queue_deed_header(student, operation)
     }
 
     fn locked_deeds(&self, own: &OwnerData) -> BTreeSet<DeedId> {
@@ -973,6 +1014,52 @@ mod tests {
     }
 
     #[test]
+    fn a_ready_pick_the_student_already_tracks_is_refused_and_queues_nothing() {
+        let mut live = source();
+        live.snapshot
+            .records
+            .get_mut("s")
+            .unwrap()
+            .starter_keys
+            .insert(DeedId(2), "quran_reading".into());
+        let pick = NewDeed {
+            name: DeedName::Key("deed-quran-reading".into()),
+            rule: rule(),
+            starter_key: Some("quran_reading".into()),
+        };
+        assert_eq!(
+            live.add_deed(&DeedScope::Student("s".into()), pick.clone(), day()),
+            Err(CohortError::AlreadyTracked)
+        );
+        assert!(live.pending.is_none());
+        assert_eq!(
+            live.add_deed(&DeedScope::Cohort("c".into()), pick, day()),
+            Ok(1)
+        );
+        assert!(live.pending.is_some());
+    }
+
+    #[test]
+    fn a_cohort_ready_pick_lets_the_server_check_unloaded_students() {
+        let mut live = source();
+        live.snapshot.cohorts[0].students.push(CohortStudent {
+            id: "unavailable".into(),
+            email: None,
+            created_at: 2,
+        });
+        let pick = NewDeed {
+            name: DeedName::Key("deed-duha".into()),
+            rule: rule(),
+            starter_key: Some("duha".into()),
+        };
+        assert_eq!(
+            live.add_deed(&DeedScope::Cohort("c".into()), pick, day()),
+            Ok(2)
+        );
+        assert!(live.pending.is_some());
+    }
+
+    #[test]
     fn add_queues_cohort_batch_without_changing_confirmed_records() {
         let mut live = source();
         assert_eq!(
@@ -1020,6 +1107,30 @@ mod tests {
         assert!(
             matches!(&batch[0].change, Change::Deed { row: Some(row), .. } if row.archived_from == Some(day()))
         );
+    }
+
+    #[test]
+    fn starter_edits_require_the_cursor_of_the_loaded_student() {
+        let mut live = source();
+        live.snapshot
+            .records
+            .get_mut("s")
+            .unwrap()
+            .starter_keys
+            .insert(DeedId(1), "quran_reading".into());
+        live.snapshot.student_cursors.remove("s");
+        assert_eq!(
+            live.rename_deed("s", DeedId(1), "Fresh name"),
+            Err(CohortError::Unavailable)
+        );
+        assert!(live.pending.is_none());
+
+        live.snapshot.student_cursors.insert("s".into(), 42);
+        live.rename_deed("s", DeedId(1), "Fresh name").unwrap();
+        assert!(matches!(
+            &live.pending,
+            Some(Request::EditStarter { student, expected_cursor: 42, .. }) if student == "s"
+        ));
     }
 
     #[test]

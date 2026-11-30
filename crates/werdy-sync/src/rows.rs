@@ -28,6 +28,69 @@ pub struct DeedRow {
     pub past_archives: Vec<(WerdyDay, WerdyDay)>,
     pub name: Option<DeedName>,
     pub starter_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starter_edit: Option<StarterEdit>,
+}
+
+/// Fields explicitly edited on an unlocked Support starter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StarterEdit {
+    pub rename: bool,
+    pub archive: StarterArchiveEdit,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StarterArchiveEdit {
+    Keep,
+    Archive(WerdyDay),
+    Restore(WerdyDay),
+}
+
+impl StarterArchiveEdit {
+    fn between(previous: &DeedRow, current: &DeedRow) -> Option<Self> {
+        let earlier = previous.past_archives.as_slice();
+        let later = current.past_archives.as_slice();
+        match (previous.archived_from, current.archived_from) {
+            (before, after) if before == after && earlier == later => Some(Self::Keep),
+            (None, Some(day)) if earlier == later => Some(Self::Archive(day)),
+            (Some(from), None) => match later.strip_prefix(earlier)? {
+                [] => Some(Self::Restore(from)),
+                [(start, end)] if *start == from => Some(Self::Restore(*end)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn capture_starter_edit(change: &mut Change, observed: &[Change], records: &OwnerData) {
+    let Change::Deed { id, row: Some(row) } = change else {
+        return;
+    };
+    if row.starter_key.is_none()
+        || !id.install.starts_with(werdy_store::WATCHER_INSTALL_PREFIX)
+        || !records
+            .deed_keys
+            .iter()
+            .any(|(local, key)| key == id && !records.cohort_locked_deeds.contains(local))
+    {
+        return;
+    }
+    for previous in observed {
+        if let Change::Deed {
+            id: old_id,
+            row: Some(old),
+        } = previous
+            && old_id == id
+        {
+            row.starter_edit = StarterArchiveEdit::between(old, row).map(|archive| StarterEdit {
+                rename: old.name != row.name,
+                archive,
+            });
+            return;
+        }
+    }
 }
 
 // Older apps hold cohort headers until they can enforce the lock. Keep the
@@ -306,6 +369,7 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
                 past_archives: deed.past_archives().to_vec(),
                 name: records.names.get(&deed.id).cloned(),
                 starter_key: records.starter_keys.get(&deed.id).cloned(),
+                starter_edit: None,
             }),
         });
         snapshot.extend(deed.rule_versions().map(|(from_day, rule)| Change::Rule {

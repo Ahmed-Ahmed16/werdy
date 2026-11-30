@@ -60,7 +60,20 @@ pub enum CohortError {
     UnknownStudent,
     UnknownDeed,
     EmptyName,
+    /// A targeted student already tracks this starter deed, so a second copy
+    /// would count twice.
+    AlreadyTracked,
     Day(Error),
+}
+
+/// Whether the student has a deed from this starter key that is not archived
+/// on `day`. A ready pick is refused then, so the deed counts once.
+pub fn tracks_starter(records: &OwnerData, key: &str, day: WerdyDay) -> bool {
+    records.deeds.iter().any(|deed| {
+        deed.created_on() <= day
+            && !deed.is_archived_on(day)
+            && records.starter_keys.get(&deed.id).map(String::as_str) == Some(key)
+    })
 }
 
 /// The data seam between the Support screens and wherever cohorts live.
@@ -432,6 +445,45 @@ pub fn deed_rows(student: &StudentInfo, day: WerdyDay) -> Vec<DeedRow> {
         .collect();
     rows.sort_by_key(|(place, row)| (!row.prayer, *place, row.id));
     rows.into_iter().map(|(_, row)| row).collect()
+}
+
+/// One group of ready deeds in the add deed sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickGroup {
+    /// The group key; its title is the text `cohort-pick-<group>`.
+    pub group: String,
+    /// Each ready deed with its catalog key, as the sheet adds it.
+    pub deeds: Vec<(String, NewDeed)>,
+}
+
+/// The ready deeds a Support person can add with one tap, from
+/// `[[support_picks]]` in the data file. A key the catalog can not turn into
+/// a rule is left out, never guessed.
+pub fn support_picks(catalog: &werdy_data::Catalog) -> Vec<PickGroup> {
+    catalog
+        .support_picks
+        .iter()
+        .map(|picks| PickGroup {
+            group: picks.group.clone(),
+            deeds: picks
+                .deeds
+                .iter()
+                .filter_map(|key| {
+                    let deed = catalog.deed(key)?;
+                    let rule = crate::starter::rule(deed)?;
+                    Some((
+                        key.clone(),
+                        NewDeed {
+                            name: DeedName::Key(deed.name.clone()),
+                            rule,
+                            starter_key: Some(key.clone()),
+                        },
+                    ))
+                })
+                .collect(),
+        })
+        .filter(|group| !group.deeds.is_empty())
+        .collect()
 }
 
 mod fake;

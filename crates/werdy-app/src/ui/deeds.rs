@@ -163,7 +163,7 @@ fn DeedListRow(deed: Deed) -> Element {
             if not_due { span { class: "not-due-tag", {i18n.t("deeds-not-due")} } }
             if archived && !locked {
                 button { class: "secondary-button", onclick: move |_| {
-                    if let Err(problem) = actions.change_deed(|state| state.restore_deed(id)) { error.set(Some(problem)); }
+                    error.set(actions.change_deed(|state| state.restore_deed(id)).err());
                 }, {i18n.t("deeds-restore")} }
             }
             if let Some(problem) = error() { p { class: "editor-error", role: "alert", {i18n.t(error_key(problem))} } }
@@ -179,6 +179,7 @@ fn error_key(error: EditorError) -> &'static str {
         EditorError::InvalidTarget => "editor-error-invalid-target",
         EditorError::MissingDeed => "editor-error-missing-deed",
         EditorError::LockedDeed => "editor-error-locked-deed",
+        EditorError::StarterAlreadyTracked => "editor-error-starter-already-tracked",
         EditorError::RuleChange | EditorError::DeleteNotConfirmed => "editor-error-rule-change",
     }
 }

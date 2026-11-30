@@ -195,6 +195,34 @@ impl SupabaseBackend {
         ok_reply(&reply)
     }
 
+    /// Edits a starter while the student's stream still matches the loaded records.
+    pub async fn edit_watched_starter(
+        &self,
+        owner_id: &str,
+        operation: &Pending,
+        expected_cursor: u64,
+    ) -> Result<(), SyncError> {
+        id_ok(owner_id)?;
+        check_watcher_batch(std::slice::from_ref(operation))?;
+        #[derive(Serialize)]
+        struct EditStarter<'a> {
+            owner_id: &'a str,
+            operation: &'a Pending,
+            expected_cursor: u64,
+        }
+        let reply = self
+            .rpc(
+                "werdy_watcher_edit_starter",
+                &EditStarter {
+                    owner_id,
+                    operation,
+                    expected_cursor,
+                },
+            )
+            .await?;
+        ok_reply(&reply)
+    }
+
     /// Writes a note only while the student's stream still matches the picker.
     pub async fn save_watched_deed_note(
         &self,

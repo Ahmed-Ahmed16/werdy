@@ -280,3 +280,26 @@ fn distinct_starters_and_own_deeds_are_left_alone() -> TestResult {
     assert_eq!(records, before);
     Ok(())
 }
+
+#[test]
+fn an_unlocked_support_starter_keeps_its_history_separate_from_the_personal_starter() -> TestResult
+{
+    let mut records = OwnerData::default();
+    let first = day(20)?;
+    let overlap = day(21)?;
+    add(&mut records, 1, first, "cohort_mentor", "fajr_on_time");
+    add(&mut records, 2, overlap, "phone", "fajr_on_time");
+    records.deeds[0].archive(overlap)?;
+    mark(&mut records, 1, first, Mark::Done, 400);
+    mark(&mut records, 2, overlap, Mark::Done, 500);
+
+    assert!(!records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    assert_eq!(records.marks[&(DeedId(1), first)].mark, Mark::Done);
+    assert_eq!(records.marks[&(DeedId(2), overlap)].mark, Mark::Done);
+    for date in [first, overlap] {
+        let score = werdy_core::score(&records.records(), &[date], day(22)?)?;
+        assert_eq!(score.due, 1);
+        assert_eq!(score.percent, Some(100));
+    }
+    Ok(())
+}

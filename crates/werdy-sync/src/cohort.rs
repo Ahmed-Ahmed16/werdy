@@ -13,9 +13,7 @@ use werdy_core::{DayBoundaryPlan, DayNote, DeedNote, DeedRule, WerdyDay};
 use crate::rows::{self, Change, DeedKey, DeedNoteRow, DeedRow};
 use crate::{Pending, SyncError, invalid};
 
-/// Every operation a watcher writes uses an install that starts with this, so
-/// it can never collide with a deed id or install of the student's own phone.
-pub const WATCHER_INSTALL_PREFIX: &str = "cohort_";
+pub use werdy_store::WATCHER_INSTALL_PREFIX;
 
 /// A person in a cohort listing. The email may be missing.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -318,6 +316,7 @@ mod tests {
             past_archives: vec![],
             name: None,
             starter_key: None,
+            starter_edit: None,
         }
     }
     fn ops() -> WatcherOps {

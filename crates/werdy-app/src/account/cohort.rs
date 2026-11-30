@@ -70,6 +70,16 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
             }
             Ok(Reply::Changed)
         }
+        Request::EditStarter {
+            student,
+            operation,
+            expected_cursor,
+        } => {
+            backend
+                .edit_watched_starter(student, operation, *expected_cursor)
+                .await?;
+            Ok(Reply::Changed)
+        }
         Request::Assign { student, cohort } => {
             backend.add_student_to_cohort(student, cohort).await?;
             Ok(Reply::Changed)

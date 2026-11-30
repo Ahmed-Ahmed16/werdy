@@ -154,11 +154,22 @@ fn receive(
         Err(werdy_sync::SyncError::Http(409))
             if matches!(
                 request,
-                Request::ArchiveNote(..) | Request::SaveDeedNote { .. }
+                Request::ArchiveNote(..)
+                    | Request::SaveDeedNote { .. }
+                    | Request::EditStarter { .. }
             ) =>
         {
             live.pending = None;
             live.error = Some("support-note-refresh");
+        }
+        Err(werdy_sync::SyncError::Http(409))
+            if matches!(
+                request,
+                Request::Push(crate::cohort::DeedScope::Student(_), _)
+            ) =>
+        {
+            live.pending = None;
+            live.error = Some("support-add-already-tracked");
         }
         Err(error) => {
             use werdy_sync::SyncError;
@@ -374,7 +385,7 @@ mod tests {
         let day = werdy_core::WerdyDay::new(2026, 11, 30).unwrap();
         let note = werdy_core::DayNote::new("Rest", werdy_core::ExcuseCredit::None, day).unwrap();
         let mut ops = WatcherOps::new().unwrap();
-        Request::ArchiveNote("student".into(), ops.note(day, note).unwrap())
+        Request::ArchiveNote("student".into(), Box::new(ops.note(day, note).unwrap()))
     }
 
     fn save_note_request() -> Request {
@@ -383,7 +394,7 @@ mod tests {
         };
         Request::SaveDeedNote {
             student: "student".into(),
-            operation: Box::new(operation),
+            operation,
             expected_cursor: 3,
             edit: false,
         }

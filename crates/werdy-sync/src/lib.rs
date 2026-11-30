@@ -31,7 +31,10 @@ mod supabase;
 
 pub use fake::FakeBackend;
 pub use incoming::{BatchRow, HeldRow};
-pub use rows::{Change, DeedKey, DeedNoteRow, DeedRow, MAX_NAME_BYTES, MAX_NOTE_BYTES, Setting};
+pub use rows::{
+    Change, DeedKey, DeedNoteRow, DeedRow, MAX_NAME_BYTES, MAX_NOTE_BYTES, Setting,
+    StarterArchiveEdit, StarterEdit,
+};
 #[cfg(feature = "supabase")]
 pub use supabase::PushSubscription;
 #[cfg(feature = "supabase")]
@@ -554,11 +557,12 @@ impl Sync {
             {
                 let operation = staged.next_operation;
                 staged.next_operation = operation.checked_add(1).ok_or(SyncError::Exhausted)?;
-                let pending = Pending {
+                let mut pending = Pending {
                     install: staged.install.clone(),
                     operation,
                     change: change.clone(),
                 };
+                rows::capture_starter_edit(&mut pending.change, &staged.observed, records);
                 rows::validate_pending(&pending)?;
                 staged.local_only.retain(|row| row.key() != change.key());
                 staged.outbox.push(pending);

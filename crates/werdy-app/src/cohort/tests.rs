@@ -293,3 +293,100 @@ fn dashboard_pools_finished_scores_and_counts_explicit_yesterday_marks() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn the_ready_picks_follow_the_data_file_and_keep_their_starter_keys() -> Result {
+    let catalog = werdy_data::builtin()?;
+    let groups = super::support_picks(&catalog);
+    let wanted: Vec<_> = catalog
+        .support_picks
+        .iter()
+        .map(|picks| (picks.group.clone(), picks.deeds.clone()))
+        .collect();
+    let got: Vec<_> = groups
+        .iter()
+        .map(|group| {
+            let keys = group.deeds.iter().map(|(key, _)| key.clone()).collect();
+            (group.group.clone(), keys)
+        })
+        .collect();
+    assert_eq!(got, wanted);
+    for (key, deed) in groups.iter().flat_map(|group| &group.deeds) {
+        let catalog_deed = catalog.deed(key).ok_or("missing deed")?;
+        assert_eq!(deed.starter_key.as_deref(), Some(key.as_str()));
+        assert_eq!(
+            deed.name,
+            werdy_store::DeedName::Key(catalog_deed.name.clone())
+        );
+        assert_eq!(Some(deed.rule.clone()), crate::starter::rule(catalog_deed));
+    }
+    Ok(())
+}
+
+fn pick(key: &str) -> Result<NewDeed> {
+    let catalog = werdy_data::builtin()?;
+    super::support_picks(&catalog)
+        .into_iter()
+        .flat_map(|group| group.deeds)
+        .find(|(found, _)| found == key)
+        .map(|(_, deed)| deed)
+        .ok_or_else(|| format!("no ready pick {key}").into())
+}
+
+fn tracked(source: &FakeCohorts, student: &str, key: &str) -> Result<usize> {
+    let info = source
+        .students("cohort-1")
+        .into_iter()
+        .find(|info| info.id == student)
+        .ok_or("missing student")?;
+    Ok(info
+        .records
+        .deeds
+        .iter()
+        .filter(|deed| !deed.is_archived_on(today().unwrap_or(deed.created_on())))
+        .filter(|deed| info.records.starter_keys.get(&deed.id).map(String::as_str) == Some(key))
+        .count())
+}
+
+#[test]
+fn a_ready_pick_never_gives_a_student_a_second_copy_of_a_tracked_starter_deed() -> Result {
+    use super::CohortError;
+    let mut source = demo()?;
+    let ids: Vec<_> = source
+        .students("cohort-1")
+        .into_iter()
+        .map(|student| student.id)
+        .collect();
+    let (first, second) = (ids[0].clone(), ids[1].clone());
+
+    // Every demo student already reads Quran.
+    assert_eq!(
+        source.add_deed(
+            &DeedScope::Cohort("cohort-1".into()),
+            pick("quran_reading")?,
+            today()?
+        ),
+        Ok(0)
+    );
+    assert_eq!(tracked(&source, &first, "quran_reading")?, 1);
+
+    // One student tracks Duha. The same cohort pick reaches everyone else.
+    source
+        .add_deed(&DeedScope::Student(first.clone()), pick("duha")?, today()?)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        source.add_deed(
+            &DeedScope::Cohort("cohort-1".into()),
+            pick("duha")?,
+            today()?
+        ),
+        Ok(ids.len() - 1)
+    );
+    assert_eq!(
+        source.add_deed(&DeedScope::Student(first.clone()), pick("duha")?, today()?),
+        Err(CohortError::AlreadyTracked)
+    );
+    assert_eq!(tracked(&source, &first, "duha")?, 1);
+    assert_eq!(tracked(&source, &second, "duha")?, 1);
+    Ok(())
+}
