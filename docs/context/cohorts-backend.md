@@ -1,6 +1,6 @@
 # Cohorts backend (decision 0053, tickets #232, #233, #234, #242)
 
-Migration: `supabase/migrations/20261201000000_cohorts.sql`. Checks: `supabase/tests/cohort_checks.sql`. Sync side: `crates/werdy-sync/src/cohort.rs` and `supabase/cohort.rs`. Owner tool: `cargo xtask cohort`.
+Migration: `supabase/migrations/20261201000000_cohorts.sql`. Checks: `supabase/tests/cohort_checks.sql`. Sync side: `crates/werdy-sync/src/cohort.rs` and `crates/werdy-sync/src/supabase/cohort.rs`. Owner tool: `cargo xtask cohort`.
 
 ## How it works
 
@@ -20,7 +20,16 @@ Deeds, rules, marks and notes are rows in each person's change stream, not table
 
 1. Merge PR #241 first, then the cohorts PR. The migration deploys on merge to `main`.
 2. Each mentor signs in to werdy once, so an account exists.
-3. Create the cohorts and appoint the first mentor of each (more mentors can join with an invite code from the app). Set `SUPABASE_DB_URL` to the database connection string, then:
+3. Put `psql` on `PATH` and set `SUPABASE_DB_URL` to the PostgreSQL URL.
+   Prefer a URL without a password and keep the password in the libpq password
+   file. Use `~/.pgpass` on Unix, `%APPDATA%\\postgresql\\pgpass.conf` on Windows,
+   or point `PGPASSFILE` at your file. An existing Supabase URL with a database
+   password still works. The tool passes that password through the `psql`
+   environment. A connection failure reports the failed step. Check the URL and
+   credentials before retrying.
+
+   Create the cohorts and appoint the first mentor of each. Further mentors
+   can join with an invite code from the app.
 
 ```powershell
 cargo xtask cohort create "Cohort 1"

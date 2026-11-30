@@ -180,36 +180,114 @@ pub fn plan_remove_mentor(listing: &Listing, cohort: &str, email: &str) -> Resul
     })
 }
 
-/// Runs one statement through psql. The statement goes in on stdin so psql
-/// substitutes the variables safely.
-fn psql(sql: &str, vars: &[(&str, String)]) -> Result<String, String> {
-    let url = std::env::var("SUPABASE_DB_URL")
-        .map_err(|_| "set SUPABASE_DB_URL to the database connection string".to_string())?;
+const INVALID_CONNECTION: &str = "set SUPABASE_DB_URL to a valid PostgreSQL URL";
+
+fn decode_url_field(field: &str) -> Result<String, String> {
+    let decoded = percent_encoding::percent_decode_str(field)
+        .decode_utf8()
+        .map_err(|_| INVALID_CONNECTION)?;
+    if decoded.contains('\0') {
+        return Err(INVALID_CONNECTION.into());
+    }
+    Ok(decoded.into_owned())
+}
+
+fn password_from_url_query(connection: &mut url::Url) -> Result<Option<String>, String> {
+    let Some(query) = connection.query() else {
+        return Ok(None);
+    };
+    let mut password = None;
+    let mut retained = Vec::new();
+    for pair in query.split('&') {
+        let (key, encoded) = pair.split_once('=').ok_or(INVALID_CONNECTION)?;
+        match decode_url_field(key)?.as_str() {
+            "password" => password = Some(decode_url_field(encoded)?),
+            "sslpassword" => {
+                return Err("keep certificate passwords out of SUPABASE_DB_URL".into());
+            }
+            _ => retained.push(pair),
+        }
+    }
+    let retained = retained.join("&");
+    connection.set_query((!retained.is_empty()).then_some(retained.as_str()));
+    Ok(password)
+}
+
+fn psql_command(raw_url: &str) -> Result<Command, String> {
+    let mut connection = url::Url::parse(raw_url).map_err(|_| INVALID_CONNECTION)?;
+    if !matches!(connection.scheme(), "postgres" | "postgresql") || connection.fragment().is_some()
+    {
+        return Err(INVALID_CONNECTION.into());
+    }
+    let inline_password = connection.password().map(decode_url_field).transpose()?;
+    if inline_password.is_some() {
+        connection
+            .set_password(None)
+            .map_err(|_| INVALID_CONNECTION)?;
+    }
+    // libpq reads query parameters after the URI authority.
+    let password = password_from_url_query(&mut connection)?.or(inline_password);
+
     let mut command = Command::new("psql");
-    command.args(["-X", "-d", &url, "-v", "ON_ERROR_STOP=1", "-A", "-t", "-q"]);
+    command
+        .args([
+            "-X",
+            "-w",
+            "-d",
+            connection.as_str(),
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-A",
+            "-t",
+            "-q",
+        ])
+        .env_remove("SUPABASE_DB_URL");
+    if let Some(password) = password {
+        command.env("PGPASSWORD", password);
+    }
+    Ok(command)
+}
+
+fn psql_output(exit_code: Option<i32>, stdout: Vec<u8>) -> Result<String, String> {
+    match exit_code {
+        Some(0) => {
+            String::from_utf8(stdout).map_err(|_| "psql returned output that is not UTF-8".into())
+        }
+        Some(2) => Err("psql could not connect. Check SUPABASE_DB_URL and credentials.".into()),
+        Some(3) => Err("the database refused the cohort statement".into()),
+        _ => Err("psql failed. Check SUPABASE_DB_URL and credentials.".into()),
+    }
+}
+
+/// Use stdin so psql substitutes names and emails as SQL literal variables.
+fn psql(sql: &str, vars: &[(&str, String)]) -> Result<String, String> {
+    let url = std::env::var("SUPABASE_DB_URL").map_err(|_| INVALID_CONNECTION)?;
+    let mut command = psql_command(&url)?;
     for (key, value) in vars {
         command.arg("-v").arg(format!("{key}={value}"));
     }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        // libpq can include fragments of connection credentials in diagnostics.
+        .stderr(Stdio::null())
         .spawn()
-        .map_err(|error| format!("cannot run psql (is it installed?): {error}"))?;
-    child
+        .map_err(|_| "cannot run psql. Check that it is installed and on PATH.")?;
+    let written = child
         .stdin
         .take()
-        .ok_or("no psql stdin")?
-        .write_all(sql.as_bytes())
-        .map_err(|error| format!("cannot write to psql: {error}"))?;
+        .ok_or("cannot open psql input")
+        .and_then(|mut stdin| {
+            stdin
+                .write_all(sql.as_bytes())
+                .map_err(|_| "cannot write to psql")
+        });
     let output = child
         .wait_with_output()
-        .map_err(|error| format!("psql failed: {error}"))?;
-    if !output.status.success() {
-        // psql errors name the failed statement, never the connection string.
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+        .map_err(|_| "cannot read the psql result")?;
+    let answer = psql_output(output.status.code(), output.stdout)?;
+    written?;
+    Ok(answer)
 }
 
 fn current() -> Result<Listing, String> {
@@ -259,6 +337,65 @@ pub fn remove_mentor(cohort: &str, email: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn psql_receives_the_password_outside_argv_and_keeps_connection_options() {
+        for (input, expected_password) in [
+            (
+                "postgresql://mentor:fixture%2Bpass%40@db.example.test/werdy?sslmode=require",
+                Some("fixture+pass@"),
+            ),
+            (
+                "postgres://mentor:unused@db.example.test/werdy?%70assword=fixture%2Bpass%40&sslmode=require",
+                Some("fixture+pass@"),
+            ),
+            (
+                "postgresql://mentor@db.example.test/werdy?sslmode=require",
+                None,
+            ),
+        ] {
+            let command = psql_command(input).unwrap();
+            let args: Vec<_> = command.get_args().collect();
+            let database = args.iter().position(|argument| *argument == "-d").unwrap();
+            let expected_uri = input.split_once("://").unwrap().0.to_owned()
+                + "://mentor@db.example.test/werdy?sslmode=require";
+            assert_eq!(args[database + 1], std::ffi::OsStr::new(&expected_uri));
+            let password = command
+                .get_envs()
+                .find(|(key, _)| *key == "PGPASSWORD")
+                .and_then(|(_, value)| value);
+            assert_eq!(password, expected_password.map(std::ffi::OsStr::new));
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(key, value)| key == "SUPABASE_DB_URL" && value.is_none())
+            );
+        }
+    }
+
+    #[test]
+    fn a_password_that_cannot_be_passed_safely_refuses_the_url() {
+        for url in [
+            "postgresql://mentor:fixture%00pass@db.example.test/werdy",
+            "postgresql://mentor@db.example.test/werdy?sslpassword=fixture",
+        ] {
+            assert!(psql_command(url).is_err());
+        }
+    }
+
+    #[test]
+    fn psql_failures_report_the_step_without_process_output() {
+        let connection = psql_output(Some(2), b"untrusted output".to_vec());
+        assert_eq!(
+            connection,
+            Err("psql could not connect. Check SUPABASE_DB_URL and credentials.".into())
+        );
+        let statement = psql_output(Some(3), b"untrusted output".to_vec());
+        assert_eq!(
+            statement,
+            Err("the database refused the cohort statement".into())
+        );
+    }
 
     const REPLY: &str = r#"{"limit":3,"cohorts":[
         {"name":"Cohort 2","mentors":["a@x.test"],"students":4},
