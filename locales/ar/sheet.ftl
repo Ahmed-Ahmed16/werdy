@@ -98,6 +98,41 @@ note-prompt-title = هل تريد إضافة { $deed } إلى ملاحظة؟
 note-prompt-choose = اختر الملاحظة التي تريد إضافة هذا العمل إليها.
 note-prompt-add = أضف إلى هذه الملاحظة
 note-prompt-no = لا، اترك العلامة كما هي
+note-list-subtitle = { $date } · { $notes }
+note-count =
+    { $count ->
+        [zero] لا ملاحظات
+        [one] ملاحظة واحدة
+        [two] ملاحظتان
+        [few] { $count } ملاحظات
+        [many] { $count } ملاحظة
+       *[other] { $count } ملاحظة
+    }
+note-card-title = الملاحظة { $number }
+note-credit-pill = العذر: { $credit }
+note-empty = لا ملاحظات لهذا اليوم بعد.
+note-yellow-hint = «{ $deed }» أُنجز جزئيًا ولا ملاحظة عليه بعد.
+note-yellow-hint-add = أضف ملاحظة
+note-how-to = علّم العمل «جزئي» (أصفر) لتكتب له ملاحظة. يمكن للملاحظة أن تحتسب له عذرًا.
+note-new = ملاحظة جديدة
+note-new-title = ملاحظة جديدة
+note-edit-title = تعديل الملاحظة
+note-pick-legend = على أي الأعمال؟
+note-pick-help = تظهر هنا الأعمال الصفراء فقط. اختر عملًا واحدًا أو أكثر، ولكل ملاحظة عذرها.
+note-in-note = في الملاحظة { $number }
+note-reason-label = السبب
+note-deed-credit-legend = كم يُحتسب العذر؟
+note-save-deeds =
+    { $count ->
+        [zero] حفظ الملاحظة
+        [one] حفظ الملاحظة لعمل واحد
+        [two] حفظ الملاحظة لعملين
+        [few] حفظ الملاحظة لـ { $count } أعمال
+        [many] حفظ الملاحظة لـ { $count } عملًا
+       *[other] حفظ الملاحظة لـ { $count } عمل
+    }
+deed-note-add = إضافة ملاحظة لـ { $deed }
+deed-note-open = ملاحظة { $deed }
 sheet-welcome-back = أهلًا بعودتك. ابدأ من يومك هذا.
 sheet-saying-source = المصدر: { $source }
 sheet-saying = { $text }

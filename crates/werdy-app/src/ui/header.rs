@@ -5,24 +5,29 @@ use fluent_bundle::FluentValue;
 use werdy_core::{Weekday, WerdyDay};
 
 use super::context::{I18n, use_actions, use_i18n};
-use super::icons::{ChevronBack, ChevronForward};
+use super::icons::{ChevronBack, ChevronForward, NoteIcon};
+use super::note::{NoteOpen, NoteStart, use_note_open};
 use crate::state::AppState;
 
 /// Date line with previous and next day arrows. Next is off on today.
 #[component]
-pub fn DayHeader(on_open_note: EventHandler<WerdyDay>) -> Element {
+pub fn DayHeader() -> Element {
     let i18n = use_i18n();
+    let note_open = use_note_open();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
-    let (viewing, is_today, hijri_offset, noted, note_late) = {
+    let (viewing, is_today, hijri_offset, noted, note_late, note_count) = {
         let state = state.read();
         let notes = state.note_signs(state.viewing);
+        let count = state.deed_notes_on(state.viewing).count()
+            + usize::from(state.data.day_notes.contains_key(&state.viewing));
         (
             state.viewing,
             state.is_today(),
             state.data.settings.calendar.offset_on(state.viewing),
             notes.present,
             notes.late,
+            count,
         )
     };
     let date = date_text(&i18n, viewing);
@@ -54,8 +59,17 @@ pub fn DayHeader(on_open_note: EventHandler<WerdyDay>) -> Element {
                 }
             }
             div { class: "header-tools",
-                if !super::sharing::read_only() {
-                    button { id: "note-open", class: "text-button", onclick: move |_| on_open_note.call(viewing), {i18n.t("note-button")} }
+                if let Some(mut note_open) = note_open.filter(|_| !super::sharing::read_only()) {
+                    button { id: "note-open", class: "note-pill",
+                        onclick: move |_| note_open.set(Some(NoteOpen { day: viewing, start: NoteStart::List, from: None })),
+                        NoteIcon {}
+                        span { {i18n.t("note-button")} }
+                        if note_count > 0 {
+                            span { class: "note-pill-count", aria_label: i18n.t_with("note-count", &[("count", FluentValue::from(note_count))]),
+                                {i18n.num(note_count)}
+                            }
+                        }
+                    }
                 }
                 if !is_today {
                     button {
