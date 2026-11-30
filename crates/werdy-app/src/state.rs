@@ -349,6 +349,19 @@ impl std::fmt::Display for NoteError {
 
 impl std::error::Error for NoteError {}
 
+pub(crate) fn new_note_id(records: &OwnerData) -> Result<NoteId, NoteError> {
+    let mut bytes = [0; 8];
+    getrandom::getrandom(&mut bytes).map_err(|_| NoteError::Unavailable)?;
+    let id = NoteId(u64::from_le_bytes(bytes));
+    if id.0 == 0
+        || records.deed_notes.iter().any(|note| note.id() == id)
+        || records.cleared_deed_notes.contains_key(&id)
+    {
+        return Err(NoteError::Unavailable);
+    }
+    Ok(id)
+}
+
 pub struct NoteSigns {
     pub present: bool,
     pub late: bool,
@@ -825,7 +838,7 @@ impl AppState {
         {
             return Ok(note.id());
         }
-        let id = id.map_or_else(|| self.new_note_id(), Ok)?;
+        let id = id.map_or_else(|| new_note_id(&self.data), Ok)?;
         let note = DeedNote::new(id, day, text, credit, deeds, self.today)?;
         self.write_deed_note(day, id, Some(note))?;
         Ok(id)
@@ -840,19 +853,6 @@ impl AppState {
         self.deed_notes_on(day)
             .find(|note| note.id() == id)
             .ok_or(NoteError::MissingNote)
-    }
-
-    fn new_note_id(&self) -> Result<NoteId, NoteError> {
-        let mut bytes = [0; 8];
-        getrandom::getrandom(&mut bytes).map_err(|_| NoteError::Unavailable)?;
-        let id = NoteId(u64::from_le_bytes(bytes));
-        if id.0 == 0
-            || self.data.deed_note_revisions.contains_key(&id)
-            || self.data.cleared_deed_notes.contains_key(&id)
-        {
-            return Err(NoteError::Unavailable);
-        }
-        Ok(id)
     }
 
     fn write_deed_note(

@@ -148,19 +148,25 @@ impl Actions {
         let store = self.store.read().clone();
         let mut state = self.state;
         let mut state = state.write();
+        let mut staged = state.clone();
+        staged.reload_from(store.as_ref());
+        if staged.save_status == crate::state::SaveStatus::LoadFailed {
+            return Err(NoteError::Unavailable);
+        }
         let today =
-            crate::platform::today_with_settings(&state.data.settings).inspect_err(|_| {
+            crate::platform::today_with_settings(&staged.data.settings).inspect_err(|_| {
                 state.save_status = crate::state::SaveStatus::DateFailed;
             })?;
-        state.update_today(today);
+        staged.update_today(today);
         if day > today {
             return Err(Error::InvalidDate.into());
         }
-        change(&mut state)?;
-        state.save_to(store.as_ref());
-        if state.save_status != crate::state::SaveStatus::Saved {
+        change(&mut staged)?;
+        staged.save_to(store.as_ref());
+        if staged.save_status != crate::state::SaveStatus::Saved {
             return Err(NoteError::Unavailable);
         }
+        *state = staged;
         Ok(())
     }
 
@@ -268,6 +274,17 @@ mod tests {
                         .is_err()
                 );
                 assert!(actions.delete_note(state.read().today).is_err());
+                assert!(
+                    actions
+                        .save_deed_note(
+                            state.read().today,
+                            None,
+                            "forbidden",
+                            werdy_core::ExcuseCredit::None,
+                            vec![],
+                        )
+                        .is_err()
+                );
                 assert!(state.read().data == before);
                 assert!(memory.load().unwrap().is_none());
             });
@@ -275,6 +292,114 @@ mod tests {
         }
         let mut dom = VirtualDom::new(root);
         dom.rebuild_in_place();
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn failed_note_save_can_be_retried_without_creating_two_notes() {
+        use dioxus::prelude::*;
+        use std::cell::Cell;
+        use werdy_core::{
+            CategoryKey, Deed, DeedId, DeedRule, ExcuseCredit, Mark, MarkEntry, Schedule, SlotKey,
+            WerdyDay,
+        };
+        use werdy_store::{MemoryStore, OwnerData, Store, StoreError};
+
+        #[derive(Default)]
+        struct RetryStore {
+            memory: MemoryStore,
+            fail_next_save: Cell<bool>,
+        }
+        impl Store for RetryStore {
+            fn load(&self) -> Result<Option<OwnerData>, StoreError> {
+                self.memory.load()
+            }
+            fn save(&self, records: &OwnerData) -> Result<(), StoreError> {
+                if self.fail_next_save.replace(false) {
+                    return Err(StoreError::Backend("temporarily unavailable".into()));
+                }
+                self.memory.save(records)
+            }
+        }
+        fn root() -> Element {
+            let day = WerdyDay::new(2026, 10, 28).unwrap();
+            let memory = use_hook(|| {
+                let store = Rc::new(RetryStore::default());
+                let mut records = OwnerData::default();
+                records.deeds.push(Deed::new(
+                    DeedId(1),
+                    day,
+                    DeedRule {
+                        schedule: Schedule::EveryDay,
+                        target: None,
+                        category: CategoryKey::new("other"),
+                        slot: SlotKey::new("any_time"),
+                    },
+                ));
+                records.set_mark(
+                    DeedId(1),
+                    day,
+                    Some(MarkEntry::new(Mark::partial_without_target(), day)),
+                    1,
+                );
+                store.save(&records).unwrap();
+                store
+            });
+            let state = use_signal(|| crate::state::AppState::start(memory.as_ref(), day, vec![]));
+            let store: Signal<Rc<dyn Store>> = use_signal(|| memory.clone());
+            let actions = super::Actions::new(state, store);
+            use_hook(move || {
+                memory.fail_next_save.set(true);
+                let save = || {
+                    actions.save_deed_note(day, None, "Ill", ExcuseCredit::Full, vec![DeedId(1)])
+                };
+                assert!(save().is_err());
+                assert!(state.read().data.deed_notes.is_empty());
+                save().unwrap();
+                assert_eq!(memory.load().unwrap().unwrap().deed_notes.len(), 1);
+            });
+            rsx! {}
+        }
+        VirtualDom::new(root).rebuild_in_place();
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn stale_editor_cannot_restore_a_deleted_legacy_note() {
+        use dioxus::prelude::*;
+        use werdy_core::{DayNote, ExcuseCredit, WerdyDay};
+        use werdy_store::{MemoryStore, OwnerData, Store};
+
+        fn root() -> Element {
+            let day = WerdyDay::new(2026, 10, 28).unwrap();
+            let memory = use_hook(|| {
+                let store = Rc::new(MemoryStore::default());
+                let mut records = OwnerData::default();
+                records.set_day_note(
+                    day,
+                    Some(DayNote::new("Ill", ExcuseCredit::Full, day).unwrap()),
+                    1,
+                );
+                store.save(&records).unwrap();
+                store
+            });
+            let state = use_signal(|| crate::state::AppState::start(memory.as_ref(), day, vec![]));
+            let store: Signal<Rc<dyn Store>> = use_signal(|| memory.clone());
+            let actions = super::Actions::new(state, store);
+            use_hook(move || {
+                let mut remote = memory.load().unwrap().unwrap();
+                remote.set_day_note(day, None, 2);
+                memory.save(&remote).unwrap();
+
+                assert_eq!(
+                    actions.save_note(day, "Correction", ExcuseCredit::Full),
+                    Err(crate::state::NoteError::MissingNote)
+                );
+                assert!(memory.load().unwrap().unwrap().day_notes.is_empty());
+            });
+            rsx! {}
+        }
+        VirtualDom::new(root).rebuild_in_place();
     }
 
     #[test]

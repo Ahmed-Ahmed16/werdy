@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use werdy_core::{DeedId, WerdyDay};
+use werdy_core::{DeedId, DeedNote, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::{Cohort, MyCohort, Pending, SyncError, WatcherOps};
 
@@ -146,6 +146,82 @@ impl LiveCohorts {
             .note(day, expected.clone())
             .map_err(|_| CohortError::Unavailable)?;
         Ok(Request::ArchiveNote(student.to_owned(), operation))
+    }
+
+    pub fn save_student_deed_note(
+        &mut self,
+        student: &str,
+        existing: Option<&DeedNote>,
+        note: &DeedNote,
+    ) -> Result<Request, CohortError> {
+        let records = self
+            .snapshot
+            .records
+            .get(student)
+            .ok_or(CohortError::UnknownStudent)?;
+        let current = records
+            .deed_notes
+            .iter()
+            .find(|saved| saved.id() == note.id());
+        if current != existing || existing.is_some_and(|saved| saved.day() != note.day()) {
+            return Err(CohortError::Unavailable);
+        }
+        let eligible = werdy_core::yellow_deeds_on(&records.records(), note.day());
+        if note.day() > note.entered_on()
+            || note.deeds().iter().any(|id| {
+                !eligible.contains(id) && !existing.is_some_and(|saved| saved.covers(*id))
+            })
+        {
+            return Err(CohortError::UnknownDeed);
+        }
+        let operation = self.student_deed_note_operation(student, note)?;
+        Ok(Request::Push(
+            DeedScope::Student(student.to_owned()),
+            vec![operation],
+        ))
+    }
+
+    pub fn archive_student_deed_note(
+        &mut self,
+        student: &str,
+        expected: &DeedNote,
+    ) -> Result<Request, CohortError> {
+        let records = self
+            .snapshot
+            .records
+            .get(student)
+            .ok_or(CohortError::UnknownStudent)?;
+        if !records.deed_notes.contains(expected) {
+            return Err(CohortError::Unavailable);
+        }
+        let operation = self.student_deed_note_operation(student, expected)?;
+        Ok(Request::ArchiveNote(student.to_owned(), operation))
+    }
+
+    fn student_deed_note_operation(
+        &mut self,
+        student: &str,
+        note: &DeedNote,
+    ) -> Result<Pending, CohortError> {
+        let records = self
+            .snapshot
+            .records
+            .get(student)
+            .ok_or(CohortError::UnknownStudent)?;
+        let deeds = note
+            .deeds()
+            .iter()
+            .map(|id| {
+                records
+                    .deed_keys
+                    .get(id)
+                    .cloned()
+                    .ok_or(CohortError::UnknownDeed)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.ops()?
+            .deed_note(note, deeds)
+            .map_err(|_| CohortError::Unavailable)
     }
 
     fn header(
@@ -429,6 +505,68 @@ mod tests {
                 .day_notes
                 .contains_key(&noted_day)
         );
+    }
+
+    #[test]
+    fn supporter_note_uses_student_deed_keys_and_cannot_move_days() {
+        use werdy_core::{ExcuseCredit, Mark, MarkEntry, NoteId};
+
+        let mut live = source();
+        let student = live.snapshot.records.get_mut("s").unwrap();
+        student.set_mark(
+            DeedId(2),
+            day(),
+            Some(MarkEntry::new(Mark::partial_without_target(), day())),
+            1,
+        );
+        let note = DeedNote::new(
+            NoteId(5),
+            day(),
+            "Travel",
+            ExcuseCredit::Full,
+            vec![DeedId(2)],
+            day(),
+        )
+        .unwrap();
+        assert!(matches!(
+            live.save_student_deed_note("family-only", None, &note),
+            Err(CohortError::UnknownStudent)
+        ));
+        let Request::Push(DeedScope::Student(owner), batch) =
+            live.save_student_deed_note("s", None, &note).unwrap()
+        else {
+            panic!("expected one student note write")
+        };
+        assert_eq!(owner, "s");
+        assert!(matches!(
+            &batch[0].change, Change::DeedNote { id: NoteId(5), note: Some(row) }
+                if row.deeds == [DeedKey { install: "phone".into(), sequence: 1 }]
+        ));
+        assert!(werdy_sync::check_cohort_batch(&batch).is_err());
+        live.snapshot
+            .records
+            .get_mut("s")
+            .unwrap()
+            .set_deed_note(note.id(), Some(note.clone()), 2)
+            .unwrap();
+        let tomorrow = day().next().unwrap();
+        let moved = DeedNote::new(
+            note.id(),
+            tomorrow,
+            note.text(),
+            note.credit(),
+            note.deeds().to_vec(),
+            tomorrow,
+        )
+        .unwrap();
+        assert!(
+            live.save_student_deed_note("s", Some(&note), &moved)
+                .is_err()
+        );
+        assert!(matches!(
+            live.archive_student_deed_note("s", &note),
+            Ok(Request::ArchiveNote(..))
+        ));
     }
 
     #[test]

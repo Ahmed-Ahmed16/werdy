@@ -104,18 +104,17 @@ fn NoteEditor(
             .map_or_else(String::new, |note| note.0.to_owned())
     });
     let mut credit = use_signal(|| existing.as_ref().map_or(ExcuseCredit::None, |note| note.1));
-    let mut selected = use_signal(|| {
+    let selected = use_signal(|| {
         existing
             .as_ref()
             .map_or_else(Vec::new, |note| note.2.clone())
     });
     let mut error = use_signal(|| None::<&'static str>);
     let mut candidates = app.note_candidates(day);
-    if let Some((_, _, covered)) = &existing {
-        candidates.extend(covered);
-        candidates.sort_unstable();
-        candidates.dedup();
-    }
+    let covered = existing
+        .as_ref()
+        .map_or(&[][..], |(_, _, covered)| covered.as_slice());
+    let choices = note_deed_choices(&app.data, &i18n, &mut candidates, covered);
     let explanation = match (legacy, credit()) {
         (_, ExcuseCredit::None) => "note-credit-none-explain",
         (true, ExcuseCredit::Half) => "note-credit-half-explain",
@@ -125,26 +124,7 @@ fn NoteEditor(
     };
     rsx! {
         if !legacy {
-            fieldset { id: "note-picker", class: "note-credit",
-                legend { class: "editor-label", {i18n.t("note-cover-deeds")} }
-                if candidates.is_empty() {
-                    p { {i18n.t("note-no-yellow")} }
-                }
-                for id in candidates {
-                    label { key: "{id.0}", class: "note-choice",
-                        input { r#type: "checkbox", checked: selected.read().contains(&id),
-                            onchange: move |event| {
-                                if event.checked() {
-                                    selected.write().push(id);
-                                } else {
-                                    selected.write().retain(|selected_id| *selected_id != id);
-                                }
-                            }
-                        }
-                        span { {deed_name(&app.data, id, &i18n)} }
-                    }
-                }
-            }
+            DeedPicker { choices, selected, disabled: false }
         }
                 label { class: "editor-label", r#for: "note-text", {i18n.t("note-text-label")} }
                 textarea { id: "note-text", class: "note-text", rows: "4", value: "{text}", oninput: move |event| text.set(event.value()) }
@@ -188,7 +168,7 @@ fn NoteEditor(
     }
 }
 
-fn note_error_key(reason: NoteError) -> &'static str {
+pub(super) fn note_error_key(reason: NoteError) -> &'static str {
     match reason {
         NoteError::TooLong => "note-length-error",
         NoteError::Invalid(Error::EmptyDayNote) => "note-empty-error",
@@ -197,6 +177,52 @@ fn note_error_key(reason: NoteError) -> &'static str {
             "note-pick-yellow-error"
         }
         _ => "note-save-error",
+    }
+}
+
+pub(super) fn note_deed_choices(
+    records: &OwnerData,
+    i18n: &I18n,
+    candidates: &mut Vec<DeedId>,
+    covered: &[DeedId],
+) -> Vec<(DeedId, String)> {
+    candidates.extend(covered);
+    candidates.sort_unstable();
+    candidates.dedup();
+    candidates
+        .iter()
+        .map(|id| (*id, deed_name(records, *id, i18n)))
+        .collect()
+}
+
+#[component]
+pub(super) fn DeedPicker(
+    choices: Vec<(DeedId, String)>,
+    mut selected: Signal<Vec<DeedId>>,
+    disabled: bool,
+) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        fieldset { id: "note-picker", class: "note-credit", disabled,
+            legend { class: "editor-label", {i18n.t("note-cover-deeds")} }
+            if choices.is_empty() {
+                p { {i18n.t("note-no-yellow")} }
+            }
+            for (id, name) in choices {
+                label { key: "{id.0}", class: "note-choice",
+                    input { r#type: "checkbox", checked: selected.read().contains(&id),
+                        onchange: move |event| {
+                            if event.checked() {
+                                selected.write().push(id);
+                            } else {
+                                selected.write().retain(|selected_id| *selected_id != id);
+                            }
+                        }
+                    }
+                    span { "{name}" }
+                }
+            }
+        }
     }
 }
 
