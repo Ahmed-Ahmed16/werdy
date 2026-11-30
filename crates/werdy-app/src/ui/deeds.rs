@@ -13,7 +13,7 @@ use crate::editor_data;
 use crate::starter::place_name_key;
 use crate::state::{AppState, EditorError, Screen};
 
-pub(super) fn deed_name(state: &AppState, id: DeedId, i18n: &super::context::I18n) -> String {
+fn deed_name(state: &AppState, id: DeedId, i18n: &super::context::I18n) -> String {
     match state.deed_name(id) {
         Some(DeedName::Key(key)) => i18n.t(key),
         Some(DeedName::Text(name)) => name.clone(),

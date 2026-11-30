@@ -154,6 +154,7 @@ fn old_saved_json_with_day_note_loads_and_scores_the_same() -> TestResult {
     let date = WerdyDay::new(2026, 10, 5)?;
     let data = sample()?;
     let mut old: serde_json::Value = serde_json::from_str(&to_json(&data)?)?;
+    old["schema_version"] = 13.into();
     old.as_object_mut()
         .ok_or("expected owner data")?
         .remove("deed_notes");

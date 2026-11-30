@@ -1026,6 +1026,31 @@ fn oversize_note_text_is_refused_not_panicked() {
 }
 
 #[test]
+fn deed_note_over_the_wire_limit_stays_local_without_blocking_sync() {
+    let mut records = history("shared");
+    let note = DeedNote::new(
+        NoteId(51),
+        day(),
+        &"\\".repeat(8192),
+        ExcuseCredit::None,
+        vec![DeedId(1)],
+        day(),
+    )
+    .unwrap();
+    records.set_deed_note(note.id(), Some(note), 1).unwrap();
+    let mut backend = FakeBackend::new(100);
+    let mut owner = Sync::new("owner").unwrap();
+    sync(&mut owner, &mut backend, &mut records);
+    assert_eq!(records.deed_notes.len(), 1);
+    assert_eq!(owner.local_only_errors().len(), 1);
+
+    let mut other = OwnerData::default();
+    sync(&mut Sync::new("other").unwrap(), &mut backend, &mut other);
+    assert_eq!(other.deeds.len(), 1);
+    assert!(other.deed_notes.is_empty());
+}
+
+#[test]
 fn a_mark_cleared_during_sync_keeps_its_local_time() {
     let mut backend = FakeBackend::new(1_000);
     let mut engine = Sync::new("first").unwrap();

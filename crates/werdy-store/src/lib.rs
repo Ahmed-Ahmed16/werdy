@@ -27,7 +27,7 @@ use werdy_core::{
 };
 
 /// Version of the JSON layout written by this code.
-pub const SCHEMA_VERSION: u32 = 13;
+pub const SCHEMA_VERSION: u32 = 14;
 
 /// Stable identity for a deed across installs and account sessions. It contains
 /// no account identity, credential, cursor or server revision.
@@ -456,6 +456,9 @@ impl OwnerData {
         self.fold_marks(copy, kept, unsent);
         self.fold_rule_edits(copy, kept);
         self.fold_live_state(copy, kept);
+        for note in &mut self.deed_notes {
+            note.move_deed_id(copy, kept);
+        }
         // A name the owner typed on the copy beats a starter name.
         if let Some(DeedName::Text(text)) = self.names.remove(&copy)
             && !matches!(self.names.get(&kept), Some(DeedName::Text(_)))

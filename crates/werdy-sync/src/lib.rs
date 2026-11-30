@@ -386,7 +386,7 @@ impl Sync {
     pub fn local_only_errors(&self) -> Vec<SyncError> {
         self.local_only
             .iter()
-            .filter_map(|row| rows::validate_limits(row).err())
+            .filter_map(|row| rows::validate_capture_limits(row).err())
             .collect()
     }
 
@@ -419,12 +419,12 @@ impl Sync {
         let blocked: std::collections::BTreeSet<_> = self
             .outbox
             .iter()
-            .filter(|row| rows::validate_limits(&row.change).is_err())
+            .filter(|row| rows::validate_capture_limits(&row.change).is_err())
             .filter_map(|row| row.change.deed_id().cloned())
             .collect();
         let pending = std::mem::take(&mut self.outbox);
         for row in pending {
-            if rows::validate_limits(&row.change).is_err()
+            if rows::validate_capture_limits(&row.change).is_err()
                 || row.change.deed_id().is_some_and(|id| blocked.contains(id))
             {
                 self.keep_local(row.change);
@@ -524,7 +524,7 @@ impl Sync {
         let snapshot = rows::snapshot(&mut staged, records)?;
         let blocked: std::collections::BTreeSet<_> = snapshot
             .iter()
-            .filter(|row| rows::validate_limits(row).is_err())
+            .filter(|row| rows::validate_capture_limits(row).is_err())
             .filter_map(|row| row.deed_id().cloned())
             .collect();
         for change in &snapshot {
@@ -532,7 +532,7 @@ impl Sync {
                 staged.keep_local(change.clone());
                 continue;
             }
-            if rows::validate_limits(change).is_err() {
+            if rows::validate_capture_limits(change).is_err() {
                 staged.keep_local(change.clone());
                 continue;
             }

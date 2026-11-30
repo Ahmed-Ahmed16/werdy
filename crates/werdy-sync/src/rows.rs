@@ -257,6 +257,26 @@ pub(crate) fn validate_limits(change: &Change) -> Result<(), SyncError> {
     Ok(())
 }
 
+pub(crate) fn validate_capture_limits(change: &Change) -> Result<(), SyncError> {
+    validate_limits(change)?;
+    if let Change::DeedNote {
+        note: Some(note), ..
+    } = change
+    {
+        if note.text.contains('\0') {
+            return Err(invalid("note text contains a zero character"));
+        }
+        let bytes =
+            serde_json::to_vec(change).map_err(|_| invalid("could not encode deed note"))?;
+        // Allow for the longest operation envelope and Postgres JSONB's spaces.
+        let overhead = 256usize.saturating_add(note.deeds.len().saturating_mul(4));
+        if bytes.len().saturating_add(overhead) > 16_384 {
+            return Err(invalid("deed note exceeds sync row size"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Change>, SyncError> {
     validate_install(&engine.install)?;
     validate_records(records)?;

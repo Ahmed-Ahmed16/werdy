@@ -711,7 +711,12 @@ fn WatchedContent(view: WatchView, language: String, today: werdy_core::WerdyDay
             .deed_notes
             .iter()
             .filter(|note| note.day() == state.viewing)
-            .cloned()
+            .map(|note| {
+                (
+                    note.clone(),
+                    super::note::covered_deed_names(note, &state.data, &i18n),
+                )
+            })
             .collect::<Vec<_>>()
     };
     rsx! {
@@ -726,8 +731,8 @@ fn WatchedContent(view: WatchView, language: String, today: werdy_core::WerdyDay
                     p {dir:"auto",{note.text()}}
                     p {{i18n.t(super::note::credit_key(note.credit()))}}
                 }
-                for note in notes {
-                    super::note::DeedNoteDetails { key: "{note.id().0}", note }
+                for (note, covered_deeds) in notes {
+                    super::note::DeedNoteDetails { key: "{note.id().0}", note, covered_deeds }
                 }
                 super::sheet::Sheet {}
             }
