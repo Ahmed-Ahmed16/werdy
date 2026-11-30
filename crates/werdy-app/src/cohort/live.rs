@@ -13,7 +13,7 @@ pub enum Request {
     ArchiveNote(String, Pending),
     SaveDeedNote {
         student: String,
-        operation: Pending,
+        operation: Box<Pending>,
         expected_cursor: u64,
         edit: bool,
     },
@@ -209,7 +209,7 @@ impl LiveCohorts {
         let operation = self.student_deed_note_operation(student, note)?;
         Ok(Some(Request::SaveDeedNote {
             student: student.to_owned(),
-            operation,
+            operation: Box::new(operation),
             expected_cursor,
             edit: existing.is_some(),
         }))
@@ -581,7 +581,7 @@ mod tests {
             &operation.change, Change::DeedNote { id: NoteId(5), note: Some(row) }
                 if row.deeds == [DeedKey { install: "phone".into(), sequence: 1 }]
         ));
-        assert!(werdy_sync::check_cohort_batch(&[operation]).is_err());
+        assert!(werdy_sync::check_cohort_batch(std::slice::from_ref(operation.as_ref())).is_err());
         assert!(live.save_student_deed_note("s", None, &note, 11).is_err());
         live.snapshot
             .records
