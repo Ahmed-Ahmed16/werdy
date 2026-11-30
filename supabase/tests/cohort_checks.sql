@@ -160,6 +160,31 @@ begin
     perform public.werdy_watcher_push(s1, jsonb_build_array(deed, rule, note));
     pulled := public.werdy_watch_pull(s1, 0, 50);
     if jsonb_array_length(pulled->'changes') <> 3 then raise exception 'watcher writes missing, got %', pulled; end if;
+    -- A failed batch cannot add an orphan rule or a partial deed.
+    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
+        jsonb_build_array(jsonb_set(note, '{operation}', '50'),
+            jsonb_set(jsonb_set(rule, '{operation}', '51'), '{change,Rule,id,sequence}', '50'))), '22023');
+    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
+        jsonb_build_array(jsonb_set(jsonb_set(deed, '{operation}', '50'),
+            '{change,Deed,id,sequence}', '50'))), '22023');
+    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
+        jsonb_build_array(jsonb_set(jsonb_set(deed, '{operation}', '50'), '{change,Deed,id,sequence}', '50'),
+            jsonb_set(jsonb_set(jsonb_set(rule, '{operation}', '51'), '{change,Rule,id,sequence}', '50'),
+                '{change,Rule,from_day}', '20755'),
+            jsonb_set(jsonb_set(rule, '{operation}', '52'), '{change,Rule,id,sequence}', '50'))), '22023');
+    -- Building a deed must still succeed after an attempted date or history edit.
+    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
+        jsonb_build_array(jsonb_set(jsonb_set(deed, '{operation}', '53'),
+            '{change,Deed,row,created_on}', '20755'))), '22023');
+    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
+        jsonb_build_array(jsonb_set(jsonb_set(rule, '{operation}', '54'),
+            '{change,Rule,from_day}', '20753'))), '22023');
+    perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
+        jsonb_build_array(jsonb_set(jsonb_set(deed, '{operation}', '55'),
+            '{change,Deed,row,past_archives}', '[[20755,20759],[20758,20761]]'))), '22023');
+    if public.werdy_watch_pull(s1, 0, 50) is distinct from pulled then
+        raise exception 'an invalid watcher batch changed the student stream';
+    end if;
     -- Same id, different body: refused.
     perform public.test_refused(format('select public.werdy_watcher_push(%L, %L::jsonb)', s1,
         replace(deed::text, 'Read a page', 'Other')), '22023');
@@ -206,6 +231,13 @@ declare c1 uuid := (select id from ct where name = 'c1');
         rule jsonb := '{"install":"cohort_m1","operation":21,"change":{"Rule":{"id":{"install":"cohort_m1","sequence":20},"from_day":20754,"rule":{"schedule":"every_day","target":null,"category":"prayer","slot":"fajr"}}}}';
         edit jsonb := '{"install":"cohort_m1","operation":22,"change":{"Rule":{"id":{"install":"cohort_m1","sequence":20},"from_day":20760,"rule":{"schedule":"every_day","target":{"amount":2,"unit":"page"},"category":"prayer","slot":"fajr"}}}}';
 begin
+    -- The cohort log must be valid even while it has no students.
+    perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', c2,
+        jsonb_build_array(deed)), '22023');
+    perform public.werdy_cohort_push(c2, jsonb_build_array(deed, rule));
+    perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', c2,
+        jsonb_build_array(jsonb_set(jsonb_set(rule, '{operation}', '53'),
+            '{change,Rule,from_day}', '20753'))), '22023');
     perform set_config('request.jwt.claims', jsonb_build_object('sub', m2, 'role', 'authenticated')::text, true);
     perform public.werdy_cohort_push(c1, jsonb_build_array(deed, rule));
     perform public.werdy_cohort_push(c1, jsonb_build_array(deed, rule));
@@ -217,6 +249,12 @@ begin
     perform public.werdy_cohort_push(c1, jsonb_build_array(edit));
     if jsonb_array_length(public.werdy_watch_pull(s2, 0, 50)->'changes') <> 3 then
         raise exception 'cohort edit missing for s2';
+    end if;
+    perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', c1,
+        jsonb_build_array(jsonb_set(jsonb_set(deed, '{operation}', '53'),
+            '{change,Deed,row,created_on}', '20755'))), '22023');
+    if jsonb_array_length(public.werdy_watch_pull(s2, 0, 50)->'changes') <> 3 then
+        raise exception 'an invalid cohort edit changed a student stream';
     end if;
     -- A watcher marks nothing, for the cohort either.
     perform public.test_refused(format('select public.werdy_cohort_push(%L, %L::jsonb)', c1,
@@ -235,8 +273,8 @@ begin
     if jsonb_array_length(pulled->'changes') <> 3 then
         raise exception 'late joiner did not get the cohort deeds';
     end if;
-    if (pulled #>> '{changes,0,pending,change,Deed,row,added_by}') is distinct from m2::text
-        or (pulled #>> '{changes,0,pending,change,Deed,row,cohort_locked}') is distinct from 'true' then
+    if (pulled #>> '{changes,0,pending,change,Deed,row,cohort_deed,added_by}') is distinct from m2::text
+        or (pulled #>> '{changes,0,pending,change,Deed,row,cohort_deed,cohort_locked}') is distinct from 'true' then
         raise exception 'late joiner did not get the original creator and lock';
     end if;
 end $$;
@@ -342,14 +380,14 @@ begin
     if jsonb_array_length(unlocks) <> 2 or not exists (
         select 1 from jsonb_array_elements(unlocks) change
         where change #>> '{pending,change,Deed,id,sequence}' = '1'
-            and change #>> '{pending,change,Deed,row,archived_from}' = '20760'
-            and change #>> '{pending,change,Deed,row,added_by}' = m1::text
-            and change #>> '{pending,change,Deed,row,cohort_locked}' = 'false'
+            and change #>> '{pending,change,Deed,row,cohort_deed,archived_from}' = '20760'
+            and change #>> '{pending,change,Deed,row,cohort_deed,added_by}' = m1::text
+            and change #>> '{pending,change,Deed,row,cohort_deed,cohort_locked}' = 'false'
     ) or not exists (
         select 1 from jsonb_array_elements(unlocks) change
         where change #>> '{pending,change,Deed,id,sequence}' = '20'
-            and change #>> '{pending,change,Deed,row,added_by}' = m2::text
-            and change #>> '{pending,change,Deed,row,cohort_locked}' = 'false'
+            and change #>> '{pending,change,Deed,row,cohort_deed,added_by}' = m2::text
+            and change #>> '{pending,change,Deed,row,cohort_deed,cohort_locked}' = 'false'
     ) then
         raise exception 'leaving should preserve deeds and publish unlocked copies: %', unlocks;
     end if;
@@ -421,7 +459,7 @@ declare s1 uuid := (select id from ct where name = 's1');
 begin
     before_cursor := (public.werdy_watch_pull(s1, 0, 100)->>'cursor')::bigint;
     perform public.werdy_cohort_set_student(s1, c1);
-    select change #> '{pending,change,Deed,row}' into restored
+    select change #> '{pending,change,Deed,row,cohort_deed}' into restored
         from jsonb_array_elements(public.werdy_watch_pull(s1, before_cursor, 100)->'changes') change
         where change #>> '{pending,change,Deed,id,sequence}' = '20';
     if restored #>> '{name,text}' is distinct from 'Fajr with the group'

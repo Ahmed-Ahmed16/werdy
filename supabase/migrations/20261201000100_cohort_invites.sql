@@ -8,10 +8,34 @@ begin;
 create table if not exists werdy_private.cohort_invites (
     hash bytea primary key check (pg_catalog.octet_length(hash) = 32),
     cohort_id uuid not null references public.werdy_cohorts(id) on delete cascade,
-    created_by uuid references auth.users(id) on delete set null,
+    created_by uuid not null,
     expires_at bigint not null,
     used boolean not null default false
 );
+-- An invite belongs to the issuer's current mentor seat. A new seat
+-- after dismissal cannot revive codes that belonged to the old seat.
+alter table werdy_private.cohort_invites
+    drop constraint if exists cohort_invites_created_by_fkey;
+delete from werdy_private.cohort_invites v
+    where not exists (
+        select 1 from public.werdy_cohort_watchers w
+            where w.cohort_id = v.cohort_id and w.watcher = v.created_by
+    );
+alter table werdy_private.cohort_invites alter column created_by set not null;
+do $$
+begin
+    if not exists (
+        select 1 from pg_catalog.pg_constraint c
+            where c.conrelid = 'werdy_private.cohort_invites'::pg_catalog.regclass
+                and c.conname = 'cohort_invites_issuer_fkey'
+    ) then
+        alter table werdy_private.cohort_invites
+            add constraint cohort_invites_issuer_fkey
+            foreign key (cohort_id, created_by)
+            references public.werdy_cohort_watchers(cohort_id, watcher)
+            on delete cascade;
+    end if;
+end $$;
 create index if not exists cohort_invites_cohort on werdy_private.cohort_invites(cohort_id);
 create table if not exists werdy_private.cohort_invite_attempts (
     person uuid primary key references auth.users(id) on delete cascade,
@@ -29,7 +53,7 @@ create or replace function public.werdy_cohort_invite_create(cohort uuid)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
     caller uuid := werdy_private.share_caller();
-    now_ms bigint := public.werdy_sync_server_time();
+    now_ms bigint;
     code text := '';
     alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     entropy bytea;
@@ -40,6 +64,7 @@ begin
     if not found or not werdy_private.cohort_watches(cohort, caller) then
         raise exception 'cohort access denied' using errcode = '42501';
     end if;
+    now_ms := public.werdy_sync_server_time();
     delete from werdy_private.cohort_invites v
         where v.cohort_id = cohort and (v.used or v.expires_at <= now_ms);
     if (select pg_catalog.count(*) from werdy_private.cohort_invites v where v.cohort_id = cohort) >= 5 then
@@ -90,6 +115,8 @@ declare
     attempts werdy_private.cohort_invite_attempts%rowtype;
     invite werdy_private.cohort_invites%rowtype;
     normalized text;
+    code_hash bytea;
+    target_cohort uuid;
     cohort_name text;
 begin
     insert into werdy_private.cohort_invite_attempts values (caller, now_ms, 0) on conflict do nothing;
@@ -102,16 +129,30 @@ begin
     if code is not null and pg_catalog.octet_length(code) <= 32 then
         normalized := pg_catalog.upper(pg_catalog.replace(pg_catalog.replace(code, ' ', ''), '-', ''));
         if normalized ~ '^[A-HJ-NP-Z2-9]{10}$' then
-            select v.* into invite from werdy_private.cohort_invites v
-                where v.hash = pg_catalog.sha256(pg_catalog.convert_to(normalized, 'UTF8')) for update;
+            code_hash := pg_catalog.sha256(pg_catalog.convert_to(normalized, 'UTF8'));
+            select v.cohort_id into target_cohort from werdy_private.cohort_invites v
+                where v.hash = code_hash;
         end if;
     end if;
-    if invite.cohort_id is null or invite.used or invite.expires_at <= now_ms then
+    if target_cohort is not null then
+        -- Create and dismiss take this lock first. Look up the invite again
+        -- because its issuer may have been dismissed while we waited.
+        select c.name into cohort_name from public.werdy_cohorts c
+            where c.id = target_cohort for update;
+        if found then
+            now_ms := public.werdy_sync_server_time();
+            select v.* into invite from werdy_private.cohort_invites v
+                where v.hash = code_hash and v.cohort_id = target_cohort
+                    and not v.used and v.expires_at > now_ms
+                    and werdy_private.cohort_watches(v.cohort_id, v.created_by)
+                for update;
+        end if;
+    end if;
+    if invite.cohort_id is null then
         -- Return normally so failed attempts persist. SQL exceptions undo counters.
         update werdy_private.cohort_invite_attempts a set failures = a.failures + 1 where a.person = caller;
         return pg_catalog.jsonb_build_object('ok', false);
     end if;
-    select c.name into cohort_name from public.werdy_cohorts c where c.id = invite.cohort_id;
     if not werdy_private.cohort_watches(invite.cohort_id, caller) then
         -- The limit trigger raises P0001 when the cohort is full, undoing this call.
         insert into public.werdy_cohort_watchers(cohort_id, watcher) values (invite.cohort_id, caller);
