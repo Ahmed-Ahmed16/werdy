@@ -15,6 +15,7 @@ mod install;
 mod marks;
 mod note;
 mod note_prompt;
+mod prayer_icon;
 mod rail;
 #[cfg(any(target_os = "android", target_arch = "wasm32"))]
 mod reminders;

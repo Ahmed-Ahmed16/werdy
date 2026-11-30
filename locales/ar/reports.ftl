@@ -102,12 +102,14 @@ reports-weakest = يحتاج اهتمامًا
 reports-strongest = الأقوى
 reports-none-weak = أتممت كل عمل مستحق كاملًا.
 reports-prayers = الصلوات الخمس
+reports-prayers-dots = آخر الأيام: { $range }
+reports-sunnah = السنن الرواتب
 reports-prayers-missed-total =
     { $count ->
-        [one] صلاة واحدة فاتت أو لم تُسجَّل في هذه الأيام
-        [two] صلاتان فاتتا أو لم تُسجَّلا في هذه الأيام
-        [few] { $count } صلوات فاتت أو لم تُسجَّل في هذه الأيام
-       *[other] { $count } صلاة فاتت أو لم تُسجَّل في هذه الأيام
+        [one] صلاة واحدة فاتت أو لم تُسجَّل في هذه المدة
+        [two] صلاتان فاتتا أو لم تُسجَّلا في هذه المدة
+        [few] { $count } صلوات فاتت أو لم تُسجَّل في هذه المدة
+       *[other] { $count } صلاة فاتت أو لم تُسجَّل في هذه المدة
     }
 reports-prayer-missed = فاتت { $count }
 reports-prayer-none-missed = لم تفت صلاة

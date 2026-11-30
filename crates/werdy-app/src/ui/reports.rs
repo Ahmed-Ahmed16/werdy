@@ -6,15 +6,16 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{
-    Band, DayDot, DeedId, DeedRank, Period, PrayerDay, Report, ReportLead, SeriesEntry, WerdyDay,
-    categories_weakest_first, missed_prayers, percent_change, prayer_grid, ranked_deeds,
-    report_lead,
+    Band, DayDot, DeedId, DeedRank, Period, PrayerDay, Report, ReportLead, ScoreBands, SeriesEntry,
+    WerdyDay, categories_weakest_first, missed_prayers, percent_change, prayer_grid, prayers_score,
+    ranked_deeds, report_lead, sunnah_score,
 };
 use werdy_store::DeedName;
 
 use super::context::{I18n, use_actions, use_i18n};
 use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, HalfIcon};
-use crate::starter::fard_prayer_sources;
+use super::prayer_icon::PrayerIcon;
+use crate::starter::{fard_prayer_sources, sunnah_sources};
 use crate::state::{AppState, Screen};
 
 const PERIODS: [(Period, &str); 5] = [
@@ -25,7 +26,7 @@ const PERIODS: [(Period, &str); 5] = [
     (Period::Year, "reports-year"),
 ];
 
-/// Days of the period shown in the prayer grid, counted back from its last day.
+/// Days of the period shown as prayer dots, counted back from its last day.
 const PRAYER_GRID_DAYS: usize = 7;
 /// Deeds in each of the weakest and strongest lists.
 const RANKED_DEEDS: usize = 3;
@@ -58,6 +59,10 @@ pub fn ReportsScreen() -> Element {
                 Ok(report) => {
                     let report = Rc::new(report);
                     rsx! {
+                        div { class: "report-surface report-prayers-first",
+                            PrayersBlock { report: Rc::clone(&report) }
+                            SunnahBlock { report: Rc::clone(&report) }
+                        }
                         div { class: "report-layout",
                             div { class: "report-surface",
                                 Headline { report: Rc::clone(&report), previous, steps_back }
@@ -65,7 +70,6 @@ pub fn ReportsScreen() -> Element {
                             }
                             div { class: "report-surface",
                                 RankedBlock { report: Rc::clone(&report) }
-                                PrayersBlock { report: Rc::clone(&report) }
                                 CategorySplit { report: Rc::clone(&report) }
                                 NotDue { report }
                             }
@@ -601,51 +605,62 @@ fn RankedBlock(report: Rc<Report>) -> Element {
     }
 }
 
-/// The five prayers (decision 0049): a dot per day for the last days of the
-/// period, and the percent over those shown days only. Each day shows the
-/// first congregation deed due that day, else the on time deed. Unmarked
-/// prayers and recorded X marks draw differently (#192). Missed counts
-/// include unmarked days and X marks on the on time deed; an X on a
-/// congregation day means prayed alone and is not counted as missed.
-/// Hidden when the owner has no prayer deed of either kind.
+/// The five prayers, first on the page (decisions 0049 and 0053, #244). The
+/// prayers score and each prayer's percent and missed count cover the whole
+/// period; the dots show only its last days. Each day uses the first
+/// congregation deed due that day, else the on time deed. Unmarked prayers
+/// and recorded X marks draw differently (#192). Missed counts include
+/// unmarked days and X marks on the on time deed; an X on a congregation day
+/// means prayed alone and is not counted as missed. Hidden when the owner
+/// has no prayer deed of either kind.
 #[component]
 fn PrayersBlock(report: Rc<Report>) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let prayers = fard_prayer_sources(&state.read().data);
-    let start = report.days.len().saturating_sub(PRAYER_GRID_DAYS);
-    let days = report.days.get(start..).unwrap_or_default();
-    let Ok(grid) = prayer_grid(&report, &prayers, days) else {
+    let (Ok(grid), Ok(scores)) = (
+        prayer_grid(&report, &prayers, &report.days),
+        prayers_score(&report, &prayers, &report.days),
+    ) else {
         return rsx! {};
     };
     if grid.is_empty() {
         return rsx! {};
     }
     let missed = missed_prayers(&grid);
+    let start = report.days.len().saturating_sub(PRAYER_GRID_DAYS);
+    let dot_days = report.days.get(start..).unwrap_or_default();
     let congregation = grid
         .iter()
-        .flat_map(|row| &row.days)
+        .flat_map(|row| row.days.iter().filter(|cell| dot_days.contains(&cell.day)))
         .any(|cell| cell.congregation);
-    let range = days
+    let range = dot_days
         .first()
-        .zip(days.last())
+        .zip(dot_days.last())
         .map(|(first, last)| range_text(&i18n, *first, *last));
     rsx! {
-        section { class: "report-block",
-            h2 { class: "report-block-title", {i18n.t("reports-prayers")} }
+        section { class: "report-block report-lead-block", aria_labelledby: "reports-prayers-title",
+            ScoreHeading { id: "reports-prayers-title", title: i18n.t("reports-prayers"), percent: scores.total.percent, bands: report.bands }
             if missed > 0 {
                 p { class: "report-prayer-total",
                     {i18n.t_with("reports-prayers-missed-total", &[("count", FluentValue::from(missed))])}
                 }
             }
-            if let Some(range) = range { p { class: "report-muted", "{range}" } }
+            if let Some(range) = range {
+                p { class: "report-muted", {i18n.t_with("reports-prayers-dots", &[("range", FluentValue::from(range))])} }
+            }
             PrayerLegend { congregation }
             for row in grid {
                 {let tally = row.tally();
+                let tone = band_name(row.score.percent.map(|percent| report.bands.band(percent)));
+                let cells: Vec<PrayerDay> = row.days.iter().filter(|cell| dot_days.contains(&cell.day)).copied().collect();
                 rsx! {
                 div { class: "report-prayer-row", key: "{row.prayer.0}",
                     div { class: "report-row-head",
-                        span { class: "report-row-name", {i18n.t(&format!("slot-{}", row.prayer.0))} }
+                        span { class: "report-row-name report-prayer-name",
+                            PrayerIcon { slot: row.prayer.0.clone(), tone, size: "large" }
+                            {i18n.t(&format!("slot-{}", row.prayer.0))}
+                        }
                         if tally.missed > 0 {
                             span { class: "report-prayer-missed",
                                 {i18n.t_with("reports-prayer-missed", &[("count", FluentValue::from(tally.missed))])}
@@ -658,12 +673,67 @@ fn PrayersBlock(report: Rc<Report>) -> Element {
                         }
                     }
                     div { class: "report-dots", role: "list",
-                        for cell in row.days {
+                        for cell in cells {
                             PrayerDot { key: "{cell.day:?}", cell }
                         }
                     }
                 }
                 }}
+            }
+        }
+    }
+}
+
+/// The sunnah score under the prayers (#244): the total, then one line per
+/// prayer that has sunnah deeds. Hidden when the owner has none.
+#[component]
+fn SunnahBlock(report: Rc<Report>) -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let sources = sunnah_sources(&state.read().data);
+    let Ok(scores) = sunnah_score(&report, &sources, &report.days) else {
+        return rsx! {};
+    };
+    if scores.per_prayer.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        section { class: "report-block report-lead-block", aria_labelledby: "reports-sunnah-title",
+            ScoreHeading { id: "reports-sunnah-title", title: i18n.t("reports-sunnah"), percent: scores.total.percent, bands: report.bands }
+            for (slot, score) in scores.per_prayer {
+                MeterRow { key: "{slot.0}",
+                    label: i18n.t(&format!("slot-{}", slot.0)),
+                    percent: score.percent,
+                    band: score.percent.map(|percent| report.bands.band(percent)),
+                    detail: if score.percent.is_some() {
+                        i18n.t_with("reports-deed-due", &[("due", FluentValue::from(score.due))])
+                    } else {
+                        String::new()
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// A block title with its score at the other end, coloured by band.
+#[component]
+fn ScoreHeading(
+    id: &'static str,
+    title: String,
+    percent: Option<u8>,
+    bands: ScoreBands,
+) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        div { class: "report-score-heading",
+            h2 { id, class: "report-block-title", "{title}" }
+            if let Some(percent) = percent {
+                strong { class: "report-lead-score", "data-band": band_name(Some(bands.band(percent))),
+                    {percent_text(&i18n, percent)}
+                }
+            } else {
+                span { class: "report-muted", {i18n.t("reports-no-score")} }
             }
         }
     }
@@ -797,5 +867,63 @@ fn deed_name(state: &AppState, i18n: &I18n, id: DeedId) -> String {
         Some(DeedName::Key(key)) => i18n.t(key),
         Some(DeedName::Text(text)) => text.clone(),
         None => i18n.t("reports-unknown-deed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::context::Actions;
+    use werdy_store::{MemoryStore, Store};
+
+    /// A week old sheet with the five prayers and the sunnah set, rendered.
+    #[allow(clippy::unwrap_used)]
+    fn rendered_reports(sets: &'static [&'static str]) -> String {
+        #[component]
+        fn Harness(sets: &'static [&'static str]) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let mut app = AppState::start(
+                    &MemoryStore::default(),
+                    WerdyDay::new(2026, 11, 20).unwrap(),
+                    Vec::new(),
+                );
+                app.data.settings.language = "en".to_owned();
+                for set in sets {
+                    app.toggle_set(set).unwrap();
+                }
+                app.today = WerdyDay::new(2026, 11, 30).unwrap();
+                app
+            });
+            use_context_provider(|| state);
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            use_context_provider(|| Actions::new(state, store));
+            rsx! { ReportsScreen {} }
+        }
+
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { sets });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn prayers_then_sunnah_come_before_every_other_block() {
+        let html = rendered_reports(&["five_prayers", "sunnah_prayers"]);
+        let positions = [
+            "The five prayers",
+            "The regular sunnah",
+            "Days and months",
+            "Strongest and weakest",
+        ]
+        .map(|title| html.find(title).unwrap());
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn a_sheet_without_sunnah_deeds_shows_no_sunnah_block() {
+        let html = rendered_reports(&["five_prayers"]);
+        assert!(html.contains("The five prayers"));
+        assert!(!html.contains("The regular sunnah"));
     }
 }
