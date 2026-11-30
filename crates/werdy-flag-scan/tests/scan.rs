@@ -136,6 +136,26 @@ fn a_note_added_after_the_gap_keeps_the_run_that_was_already_flagged()
 }
 
 #[test]
+fn a_resume_ignores_progress_keys_a_later_build_added() -> Result<(), Box<dyn std::error::Error>> {
+    // A later migration may return keys this build does not know. A worker
+    // rolled back to this build must still resume instead of failing.
+    let mut saved: serde_json::Value = serde_json::from_str(&settled_after_day_two()?)?;
+    saved["added_later"] = serde_json::json!([1, 2, 3]);
+    let mut scan = FlagScan::resume(&saved.to_string(), &input_on(6))?;
+    assert_eq!(scan.cursor(), "2");
+    scan.apply_page(&page(&[note_on_day_two(6 * DAY + 500)]))?;
+    let steps: serde_json::Value = serde_json::from_str(&scan.finish(&input_on(6))?)?;
+    assert_eq!(
+        steps,
+        serde_json::json!([
+            {"finished_day": 5, "run_start": 1, "qualified_day": 2},
+            {"finished_day": 5, "run_start": 3, "qualified_day": 4}
+        ])
+    );
+    Ok(())
+}
+
+#[test]
 fn a_note_added_during_the_gap_starts_a_new_run() -> Result<(), Box<dyn std::error::Error>> {
     let saved = settled_after_day_two()?;
     let mut scan = FlagScan::resume(&saved, &input_on(6))?;

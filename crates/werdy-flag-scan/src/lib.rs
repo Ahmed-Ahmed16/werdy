@@ -87,8 +87,11 @@ struct ReplayState {
 }
 
 /// What the worker stored for this student, as returned by the server.
+/// Unknown keys are ignored, so a worker rolled back to this build still
+/// resumes after a later migration adds a key. Builds before this rule
+/// reject unknown keys: rolling back to one of those after `boundaries`
+/// was stored first needs `boundaries` cleared on the server.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Saved {
     checkpoint: Option<String>,
     base_day: Option<WerdyDay>,
