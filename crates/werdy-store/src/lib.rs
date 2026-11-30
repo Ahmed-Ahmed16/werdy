@@ -27,7 +27,7 @@ use werdy_core::{
 };
 
 /// Version of the JSON layout written by this code.
-pub const SCHEMA_VERSION: u32 = 14;
+pub const SCHEMA_VERSION: u32 = 15;
 
 /// Stable identity for a deed across installs and account sessions. It contains
 /// no account identity, credential, cursor or server revision.

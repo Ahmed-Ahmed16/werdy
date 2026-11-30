@@ -350,10 +350,10 @@ impl std::fmt::Display for NoteError {
 impl std::error::Error for NoteError {}
 
 pub(crate) fn new_note_id(records: &OwnerData) -> Result<NoteId, NoteError> {
-    let mut bytes = [0; 8];
+    let mut bytes = [0; 16];
     getrandom::getrandom(&mut bytes).map_err(|_| NoteError::Unavailable)?;
-    let id = NoteId(u64::from_le_bytes(bytes));
-    if id.0 == 0
+    let id = NoteId(u128::from_le_bytes(bytes));
+    if id.0 <= u128::from(u64::MAX)
         || records.deed_notes.iter().any(|note| note.id() == id)
         || records.cleared_deed_notes.contains_key(&id)
     {
@@ -1984,6 +1984,7 @@ impl AppState {
         for note in &mut self.data.deed_notes {
             note.move_deed_id(old_id, new_id);
         }
+        self.data.resolve_note_deeds();
         if let Some(DeedChange::Upsert { mut deed, name, .. }) = self.deed_changes.remove(&old_id) {
             deed.id = new_id;
             self.deed_changes.insert(

@@ -189,7 +189,9 @@ impl WatcherOps {
         mut deeds: Vec<DeedKey>,
     ) -> Result<Pending, SyncError> {
         deeds.sort_unstable();
-        if deeds.len() != note.deeds().len() || deeds.windows(2).any(|pair| pair[0] == pair[1]) {
+        if deeds.len() != note.source_deeds().len()
+            || deeds.windows(2).any(|pair| pair[0] == pair[1])
+        {
             return Err(invalid("a deed note must name each covered deed once"));
         }
         let change = Change::DeedNote {
@@ -231,6 +233,9 @@ pub fn check_watcher_batch(batch: &[Pending]) -> Result<(), SyncError> {
                 return Err(invalid("a watcher can not delete a note"));
             }
             Change::Mark { .. } => return Err(invalid("a watcher can not write marks")),
+            Change::StarterDeedAlias { .. } => {
+                return Err(invalid("a watcher can not merge deeds"));
+            }
             Change::Setting(_) | Change::ChosenSet { .. } => {
                 return Err(invalid("a watcher can not write settings"));
             }

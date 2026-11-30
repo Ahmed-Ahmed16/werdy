@@ -209,7 +209,7 @@ impl LiveCohorts {
             .get(student)
             .ok_or(CohortError::UnknownStudent)?;
         let deeds = note
-            .deeds()
+            .source_deeds()
             .iter()
             .map(|id| {
                 records
