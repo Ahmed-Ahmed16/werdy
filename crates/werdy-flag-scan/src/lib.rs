@@ -18,7 +18,7 @@ struct ScanInput {
 struct Assessment {
     finished_day: Option<WerdyDay>,
     run_start: Option<WerdyDay>,
-    run_may_continue: bool,
+    qualified_day: Option<WerdyDay>,
 }
 
 /// One student's stream, read and scored with the same rules as Support.
@@ -58,12 +58,22 @@ impl FlagScan {
             input.now_ms,
         )
         .map_err(|error| error.to_string())?;
+        let run_start = progress
+            .run_start
+            .filter(|_| progress.state == FlagState::Flagged);
+        let qualified_day = run_start
+            .filter(|_| !progress.run_may_continue)
+            .map(|start| {
+                WerdyDay::from_unix_days(
+                    start.days_since_unix_epoch() + i64::from(input.flag_run_days) - 1,
+                )
+            })
+            .transpose()
+            .map_err(|error| error.to_string())?;
         serde_json::to_string(&Assessment {
             finished_day: progress.latest_finished_day,
-            run_start: progress
-                .run_start
-                .filter(|_| progress.state == FlagState::Flagged),
-            run_may_continue: progress.run_may_continue,
+            run_start,
+            qualified_day,
         })
         .map_err(|_| "could not encode the flag assessment".to_owned())
     }

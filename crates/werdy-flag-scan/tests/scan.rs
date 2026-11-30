@@ -26,19 +26,19 @@ fn the_worker_flags_an_expired_phone_window_and_skips_a_missing_upload()
     let flagged: serde_json::Value = serde_json::from_str(&scan.assess(&input.to_string())?)?;
     assert_eq!(
         flagged,
-        serde_json::json!({"finished_day": 1, "run_start": 0, "run_may_continue": false})
+        serde_json::json!({"finished_day": 1, "run_start": 0, "qualified_day": 1})
     );
     input["now_ms"] = serde_json::json!(172_799_999);
     let not_yet: serde_json::Value = serde_json::from_str(&scan.assess(&input.to_string())?)?;
     assert_eq!(
         not_yet,
-        serde_json::json!({"finished_day": 0, "run_start": null, "run_may_continue": false})
+        serde_json::json!({"finished_day": 0, "run_start": null, "qualified_day": null})
     );
     input["plan"] = serde_json::Value::Null;
     let no_upload: serde_json::Value = serde_json::from_str(&scan.assess(&input.to_string())?)?;
     assert_eq!(
         no_upload,
-        serde_json::json!({"finished_day": null, "run_start": null, "run_may_continue": false})
+        serde_json::json!({"finished_day": null, "run_start": null, "qualified_day": null})
     );
     Ok(())
 }
