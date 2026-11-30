@@ -150,16 +150,18 @@ fn DeedListRow(deed: Deed) -> Element {
             .status_on(app.today, &app.data.settings.calendar, &app.data.marks)
             .is_on_sheet();
     let id = deed.id;
+    let locked = super::cohort::is_locked(id);
     rsx! {
         div { class: "deeds-list-row",
-            button { class: "deeds-row-main", onclick: move |_| actions.view(|state| state.show_screen(Screen::Editor(Some(id)))),
+            button { class: "deeds-row-main", disabled: locked, onclick: move |_| actions.view(|state| state.show_screen(Screen::Editor(Some(id)))),
                 span { class: "deed-name", "{name}" }
                 span { class: "deeds-meta", "{category} · {schedule}" }
                 span { class: "deeds-meta", "{recent_line}" }
                 if let Some(target) = target { span { class: "deeds-meta", "{target}" } }
             }
+            if locked { super::cohort::LockedTag {} }
             if not_due { span { class: "not-due-tag", {i18n.t("deeds-not-due")} } }
-            if archived {
+            if archived && !locked {
                 button { class: "secondary-button", onclick: move |_| {
                     if let Err(problem) = actions.change_deed(|state| state.restore_deed(id)) { error.set(Some(problem)); }
                 }, {i18n.t("deeds-restore")} }
@@ -176,6 +178,7 @@ fn error_key(error: EditorError) -> &'static str {
         EditorError::NoWeekday => "editor-error-no-weekday",
         EditorError::InvalidTarget => "editor-error-invalid-target",
         EditorError::MissingDeed => "editor-error-missing-deed",
+        EditorError::LockedDeed => "editor-error-locked-deed",
         EditorError::RuleChange | EditorError::DeleteNotConfirmed => "editor-error-rule-change",
     }
 }
@@ -204,6 +207,18 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
     let reminder = rsx! {};
     let mut error = use_signal(|| None::<EditorError>);
     let mut confirm_delete = use_signal(|| false);
+    if id.is_some_and(super::cohort::is_locked) {
+        return rsx! {
+            section { class: "editor-screen",
+                button {
+                    class: "secondary-button",
+                    onclick: move |_| actions.view(|state| state.show_screen(Screen::Deeds)),
+                    {i18n.t("editor-cancel")}
+                }
+                p { role: "status", {i18n.t(error_key(EditorError::LockedDeed))} }
+            }
+        };
+    }
     let (Ok(catalog), Ok(ranges)) = (editor_data::catalog(), editor_data::ranges()) else {
         return rsx! { p { class: "editor-error", role: "alert", {i18n.t("editor-data-failed")} } };
     };

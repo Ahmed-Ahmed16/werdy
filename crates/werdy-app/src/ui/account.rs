@@ -1,6 +1,6 @@
 use super::context::use_i18n;
 use crate::account::{
-    runtime::{AccountHandle, AccountView},
+    runtime::{AccountHandle, AccountView, view},
     signin,
 };
 use crate::state::AppState;
@@ -11,7 +11,7 @@ use fluent_bundle::FluentValue;
 pub fn AccountSection() -> Element {
     let i18n = use_i18n();
     let handle = use_context::<AccountHandle>();
-    let status = use_context::<Signal<AccountView>>();
+    let mut status = use_context::<Signal<AccountView>>();
     let state = use_context::<Signal<AppState>>();
     let mut local_error = use_signal(|| false);
     let mut confirm_delete = use_signal(|| false);
@@ -61,8 +61,11 @@ pub fn AccountSection() -> Element {
                             }
                             let records = state.read().data.clone();
                             let signed_out = store.sign_out(&records).is_ok();
+                            let next = view(&store);
+                            let signed_in = next.signed_in;
+                            status.set(next);
                             local_error.set(!signed_out);
-                            if let (true, Some(mut sharing)) = (signed_out, sharing) {
+                            if let (false, Some(mut sharing)) = (signed_in, sharing) {
                                 sharing.set(super::sharing::Sharing::default());
                             }
                         });
@@ -71,9 +74,12 @@ pub fn AccountSection() -> Element {
                     {
                     let records = state.read().data.clone();
                     let signed_out = signout_store.sign_out(&records).is_ok();
+                    let next = view(&signout_store);
+                    let signed_in = next.signed_in;
+                    status.set(next);
                     local_error.set(!signed_out);
                     // Drop the old account's codes and watchers now, not at the next poll.
-                    if let (true, Some(mut sharing)) = (signed_out, sharing) {
+                    if let (false, Some(mut sharing)) = (signed_in, sharing) {
                         sharing.set(super::sharing::Sharing::default());
                     }
                     }
@@ -84,7 +90,7 @@ pub fn AccountSection() -> Element {
                             p { {i18n.t("account-delete-confirm")} }
                             button { class: "danger-button", disabled: deleting, onclick: move |_| {
                                 confirm_delete.set(false);
-                                super::sharing::delete_account(sharing, state, delete_store.clone());
+                                super::sharing::delete_account(sharing, state, delete_store.clone(), status);
                             }, {i18n.t("account-delete-yes")} }
                             button { class: "secondary-button", onclick: move |_| confirm_delete.set(false), {i18n.t("editor-cancel")} }
                         }

@@ -389,3 +389,17 @@ fn a_full_cohort_gets_its_own_error() {
         Err(SyncError::CohortFull)
     );
 }
+
+#[test]
+fn an_active_invite_limit_has_its_own_error_for_invite_creation() {
+    let body = br#"{"code":"22023","message":"active invite code limit reached"}"#;
+    for (function, expected) in [
+        ("werdy_cohort_invite_create", SyncError::CohortInviteLimit),
+        ("werdy_cohort_invite_redeem", SyncError::Http(400)),
+    ] {
+        assert_eq!(
+            check_rpc_status(function, StatusCode::BAD_REQUEST, body),
+            Err(expected)
+        );
+    }
+}

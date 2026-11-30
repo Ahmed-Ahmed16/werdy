@@ -39,6 +39,34 @@ pub struct Catalog {
     /// The five fard prayers in day order, for the reports block.
     #[serde(default)]
     pub fard_prayers: Vec<FardPrayer>,
+    /// The sunnah deeds that go with each prayer, for the sunnah score
+    /// (decision 0053). `___`: to confirm with the owner.
+    #[serde(default)]
+    pub sunnah_prayers: Vec<SunnahPrayer>,
+    /// Deeds a Support person can pick when adding a deed, in groups
+    /// (decision 0053).
+    #[serde(default)]
+    pub support_picks: Vec<SupportPicks>,
+}
+
+/// One group of ready deeds in the Support add deed sheet.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SupportPicks {
+    /// Names the group's title: the text key is `cohort-pick-<group>`.
+    pub group: String,
+    /// Deed keys, each from the catalog.
+    pub deeds: Vec<String>,
+}
+
+/// The sunnah deeds of one prayer (decision 0053).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SunnahPrayer {
+    /// The prayer's time slot, which also names it.
+    pub slot: String,
+    /// Every deed key that counts as this prayer's sunnah.
+    pub deeds: Vec<String>,
 }
 
 /// Which deeds mark one fard prayer (decisions 0041 and 0048).
@@ -449,6 +477,27 @@ fn check_keys(catalog: &Catalog) -> Result<(), Error> {
     )?;
     for prayer in &catalog.fard_prayers {
         check_prayer(catalog, prayer)?;
+    }
+    for picks in &catalog.support_picks {
+        if let Some(key) = picks.deeds.iter().find(|key| catalog.deed(key).is_none()) {
+            return Err(Error::UnknownPrayerDeed {
+                slot: picks.group.clone(),
+                deed: key.clone(),
+            });
+        }
+    }
+    for prayer in &catalog.sunnah_prayers {
+        if !catalog.slots.contains(&prayer.slot) {
+            return Err(Error::UnknownPrayerSlot {
+                slot: prayer.slot.clone(),
+            });
+        }
+        if let Some(key) = prayer.deeds.iter().find(|key| catalog.deed(key).is_none()) {
+            return Err(Error::UnknownPrayerDeed {
+                slot: prayer.slot.clone(),
+                deed: key.clone(),
+            });
+        }
     }
 
     let mut level_orders = BTreeSet::new();

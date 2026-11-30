@@ -1,0 +1,386 @@
+//! Cohorts for the Support screens (decision 0053): the data the screens
+//! read and write, and the numbers they show.
+//!
+//! The screens only know the `CohortSource` trait. The demo uses
+//! `FakeCohorts`; the Supabase backed source plugs in behind the same trait.
+//! Every number comes from a pure function in `werdy-core` (golden rule 2).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use werdy_core::{
+    Band, CalendarSettings, DeedId, DeedRule, Error, Mark, PrayerPeriod, Report, Score, ScoreBands,
+    SeriesEntry, SlotKey, WerdyDay, build_report, pooled_score, prayers_score, sunnah_score,
+};
+use werdy_store::{DeedName, OwnerData};
+
+use crate::starter::{fard_prayer_sources, sunnah_sources};
+
+/// A cohort a Support person follows.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CohortInfo {
+    pub id: String,
+    pub name: String,
+}
+
+/// One student and what a Support person may read of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StudentInfo {
+    pub id: String,
+    pub name: String,
+    pub cohort: String,
+    pub records: OwnerData,
+    /// Deeds a Support person added. The student can not change them.
+    pub support_deeds: BTreeSet<DeedId>,
+}
+
+/// Who a new deed is for.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DeedScope {
+    /// Every student of the cohort, each with their own copy.
+    Cohort(String),
+    /// One student.
+    Student(String),
+}
+
+/// A deed a Support person adds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewDeed {
+    pub name: DeedName,
+    pub rule: DeedRule,
+    /// The catalog key when it comes from a starter deed.
+    pub starter_key: Option<String>,
+}
+
+/// Why a Support change did not happen.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CohortError {
+    Unavailable,
+    UnknownStudent,
+    UnknownDeed,
+    EmptyName,
+    Day(Error),
+}
+
+/// The data seam between the Support screens and wherever cohorts live.
+///
+/// A Support person never writes marks and never hard deletes (decision
+/// 0053), so this trait has no method for either.
+pub trait CohortSource {
+    /// Cohorts this person follows. Empty means no Support tab.
+    fn cohorts(&self) -> Vec<CohortInfo>;
+    fn students(&self, cohort: &str) -> Vec<StudentInfo>;
+    /// Adds a deed. Returns how many current students are targeted.
+    fn add_deed(
+        &mut self,
+        scope: &DeedScope,
+        deed: NewDeed,
+        today: WerdyDay,
+    ) -> Result<usize, CohortError>;
+    fn rename_deed(&mut self, student: &str, deed: DeedId, name: &str) -> Result<(), CohortError>;
+    /// Archives a deed from this day on. Past scores never move (0020).
+    fn archive_deed(
+        &mut self,
+        student: &str,
+        deed: DeedId,
+        today: WerdyDay,
+    ) -> Result<(), CohortError>;
+    /// The deeds of the signed in person that a Support person added.
+    fn locked_deeds(&self, own: &OwnerData) -> BTreeSet<DeedId>;
+    /// The signed in person's own cohort, if a Support person follows them.
+    fn my_cohort(&self) -> Option<String>;
+}
+
+/// How a prayer or a day looks in a block cell.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Tone {
+    Good,
+    Mid,
+    Low,
+    /// Nothing was due.
+    Empty,
+}
+
+impl Tone {
+    pub fn of(percent: Option<u8>) -> Self {
+        match percent.map(|value| ScoreBands::default().band(value)) {
+            Some(Band::Good) => Self::Good,
+            Some(Band::Mid) => Self::Mid,
+            Some(Band::Low) => Self::Low,
+            None => Self::Empty,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Good => "good",
+            Self::Mid => "mid",
+            Self::Low => "low",
+            Self::Empty => "empty",
+        }
+    }
+}
+
+/// One prayer of the block: the percent over the period and a cell per day.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PrayerLine {
+    pub slot: SlotKey,
+    pub percent: Option<u8>,
+    pub cells: Vec<Option<u8>>,
+}
+
+/// The prayers card: five lines, their total, and the sunnah under it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PrayerBlock {
+    pub lines: Vec<PrayerLine>,
+    pub total: Option<u8>,
+    pub sunnah: Option<u8>,
+}
+
+fn report_of(records: &OwnerData, period: PrayerPeriod, today: WerdyDay) -> Result<Report, Error> {
+    build_report(
+        &records.records(),
+        period.report_period(),
+        0,
+        today,
+        ScoreBands::default(),
+    )
+}
+
+/// The prayers card for one student, or for a whole cohort when given many.
+/// Many students are pooled: a student with more due prayers weighs more.
+pub fn prayer_block(
+    students: &[&OwnerData],
+    period: PrayerPeriod,
+    today: WerdyDay,
+) -> Result<PrayerBlock, Error> {
+    let days = period.days(today);
+    let mut by_slot: BTreeMap<SlotKey, Vec<Vec<Score>>> = BTreeMap::new();
+    let mut sunnah = Vec::new();
+    for records in students {
+        let report = report_of(records, period, today)?;
+        for (slot, score) in
+            prayers_score(&report, &fard_prayer_sources(records), &days)?.per_prayer
+        {
+            let cells = by_slot
+                .entry(slot.clone())
+                .or_insert_with(|| vec![Vec::new(); days.len() + 1]);
+            cells[days.len()].push(score);
+            for (index, day) in days.iter().enumerate() {
+                let day_score = prayers_score(&report, &fard_prayer_sources(records), &[*day])?
+                    .per_prayer
+                    .into_iter()
+                    .find(|(key, _)| *key == slot)
+                    .map(|(_, score)| score);
+                cells[index].extend(day_score);
+            }
+        }
+        sunnah.push(sunnah_score(&report, &sunnah_sources(records), &days)?.total);
+    }
+    let mut lines = Vec::new();
+    let mut totals = Vec::new();
+    for slot in slot_day_order() {
+        let Some(columns) = by_slot.get(&slot) else {
+            continue;
+        };
+        let total = pooled_score(&columns[days.len()])?;
+        totals.push(total);
+        let mut cells = Vec::new();
+        for column in &columns[..days.len()] {
+            cells.push(pooled_score(column)?.percent);
+        }
+        lines.push(PrayerLine {
+            slot,
+            percent: total.percent,
+            cells,
+        });
+    }
+    Ok(PrayerBlock {
+        lines,
+        total: pooled_score(&totals)?.percent,
+        sunnah: pooled_score(&sunnah)?.percent,
+    })
+}
+
+fn slot_day_order() -> Vec<SlotKey> {
+    crate::editor_data::catalog().map_or_else(
+        |_| Vec::new(),
+        |catalog| {
+            catalog
+                .fard_prayers
+                .iter()
+                .map(|prayer| SlotKey::new(&prayer.slot))
+                .collect()
+        },
+    )
+}
+
+/// One student on the cohort dashboard.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StudentRow {
+    pub id: String,
+    pub name: String,
+    /// Yesterday's five prayers, in day order.
+    pub yesterday: Vec<(SlotKey, Tone)>,
+    /// All deeds over the last week.
+    pub week: Score,
+    pub logged_yesterday: bool,
+}
+
+pub fn student_row(student: &StudentInfo, today: WerdyDay) -> Result<StudentRow, Error> {
+    let block = prayer_block(&[&student.records], PrayerPeriod::Yesterday, today)?;
+    let week = report_of(&student.records, PrayerPeriod::Week, today)?;
+    let yesterday = today.previous().ok();
+    Ok(StudentRow {
+        id: student.id.clone(),
+        name: student.name.clone(),
+        yesterday: block
+            .lines
+            .into_iter()
+            .map(|line| (line.slot, Tone::of(line.cells.first().copied().flatten())))
+            .collect(),
+        week: week.overall,
+        logged_yesterday: student
+            .records
+            .marks
+            .keys()
+            .any(|(_, day)| Some(*day) == yesterday),
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CohortSummary {
+    pub students: usize,
+    pub weekly_average: Option<u8>,
+    pub needs_attention: usize,
+    pub logged_yesterday: usize,
+}
+
+pub fn cohort_summary(rows: &[StudentRow]) -> Result<CohortSummary, Error> {
+    let scores: Vec<_> = rows.iter().map(|row| row.week).collect();
+    Ok(CohortSummary {
+        students: rows.len(),
+        weekly_average: pooled_score(&scores)?.percent,
+        needs_attention: rows
+            .iter()
+            .filter(|row| Tone::of(row.week.percent) == Tone::Low)
+            .count(),
+        logged_yesterday: rows.iter().filter(|row| row.logged_yesterday).count(),
+    })
+}
+
+/// A day of the month calendar on a student's page.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CalendarDay {
+    pub day: WerdyDay,
+    pub percent: Option<u8>,
+    /// The day has a note, so a missing score is not a silent day.
+    pub noted: bool,
+}
+
+/// The last thirty finished days with their percent, oldest first, and the
+/// average of the thirty.
+pub fn month_calendar(
+    records: &OwnerData,
+    today: WerdyDay,
+) -> Result<(Vec<CalendarDay>, Option<u8>), Error> {
+    let report = report_of(records, PrayerPeriod::Month, today)?;
+    let days = report
+        .series
+        .iter()
+        .filter_map(|entry| match entry {
+            SeriesEntry::Day { day, score, .. } => Some(CalendarDay {
+                day: *day,
+                percent: score.percent,
+                noted: report.noted_days.contains(day),
+            }),
+            SeriesEntry::Month { .. } => None,
+        })
+        .collect();
+    Ok((days, report.overall.percent))
+}
+
+/// How a deed went on one day, drawn read only for a Support person.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MarkKind {
+    Done,
+    Partial,
+    Missed,
+    /// No mark yet. Marks are the student's alone.
+    Open,
+}
+
+/// A deed due on one day with its mark.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeedRow {
+    pub id: DeedId,
+    pub name: DeedName,
+    pub mark: MarkKind,
+    /// A Support person added it.
+    pub by_support: bool,
+    /// A prayer or its sunnah: these list first.
+    pub prayer: bool,
+}
+
+/// The deeds due on `day`, prayers and sunnah first, then by sheet place.
+pub fn deed_rows(student: &StudentInfo, day: WerdyDay) -> Vec<DeedRow> {
+    let records = &student.records;
+    let calendar: CalendarSettings = records.settings.calendar.clone();
+    let prayer_ids: BTreeSet<DeedId> = fard_prayer_sources(records)
+        .into_iter()
+        .flat_map(|source| source.congregation.into_iter().chain(source.on_time))
+        .chain(
+            sunnah_sources(records)
+                .into_iter()
+                .flat_map(|source| source.deeds),
+        )
+        .collect();
+    let order: Vec<SlotKey> = crate::starter::slot_order();
+    let place = |rule: &DeedRule| {
+        order
+            .iter()
+            .position(|slot| *slot == rule.slot)
+            .unwrap_or(order.len())
+    };
+    let mut rows: Vec<(usize, DeedRow)> = records
+        .deeds
+        .iter()
+        .filter(|deed| !deed.is_archived_on(day))
+        .filter(|deed| deed.is_due_on(day, &calendar, &records.marks))
+        .filter_map(|deed| {
+            let rule = deed.rule_on(day)?;
+            let mark = match records.marks.get(&(deed.id, day)).map(|entry| entry.mark) {
+                None => MarkKind::Open,
+                Some(Mark::Done) => MarkKind::Done,
+                Some(mark) => {
+                    let value = mark.value(rule);
+                    if value >= 1.0 {
+                        MarkKind::Done
+                    } else if value <= 0.0 {
+                        MarkKind::Missed
+                    } else {
+                        MarkKind::Partial
+                    }
+                }
+            };
+            Some((
+                place(rule),
+                DeedRow {
+                    id: deed.id,
+                    name: records.names.get(&deed.id).cloned()?,
+                    mark,
+                    by_support: student.support_deeds.contains(&deed.id),
+                    prayer: prayer_ids.contains(&deed.id),
+                },
+            ))
+        })
+        .collect();
+    rows.sort_by_key(|(place, row)| (!row.prayer, *place, row.id));
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+mod fake;
+pub mod live;
+pub use fake::FakeCohorts;
+
+#[cfg(test)]
+mod tests;

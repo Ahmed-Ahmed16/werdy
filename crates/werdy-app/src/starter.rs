@@ -99,6 +99,32 @@ pub fn fard_prayer_sources(data: &OwnerData) -> Vec<PrayerSource> {
         .collect()
 }
 
+/// The sunnah deeds this sheet has, grouped by prayer, in day order (decision
+/// 0053). A prayer with none of them is left out.
+pub fn sunnah_sources(data: &OwnerData) -> Vec<werdy_core::SunnahSource> {
+    let Ok(catalog) = crate::editor_data::catalog() else {
+        return Vec::new();
+    };
+    catalog
+        .sunnah_prayers
+        .iter()
+        .map(|prayer| werdy_core::SunnahSource {
+            prayer: SlotKey::new(&prayer.slot),
+            deeds: prayer
+                .deeds
+                .iter()
+                .filter_map(|key| {
+                    data.starter_keys
+                        .iter()
+                        .find(|(_, stored)| *stored == key)
+                        .map(|(id, _)| *id)
+                })
+                .collect(),
+        })
+        .filter(|source| !source.deeds.is_empty())
+        .collect()
+}
+
 /// Places in sheet order: time slots, then groups, then any time (0045).
 /// A deed's place is stored in its rule's slot key.
 pub fn slot_order() -> Vec<SlotKey> {

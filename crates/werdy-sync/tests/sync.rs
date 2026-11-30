@@ -1669,6 +1669,77 @@ impl Backend for LockedDeed {
 }
 
 #[test]
+fn unlocking_keeps_the_creator_and_plain_headers_do_not_restore_the_lock() {
+    let mut rows = wire_history();
+    let mut header = None;
+    for row in &mut rows {
+        if let Some(deed) = row["pending"]["change"].get_mut("Deed") {
+            deed["row"]["added_by"] = "mentor".into();
+            deed["row"]["cohort_locked"] = true.into();
+            header = Some(deed.clone());
+        }
+    }
+    let cursor = rows.len() as u64;
+    let mut view = werdy_sync::WatchView::new().unwrap();
+    view.apply(serde_json::from_value(wire_page(cursor, rows.clone())).unwrap())
+        .unwrap();
+    let local = view.records().deeds[0].id;
+    assert!(view.records().cohort_locked_deeds.contains(&local));
+    let saved = werdy_store::to_json(view.records()).unwrap();
+    let restored = werdy_store::from_json(&saved).unwrap();
+    assert_eq!(restored.added_by, view.records().added_by);
+    assert_eq!(
+        restored.cohort_locked_deeds,
+        view.records().cohort_locked_deeds
+    );
+
+    let mut header = header.unwrap();
+    header["row"]["cohort_locked"] = false.into();
+    let unlock = wire_row(cursor + 1, serde_json::json!({"Deed": header.clone()}));
+    let fields = header["row"].as_object_mut().unwrap();
+    fields.remove("added_by");
+    fields.remove("cohort_locked");
+    fields.insert(
+        "name".to_owned(),
+        serde_json::json!({"text": "Owner rename"}),
+    );
+    let plain = wire_row(cursor + 2, serde_json::json!({"Deed": header}));
+    view.apply(
+        serde_json::from_value(wire_page(cursor + 2, vec![unlock.clone(), plain.clone()])).unwrap(),
+    )
+    .unwrap();
+    assert!(view.records().cohort_locked_deeds.is_empty());
+    assert_eq!(
+        view.records().added_by.get(&local).map(String::as_str),
+        Some("mentor")
+    );
+
+    rows.extend([unlock, plain]);
+    let mut owner = OwnerData::default();
+    let mut engine = Sync::new("new_phone").unwrap();
+    sync(
+        &mut engine,
+        &mut WirePull(wire_page(cursor + 2, rows)),
+        &mut owner,
+    );
+    let local = owner.deeds[0].id;
+    assert!(owner.cohort_locked_deeds.is_empty());
+    assert_eq!(
+        owner.added_by.get(&local).map(String::as_str),
+        Some("mentor")
+    );
+
+    owner
+        .names
+        .insert(local, DeedName::Text("Another rename".into()));
+    engine.capture(&owner).unwrap();
+    assert_eq!(engine.outbox().len(), 1);
+    let outgoing = serde_json::to_value(&engine.outbox()[0]).unwrap();
+    assert!(outgoing.pointer("/change/Deed/row/added_by").is_none());
+    assert!(outgoing.pointer("/change/Deed/row/cohort_locked").is_none());
+}
+
+#[test]
 fn locked_rename_rolls_back_and_unrelated_changes_sync() {
     let mut records = history("Assigned");
     let mut engine = Sync::new("phone").unwrap();

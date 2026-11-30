@@ -87,6 +87,26 @@ impl ScoreValue {
         self.numerator as f64 / self.denominator as f64
     }
 
+    pub(crate) fn add_value(&mut self, other: ScoreValue) -> Result<(), Error> {
+        let shared = gcd(self.denominator, other.denominator);
+        let left_scale = other.denominator / shared;
+        let right_scale = self.denominator / shared;
+        let numerator = self
+            .numerator
+            .checked_mul(left_scale)
+            .zip(other.numerator.checked_mul(right_scale))
+            .and_then(|(left, right)| left.checked_add(right))
+            .ok_or(Error::ScoreOverflow)?;
+        let denominator = self
+            .denominator
+            .checked_mul(left_scale)
+            .ok_or(Error::ScoreOverflow)?;
+        let divisor = gcd(numerator, denominator);
+        self.numerator = numerator / divisor;
+        self.denominator = denominator / divisor;
+        Ok(())
+    }
+
     pub(crate) fn add_fraction(&mut self, value: Fraction) -> Result<(), Error> {
         let shared = gcd(self.denominator, value.denominator());
         let left_scale = value.denominator() / shared;

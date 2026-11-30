@@ -6,12 +6,19 @@ use werdy_sync::{
     WatchDirection, WatchRequest, WatchView,
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WatchAccess {
+    ReadOnly,
+    Cohort,
+}
+
 pub enum Request {
+    Cohort(crate::cohort::live::Request),
     Lists,
     // Keep the action name specified for this request.
     #[allow(clippy::enum_variant_names)]
-    SendWatchRequest(String, WatchDirection),
-    Accept(String),
+    SendWatchRequest(String, WatchDirection, WatchAccess),
+    Accept(String, WatchAccess),
     Decline(String),
     Cancel(String),
     Create,
@@ -22,6 +29,7 @@ pub enum Request {
     DeleteAccount,
 }
 pub enum Reply {
+    Cohort(super::cohort::Reply),
     Lists(
         Vec<SharePerson>,
         Vec<SharePerson>,
@@ -65,18 +73,27 @@ pub async fn execute(
 
 async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, SyncError> {
     match request {
+        Request::Cohort(request) => Ok(Reply::Cohort(
+            super::cohort::perform(backend, request).await?,
+        )),
         Request::Lists => Ok(Reply::Lists(
             backend.list_watchers().await?,
             backend.list_watched().await?,
-            backend.incoming_watch_requests().await?,
+            backend.incoming_watch_requests_with_consent().await?,
             backend.outgoing_watch_requests().await?,
         )),
-        Request::SendWatchRequest(email, direction) => {
-            backend.send_watch_request(email, *direction).await?;
+        Request::SendWatchRequest(email, direction, access) => {
+            match access {
+                WatchAccess::ReadOnly => backend.send_watch_request(email, *direction).await?,
+                WatchAccess::Cohort => backend.send_cohort_watch_request(email, *direction).await?,
+            }
             Ok(Reply::Changed)
         }
-        Request::Accept(id) => {
-            backend.accept_watch_request(id).await?;
+        Request::Accept(id, access) => {
+            match access {
+                WatchAccess::ReadOnly => backend.accept_watch_request(id).await?,
+                WatchAccess::Cohort => backend.accept_cohort_watch_request(id).await?,
+            }
             Ok(Reply::Changed)
         }
         Request::Decline(id) => {

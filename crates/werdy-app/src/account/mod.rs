@@ -1,6 +1,7 @@
 //! Account state owns the durable outbox. UI edits use the same store wrapper
 //! as background completion, so neither can overwrite the other's snapshot.
 
+pub mod cohort;
 pub mod config;
 pub mod runtime;
 pub mod sharing;

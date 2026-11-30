@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod account;
+mod cohort;
 mod consistency_data;
 mod demo;
 mod editor_data;

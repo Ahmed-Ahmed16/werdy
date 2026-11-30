@@ -189,6 +189,10 @@ impl Default for Settings {
 /// Everything the app keeps for one owner, in the shapes core works with.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnerData {
+    /// Original mentor identity supplied by the server.
+    pub added_by: BTreeMap<DeedId, String>,
+    /// Deeds the owner can mark but cannot edit while the cohort lock is active.
+    pub cohort_locked_deeds: BTreeSet<DeedId>,
     /// Lasting deed identities. Kept with records when account state is removed.
     pub deed_keys: BTreeMap<DeedId, DeedKey>,
     /// Demo seed identity. Normal records leave this empty.
@@ -349,7 +353,12 @@ impl OwnerData {
         }
         let merges: Vec<Vec<DeedId>> = groups
             .into_values()
-            .filter(|ids| ids.len() > 1 && ids.iter().all(|id| !held.contains(id)))
+            .filter(|ids| {
+                ids.len() > 1
+                    && ids
+                        .iter()
+                        .all(|id| !held.contains(id) && !self.cohort_locked_deeds.contains(id))
+            })
             .map(|mut ids| {
                 ids.sort_by_key(|id| self.keep_order(*id));
                 ids
@@ -401,6 +410,7 @@ impl OwnerData {
         self.cleared_marks
             .retain(|(deed_id, _), _| *deed_id != copy);
         self.starter_keys.remove(&copy);
+        self.added_by.remove(&copy);
         if self.level_group_move_handled.remove(&copy) {
             self.level_group_move_handled.insert(kept);
         }
@@ -526,6 +536,12 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
     merged
         .cleared_marks
         .retain(|(id, _), _| !merged.deleted_deeds.contains(id));
+    merged
+        .added_by
+        .retain(|id, _| !merged.deleted_deeds.contains(id));
+    merged
+        .cohort_locked_deeds
+        .retain(|id| !merged.deleted_deeds.contains(id));
     merged.merge_deed_keys(local)?;
     Ok(merged)
 }
@@ -637,6 +653,10 @@ fn change_time(data: &OwnerData, key: &(DeedId, WerdyDay)) -> u64 {
 #[derive(Serialize, Deserialize)]
 struct DataFile<S = Settings> {
     schema_version: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    added_by: BTreeMap<DeedId, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    cohort_locked_deeds: BTreeSet<DeedId>,
     #[serde(default)]
     deed_keys: Vec<DeedKeyEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -720,6 +740,8 @@ impl<S> DataFile<S> {
     fn map_settings<T>(self, convert: impl FnOnce(S) -> T) -> DataFile<T> {
         DataFile {
             schema_version: self.schema_version,
+            added_by: self.added_by,
+            cohort_locked_deeds: self.cohort_locked_deeds,
             deed_keys: self.deed_keys,
             demo_generation: self.demo_generation,
             first_run_complete: self.first_run_complete,
@@ -789,6 +811,8 @@ struct VersionProbe {
 pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
     let file = DataFile {
         schema_version: SCHEMA_VERSION,
+        added_by: data.added_by.clone(),
+        cohort_locked_deeds: data.cohort_locked_deeds.clone(),
         deed_keys: data
             .deed_keys
             .iter()
@@ -998,6 +1022,8 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         }
     }
     Ok(OwnerData {
+        added_by: file.added_by,
+        cohort_locked_deeds: file.cohort_locked_deeds,
         deed_keys,
         demo_generation: file.demo_generation,
         first_run_complete: file.first_run_complete,

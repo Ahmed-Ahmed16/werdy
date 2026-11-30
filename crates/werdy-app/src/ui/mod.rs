@@ -2,6 +2,8 @@
 //! back to it; they hold no scoring.
 
 mod account;
+mod cohort;
+mod cohort_live;
 mod context;
 mod deeds;
 mod first_run;
@@ -221,6 +223,35 @@ mod tests {
         assert_eq!(stale.mark(deed_id), None);
         Ok(())
     }
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn settings_mounts_with_real_and_demo_cohort_contexts() {
+        use dioxus::prelude::*;
+        #[component]
+        fn ShellHarness(mode: DataMode) -> Element {
+            let texts = use_hook(|| Rc::new(crate::i18n::Texts::load()));
+            use_context_provider(|| texts);
+            let account = use_hook(|| Rc::new(demo_store()));
+            use_context_provider(|| crate::account::runtime::AccountHandle(account.clone()));
+            let initial = use_hook(|| {
+                let mut state = start_app_state(mode, &account).unwrap();
+                state.screen = crate::state::Screen::Settings;
+                state
+            });
+            let store: Rc<dyn werdy_store::Store> = account;
+            rsx! { super::Shell { initial, store: super::StoreHandle(store), mode } }
+        }
+        let expected = crate::i18n::Texts::load().get(
+            crate::i18n::Language::Arabic,
+            "support-card-title",
+            &[],
+        );
+        for mode in [DataMode::Normal, DataMode::Demo] {
+            let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
+            let mutations = dom.rebuild_to_vec();
+            assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected)), "Support settings did not mount in {mode:?}");
+        }
+    }
 }
 
 /// Root component: loads texts and data, then shows the shell.
@@ -348,6 +379,21 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_context_provider(|| state);
     use_context_provider(|| clock_slot);
     sheet::provide_fold_choices(state.peek().today);
+    let cohort_version = use_signal(|| 0_u32);
+    let account_status = use_context::<Signal<crate::account::runtime::AccountView>>();
+    use_context_provider(|| {
+        let app = state.peek();
+        if mode == platform::DataMode::Demo {
+            cohort::CohortHandle::new(
+                crate::cohort::FakeCohorts::demo(app.today, app.data.settings.language == "en"),
+                cohort_version,
+            )
+        } else {
+            cohort::CohortHandle::real(cohort_version, account_status)
+        }
+    });
+    use_context_provider(|| Signal::new(cohort::SupportUi::default()));
+    cohort_live::use_live_cohorts();
     let sharing = sharing::use_sharing();
 
     let settings = &state.read().data.settings;
@@ -376,7 +422,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::FirstRunLevel | Screen::FirstRunExtras | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
-                Screen::Deeds | Screen::Editor(_) | Screen::Settings => "page-content",
+                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::Support => "page-content",
             },
                 sharing::WatchRequestPrompt {}
                 if mode == platform::DataMode::Demo {
@@ -417,6 +463,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::Reports => rsx! { reports::ReportsScreen {} },
                     Screen::Deeds => rsx! { deeds::MyDeeds {} },
                     Screen::Settings => rsx! { settings::SettingsScreen {} },
+                    Screen::Support => rsx! { cohort::SupportScreen {} },
                     Screen::Editor(id) => rsx! { deeds::DeedEditor { key: "{id:?}", id } },
                 }
             }

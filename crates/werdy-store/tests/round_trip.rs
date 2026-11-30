@@ -72,6 +72,8 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
     )]);
 
     Ok(OwnerData {
+        added_by: BTreeMap::from([(DeedId(1), "mentor".to_owned())]),
+        cohort_locked_deeds: [DeedId(1)].into(),
         deed_keys: BTreeMap::new(),
         demo_generation: None,
         first_run_complete: true,
