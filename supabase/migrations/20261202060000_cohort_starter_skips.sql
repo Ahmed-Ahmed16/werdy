@@ -26,10 +26,11 @@ $$;
 
 -- The stream head must be locked first. Old versions and deleted deeds
 -- cannot block a pick.
-create or replace function werdy_private.starter_conflict(student uuid, candidate jsonb)
-returns boolean language sql stable set search_path = '' as $$
-    select candidate #>> '{row,starter_key}' is not null and exists (
-        select 1
+create or replace function werdy_private.starter_overlap_days(student uuid, candidate jsonb)
+returns int8multirange language sql stable set search_path = '' as $$
+    select coalesce(pg_catalog.range_agg(
+        werdy_private.starter_active_days(latest.header)
+            * werdy_private.starter_active_days(candidate->'row')), '{}'::int8multirange)
         from (
             select distinct on (c.pending #> '{change,Deed,id}') c.pending #> '{change,Deed,row}' as header
             from public.werdy_sync_changes c
@@ -38,9 +39,12 @@ returns boolean language sql stable set search_path = '' as $$
             order by c.pending #> '{change,Deed,id}', c.sequence desc
         ) latest
         where latest.header->>'starter_key' = candidate #>> '{row,starter_key}'
-            and werdy_private.starter_active_days(latest.header)
-                && werdy_private.starter_active_days(candidate->'row')
-    )
+$$;
+
+create or replace function werdy_private.keep_starter_exclusions(student uuid, target_deed_id jsonb, overlap int8multirange)
+returns void language sql volatile set search_path = '' as $$
+    insert into werdy_private.cohort_starter_skips as s values (student, target_deed_id, overlap)
+        on conflict (owner, deed_id) do update set excluded_days = s.excluded_days + excluded.excluded_days
 $$;
 
 -- Preserve the template operation and its receipt. A separate server header
@@ -101,6 +105,7 @@ declare
     target_deed_id jsonb := coalesce(op #> '{change,Deed,id}', op #> '{change,Rule,id}');
     candidate jsonb := op #> '{change,Deed}';
     current_header jsonb;
+    overlap int8multirange;
 begin
     if exists (select 1 from werdy_private.cohort_starter_skips s
         where s.owner = student and s.deed_id = target_deed_id and s.excluded_days is null)
@@ -120,9 +125,17 @@ begin
                         and o.pending #> '{change,Deed,id}' = target_deed_id
                     order by o.seq desc limit 1;
             end if;
-            if werdy_private.starter_conflict(student, candidate) then
-                insert into werdy_private.cohort_starter_skips values (student, target_deed_id, null);
-                return;
+            overlap := werdy_private.starter_overlap_days(student, candidate);
+            if not pg_catalog.isempty(overlap) then
+                -- A finished personal deed cannot block later days. An
+                -- ongoing overlap means the student already tracks this pick.
+                if pg_catalog.isempty(werdy_private.starter_active_days(candidate->'row') - overlap)
+                    or exists (select 1 from pg_catalog.unnest(overlap) as span where pg_catalog.upper_inf(span))
+                then
+                    perform werdy_private.keep_starter_exclusions(student, target_deed_id, null);
+                    return;
+                end if;
+                perform werdy_private.keep_starter_exclusions(student, target_deed_id, overlap);
             end if;
         end if;
     end if;
@@ -171,15 +184,15 @@ begin
             overlap := werdy_private.starter_active_days(saved_deed->'row')
                 * werdy_private.starter_active_days(support->'row');
             if pg_catalog.isempty(overlap) then continue; end if;
-            insert into werdy_private.cohort_starter_skips as s values (student, support->'id', overlap)
-                on conflict (owner, deed_id) do update set excluded_days = s.excluded_days + excluded.excluded_days;
+            perform werdy_private.keep_starter_exclusions(student, support->'id', overlap);
             perform werdy_private.apply_starter_exclusions(student, support->'id');
         end loop;
     end loop;
 end $$;
 
 revoke all on function werdy_private.starter_active_days(jsonb),
-    werdy_private.starter_conflict(uuid,jsonb),
+    werdy_private.starter_overlap_days(uuid,jsonb),
+    werdy_private.keep_starter_exclusions(uuid,jsonb,int8multirange),
     werdy_private.apply_cohort_template(uuid,werdy_private.cohort_ops,jsonb),
     werdy_private.apply_starter_exclusions(uuid,jsonb),
     werdy_private.archive_conflicting_support_starters(uuid,bigint)
@@ -218,7 +231,8 @@ begin
             select 1 from public.werdy_sync_changes c where c.owner = owner_id
                 and c.pending->'change' ? 'Deed'
                 and c.pending #> '{change,Deed,id}' = op #> '{change,Deed,id}'
-        ) and werdy_private.starter_conflict(owner_id, op #> '{change,Deed}') then
+        ) and not pg_catalog.isempty(
+            werdy_private.starter_overlap_days(owner_id, op #> '{change,Deed}')) then
             raise exception 'student already tracks this starter deed' using errcode = 'PT409';
         end if;
         perform werdy_private.append_change(owner_id, op, caller, cohort);

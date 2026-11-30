@@ -24,6 +24,7 @@ declare
     late_owner uuid := gen_random_uuid();
     offline_owner uuid := gen_random_uuid();
     leaving_owner uuid := gen_random_uuid();
+    archived_owner uuid := gen_random_uuid();
     cohort uuid;
     student uuid;
     personal jsonb := pg_temp.starter_batch('phone', 1, 'quran_reading', 20753);
@@ -43,11 +44,11 @@ begin
         (mentor, 'mentor@starter.test'), (other_mentor, 'second@starter.test'),
         (current_owner, 'current@starter.test'), (missing_owner, 'missing@starter.test'),
         (late_owner, 'late@starter.test'), (offline_owner, 'offline@starter.test'),
-        (leaving_owner, 'leaving@starter.test');
+        (leaving_owner, 'leaving@starter.test'), (archived_owner, 'archived@starter.test');
     cohort := werdy_private.cohort_create('Starter test');
     perform werdy_private.cohort_appoint('Starter test', 'mentor@starter.test');
     perform werdy_private.cohort_appoint('Starter test', 'second@starter.test');
-    foreach student in array array[current_owner, missing_owner, late_owner, offline_owner, leaving_owner] loop
+    foreach student in array array[current_owner, missing_owner, late_owner, offline_owner, leaving_owner, archived_owner] loop
         insert into public.werdy_shares(owner, watcher, created_at, cohort_consent)
             values (student, mentor, 1, true);
     end loop;
@@ -55,6 +56,8 @@ begin
         perform set_config('request.jwt.claims', jsonb_build_object('sub', student, 'role', 'authenticated')::text, true);
         perform public.werdy_sync_push(personal || jsonb_build_array(mark));
     end loop;
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', archived_owner, 'role', 'authenticated')::text, true);
+    perform public.werdy_sync_push(offline_batch || jsonb_build_array(personal_archive));
     perform set_config('request.jwt.claims', jsonb_build_object('sub', mentor, 'role', 'authenticated')::text, true);
     perform public.werdy_cohort_set_student(current_owner, cohort);
     perform public.werdy_cohort_set_student(missing_owner, cohort);
@@ -62,6 +65,14 @@ begin
     perform public.werdy_cohort_set_student(leaving_owner, cohort);
     perform public.werdy_cohort_push(cohort, template);
     perform public.werdy_cohort_push(cohort, template);
+    perform public.werdy_cohort_set_student(archived_owner, cohort);
+    acknowledgement := public.werdy_watch_pull(archived_owner, 0, 50);
+    if acknowledgement #> '{changes,5,pending,change,Deed,row,cohort_deed,past_archives}'
+            is distinct from '[[20755,20756]]'::jsonb
+        or acknowledgement #> '{changes,5,pending,change,Deed,row,cohort_deed,archived_from}' is distinct from 'null'::jsonb
+    then
+        raise exception 'an archived personal deed blocked the later days of an existing template at enrollment';
+    end if;
     perform set_config('request.jwt.claims', jsonb_build_object('sub', offline_owner, 'role', 'authenticated')::text, true);
     acknowledgement := public.werdy_sync_push(offline_batch);
     if jsonb_array_length(acknowledgement->'changes') <> 3
