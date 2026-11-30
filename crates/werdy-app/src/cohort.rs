@@ -283,21 +283,23 @@ fn dashboard_row(
     today: WerdyDay,
     context: Option<&CohortFlagContext>,
 ) -> Result<StudentRow, Error> {
-    let Some(context) = context else {
-        return student_row(student, today);
-    };
-    let settings = FlagSettings::new(context.under_logged_percent, context.flag_run_days)?;
-    let progress = flag_progress(
-        &student.records.records(),
-        context.plans.get(&student.id),
-        settings,
-        context.now_ms,
-    )?;
-    let score_today = progress.latest_finished_day.and_then(|day| day.next().ok());
-    let mut row = student_row(student, score_today.unwrap_or(today))?;
-    row.flag = progress.state;
-    row.under_logged_days = progress.under_logged_days;
-    row.run_may_continue = progress.run_may_continue;
+    let mut row = student_row(student, today)?;
+    let progress = context.and_then(|context| {
+        let settings =
+            FlagSettings::new(context.under_logged_percent, context.flag_run_days).ok()?;
+        flag_progress(
+            &student.records.records(),
+            context.plans.get(&student.id),
+            settings,
+            context.now_ms,
+        )
+        .ok()
+    });
+    if let Some(progress) = progress {
+        row.flag = progress.state;
+        row.under_logged_days = progress.under_logged_days;
+        row.run_may_continue = progress.run_may_continue;
+    }
     Ok(row)
 }
 

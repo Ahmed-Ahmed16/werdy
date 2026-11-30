@@ -34,6 +34,15 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                 mine: backend.my_cohort().await?,
                 ..Snapshot::default()
             };
+            // The student pushes marks before publishing boundaries. Read the
+            // plans first so their marks are at least as recent as the plans.
+            if !snapshot.cohorts.is_empty() {
+                snapshot.flag_context = match backend.cohort_flag_context().await {
+                    Ok(context) => Some(context),
+                    Err(error @ SyncError::Http(401)) => return Err(error),
+                    Err(_) => None,
+                };
+            }
             for cohort in &snapshot.cohorts {
                 snapshot.assignment_candidates.insert(
                     cohort.id.clone(),
@@ -50,13 +59,6 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                         Err(_) => {}
                     }
                 }
-            }
-            if !snapshot.cohorts.is_empty() {
-                snapshot.flag_context = match backend.cohort_flag_context().await {
-                    Ok(context) => Some(context),
-                    Err(error @ SyncError::Http(401)) => return Err(error),
-                    Err(_) => None,
-                };
             }
             Ok(Reply::Loaded(snapshot))
         }

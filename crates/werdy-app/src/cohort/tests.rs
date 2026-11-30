@@ -117,6 +117,34 @@ fn dashboard_puts_expired_boundary_runs_first_and_keeps_unseen_students_unknown(
 }
 
 #[test]
+fn an_invalid_boundary_plan_keeps_the_students_scores_and_marks() -> Result {
+    use werdy_core::{DayBoundaryPlan, FlagState};
+
+    let source = demo()?;
+    let students = source.students("cohort-1");
+    let today = today()?;
+    let context = werdy_sync::CohortFlagContext {
+        under_logged_percent: 50,
+        flag_run_days: 2,
+        now_ms: 0,
+        plans: [(
+            students[0].id.clone(),
+            DayBoundaryPlan {
+                first_day: today,
+                boundaries: vec![],
+            },
+        )]
+        .into_iter()
+        .collect(),
+    };
+    let original = student_row(&students[0], today)?;
+    let rows = super::dashboard_rows(&students[..1], today, Some(&context));
+    assert_eq!(rows, [original]);
+    assert_eq!(rows[0].flag, FlagState::Unknown);
+    Ok(())
+}
+
+#[test]
 fn the_month_calendar_has_thirty_days_oldest_first() -> Result {
     let source = demo()?;
     let students = source.students("cohort-1");
