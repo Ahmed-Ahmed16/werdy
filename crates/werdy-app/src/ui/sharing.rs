@@ -757,7 +757,7 @@ pub(super) fn ReadOnlyRecords(
             button {onclick:move |_|state.write().show_screen(Screen::Reports),{i18n.t("nav-reports")}}
             if state.read().screen==Screen::Reports {super::reports::ReportsScreen {}}
             else {
-                super::header::DayHeader {on_open_note:move |_|{}}
+                super::header::DayHeader {}
                 super::summary::TodayCard {}
                 if let Some(note)=state.read().viewing_note() {
                     p {dir:"auto",{note.text()}}

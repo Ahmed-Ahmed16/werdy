@@ -15,6 +15,7 @@ mod install;
 mod marks;
 mod note;
 mod note_prompt;
+mod prayer_icon;
 mod rail;
 #[cfg(any(target_os = "android", target_arch = "wasm32"))]
 mod reminders;
@@ -346,7 +347,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             platform::scroll_to_top();
         }
     });
-    let mut note_day = use_signal(|| None::<werdy_core::WerdyDay>);
+    let mut note_open = use_signal(|| None::<note::NoteOpen>);
+    use_context_provider(|| note_open);
     let store = use_signal(|| store.0);
     let _watch = use_hook(move || {
         Rc::new(platform::watch_changes(
@@ -458,7 +460,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::FirstRunSummary => rsx! { first_run::SummaryStep {} },
                     Screen::SetPicker => rsx! { first_run::SetPicker {} },
                     Screen::Sheet => rsx! {
-                        header::DayHeader { on_open_note: move |day| note_day.set(Some(day)) }
+                        header::DayHeader {}
                         div { class: "sheet-aside",
                             summary::TodayCard {}
                             if wide_layout() { summary::WeekCard {} }
@@ -473,14 +475,16 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 }
             }
             if state.read().data.first_run_complete { rail::BottomNav {} }
-            if let Some(day) = note_day() {
+            if let Some(open) = note_open() {
                 note::NoteDialog {
-                    key: "{day:?}",
-                    day,
+                    key: "{open:?}",
+                    open,
                     on_close: move |_| {
                         platform::close_note_dialog();
-                        platform::focus_element("note-open");
-                        note_day.set(None);
+                        if let Some(open) = note_open() {
+                            platform::focus_element(&open.return_focus());
+                        }
+                        note_open.set(None);
                     }
                 }
             } else if let Some(prompt) = state.read().note_prompt().filter(|_| state.read().screen == Screen::Sheet) {

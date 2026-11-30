@@ -808,8 +808,26 @@ impl AppState {
 
     pub fn note_prompt(&self) -> Option<NotePrompt> {
         self.pending_note_prompt.filter(|prompt| {
-            werdy_core::should_prompt_for_note(&self.data.records(), prompt.deed, prompt.day)
+            prompt.day == self.viewing
+                && self.screen == Screen::Sheet
+                && werdy_core::should_prompt_for_note(&self.data.records(), prompt.deed, prompt.day)
         })
+    }
+
+    /// The note on the day that already covers the deed, if any.
+    pub fn note_covering(&self, day: WerdyDay, deed: DeedId) -> Option<NoteId> {
+        self.deed_notes_on(day)
+            .find(|note| note.covers(deed))
+            .map(DeedNote::id)
+    }
+
+    /// Yellow deeds on the day that no note covers yet, for the hint in the
+    /// day notes list.
+    pub fn yellow_without_note(&self, day: WerdyDay) -> Vec<DeedId> {
+        self.note_candidates(day)
+            .into_iter()
+            .filter(|deed| self.note_covering(day, *deed).is_none())
+            .collect()
     }
 
     pub fn dismiss_note_prompt(&mut self) {
@@ -986,6 +1004,10 @@ impl AppState {
             self.location_return = Screen::Settings;
         } else if screen == Screen::FirstRunLocation {
             self.location_return = Screen::Deeds;
+        }
+        if self.screen != screen {
+            // The prompt belongs to the mark just made on the sheet (#258).
+            self.pending_note_prompt = None;
         }
         self.screen = screen;
         if !self.data.first_run_complete {
@@ -1727,6 +1749,7 @@ impl AppState {
     pub fn show_previous_day(&mut self) {
         if let Ok(day) = self.viewing.previous() {
             self.viewing = day;
+            self.pending_note_prompt = None;
         }
     }
 
@@ -1736,11 +1759,15 @@ impl AppState {
             && day <= self.today
         {
             self.viewing = day;
+            self.pending_note_prompt = None;
         }
     }
 
     /// Jumps back to today.
     pub fn show_today(&mut self) {
+        if self.viewing != self.today {
+            self.pending_note_prompt = None;
+        }
         self.viewing = self.today;
     }
 
@@ -4907,6 +4934,47 @@ mod tests {
             state.viewing_score()?.and_then(|score| score.percent),
             Some(30)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn prompt_is_cleared_when_the_owner_changes_day_or_screen() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        state.update_today(today()?.next()?);
+        with_prompt_note(&mut state)?;
+        state.tap(DeedId(2), Tap::Partial);
+        assert!(state.note_prompt().is_some());
+        state.show_previous_day();
+        state.show_today();
+        assert!(state.note_prompt().is_none(), "day change kept the prompt");
+
+        state.tap(DeedId(3), Tap::Partial);
+        assert!(state.note_prompt().is_some());
+        state.show_screen(Screen::Reports);
+        assert!(
+            state.note_prompt().is_none(),
+            "screen change showed the prompt"
+        );
+        state.show_screen(Screen::Sheet);
+        assert!(
+            state.note_prompt().is_none(),
+            "the prompt came back on return"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn note_covering_and_yellow_without_note_follow_the_day_notes() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        let day = state.viewing;
+        let note = with_prompt_note(&mut state)?;
+        state.tap(DeedId(2), Tap::Partial);
+        state.dismiss_note_prompt();
+        assert_eq!(state.note_covering(day, DeedId(1)), Some(note));
+        assert_eq!(state.note_covering(day, DeedId(2)), None);
+        assert_eq!(state.yellow_without_note(day), vec![DeedId(2)]);
+        state.tap(DeedId(2), Tap::Done);
+        assert!(state.yellow_without_note(day).is_empty());
         Ok(())
     }
 

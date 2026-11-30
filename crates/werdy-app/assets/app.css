@@ -140,19 +140,35 @@ textarea:focus-visible {
   grid-area: status;
 }
 
+/* Warning banner: the amber of a partial mark, so it reads as "needs a look",
+   not as an error. */
 .flag-warning {
   grid-column: 1 / -1;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--gap-s) var(--gap-m);
-  padding: var(--gap-m);
-  border: var(--stroke-thin) solid var(--danger);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--danger);
+  padding: var(--gap-m) var(--gap-l);
+  border: var(--stroke-thin) solid color-mix(in srgb, var(--mark-partial) 45%, var(--surface));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--mark-partial) 14%, var(--surface));
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  line-height: var(--line-height-body);
   overflow-wrap: anywhere;
+}
+
+.flag-warning > span {
+  flex: 1 1 12rem;
+}
+
+.flag-warning p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+  font-weight: var(--weight-regular);
 }
 
 .install-banner {
@@ -317,6 +333,37 @@ textarea:focus-visible {
   gap: var(--gap-s);
 }
 
+.note-pill {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  padding-inline: var(--gap-m) var(--gap-l);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-label);
+}
+
+.note-pill .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--primary);
+}
+
+.note-pill-count {
+  min-width: 1.25rem;
+  padding-inline: var(--gap-xs);
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: var(--size-caption);
+  font-weight: var(--weight-semibold);
+  text-align: center;
+}
+
 .note-sign {
   display: inline-block;
   padding: var(--gap-xs) var(--gap-s);
@@ -350,6 +397,266 @@ textarea:focus-visible {
 
 .note-dialog[open] {
   display: flex;
+}
+
+.sheet-grip {
+  align-self: center;
+  width: 40px;
+  height: 4px;
+  margin-block-end: calc(var(--gap-s) - var(--gap-l));
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.note-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-s);
+}
+
+.note-heading .icon {
+  width: 1.375rem;
+  height: 1.375rem;
+  color: var(--primary);
+}
+
+.sheet-close {
+  border: 0;
+  background: var(--surface-muted);
+}
+
+.note-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+  padding: var(--gap-m) var(--gap-l);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+.note-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-s);
+}
+
+.note-card-title {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.credit-pill {
+  padding: 2px var(--gap-s);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.credit-pill[data-credit="note-credit-half"],
+.credit-pill[data-credit="note-credit-full"] {
+  background: color-mix(in srgb, var(--mark-partial) 18%, var(--surface));
+  color: var(--text);
+}
+
+.note-card-text {
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.note-deeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-deed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  padding: var(--gap-xs) var(--gap-s);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  font-size: var(--size-caption);
+}
+
+.note-deed-chip .icon,
+.note-pick-mark .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.note-deed-chip .icon {
+  color: var(--mark-partial);
+}
+
+.note-card-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ghost-button {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  padding-inline: var(--gap-m);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--size-label);
+}
+
+.ghost-button .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.note-empty,
+.note-how-to,
+.note-pick-help {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  line-height: var(--line-height-body);
+}
+
+.note-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-xs) var(--gap-s);
+  padding: var(--gap-s) var(--gap-m);
+  border-radius: var(--radius-control);
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: var(--size-caption);
+  line-height: var(--line-height-body);
+}
+
+.note-hint > .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--primary);
+}
+
+.note-hint > span {
+  flex: 1 1 10rem;
+}
+
+.note-hint .ghost-button {
+  color: var(--primary);
+  font-weight: var(--weight-semibold);
+}
+
+.note-new-button {
+  min-height: calc(var(--touch-min) + 4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-s);
+}
+
+.note-new-button .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.note-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+}
+
+.note-pick-list {
+  overflow: hidden;
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+.note-pick-row {
+  min-height: calc(var(--touch-min) + var(--gap-s));
+  display: flex;
+  align-items: center;
+  gap: var(--gap-m);
+  padding: var(--gap-s) var(--gap-m);
+}
+
+.note-pick-row + .note-pick-row {
+  border-block-start: var(--stroke-thin) solid var(--border);
+}
+
+.note-pick-mark {
+  flex-shrink: 0;
+  width: var(--mark-face);
+  height: var(--mark-face);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-mark);
+  background: var(--mark-partial);
+  color: var(--on-mark-partial);
+}
+
+.note-pick-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.note-pick-other {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  color: var(--primary);
+  font-size: var(--size-caption);
+}
+
+.note-pick-other .icon {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.note-pick-row input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+/* The note button on a yellow deed row. */
+.deed-note-button {
+  flex: 0 0 var(--mark-touch);
+  min-width: var(--mark-touch);
+  min-height: var(--mark-touch);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.deed-note-button .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.deed-note-button[data-noted="true"] {
+  color: var(--primary);
 }
 
 .note-dialog-head,
@@ -1031,6 +1338,42 @@ textarea:focus-visible {
   gap: var(--gap-s);
   min-width: 0;
   padding: var(--gap-m);
+}
+
+/* Prayers then sunnah, above every other block (issue 244). */
+
+.report-prayers-first {
+  margin-block-end: var(--gap-m);
+}
+
+.report-score-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--gap-s);
+}
+
+.report-lead-score {
+  font-size: var(--size-headline);
+  line-height: 1;
+}
+
+.report-lead-score[data-band="good"] {
+  color: var(--mark-done);
+}
+
+.report-lead-score[data-band="mid"] {
+  color: var(--mark-partial);
+}
+
+.report-lead-score[data-band="low"] {
+  color: var(--mark-missed);
+}
+
+.report-prayer-name {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
 }
 
 .report-block + .report-block {
@@ -2238,6 +2581,7 @@ textarea:focus-visible {
 .cohort-mark[data-kind="missed"] { background: var(--mark-missed); color: var(--on-mark-missed); }
 .cohort-mark[data-kind="open"] { border: var(--stroke-strong) dashed var(--mark-open); }
 .cohort-deed-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--size-label); }
+.deed-identity .cohort-lock { flex-basis: 100%; }
 .cohort-lock { display: inline-flex; align-items: center; gap: var(--gap-xs); font-size: var(--size-caption); color: var(--text-muted); }
 .cohort-lock-icon { width: 0.875rem; height: 0.875rem; }
 .cohort-edit { flex: 1; display: flex; flex-direction: column; gap: var(--gap-s); }

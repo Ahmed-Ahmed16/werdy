@@ -1,33 +1,138 @@
-//! Day note editor for the day on screen.
+//! The day notes sheet: the list of the day's notes and the note editor.
+//!
+//! It opens from the note button in the day header (the list) or from the
+//! note button on a yellow deed row (the editor for that deed).
 
 use dioxus::prelude::*;
+use fluent_bundle::FluentValue;
 use werdy_core::{DeedId, DeedNote, Error, ExcuseCredit, NoteId, WerdyDay};
 
 use super::context::{I18n, use_actions, use_i18n};
 use super::header::date_text;
-use super::icons::CrossIcon;
+use super::icons::{CrossIcon, HalfIcon, InfoIcon, NoteIcon, PencilIcon, PlusIcon};
 use crate::{
     platform,
     state::{AppState, NoteError},
 };
 use werdy_store::{DeedName, OwnerData};
 
+/// What the notes sheet shows first.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NoteStart {
+    /// The list of the day's notes.
+    List,
+    /// A new note with this deed already chosen.
+    NewFor(DeedId),
+    /// The editor for this note.
+    Edit(NoteId),
+}
+
+/// A request to open the notes sheet. `from` is the deed row that asked, so
+/// focus can go back to its button when the sheet closes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NoteOpen {
+    pub day: WerdyDay,
+    pub start: NoteStart,
+    pub from: Option<DeedId>,
+}
+
+impl NoteOpen {
+    /// The note sheet for a deed row: its note if one covers it, else a new
+    /// note with the deed chosen.
+    pub fn for_deed(app: &AppState, day: WerdyDay, deed: DeedId) -> Self {
+        let start = app
+            .note_covering(day, deed)
+            .map_or(NoteStart::NewFor(deed), NoteStart::Edit);
+        Self {
+            day,
+            start,
+            from: Some(deed),
+        }
+    }
+
+    /// The element that gets focus back when the sheet closes.
+    pub fn return_focus(&self) -> String {
+        self.from
+            .map_or_else(|| "note-open".to_owned(), deed_note_button_id)
+    }
+}
+
+pub(super) fn deed_note_button_id(deed: DeedId) -> String {
+    format!("deed-note-{}", deed.0)
+}
+
+/// The shell's open request, shared with the header and the deed rows.
+pub(super) fn use_note_open() -> Option<Signal<Option<NoteOpen>>> {
+    try_consume_context::<Signal<Option<NoteOpen>>>()
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum NoteEditorKind {
-    New,
+    New(Option<DeedId>),
     Legacy,
     Deed(NoteId),
 }
 
+impl NoteEditorKind {
+    fn first(start: NoteStart) -> Option<Self> {
+        match start {
+            NoteStart::List => None,
+            NoteStart::NewFor(deed) => Some(Self::New(Some(deed))),
+            NoteStart::Edit(id) => Some(Self::Deed(id)),
+        }
+    }
+
+    fn title_key(self) -> &'static str {
+        match self {
+            Self::New(_) => "note-new-title",
+            Self::Legacy => "note-title",
+            Self::Deed(_) => "note-edit-title",
+        }
+    }
+}
+
+/// Deeds that another note on the day covers, with that note's number as
+/// shown on its card (its place in the day's list, from one). The note being
+/// edited is left out.
+fn other_note_numbers(notes: &[DeedNote], editing: Option<NoteId>) -> Vec<(DeedId, usize)> {
+    notes
+        .iter()
+        .enumerate()
+        .filter(|(_, note)| Some(note.id()) != editing)
+        .flat_map(|(index, note)| note.deeds().iter().map(move |deed| (*deed, index + 1)))
+        .collect()
+}
+
 #[component]
-pub fn NoteDialog(day: WerdyDay, on_close: EventHandler<()>) -> Element {
+pub fn NoteDialog(open: NoteOpen, on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let app = state.read();
+    let day = open.day;
     let legacy = app.data.day_notes.get(&day).cloned();
     let notes: Vec<_> = app.deed_notes_on(day).cloned().collect();
     let has_notes = legacy.is_some() || !notes.is_empty();
-    let mut editor = use_signal(|| (!has_notes).then_some(NoteEditorKind::New));
+    let can_add = !app.note_candidates(day).is_empty();
+    let uncovered: Vec<_> = app
+        .yellow_without_note(day)
+        .into_iter()
+        .map(|deed| (deed, deed_name(&app.data, deed, &i18n)))
+        .collect();
+    let mut editor = use_signal(|| NoteEditorKind::first(open.start));
+    let count = notes.len() + usize::from(legacy.is_some());
+    let subtitle = i18n.t_with(
+        "note-list-subtitle",
+        &[
+            ("date", FluentValue::from(date_text(&i18n, day))),
+            (
+                "notes",
+                FluentValue::from(
+                    i18n.t_with("note-count", &[("count", FluentValue::from(count))]),
+                ),
+            ),
+        ],
+    );
+    let title = editor().map_or("note-list-title", NoteEditorKind::title_key);
     use_effect(platform::open_note_dialog);
     rsx! {
         dialog { id: "note-dialog", class: "note-dialog", aria_labelledby: "note-title",
@@ -37,12 +142,15 @@ pub fn NoteDialog(day: WerdyDay, on_close: EventHandler<()>) -> Element {
                         on_close.call(());
                     }
                 },
+                span { class: "sheet-grip", "aria-hidden": "true" }
                 div { class: "note-dialog-head",
                     div {
-                        h2 { id: "note-title", {i18n.t("note-list-title")} }
-                        p { class: "note-date", {date_text(&i18n, day)} }
+                        h2 { id: "note-title", class: "note-heading", NoteIcon {} {i18n.t(title)} }
+                        p { class: "note-date",
+                            if editor().is_some() { {date_text(&i18n, day)} } else { "{subtitle}" }
+                        }
                     }
-                    button { class: "icon-button", aria_label: i18n.t("note-close"), onclick: move |_| on_close.call(()), CrossIcon {} }
+                    button { class: "icon-button sheet-close", aria_label: i18n.t("note-close"), onclick: move |_| on_close.call(()), CrossIcon {} }
                 }
                 if let Some(kind) = editor() {
                     NoteEditor { key: "{kind:?}", day, kind,
@@ -51,24 +159,47 @@ pub fn NoteDialog(day: WerdyDay, on_close: EventHandler<()>) -> Element {
                     }
                 } else {
                     if let Some(note) = legacy {
-                        section {
-                            h3 { {i18n.t("note-title")} }
-                            p { dir: "auto", {note.text()} }
-                            p { {i18n.t(credit_key(note.credit()))} }
-                            button { class: "text-button", onclick: move |_| editor.set(Some(NoteEditorKind::Legacy)), {i18n.t("note-edit-legacy")} }
+                        article { class: "note-card",
+                            div { class: "note-card-head",
+                                span { class: "note-card-title", {i18n.t("note-title")} }
+                                CreditPill { credit: note.credit() }
+                            }
+                            if !note.text().is_empty() {
+                                p { class: "note-card-text", dir: "auto", {note.text()} }
+                            }
+                            div { class: "note-card-actions",
+                                button { class: "ghost-button", onclick: move |_| editor.set(Some(NoteEditorKind::Legacy)), PencilIcon {} {i18n.t("note-edit-legacy")} }
+                            }
                         }
                     }
-                    for note in notes {
+                    for (index, note) in notes.into_iter().enumerate() {
                         {let id = note.id();
                          let covered_deeds = covered_deed_names(&note, &app.data, &i18n);
+                         let number = i18n.t_with("note-card-title", &[("number", FluentValue::from(index + 1))]);
                          rsx! {
-                            section { key: "{id.0}",
-                                DeedNoteDetails { note, covered_deeds }
-                                button { class: "text-button", onclick: move |_| editor.set(Some(NoteEditorKind::Deed(id))), {i18n.t("note-edit")} }
+                            article { key: "{id.0}", class: "note-card",
+                                DeedNoteDetails { note, covered_deeds, title: number }
+                                div { class: "note-card-actions",
+                                    button { class: "ghost-button", onclick: move |_| editor.set(Some(NoteEditorKind::Deed(id))), PencilIcon {} {i18n.t("note-edit")} }
+                                }
                             }
                          }}
                     }
-                    button { class: "primary-button", onclick: move |_| editor.set(Some(NoteEditorKind::New)), {i18n.t("note-add")} }
+                    if !has_notes {
+                        p { class: "note-empty", {i18n.t("note-empty")} }
+                    }
+                    for (deed, name) in uncovered {
+                        div { key: "{deed.0}", class: "note-hint",
+                            InfoIcon {}
+                            span { dir: "auto", {i18n.t_with("note-yellow-hint", &[("deed", FluentValue::from(name))])} }
+                            button { class: "ghost-button", onclick: move |_| editor.set(Some(NoteEditorKind::New(Some(deed)))), {i18n.t("note-yellow-hint-add")} }
+                        }
+                    }
+                    if can_add {
+                        button { class: "primary-button note-new-button", onclick: move |_| editor.set(Some(NoteEditorKind::New(None))), PlusIcon {} {i18n.t("note-new")} }
+                    } else {
+                        p { class: "note-how-to", {i18n.t("note-how-to")} }
+                    }
                 }
         }
     }
@@ -96,7 +227,7 @@ fn NoteEditor(
             .day_notes
             .get(&day)
             .map(|note| (note.text(), note.credit(), Vec::new())),
-        NoteEditorKind::New => None,
+        NoteEditorKind::New(_) => None,
     };
     let mut text = use_signal(|| {
         existing
@@ -104,10 +235,10 @@ fn NoteEditor(
             .map_or_else(String::new, |note| note.0.to_owned())
     });
     let mut credit = use_signal(|| existing.as_ref().map_or(ExcuseCredit::None, |note| note.1));
-    let selected = use_signal(|| {
-        existing
-            .as_ref()
-            .map_or_else(Vec::new, |note| note.2.clone())
+    let selected = use_signal(|| match (kind, existing.as_ref()) {
+        (_, Some(note)) => note.2.clone(),
+        (NoteEditorKind::New(Some(deed)), None) => vec![deed],
+        _ => Vec::new(),
     });
     let mut error = use_signal(|| None::<&'static str>);
     let mut candidates = app.note_candidates(day);
@@ -115,6 +246,12 @@ fn NoteEditor(
         .as_ref()
         .map_or(&[][..], |(_, _, covered)| covered.as_slice());
     let choices = note_deed_choices(&app.data, &i18n, &mut candidates, covered);
+    let day_notes: Vec<_> = app.deed_notes_on(day).cloned().collect();
+    let editing = match kind {
+        NoteEditorKind::Deed(id) => Some(id),
+        _ => None,
+    };
+    let in_other_notes = other_note_numbers(&day_notes, editing);
     let explanation = match (legacy, credit()) {
         (_, ExcuseCredit::None) => "note-credit-none-explain",
         (true, ExcuseCredit::Half) => "note-credit-half-explain",
@@ -122,14 +259,22 @@ fn NoteEditor(
         (false, ExcuseCredit::Half) => "note-deed-credit-half",
         (false, ExcuseCredit::Full) => "note-deed-credit-full",
     };
+    let save_label = if legacy {
+        i18n.t("note-save")
+    } else {
+        i18n.t_with(
+            "note-save-deeds",
+            &[("count", FluentValue::from(selected.read().len()))],
+        )
+    };
     rsx! {
         if !legacy {
-            DeedPicker { choices, selected, disabled: false }
+            DeedPicker { choices, selected, disabled: false, in_other_notes }
         }
-                label { class: "editor-label", r#for: "note-text", {i18n.t("note-text-label")} }
-                textarea { id: "note-text", class: "note-text", rows: "4", value: "{text}", oninput: move |event| text.set(event.value()) }
+                label { class: "editor-label", r#for: "note-text", {i18n.t(if legacy { "note-text-label" } else { "note-reason-label" })} }
+                textarea { id: "note-text", class: "note-text", rows: "3", value: "{text}", oninput: move |event| text.set(event.value()) }
                 fieldset { class: "note-credit",
-                    legend { class: "editor-label", {i18n.t("note-credit-label")} }
+                    legend { class: "editor-label", {i18n.t(if legacy { "note-credit-label" } else { "note-deed-credit-legend" })} }
                     div { class: "note-choices",
                         CreditChoice { choice: ExcuseCredit::None, selected: credit(), on_pick: move |choice| credit.set(choice) }
                         CreditChoice { choice: ExcuseCredit::Half, selected: credit(), on_pick: move |choice| credit.set(choice) }
@@ -142,21 +287,21 @@ fn NoteEditor(
                     button { class: "primary-button", disabled: !legacy && selected.read().is_empty(), onclick: move |_| {
                         let saved = match kind {
                             NoteEditorKind::Legacy => actions.save_note(day, &text(), credit()),
-                            NoteEditorKind::New => actions.save_deed_note(day, None, &text(), credit(), selected()),
+                            NoteEditorKind::New(_) => actions.save_deed_note(day, None, &text(), credit(), selected()),
                             NoteEditorKind::Deed(id) => actions.save_deed_note(day, Some(id), &text(), credit(), selected()),
                         };
                         match saved {
                             Ok(()) => on_saved.call(()),
                             Err(reason) => error.set(Some(note_error_key(reason))),
                         }
-                    }, {i18n.t("note-save")} }
+                    }, "{save_label}" }
                     button { class: "secondary-button", onclick: move |_| on_cancel.call(()), {i18n.t("note-cancel")} }
-                    if kind != NoteEditorKind::New {
+                    if !matches!(kind, NoteEditorKind::New(_)) {
                         button { class: "danger-button", onclick: move |_| {
                             let deleted = match kind {
                                 NoteEditorKind::Legacy => actions.delete_note(day),
                                 NoteEditorKind::Deed(id) => actions.delete_deed_note(day, id),
-                                NoteEditorKind::New => return,
+                                NoteEditorKind::New(_) => return,
                             };
                             match deleted {
                                 Ok(()) => on_saved.call(()),
@@ -195,32 +340,50 @@ pub(super) fn note_deed_choices(
         .collect()
 }
 
+/// The yellow deeds a note can cover, as a list of rows with a check box.
+/// `in_other_notes` marks a deed that another note on the day already covers.
 #[component]
 pub(super) fn DeedPicker(
     choices: Vec<(DeedId, String)>,
     mut selected: Signal<Vec<DeedId>>,
     disabled: bool,
+    #[props(default)] in_other_notes: Vec<(DeedId, usize)>,
 ) -> Element {
     let i18n = use_i18n();
     rsx! {
-        fieldset { id: "note-picker", class: "note-credit", disabled,
-            legend { class: "editor-label", {i18n.t("note-cover-deeds")} }
+        fieldset { id: "note-picker", class: "note-credit note-picker", disabled,
+            legend { class: "editor-label", {i18n.t("note-pick-legend")} }
             if choices.is_empty() {
-                p { {i18n.t("note-no-yellow")} }
-            }
-            for (id, name) in choices {
-                label { key: "{id.0}", class: "note-choice",
-                    input { r#type: "checkbox", checked: selected.read().contains(&id),
-                        onchange: move |event| {
-                            if event.checked() {
-                                selected.write().push(id);
-                            } else {
-                                selected.write().retain(|selected_id| *selected_id != id);
+                p { class: "note-how-to", {i18n.t("note-no-yellow")} }
+            } else {
+                div { class: "note-pick-list",
+                    for (id, name) in choices {
+                        {let other = in_other_notes.iter().find(|(deed, _)| *deed == id).map(|(_, number)| *number);
+                         rsx! {
+                            label { key: "{id.0}", class: "note-pick-row",
+                                span { class: "note-pick-mark", HalfIcon {} }
+                                span { class: "note-pick-name",
+                                    span { dir: "auto", "{name}" }
+                                    if let Some(number) = other {
+                                        small { class: "note-pick-other", NoteIcon {}
+                                            {i18n.t_with("note-in-note", &[("number", FluentValue::from(number))])}
+                                        }
+                                    }
+                                }
+                                input { r#type: "checkbox", checked: selected.read().contains(&id),
+                                    onchange: move |event| {
+                                        if event.checked() {
+                                            selected.write().push(id);
+                                        } else {
+                                            selected.write().retain(|selected_id| *selected_id != id);
+                                        }
+                                    }
+                                }
                             }
-                        }
+                         }}
                     }
-                    span { "{name}" }
                 }
+                p { class: "note-pick-help", {i18n.t("note-pick-help")} }
             }
         }
     }
@@ -250,20 +413,43 @@ pub(super) fn credit_key(credit: ExcuseCredit) -> &'static str {
     }
 }
 
+/// The excuse credit as a small pill.
 #[component]
-pub(super) fn DeedNoteDetails(note: DeedNote, covered_deeds: Vec<String>) -> Element {
+fn CreditPill(credit: ExcuseCredit) -> Element {
+    let i18n = use_i18n();
+    let value = i18n.t(credit_key(credit));
+    rsx! {
+        span { class: "credit-pill", "data-credit": credit_key(credit),
+            {i18n.t_with("note-credit-pill", &[("credit", FluentValue::from(value))])}
+        }
+    }
+}
+
+/// A deed note's credit, text, late sign and covered deeds. `title` heads the
+/// card when given.
+#[component]
+pub(super) fn DeedNoteDetails(
+    note: DeedNote,
+    covered_deeds: Vec<String>,
+    #[props(default)] title: Option<String>,
+) -> Element {
     let i18n = use_i18n();
     rsx! {
+        div { class: "note-card-head",
+            if let Some(title) = title {
+                span { class: "note-card-title", "{title}" }
+            }
+            CreditPill { credit: note.credit() }
+        }
         if !note.text().is_empty() {
-            p { dir: "auto", {note.text()} }
+            p { class: "note-card-text", dir: "auto", {note.text()} }
         }
-        p { {i18n.t(credit_key(note.credit()))} }
         if note.is_late_for(note.day()) {
-            small { {i18n.t("mark-added-later")} }
+            small { class: "late-sign", {i18n.t("mark-added-later")} }
         }
-        ul {
+        ul { class: "note-deeds",
             for (id, name) in note.deeds().iter().zip(covered_deeds) {
-                li { key: "{id.0}", dir: "auto", "{name}" }
+                li { key: "{id.0}", class: "note-deed-chip", dir: "auto", HalfIcon {} "{name}" }
             }
         }
     }
@@ -281,5 +467,39 @@ fn deed_name(records: &OwnerData, id: DeedId, i18n: &I18n) -> String {
         Some(DeedName::Key(key)) => i18n.t(key),
         Some(DeedName::Text(text)) => text.clone(),
         None => i18n.t("deeds-name-unavailable"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use werdy_core::{DeedId, DeedNote, ExcuseCredit, NoteId, WerdyDay};
+
+    use super::other_note_numbers;
+
+    fn note(id: u128, deeds: &[u64]) -> Result<DeedNote, werdy_core::Error> {
+        let day = WerdyDay::new(2026, 11, 30)?;
+        DeedNote::new(
+            NoteId(id),
+            day,
+            "",
+            ExcuseCredit::Half,
+            deeds.iter().copied().map(DeedId).collect(),
+            day,
+        )
+    }
+
+    #[test]
+    fn other_note_numbers_follow_the_card_order_and_skip_the_note_being_edited()
+    -> Result<(), werdy_core::Error> {
+        let notes = [note(7, &[1, 2])?, note(9, &[3])?];
+        assert_eq!(
+            other_note_numbers(&notes, None),
+            vec![(DeedId(1), 1), (DeedId(2), 1), (DeedId(3), 2)]
+        );
+        assert_eq!(
+            other_note_numbers(&notes, Some(NoteId(7))),
+            vec![(DeedId(3), 2)]
+        );
+        Ok(())
     }
 }
