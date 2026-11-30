@@ -8,7 +8,7 @@ grant select on flag_context_plan to authenticated;
 insert into flag_context_plan
     select day, jsonb_build_array(jsonb_build_object('day', day,
         'start_ms', day * 86400000, 'end_ms', (day + 1) * 86400000))
-    from (select public.werdy_sync_server_time() / 86400000 as day) utc;
+    from (select werdy_private.cohort_server_time() / 86400000 as day) utc;
 insert into flag_context_people select kind, pg_catalog.gen_random_uuid()
     from unnest(array['mentor', 'student', 'outside']) kind;
 insert into auth.users(id, email) select id, kind || '@cohort-flag-context.test' from flag_context_people;

@@ -20,7 +20,7 @@ with dates(kind, day_offset, durations) as (values
     ('old', -1, array[23, 24]), ('stale', -1, array[23]),
     ('new', 0, array[24]), ('wrong_clock', -60, array[24])
 ), starts as (
-    select kind, public.werdy_sync_server_time() / 86400000 + day_offset as first_day, durations
+    select kind, werdy_private.cohort_server_time() / 86400000 + day_offset as first_day, durations
     from dates
 ), ends as (
     select kind, first_day, duration, ordinal, sum(duration) over (partition by kind order by ordinal) as hours
