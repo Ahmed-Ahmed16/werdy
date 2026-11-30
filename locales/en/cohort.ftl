@@ -99,7 +99,7 @@ support-invite-refused = Code is wrong, expired, or already used. Ask your mento
 support-invite-full = This cohort has reached its Support limit. Ask the cohort owner for help.
 
 support-assign-title = Add a student
-support-assign-empty = No available students. Send a watch request and refresh after it is accepted.
+support-assign-empty = No available students. Send a support request and refresh after it is accepted.
 support-assign-student = Connected student
 support-assign-pick = Choose a student
 support-assign-add = Add to this cohort
