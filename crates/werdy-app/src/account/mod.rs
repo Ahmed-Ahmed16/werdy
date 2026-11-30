@@ -152,20 +152,26 @@ impl AccountStore {
 
     /// Runs `job` while no other copy of the app runs a locked job: at once,
     /// or after the copy that holds the lock finishes.
+    #[cfg(test)]
     pub fn with_lock(self: &Rc<Self>, job: impl FnOnce(&Self) + 'static) {
         let store = Rc::clone(self);
         self.lock.run(Box::new(move || job(&store)));
     }
 
-    /// Like `with_lock`, for async code that needs the job's result. `None`
+    /// Runs `job` under the lock and hands back its result. `None`
     /// means the job was dropped without running.
     pub async fn locked<T: 'static>(
         self: &Rc<Self>,
         job: impl FnOnce(&Self) -> T + 'static,
     ) -> Option<T> {
-        let (sender, receiver) = tab_lock::oneshot();
-        self.with_lock(move |store| sender.send(job(store)));
-        receiver.await
+        let store = Rc::clone(self);
+        tab_lock::locked(self.lock.as_ref(), move || job(&store)).await
+    }
+
+    /// The lock this copy shares with other copies of the app. User saves
+    /// take it too, so a save and a sync never interleave.
+    pub fn tab_lock(&self) -> Rc<dyn TabLock> {
+        Rc::clone(&self.lock)
     }
 
     /// Starts a sync run if no other copy of the app on this device holds

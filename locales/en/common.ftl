@@ -35,6 +35,7 @@ month-10 = October
 month-11 = November
 month-12 = December
 
+store-saving = Saving…
 store-save-failed = The last change could not be saved on this device.
 store-load-failed = Saved data could not be read, so werdy will not write over it. What you mark now will not be saved.
 

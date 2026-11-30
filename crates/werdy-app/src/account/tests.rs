@@ -1020,30 +1020,6 @@ fn only_one_tab_runs_sync_until_it_releases_or_its_lease_runs_out() {
     assert!(second.claim_flight(1_000).unwrap().is_some());
 }
 
-/// The Web Locks API as two copies of the app on one device see it: a job
-/// asked for while another copy holds the lock waits until that job ends.
-#[derive(Default)]
-struct SharedLock {
-    held: std::cell::Cell<bool>,
-    waiting: RefCell<std::collections::VecDeque<tab_lock::Job>>,
-}
-
-impl TabLock for SharedLock {
-    fn run(&self, job: tab_lock::Job) {
-        if self.held.replace(true) {
-            self.waiting.borrow_mut().push_back(job);
-            return;
-        }
-        job();
-        loop {
-            let next = self.waiting.borrow_mut().pop_front();
-            let Some(next) = next else { break };
-            next();
-        }
-        self.held.set(false);
-    }
-}
-
 /// Runs a step of the other copy at the moment this copy reads the lease,
 /// the narrowest gap two copies can meet in.
 #[derive(Default)]
@@ -1085,7 +1061,7 @@ fn claim_into(tab: &Rc<AccountStore>, claims: &Claims, now: u64) {
 fn two_tabs_claiming_in_the_same_instant_let_only_one_sync() {
     let inner: Rc<dyn Store> = Rc::new(werdy_store::MemoryStore::default());
     let vault = Rc::new(PausingVault::default());
-    let lock: Rc<dyn TabLock> = Rc::new(SharedLock::default());
+    let lock: Rc<dyn TabLock> = Rc::new(tab_lock::QueueLock::default());
     let open = || {
         Rc::new(AccountStore::open(inner.clone(), vault.clone(), true).with_tab_lock(lock.clone()))
     };

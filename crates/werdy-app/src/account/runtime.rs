@@ -38,7 +38,7 @@ pub fn view(store: &AccountStore) -> AccountView {
     }
 }
 
-pub fn use_background(mut state: Signal<AppState>) {
+pub fn use_background(state: Signal<AppState>) {
     let handle = use_context::<AccountHandle>();
     #[cfg(target_arch = "wasm32")]
     use_hook({
@@ -69,30 +69,14 @@ pub fn use_background(mut state: Signal<AppState>) {
                             return;
                         }
                         let success = match outcome {
-                            Ok(outcome) => {
-                                let mut state = state.write();
-                                let saved =
-                                    finish_attempt(&store, &mut state, &outcome, generation);
-                                match saved {
-                                    Ok(Some(records)) => {
-                                        if matches!(outcome, Attempt::Collision(_)) {
-                                            state.accept_sync(records);
-                                            store.account.borrow_mut().error =
-                                                Some(error_key(&SyncError::OperationReused));
-                                            false
-                                        } else {
-                                            apply_successful_sync(&mut state, records, &store);
-                                            true
-                                        }
-                                    }
-                                    Ok(None) => false,
-                                    Err(_) => {
-                                        store.account.borrow_mut().error =
-                                            Some("account-storage-error");
-                                        false
-                                    }
-                                }
-                            }
+                            // Completion saves the checkpoint and the records,
+                            // so it runs under the lock that user saves take.
+                            Ok(outcome) => store
+                                .locked(move |store| {
+                                    complete_attempt(store, state, &outcome, generation)
+                                })
+                                .await
+                                .unwrap_or(false),
                             Err(error) => {
                                 store.account.borrow_mut().error = Some(error_key(&error));
                                 false
@@ -119,6 +103,34 @@ pub fn use_background(mut state: Signal<AppState>) {
             }
         }
     });
+}
+
+/// Saves a finished run and shows its records. Returns whether the run
+/// counts as a success for the schedule.
+fn complete_attempt(
+    store: &AccountStore,
+    mut state: Signal<AppState>,
+    outcome: &Attempt,
+    generation: u64,
+) -> bool {
+    let mut state = state.write();
+    match finish_attempt(store, &mut state, outcome, generation) {
+        Ok(Some(records)) => {
+            if matches!(outcome, Attempt::Collision(_)) {
+                state.accept_sync(records);
+                store.account.borrow_mut().error = Some(error_key(&SyncError::OperationReused));
+                false
+            } else {
+                apply_successful_sync(&mut state, records, store);
+                true
+            }
+        }
+        Ok(None) => false,
+        Err(_) => {
+            store.account.borrow_mut().error = Some("account-storage-error");
+            false
+        }
+    }
 }
 
 /// Another copy of the app on this device may be syncing; this copy then
