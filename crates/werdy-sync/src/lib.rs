@@ -823,9 +823,23 @@ impl Sync {
     }
 
     fn accept_pull(&mut self, pulled: Batch) -> Result<(), SyncError> {
+        // A long stream is read in many pages. Looking each row up by key keeps
+        // a page linear in its size instead of in the whole stream.
+        let mut index: Option<BTreeMap<rows::RowKey, usize>> = None;
         for row in pulled.changes {
             match row {
-                BatchRow::Readable(accepted) => self.accept(accepted)?,
+                BatchRow::Readable(accepted) => {
+                    let index = index.get_or_insert_with(|| {
+                        self.accepted
+                            .iter()
+                            .enumerate()
+                            .map(|(at, row)| (row.pending.change.key(), at))
+                            .collect()
+                    });
+                    let key = accepted.pending.change.key();
+                    let at = self.accept_at(accepted, index.get(&key).copied())?;
+                    index.insert(key, at);
+                }
                 BatchRow::Held(held) => self.held.push(held),
             }
         }
@@ -833,20 +847,34 @@ impl Sync {
         Ok(())
     }
 
-    fn accept(&mut self, mut incoming: Accepted) -> Result<(), SyncError> {
+    fn accept(&mut self, incoming: Accepted) -> Result<(), SyncError> {
         let key = incoming.pending.change.key();
-        if let Some(current) = self
+        let position = self
             .accepted
-            .iter_mut()
-            .find(|row| row.pending.change.key() == key)
-        {
+            .iter()
+            .position(|row| row.pending.change.key() == key);
+        self.accept_at(incoming, position).map(|_| ())
+    }
+
+    /// Stores `incoming` over the row at `position`, which must hold the same
+    /// key, or adds it. Returns where the row for this key now is.
+    fn accept_at(
+        &mut self,
+        mut incoming: Accepted,
+        position: Option<usize>,
+    ) -> Result<usize, SyncError> {
+        if let Some(at) = position {
+            let current = self
+                .accepted
+                .get_mut(at)
+                .ok_or_else(|| invalid("accepted row index out of range"))?;
             if incoming.stamp < current.stamp {
                 // A held header can become readable after a newer plain header.
                 current
                     .pending
                     .change
                     .inherit_deed_metadata(&incoming.pending.change);
-                return Ok(());
+                return Ok(at);
             }
             incoming
                 .pending
@@ -858,10 +886,10 @@ impl Sync {
             if incoming.stamp > current.stamp {
                 *current = incoming;
             }
-        } else {
-            self.accepted.push(incoming);
+            return Ok(at);
         }
-        Ok(())
+        self.accepted.push(incoming);
+        Ok(self.accepted.len() - 1)
     }
 
     fn wire_id(&mut self, local: DeedId) -> Result<DeedKey, SyncError> {

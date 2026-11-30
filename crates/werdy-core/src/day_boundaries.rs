@@ -1,4 +1,4 @@
-use crate::{Error, WerdyDay, estimated_finished_days};
+use crate::{DAY_MILLIS, Error, WerdyDay, estimated_finished_days};
 
 /// One day label with its start and end in UTC milliseconds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,6 +41,27 @@ impl DayBoundaryPlan {
             return first.day.previous().map(Some);
         }
         Ok(None)
+    }
+
+    /// Like [`Self::latest_finished`], and also answers for a time before the
+    /// uploaded window by taking each earlier day as 24 hours long. Days
+    /// before `first_day` are never finished.
+    pub fn finished_by(&self, at: i64) -> Result<Option<WerdyDay>, Error> {
+        let first = self.boundaries.first().ok_or(Error::InvalidDate)?;
+        if at >= first.start_ms {
+            return self.latest_finished(at);
+        }
+        // Day `first.day - 1` ends at `first.start_ms`, and so on back.
+        let before = first.start_ms.saturating_sub(at);
+        let whole_days = before.saturating_add(DAY_MILLIS - 1) / DAY_MILLIS;
+        let day = first
+            .day
+            .days_since_unix_epoch()
+            .saturating_sub(whole_days.saturating_add(1));
+        if day < self.first_day.days_since_unix_epoch() {
+            return Ok(None);
+        }
+        WerdyDay::from_unix_days(day).map(Some)
     }
 }
 

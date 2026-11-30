@@ -101,7 +101,7 @@ pub use deed::{
     active_deed_count, archived_deed_count, decrease_target_amount, delete_deed,
     increase_target_amount,
 };
-pub use flag_progress::{FlagProgress, FlagSettings, flag_progress};
+pub use flag_progress::{FlagProgress, FlagSettings, flag_progress, flag_progress_through};
 pub use flags::{
     DAY_MILLIS, FlagState, LoggedDay, estimated_finished_days, has_note, is_flagged,
     is_under_logged,

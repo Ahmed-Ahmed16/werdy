@@ -3,8 +3,14 @@
 use serde::{Deserialize, Serialize};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
-use werdy_core::{DayBoundaryPlan, FlagSettings, FlagState, WerdyDay, flag_progress};
+use werdy_core::{
+    DayBoundaryPlan, FlagProgress, FlagSettings, FlagState, WerdyDay, flag_progress,
+    flag_progress_through,
+};
 use werdy_sync::{Batch, WatchView};
+
+/// A scan gap longer than this replays only its latest days.
+const REPLAY_DAYS: i64 = 62;
 
 #[derive(Deserialize)]
 struct ScanInput {
@@ -14,26 +20,187 @@ struct ScanInput {
     plan: Option<DayBoundaryPlan>,
 }
 
-#[derive(Serialize)]
+impl ScanInput {
+    fn parse(payload: &str) -> Result<(Self, FlagSettings), String> {
+        let input: Self = serde_json::from_str(payload).map_err(|_| "invalid flag scan input")?;
+        let settings = FlagSettings::new(input.under_logged_percent, input.flag_run_days)
+            .map_err(|error| error.to_string())?;
+        Ok((input, settings))
+    }
+}
+
+/// What a scan at the end of `finished_day` would have seen.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 struct Assessment {
     finished_day: Option<WerdyDay>,
     run_start: Option<WerdyDay>,
     qualified_day: Option<WerdyDay>,
 }
 
+impl Assessment {
+    fn from_progress(progress: FlagProgress, run_days: u16) -> Result<Self, String> {
+        let run_start = progress
+            .run_start
+            .filter(|_| progress.state == FlagState::Flagged);
+        let qualified_day = run_start
+            .filter(|_| !progress.run_may_continue)
+            .map(|start| {
+                WerdyDay::from_unix_days(start.days_since_unix_epoch() + i64::from(run_days) - 1)
+            })
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            finished_day: progress.latest_finished_day,
+            run_start,
+            qualified_day,
+        })
+    }
+}
+
+/// Saved progress through the days a scan gap hid. `through` is the last day
+/// already judged.
+#[derive(Clone, Deserialize, Serialize)]
+struct ReplayState {
+    through: WerdyDay,
+    steps: Vec<Assessment>,
+}
+
+/// What the worker stored for this student, as returned by the server.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Saved {
+    checkpoint: Option<String>,
+    base_day: Option<WerdyDay>,
+    replay: Option<ReplayState>,
+}
+
+#[derive(Clone)]
+struct Replay {
+    state: ReplayState,
+    plan: DayBoundaryPlan,
+    settings: FlagSettings,
+    run_days: u16,
+    /// Earliest day worth judging, so a long gap stays bounded.
+    first: WerdyDay,
+    /// The latest finished day at the scan's `now`.
+    last: WerdyDay,
+}
+
+impl Replay {
+    /// Judges each day after `through` up to `day` with the records as they stand.
+    fn observe(&mut self, view: &WatchView, day: WerdyDay) -> Result<(), String> {
+        let day = day.min(self.last);
+        while self.state.through < day {
+            let next = self
+                .state
+                .through
+                .next()
+                .map_err(|error| error.to_string())?;
+            self.state.through = next;
+            if next < self.first {
+                continue;
+            }
+            let progress = flag_progress_through(
+                &view.records().records(),
+                Some(&self.plan),
+                self.settings,
+                Some(next),
+            )
+            .map_err(|error| error.to_string())?;
+            push_step(
+                &mut self.state.steps,
+                Assessment::from_progress(progress, self.run_days)?,
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Only flagged days matter to the warning rule. A day that only extends the
+/// previous step replaces it, which keeps the list short and the result equal.
+fn push_step(steps: &mut Vec<Assessment>, step: Assessment) {
+    if step.run_start.is_none() {
+        return;
+    }
+    if let Some(previous) = steps.last_mut()
+        && previous.run_start == step.run_start
+        && previous.qualified_day == step.qualified_day
+    {
+        *previous = step;
+        return;
+    }
+    steps.push(step);
+}
+
 /// One student's stream, read and scored with the same rules as Support.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+#[derive(Clone)]
 pub struct FlagScan {
     view: WatchView,
+    /// The latest day the last completed scan judged, kept with the checkpoint.
+    base_day: Option<WerdyDay>,
+    replay: Option<Replay>,
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl FlagScan {
+    /// A first scan reads the whole stream and judges only the latest day.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
     pub fn new() -> Result<FlagScan, String> {
         Ok(Self {
             view: WatchView::new().map_err(|error| error.to_string())?,
+            base_day: None,
+            replay: None,
         })
+    }
+
+    /// Continues from the stored checkpoint, or from the first change when
+    /// there is none or this build cannot read it. Once a scan has judged a
+    /// day (`base_day`), later days are judged one by one as later changes
+    /// arrive, as a scan at the end of each day would have done. A student
+    /// warned before checkpoints existed starts from the last flagged day.
+    pub fn resume(saved: &str, input: &str) -> Result<FlagScan, String> {
+        let saved: Saved = serde_json::from_str(saved).map_err(|_| "invalid flag checkpoint")?;
+        let (input, settings) = ScanInput::parse(input)?;
+        let restored = saved
+            .checkpoint
+            .as_deref()
+            .and_then(|checkpoint| WatchView::restore(checkpoint).ok());
+        let mut scan = Self::new()?;
+        if let Some(view) = restored {
+            scan.view = view;
+        }
+        scan.base_day = saved.base_day;
+        let (Some(base_day), Some(plan)) = (saved.base_day, input.plan) else {
+            return Ok(scan);
+        };
+        let last = plan
+            .latest_finished(input.now_ms)
+            .map_err(|error| error.to_string())?
+            .unwrap_or(base_day);
+        // Each stored day records what a scan at its end saw. Day numbers do
+        // not depend on the plan, so the days stay when a new window arrives.
+        let state = match saved.replay {
+            Some(stored) => ReplayState {
+                through: stored.through.max(base_day),
+                steps: stored.steps,
+            },
+            None => ReplayState {
+                through: base_day,
+                steps: Vec::new(),
+            },
+        };
+        let first = WerdyDay::from_unix_days(last.days_since_unix_epoch() - REPLAY_DAYS + 1)
+            .map_err(|error| error.to_string())?;
+        scan.replay = Some(Replay {
+            state,
+            plan,
+            settings,
+            run_days: input.flag_run_days,
+            first,
+            last,
+        });
+        Ok(scan)
     }
 
     pub fn cursor(&self) -> String {
@@ -41,16 +208,71 @@ impl FlagScan {
     }
 
     /// Reads a raw JSON response so JavaScript never rounds sequence or operation ids.
+    /// Bad input leaves the scan untouched.
     pub fn apply_page(&mut self, payload: &str) -> Result<(), String> {
         let batch: Batch = serde_json::from_str(payload).map_err(|_| "invalid flag stream page")?;
-        self.view.apply(batch).map_err(|error| error.to_string())
+        if self.replay.is_none() {
+            // The view keeps itself unchanged on bad input.
+            return self.view.apply(batch).map_err(|error| error.to_string());
+        }
+        let mut staged = self.clone();
+        staged.apply_batch(batch)?;
+        *self = staged;
+        Ok(())
     }
 
+    /// The stream state to store. It holds no plan, so it stays valid when the plan changes.
+    pub fn checkpoint(&self) -> Result<String, String> {
+        self.view.save().map_err(|error| error.to_string())
+    }
+
+    /// What to store with a paused checkpoint: the base day and the days
+    /// judged since, as `{"base_day": .., "replay": ..}`.
+    pub fn progress(&self) -> Result<String, String> {
+        serde_json::to_string(&serde_json::json!({
+            "base_day": self.base_day,
+            "replay": self.replay.as_ref().map(|replay| &replay.state),
+        }))
+        .map_err(|_| "could not encode the flag progress".to_owned())
+    }
+
+    /// The latest day only, as a scan without a checkpoint sees it.
     pub fn assess(&self, payload: &str) -> Result<String, String> {
-        let input: ScanInput =
-            serde_json::from_str(payload).map_err(|_| "invalid flag scan input")?;
-        let settings = FlagSettings::new(input.under_logged_percent, input.flag_run_days)
-            .map_err(|error| error.to_string())?;
+        let (input, settings) = ScanInput::parse(payload)?;
+        serde_json::to_string(&self.latest(&input, settings)?)
+            .map_err(|_| "could not encode the flag assessment".to_owned())
+    }
+
+    /// Every day to judge, oldest first. The last entry sets the checkpoint day.
+    pub fn finish(&self, payload: &str) -> Result<String, String> {
+        let (input, settings) = ScanInput::parse(payload)?;
+        let mut latest = self.latest(&input, settings)?;
+        let mut steps = Vec::new();
+        if let Some(replay) = &self.replay {
+            let mut replay = replay.clone();
+            // No later change arrived, so the days before the latest one
+            // looked as the records look now.
+            if let Some(before) = latest.finished_day.and_then(|day| day.previous().ok()) {
+                replay.observe(&self.view, before)?;
+            }
+            if latest.finished_day < Some(replay.state.through) {
+                // A new window can reopen a day. Keep the judged days and
+                // wait for that day to finish before judging it again.
+                latest = Assessment {
+                    finished_day: Some(replay.state.through),
+                    run_start: None,
+                    qualified_day: None,
+                };
+            }
+            steps = replay.state.steps;
+        }
+        steps.push(latest);
+        serde_json::to_string(&steps).map_err(|_| "could not encode the flag steps".to_owned())
+    }
+}
+
+impl FlagScan {
+    fn latest(&self, input: &ScanInput, settings: FlagSettings) -> Result<Assessment, String> {
         let progress = flag_progress(
             &self.view.records().records(),
             input.plan.as_ref(),
@@ -58,23 +280,44 @@ impl FlagScan {
             input.now_ms,
         )
         .map_err(|error| error.to_string())?;
-        let run_start = progress
-            .run_start
-            .filter(|_| progress.state == FlagState::Flagged);
-        let qualified_day = run_start
-            .filter(|_| !progress.run_may_continue)
-            .map(|start| {
-                WerdyDay::from_unix_days(
-                    start.days_since_unix_epoch() + i64::from(input.flag_run_days) - 1,
-                )
+        Assessment::from_progress(progress, input.flag_run_days)
+    }
+
+    /// Splits the page where a day ends between two changes, and judges the
+    /// days that ended before the later change arrived.
+    fn apply_batch(&mut self, batch: Batch) -> Result<(), String> {
+        let Some(replay) = self.replay.as_mut() else {
+            return self.view.apply(batch).map_err(|error| error.to_string());
+        };
+        let mut chunk = Vec::new();
+        for row in batch.changes {
+            let stamp = row.stamp();
+            let at = i64::try_from(stamp.received_at).map_err(|_| "invalid change time")?;
+            let finished = replay
+                .plan
+                .finished_by(at)
+                .map_err(|error| error.to_string())?;
+            if let Some(day) = finished
+                && day > replay.state.through
+            {
+                if let Some(cursor) = chunk
+                    .last()
+                    .map(|row: &werdy_sync::BatchRow| row.stamp().sequence)
+                {
+                    let changes = std::mem::take(&mut chunk);
+                    self.view
+                        .apply(Batch { changes, cursor })
+                        .map_err(|error| error.to_string())?;
+                }
+                replay.observe(&self.view, day)?;
+            }
+            chunk.push(row);
+        }
+        self.view
+            .apply(Batch {
+                changes: chunk,
+                cursor: batch.cursor,
             })
-            .transpose()
-            .map_err(|error| error.to_string())?;
-        serde_json::to_string(&Assessment {
-            finished_day: progress.latest_finished_day,
-            run_start,
-            qualified_day,
-        })
-        .map_err(|_| "could not encode the flag assessment".to_owned())
+            .map_err(|error| error.to_string())
     }
 }

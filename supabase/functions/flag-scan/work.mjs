@@ -1,38 +1,74 @@
 const STUDENTS_PER_TICK = 8;
+// Each page holds up to 500 changes. These limits keep one tick well inside
+// the 45 second lease, the 55 second cron request and the Edge Function CPU
+// limit, whatever the streams hold. CPU time counts only the scanner's own work.
+export const PAGES_PER_TICK = 40;
+export const PAGES_PER_STUDENT = 20;
+export const TICK_BUDGET_MS = 30_000;
+export const CPU_BUDGET_MS = 1_000;
 
-export async function scanBatch(rpc, createScanner) {
+/// `scanners.resume(saved, input)` builds a scanner from the stored checkpoint.
+export async function scanBatch(rpc, scanners, clock = Date.now) {
   const students = JSON.parse(await rpc("werdy_flag_scan_claim", { max_rows: STUDENTS_PER_TICK }));
-  let completed = 0;
-  let stale = 0;
-  let failed = 0;
+  const budget = { pages: PAGES_PER_TICK, deadline: clock() + TICK_BUDGET_MS, read: 0, cpu: 0 };
+  const outcome = { completed: 0, paused: 0, stale: 0, failed: 0, pages: 0 };
   for (const student of students) {
     try {
-      if (await scanStudent(student, rpc, createScanner)) completed++;
-      else stale++;
+      outcome[await scanStudent(student, rpc, scanners, budget, clock)]++;
     } catch {
       // One bad stream should leave the other leased students scannable.
-      failed++;
+      outcome.failed++;
     }
   }
-  return { completed, stale, failed };
+  outcome.pages = budget.read;
+  return outcome;
 }
 
-async function scanStudent(student, rpc, createScanner) {
-  const scanner = createScanner();
+async function scanStudent(student, rpc, scanners, budget, clock) {
+  const timed = (work) => {
+    const started = clock();
+    try {
+      return work();
+    } finally {
+      budget.cpu += clock() - started;
+    }
+  };
+  const saved = await rpc("werdy_flag_scan_resume", { student: student.owner, scan_lease: student.lease });
+  if (JSON.parse(saved) === null) return "stale";
+  const scanner = timed(() => scanners.resume(saved, JSON.stringify(student.input)));
+  const start = scanner.cursor();
+  const keep = async () => JSON.parse(await rpc("werdy_flag_scan_save", {
+    student: student.owner, scan_lease: student.lease, scan_cursor: scanner.cursor(),
+    scan_checkpoint: timed(() => scanner.checkpoint()), scan_progress: JSON.parse(scanner.progress()),
+  }));
   try {
+    let pages = 0;
     while (scanner.cursor() !== student.head) {
+      if (pages >= PAGES_PER_STUDENT || budget.pages <= 0 || budget.cpu >= CPU_BUDGET_MS
+        || clock() >= budget.deadline) {
+        if (scanner.cursor() === start) return "paused";
+        return (await keep()) ? "paused" : "stale";
+      }
       const cursor = scanner.cursor();
       const rawPage = await rpc("werdy_flag_scan_page", {
         student: student.owner, after_cursor: cursor, scan_head: student.head,
       });
-      scanner.apply_page(rawPage);
+      pages++;
+      budget.pages--;
+      budget.read++;
+      timed(() => scanner.apply_page(rawPage));
       if (scanner.cursor() === cursor) throw new Error("Incomplete flag scan page");
     }
-    const assessment = JSON.parse(scanner.assess(JSON.stringify(student.input)));
+    const steps = timed(() => scanner.finish(JSON.stringify(student.input)));
     return JSON.parse(await rpc("werdy_flag_scan_finish", {
       student: student.owner, cohort: student.cohort, scan_lease: student.lease,
-      scan_head: student.head, plan_hash: student.plan_hash, ...assessment,
-    }));
+      scan_head: student.head, plan_hash: student.plan_hash, scan_steps: JSON.parse(steps),
+      scan_checkpoint: timed(() => scanner.checkpoint()), scan_progress: JSON.parse(scanner.progress()),
+    })) ? "completed" : "stale";
+  } catch (error) {
+    // Keep the pages already read, so a retry continues from there.
+    if (scanner.cursor() !== start) await keep().catch(() => false);
+    throw error;
   } finally {
     scanner.free();
   }

@@ -45,6 +45,21 @@ pub fn flag_progress(
     settings: FlagSettings,
     now: i64,
 ) -> Result<FlagProgress, Error> {
+    let latest = match plan {
+        Some(plan) => plan.latest_finished(now)?,
+        None => None,
+    };
+    flag_progress_through(records, plan, settings, latest)
+}
+
+/// The same rule as [`flag_progress`], judged as if `latest` were the latest
+/// finished day. The flag scanner uses it for days it missed.
+pub fn flag_progress_through(
+    records: &OwnerRecords<'_>,
+    plan: Option<&DayBoundaryPlan>,
+    settings: FlagSettings,
+    latest: Option<WerdyDay>,
+) -> Result<FlagProgress, Error> {
     let mut progress = FlagProgress {
         state: is_flagged(plan.is_some(), &[], settings.fraction, settings.run_days)?,
         under_logged_days: 0,
@@ -55,7 +70,7 @@ pub fn flag_progress(
     let Some(plan) = plan else {
         return Ok(progress);
     };
-    progress.latest_finished_day = plan.latest_finished(now)?;
+    progress.latest_finished_day = latest;
     let Some(mut day) = progress.latest_finished_day else {
         return Ok(progress);
     };
