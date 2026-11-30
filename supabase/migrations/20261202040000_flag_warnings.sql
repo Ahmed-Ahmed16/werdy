@@ -301,19 +301,20 @@ begin
     end if;
     delete from werdy_private.flag_push_outbox o using werdy_private.flag_warning_notices n
         where n.id = o.notice and (n.dismissed
+            or (o.attempts >= 4 and o.available_at <= now_ms)
             or not werdy_private.flag_may_receive(n.recipient, n.student, n.cohort)
             or not exists (select 1 from public.werdy_push_subscriptions s
                 where s.id = o.subscription and s.owner = n.recipient));
     with picked as (
         select o.notice, o.subscription, n.recipient, n.student from werdy_private.flag_push_outbox o
         join werdy_private.flag_warning_notices n on n.id = o.notice
-        where o.available_at <= now_ms
+        where o.available_at <= now_ms and o.attempts < 4
         order by n.created_at, o.notice, o.subscription limit max_rows for update of o skip locked
     ), claimed as (
         update werdy_private.flag_push_outbox o
             set lease = pg_catalog.gen_random_uuid(),
                 available_at = now_ms + (60000 * (1 << o.attempts)),
-                attempts = least(o.attempts + 1, 4)
+                attempts = o.attempts + 1
             from picked p
             where p.notice = o.notice and p.subscription = o.subscription
             returning o.notice, o.subscription, o.lease

@@ -95,18 +95,16 @@ Deno.serve(async (request) => {
           signal: AbortSignal.timeout(10_000),
         });
         const action = classifyReply(response.status);
-        if (action === "sent") {
-          if (row.notice && row.lease) {
-            await rpc("werdy_flag_push_ack", {
-              notice_id: row.notice, subscription_id: row.subscription, lease_id: row.lease,
-            }, url, key);
-          }
-          return "sent";
-        }
         if (action === "drop_subscription") {
           await rpc<unknown>("werdy_push_drop_subscription", { id: row.subscription }, url, key);
           return "dropped";
         }
+        if (row.notice && row.lease && action !== "retry") {
+          await rpc("werdy_flag_push_ack", {
+            notice_id: row.notice, subscription_id: row.subscription, lease_id: row.lease,
+          }, url, key);
+        }
+        if (action === "sent") return "sent";
         console.error(`Push failed with ${response.status}`);
         return "failed";
       });
