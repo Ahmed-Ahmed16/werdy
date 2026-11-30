@@ -18,6 +18,7 @@ struct ScanInput {
 struct Assessment {
     finished_day: Option<WerdyDay>,
     run_start: Option<WerdyDay>,
+    run_may_continue: bool,
 }
 
 /// One student's stream, read and scored with the same rules as Support.
@@ -62,6 +63,7 @@ impl FlagScan {
             run_start: progress
                 .run_start
                 .filter(|_| progress.state == FlagState::Flagged),
+            run_may_continue: progress.run_may_continue,
         })
         .map_err(|_| "could not encode the flag assessment".to_owned())
     }

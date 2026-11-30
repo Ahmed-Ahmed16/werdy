@@ -78,26 +78,34 @@ begin
     if public.werdy_flag_scan_page(student, 0, head) is distinct from '{"changes":[],"cursor":0}'::jsonb then
         raise exception 'unexpected empty student stream';
     end if;
-    if public.werdy_flag_scan_finish(student, cohort, gen_random_uuid(), head, plan_hash, 500, 135)
-        or public.werdy_flag_scan_finish(student, cohort, lease, head + 1, plan_hash, 500, 135)
-        or public.werdy_flag_scan_finish(student, cohort, lease, head, 'old plan', 500, 135) then
+    if public.werdy_flag_scan_finish(student, cohort, gen_random_uuid(), head, plan_hash, 11, 10)
+        or public.werdy_flag_scan_finish(student, cohort, lease, head + 1, plan_hash, 11, 10)
+        or public.werdy_flag_scan_finish(student, cohort, lease, head, 'old plan', 11, 10) then
         raise exception 'accepted a stale scan';
     end if;
-    if not public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 500, 135) then
+    if not public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 11, 10) then
         raise exception 'new run rejected';
     end if;
-    -- A 366 day run remains the same even when the observed start moves forward.
-    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 501, 136);
-    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 502, null);
-    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 502, 137);
+    -- Clearing and restoring the same run does not warn twice.
+    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 11, null);
+    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 11, 10);
     pushes := public.werdy_flag_push_claim(20);
     if jsonb_array_length(pushes) <> 1 or public.werdy_flag_push_claim(20) is distinct from '[]'::jsonb then
         raise exception 'continued run did not produce exactly one push';
     end if;
     insert into flag_first_push(envelope) values(pushes->0);
-    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 504, 503);
+    -- A late note on day 10 leaves day 11 available for a distinct run.
+    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 11, null);
+    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 12, 11);
     if jsonb_array_length(public.werdy_flag_push_claim(20)) <> 1 then
         raise exception 'distinct new run did not produce a push';
+    end if;
+    -- The scan limit can move the observed start without changing the run.
+    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 376, 11);
+    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 377, 12, true);
+    perform public.werdy_flag_scan_finish(student, cohort, lease, head, plan_hash, 378, 13, true);
+    if public.werdy_flag_push_claim(20) is distinct from '[]'::jsonb then
+        raise exception 'continued run produced more than one push';
     end if;
 end $$;
 

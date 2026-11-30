@@ -53,7 +53,7 @@ create table if not exists werdy_private.flag_scan_progress (
     owner uuid primary key references auth.users(id) on delete cascade,
     picked_at bigint not null,
     lease uuid not null,
-    flagged_through integer
+    warned_run_start integer
 );
 create table if not exists werdy_private.flag_warning_notices (
     id uuid primary key default pg_catalog.gen_random_uuid(),
@@ -237,10 +237,10 @@ $$;
 
 create or replace function public.werdy_flag_scan_finish(
     student uuid, cohort uuid, scan_lease uuid, scan_head bigint, plan_hash text,
-    finished_day integer, run_start integer)
+    finished_day integer, run_start integer, run_may_continue boolean default false)
 returns boolean language plpgsql volatile security definer set search_path = '' as $$
 declare
-    earlier_end integer;
+    earlier_start integer;
     current_head bigint;
     current_plan_hash text;
     observed_at bigint := werdy_private.cohort_server_time();
@@ -252,7 +252,7 @@ begin
     perform 1 from public.werdy_cohort_students s
         where s.owner = student and s.cohort_id = cohort for share;
     if not found then return false; end if;
-    select f.flagged_through into earlier_end from werdy_private.flag_scan_progress f
+    select f.warned_run_start into earlier_start from werdy_private.flag_scan_progress f
         where f.owner = student and f.lease = scan_lease for update;
     if not found then return false; end if;
     select pg_catalog.md5(pg_catalog.jsonb_build_array(
@@ -262,15 +262,17 @@ begin
         return false;
     end if;
     if run_start is null then return true; end if;
-    if finished_day is null or run_start > finished_day then
+    if finished_day is null or run_start > finished_day or run_may_continue is null then
         raise exception 'invalid flag run' using errcode = '22023';
     end if;
 
-    update werdy_private.flag_scan_progress f set flagged_through = greatest(f.flagged_through, finished_day)
+    -- A later exact start can be a new run after a late note. A start clipped
+    -- by the scan limit could still belong to the same warned run.
+    if earlier_start is not null and (run_start <= earlier_start or run_may_continue) then
+        return true;
+    end if;
+    update werdy_private.flag_scan_progress f set warned_run_start = run_start
         where f.owner = student;
-    -- Two overlapping runs are one warning. This also covers a long run whose
-    -- observed start advances as the bounded scanner moves its window forward.
-    if earlier_end is not null and run_start <= earlier_end then return true; end if;
 
     with recipients(person) as (
         select student union select w.watcher from public.werdy_cohort_watchers w where w.cohort_id = cohort
@@ -368,14 +370,14 @@ revoke all on function public.werdy_flag_warnings(), public.werdy_flag_warning_p
     public.werdy_flag_warning_dismiss(uuid), public.werdy_flag_push_subscribe(jsonb),
     public.werdy_flag_push_registered(text), public.werdy_push_stop_reminders(text),
     public.werdy_flag_scan_claim(integer), public.werdy_flag_scan_page(uuid,bigint,bigint),
-    public.werdy_flag_scan_finish(uuid,uuid,uuid,bigint,text,integer,integer),
+    public.werdy_flag_scan_finish(uuid,uuid,uuid,bigint,text,integer,integer,boolean),
     public.werdy_flag_push_claim(integer), public.werdy_flag_push_ack(uuid,uuid,uuid)
     from public, anon, authenticated;
 grant execute on function public.werdy_flag_warnings(), public.werdy_flag_warning_preference(boolean),
     public.werdy_flag_warning_dismiss(uuid), public.werdy_flag_push_subscribe(jsonb),
     public.werdy_flag_push_registered(text), public.werdy_push_stop_reminders(text) to authenticated;
 grant execute on function public.werdy_flag_scan_claim(integer), public.werdy_flag_scan_page(uuid,bigint,bigint),
-    public.werdy_flag_scan_finish(uuid,uuid,uuid,bigint,text,integer,integer),
+    public.werdy_flag_scan_finish(uuid,uuid,uuid,bigint,text,integer,integer,boolean),
     public.werdy_flag_push_claim(integer), public.werdy_flag_push_ack(uuid,uuid,uuid)
     to service_role;
 

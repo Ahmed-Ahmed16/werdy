@@ -7,7 +7,7 @@ import { scanBatch } from "./work.mjs";
 
 await init({ module_or_path: Uint8Array.from(atob(wasmBase64), (char) => char.charCodeAt(0)) });
 
-async function scanPhoneWithClosedApp(note) {
+async function scanPhoneWithClosedApp(noteDay, finishedDay = 1) {
   const deed = { install: "phone", sequence: 1 };
   const changes = [
     { Deed: { id: deed, row: {
@@ -17,9 +17,9 @@ async function scanPhoneWithClosedApp(note) {
       schedule: "every_day", target: null, category: "other", slot: "any_time",
     } } },
   ];
-  if (note) changes.push({ DeedNote: {
+  if (noteDay !== undefined) changes.push({ DeedNote: {
     id: "00000000000000010000000000000001",
-    note: { day: 1, text: "Away", credit: "none", deeds: [deed], entered_on: 1 },
+    note: { day: noteDay, text: "Away", credit: "none", deeds: [deed], entered_on: finishedDay },
   } });
   const candidate = {
     owner: "student",
@@ -28,7 +28,7 @@ async function scanPhoneWithClosedApp(note) {
     head: String(changes.length),
     plan_hash: "version",
     input: {
-      now_ms: 172800000,
+      now_ms: (finishedDay + 1) * 86400000,
       under_logged_percent: 50,
       flag_run_days: 2,
       plan: { first_day: 0, boundaries: [{ day: 0, start_ms: 0, end_ms: 86400000 }] },
@@ -60,15 +60,29 @@ async function scanPhoneWithClosedApp(note) {
 }
 
 test("cron publishes a flagged run from the expired phone plan", async () => {
-  assert.deepEqual(await scanPhoneWithClosedApp(false), [{
+  assert.deepEqual(await scanPhoneWithClosedApp(), [{
     student: "student", cohort: "cohort", scan_lease: "lease", scan_head: "2", plan_hash: "version",
-    finished_day: 1, run_start: 0,
+    finished_day: 1, run_start: 0, run_may_continue: false,
   }]);
 });
 
 test("a synced note with a wide ID and no credit breaks an otherwise flagged run", async () => {
-  assert.deepEqual(await scanPhoneWithClosedApp(true), [{
+  assert.deepEqual(await scanPhoneWithClosedApp(1), [{
     student: "student", cohort: "cohort", scan_lease: "lease", scan_head: "3", plan_hash: "version",
-    finished_day: 1, run_start: null,
+    finished_day: 1, run_start: null, run_may_continue: false,
   }]);
+});
+
+test("a late note leaves the overlapping day in a distinct next run", async () => {
+  const [cleared] = await scanPhoneWithClosedApp(0);
+  assert.equal(cleared.run_start, null);
+  const [next] = await scanPhoneWithClosedApp(0, 2);
+  assert.equal(next.run_start, 1);
+  assert.equal(next.run_may_continue, false);
+});
+
+test("a run reaching the scan limit reports a possible earlier start", async () => {
+  const [long] = await scanPhoneWithClosedApp(undefined, 370);
+  assert.equal(long.run_start, 5);
+  assert.equal(long.run_may_continue, true);
 });
