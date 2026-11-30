@@ -15,6 +15,7 @@ fn score(deeds: &[Deed], marks: &Marks, days: &[WerdyDay], today: WerdyDay) -> S
             deeds,
             marks,
             day_notes: &BTreeMap::new(),
+            deed_notes: &[],
             calendar: CalendarSettings::default(),
         },
         days,
@@ -430,6 +431,7 @@ fn score_returns_error_when_exact_sum_exceeds_u128() -> Result<(), Error> {
         deeds: &deeds,
         marks: &marks,
         day_notes: &BTreeMap::new(),
+        deed_notes: &[],
         calendar: CalendarSettings::default(),
     };
     assert_eq!(
@@ -457,6 +459,7 @@ fn large_matching_partials_reduce_to_a_fitting_score() -> Result<(), Error> {
             deeds: &deeds,
             marks: &marks,
             day_notes: &BTreeMap::new(),
+            deed_notes: &[],
             calendar: CalendarSettings::default(),
         },
         &[day],

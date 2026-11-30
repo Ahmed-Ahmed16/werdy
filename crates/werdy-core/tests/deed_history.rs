@@ -14,6 +14,7 @@ fn score(deeds: &[Deed], marks: &Marks, days: &[WerdyDay], today: WerdyDay) -> S
             deeds,
             marks,
             day_notes: &BTreeMap::new(),
+            deed_notes: &[],
             calendar: CalendarSettings::default(),
         },
         days,

@@ -31,6 +31,8 @@ pub enum Error {
     RestoreBeforeArchive,
     /// Day note text is empty and no credit was chosen.
     EmptyDayNote,
+    /// A note covers no deeds.
+    NoteCoversNoDeeds,
     /// Hijri offset is outside minus one to plus one day.
     InvalidHijriOffset,
     /// Hijri offset change starts before the latest change.
@@ -57,6 +59,7 @@ impl std::fmt::Display for Error {
             Self::NotArchived => "deed is not archived",
             Self::RestoreBeforeArchive => "restore starts before archive",
             Self::EmptyDayNote => "day note is empty and has no credit",
+            Self::NoteCoversNoDeeds => "note covers no deeds",
             Self::InvalidHijriOffset => "Hijri offset must be from minus one to plus one day",
             Self::OffsetBeforeLatest => "Hijri offset change starts before the latest change",
             Self::InvalidHijriRange => "Hijri range is invalid",
@@ -94,7 +97,7 @@ pub use deed::{
 pub use flags::{FinishedDay, FlagState, LoggedDay, is_flagged, is_under_logged};
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
-pub use note::{DayNote, ExcuseCredit};
+pub use note::{DayNote, DeedNote, ExcuseCredit, NoteId};
 pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,
     PrayerTally, RankedDeeds, Report, ReportLead, ScoreBands, SeriesEntry, build_report,
@@ -102,6 +105,7 @@ pub use report::{
     report_lead,
 };
 pub use score::{
-    OwnerRecords, Score, ScoreValue, TodaySummary, finished_day_summary, score, today_summary,
+    OwnerRecords, Score, ScoreValue, TodaySummary, day_has_any_note, finished_day_summary, score,
+    should_prompt_for_note, today_summary, yellow_deeds_on,
 };
 pub use sheet::{DailySheet, RowTag, SheetRow, SheetSlot, daily_sheet};

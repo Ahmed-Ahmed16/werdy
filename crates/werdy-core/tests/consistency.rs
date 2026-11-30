@@ -38,6 +38,7 @@ fn records<'a>(
         deeds,
         marks,
         day_notes: notes,
+        deed_notes: &[],
         calendar: CalendarSettings::default(),
     }
 }
