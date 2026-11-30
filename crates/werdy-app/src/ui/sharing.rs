@@ -1,7 +1,7 @@
 use super::context::{Actions, use_i18n};
 use crate::account::{
     runtime::{AccountHandle, AccountView},
-    sharing::{Reply, Request},
+    sharing::{Reply, Request, WatchAccess},
 };
 use crate::state::{AppState, Screen};
 use dioxus::prelude::*;
@@ -71,10 +71,10 @@ impl Sharing {
         };
     }
 
-    fn send_request(&mut self, direction: WatchDirection) -> Option<Request> {
+    fn send_request(&mut self, direction: WatchDirection, access: WatchAccess) -> Option<Request> {
         self.request_sent = false;
         match normalize_email(&self.request_email) {
-            Ok(email) => Some(Request::SendWatchRequest(email, direction)),
+            Ok(email) => Some(Request::SendWatchRequest(email, direction, access)),
             Err(_) => {
                 self.error = Some("sharing-email-invalid");
                 None
@@ -101,7 +101,7 @@ impl Sharing {
             Ok(Reply::Code(code)) => self.code = Some(code),
             Ok(Reply::View(view)) => self.view = Some(*view),
             Ok(Reply::Changed) => {
-                if matches!(request, Request::Accept(_) | Request::Decline(_)) {
+                if matches!(request, Request::Accept(..) | Request::Decline(_)) {
                     self.failed_request = None;
                 }
                 if matches!(request, Request::SendWatchRequest(..)) {
@@ -133,12 +133,12 @@ impl Sharing {
                 if matches!(
                     request,
                     Request::SendWatchRequest(..)
-                        | Request::Accept(_)
+                        | Request::Accept(..)
                         | Request::Decline(_)
                         | Request::Cancel(_)
                 ) =>
             {
-                if let Request::Accept(id) | Request::Decline(id) = request {
+                if let Request::Accept(id, _) | Request::Decline(id) = request {
                     self.failed_request = Some(id.clone());
                 }
                 self.error = Some("sharing-request-error");
@@ -154,6 +154,16 @@ fn request_consent_key(direction: WatchDirection) -> &'static str {
         WatchDirection::WatchMe => "sharing-request-consent",
         WatchDirection::WatchThem => "sharing-request-consent-watch-them",
     }
+}
+
+fn offered_cohort_choice(request: &WatchRequest) -> Option<(&'static str, &'static str)> {
+    request.cohort_consent.then_some(match request.direction {
+        WatchDirection::WatchMe => ("sharing-cohort-mentor-info", "sharing-cohort-accept-mentor"),
+        WatchDirection::WatchThem => (
+            "sharing-cohort-student-info",
+            "sharing-cohort-accept-student",
+        ),
+    })
 }
 
 fn sent_direction_key(direction: WatchDirection) -> &'static str {
@@ -341,26 +351,59 @@ pub fn WatchRequestForm(
                 | "sharing-error"
         )
     });
+    let input_id = if standalone {
+        "support-watch-email"
+    } else {
+        "watch-email"
+    };
+    let choices = [
+        (
+            WatchAccess::ReadOnly,
+            "sharing-request-read-only",
+            "sharing-request-send",
+            "sharing-request-send-watch-them",
+        ),
+        (
+            WatchAccess::Cohort,
+            "sharing-cohort-title",
+            "sharing-cohort-send-watch-me",
+            "sharing-cohort-send-watch-them",
+        ),
+    ];
     rsx! {
-        p { class: "settings-hint", {i18n.t("sharing-cohort-consent")} }
-        label { r#for:"watch-email", {i18n.t("sharing-request-email")} }
-        input { id:"watch-email",dir:"ltr",value:"{request_email}",disabled:busy,
+        label { r#for: input_id, {i18n.t("sharing-request-email")} }
+        input { id: input_id, dir: "ltr", value: "{request_email}", disabled: busy,
             oninput:move |event| {
                 let mut sharing = sharing.write();
                 sharing.request_email = event.value();
                 sharing.request_sent = false;
             }
         }
-        div { class:"settings-options",
-            button { class:"secondary-button",disabled:busy,onclick:{let store=store.clone();move |_| {
-                let request = sharing.write().send_request(WatchDirection::WatchMe);
-                if let Some(request) = request { run(sharing,store.clone(),request); }
-            }},{i18n.t("sharing-request-send")} }
-            if watch_them {
-                button { class:"secondary-button",disabled:busy,onclick:{let store=store.clone();move |_| {
-                    let request = sharing.write().send_request(WatchDirection::WatchThem);
-                    if let Some(request) = request { run(sharing,store.clone(),request); }
-                }},{i18n.t("sharing-request-send-watch-them")} }
+        for (access, title, watch_me_label, watch_them_label) in choices {
+            fieldset { key: "{title}",
+                legend { {i18n.t(title)} }
+                if access == WatchAccess::Cohort {
+                    p { class: "settings-hint", {i18n.t("sharing-cohort-consent")} }
+                    p { class: "settings-hint", {i18n.t("sharing-cohort-crossing")} }
+                }
+                div { class: "settings-options",
+                    button { class: "secondary-button", disabled: busy, onclick: {
+                        let store = store.clone();
+                        move |_| {
+                            let request = sharing.write().send_request(WatchDirection::WatchMe, access);
+                            if let Some(request) = request { run(sharing, store.clone(), request); }
+                        }
+                    }, {i18n.t(watch_me_label)} }
+                    if watch_them {
+                        button { class: "secondary-button", disabled: busy, onclick: {
+                            let store = store.clone();
+                            move |_| {
+                                let request = sharing.write().send_request(WatchDirection::WatchThem, access);
+                                if let Some(request) = request { run(sharing, store.clone(), request); }
+                            }
+                        }, {i18n.t(watch_them_label)} }
+                    }
+                }
             }
         }
         if request_sent { p {role:"status",{i18n.t("sharing-request-sent")}} }
@@ -382,14 +425,26 @@ pub fn WatchRequestCard(
     let sharing = use_context::<Signal<Sharing>>();
     let store = use_context::<AccountHandle>().0;
     let disabled = !sharing.read().idle();
+    let cohort_choice = offered_cohort_choice(&request);
     rsx! {
         section { class: "settings-card watch-request-card", role: "region", aria_label: i18n.t("sharing-requests-region"),
             p { {i18n.t_with(request_consent_key(request.direction), &[("email", fluent_bundle::FluentValue::from(request.email.unwrap_or_else(||i18n.t("account-email-unknown"))))])} }
-            if request.direction == WatchDirection::WatchThem {
-                p { class: "settings-hint", {i18n.t("sharing-cohort-consent")} }
+            if let Some((info, _)) = cohort_choice {
+                p { class: "settings-hint", {i18n.t(info)} }
             }
             div { class: "settings-options",
-                button { class: "secondary-button", disabled, onclick: {let store=store.clone();let id=request.id.clone();move |_|run(sharing,store.clone(),Request::Accept(id.clone()))}, {i18n.t("sharing-request-accept")} }
+                button { class: "secondary-button", disabled, onclick: {
+                    let store = store.clone();
+                    let id = request.id.clone();
+                    move |_| run(sharing, store.clone(), Request::Accept(id.clone(), WatchAccess::ReadOnly))
+                }, {i18n.t("sharing-request-accept")} }
+                if let Some((_, label)) = cohort_choice {
+                    button { class: "secondary-button", disabled, onclick: {
+                        let store = store.clone();
+                        let id = request.id.clone();
+                        move |_| run(sharing, store.clone(), Request::Accept(id.clone(), WatchAccess::Cohort))
+                    }, {i18n.t(label)} }
+                }
                 button { class: "secondary-button", disabled, onclick: {let id=request.id.clone();move |_|run(sharing,store.clone(),Request::Decline(id.clone()))}, {i18n.t("sharing-request-decline")} }
                 if let Some(on_later) = on_later {
                     button { class: "secondary-button", onclick: move |_| on_later.call(()), {i18n.t("sharing-request-later")} }
@@ -676,15 +731,39 @@ mod tests {
             id: "request".into(),
             email: Some("sender@example.test".into()),
             direction: WatchDirection::WatchMe,
-            created_at: 1,
             cohort_consent: false,
+            created_at: 1,
+        }
+    }
+
+    #[test]
+    fn accepting_cohort_access_requires_the_sender_to_offer_it() {
+        for (direction, info, label) in [
+            (
+                WatchDirection::WatchMe,
+                "sharing-cohort-mentor-info",
+                "sharing-cohort-accept-mentor",
+            ),
+            (
+                WatchDirection::WatchThem,
+                "sharing-cohort-student-info",
+                "sharing-cohort-accept-student",
+            ),
+        ] {
+            let mut request = WatchRequest {
+                direction,
+                ..waiting_request()
+            };
+            assert_eq!(offered_cohort_choice(&request), None);
+            request.cohort_consent = true;
+            assert_eq!(offered_cohort_choice(&request), Some((info, label)));
         }
     }
 
     #[test]
     fn failed_answer_shows_error_only_on_its_own_card() {
         for request in [
-            Request::Accept("request".into()),
+            Request::Accept("request".into(), WatchAccess::ReadOnly),
             Request::Decline("request".into()),
         ] {
             let mut sharing = Sharing {
@@ -709,7 +788,11 @@ mod tests {
         for (request, error) in [
             (Request::Lists, "sharing-error"),
             (
-                Request::SendWatchRequest("receiver@example.test".into(), WatchDirection::WatchMe),
+                Request::SendWatchRequest(
+                    "receiver@example.test".into(),
+                    WatchDirection::WatchMe,
+                    WatchAccess::ReadOnly,
+                ),
                 "sharing-request-error",
             ),
             (Request::Revoke("request".into()), "sharing-error"),
@@ -725,7 +808,7 @@ mod tests {
     #[test]
     fn successful_answer_clears_previous_card_error() {
         for request in [
-            Request::Accept("request".into()),
+            Request::Accept("request".into(), WatchAccess::ReadOnly),
             Request::Decline("request".into()),
         ] {
             let mut sharing = Sharing::default();
@@ -811,7 +894,7 @@ mod tests {
     #[test]
     fn answering_last_request_hides_prompt_and_cards_after_refresh() {
         for request in [
-            Request::Accept("request".into()),
+            Request::Accept("request".into(), WatchAccess::ReadOnly),
             Request::Decline("request".into()),
         ] {
             let mut sharing = Sharing {
@@ -840,7 +923,10 @@ mod tests {
             incoming: vec![waiting_request(), remaining.clone()],
             ..Sharing::default()
         };
-        assert!(sharing.receive(&Request::Accept("request".into()), Ok(Reply::Changed)));
+        assert!(sharing.receive(
+            &Request::Accept("request".into(), WatchAccess::ReadOnly),
+            Ok(Reply::Changed)
+        ));
         sharing.receive(
             &Request::Lists,
             Ok(Reply::Lists(
@@ -867,7 +953,7 @@ mod tests {
             expires_at: 2592000001,
         };
         assert!(sharing.receive(
-            &Request::SendWatchRequest(sent.email.clone(), sent.direction),
+            &Request::SendWatchRequest(sent.email.clone(), sent.direction, WatchAccess::ReadOnly),
             Ok(Reply::Changed)
         ));
         sharing.receive(
@@ -889,7 +975,9 @@ mod tests {
             request_email: " Receiver@Example.test ".into(),
             ..Sharing::default()
         };
-        let request = sharing.send_request(WatchDirection::WatchThem).unwrap();
+        let request = sharing
+            .send_request(WatchDirection::WatchThem, WatchAccess::ReadOnly)
+            .unwrap();
         assert!(!sharing.receive(&request, Err(SyncError::WatchRequestLimit)));
         assert_eq!(sharing.error, Some("sharing-request-limit"));
         assert_eq!(sharing.request_email, " Receiver@Example.test ");
@@ -958,14 +1046,17 @@ mod tests {
                 id: "request".into(),
                 email: Some("owner@example.test".into()),
                 direction,
-                created_at: 1,
                 cohort_consent: false,
+                created_at: 1,
             };
             sharing.receive(
                 &Request::Lists,
                 Ok(Reply::Lists(vec![], vec![], vec![request], vec![])),
             );
-            assert!(sharing.receive(&Request::Accept("request".into()), Ok(Reply::Changed)));
+            assert!(sharing.receive(
+                &Request::Accept("request".into(), WatchAccess::ReadOnly),
+                Ok(Reply::Changed)
+            ));
             let person = SharePerson {
                 id: "person".into(),
                 email: Some("person@example.test".into()),
@@ -992,25 +1083,30 @@ mod tests {
 
     #[test]
     fn failed_send_keeps_email_for_retry_and_success_clears_it() {
-        for direction in [WatchDirection::WatchMe, WatchDirection::WatchThem] {
+        for (direction, access) in [
+            (WatchDirection::WatchMe, WatchAccess::ReadOnly),
+            (WatchDirection::WatchThem, WatchAccess::ReadOnly),
+            (WatchDirection::WatchMe, WatchAccess::Cohort),
+            (WatchDirection::WatchThem, WatchAccess::Cohort),
+        ] {
             let mut sharing = Sharing {
                 request_email: " A@B ".into(),
                 ..Sharing::default()
             };
-            let request = sharing.send_request(direction).unwrap();
+            let request = sharing.send_request(direction, access).unwrap();
             assert!(
-                matches!(&request, Request::SendWatchRequest(email, sent_direction) if email == "a@b" && *sent_direction == direction)
+                matches!(&request, Request::SendWatchRequest(email, sent_direction, sent_access) if email == "a@b" && *sent_direction == direction && *sent_access == access)
             );
             sharing.receive(&request, Err(SyncError::Http(503)));
             assert_eq!(sharing.request_email, " A@B ");
             assert_eq!(sharing.error, Some("sharing-request-error"));
             assert!(sharing.idle());
-            assert!(sharing.send_request(direction).is_some());
+            assert!(sharing.send_request(direction, access).is_some());
             assert!(sharing.receive(&request, Ok(Reply::Changed)));
             assert!(sharing.request_email.is_empty());
             assert!(sharing.request_sent);
             sharing.request_email = "bad".into();
-            assert!(sharing.send_request(direction).is_none());
+            assert!(sharing.send_request(direction, access).is_none());
             assert_eq!(sharing.error, Some("sharing-email-invalid"));
         }
     }
