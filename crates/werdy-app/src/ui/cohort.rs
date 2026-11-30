@@ -1016,29 +1016,17 @@ mod tests {
         }
 
         let mut dom = VirtualDom::new(harness);
-        let mutations = dom.rebuild_to_vec();
-        let text: Vec<_> = mutations
-            .edits
-            .iter()
-            .filter_map(|edit| match edit {
-                Mutation::CreateTextNode { value, .. } => {
-                    Some(value.replace(['\u{2068}', '\u{2069}'], ""))
-                }
-                _ => None,
-            })
-            .collect();
-        for needle in [
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "");
+        let positions = [
             "Prayers 25%",
             "Sunnah 50%",
             "75%",
             "Flagged",
             "3 under logged days",
-        ] {
-            assert!(
-                text.iter().any(|value| value.contains(needle)),
-                "missing {needle}"
-            );
-        }
+        ]
+        .map(|label| html.find(label).unwrap());
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     #[test]

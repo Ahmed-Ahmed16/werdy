@@ -122,3 +122,30 @@ fn a_very_long_offline_run_is_reported_as_a_lower_bound() -> Result<(), Error> {
     assert!(progress.run_may_continue);
     Ok(())
 }
+
+#[test]
+fn enabling_fajr_before_dawn_leaves_the_previous_label_unfinished() -> Result<(), Error> {
+    let midnight_label = WerdyDay::from_unix_days(2)?;
+    let earlier = midnight_label.previous()?;
+    let first_day = earlier.previous()?;
+    let now = 2 * DAY_MILLIS + 2 * 3_600_000;
+    let civil_plan = DayBoundaryPlan {
+        first_day,
+        boundaries: vec![DayBoundary {
+            day: midnight_label,
+            start_ms: 2 * DAY_MILLIS,
+            end_ms: 3 * DAY_MILLIS,
+        }],
+    };
+    let fajr_plan = DayBoundaryPlan {
+        first_day,
+        boundaries: vec![DayBoundary {
+            day: earlier,
+            start_ms: DAY_MILLIS + 4 * 3_600_000,
+            end_ms: 2 * DAY_MILLIS + 4 * 3_600_000,
+        }],
+    };
+    assert_eq!(civil_plan.latest_finished(now)?, Some(earlier));
+    assert_eq!(fajr_plan.latest_finished(now)?, Some(first_day));
+    Ok(())
+}
