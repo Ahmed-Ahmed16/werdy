@@ -6,16 +6,17 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{
-    Band, DayDot, DeedId, DeedRank, Period, PrayerDay, Report, ReportLead, ScoreBands, SeriesEntry,
-    WerdyDay, categories_weakest_first, missed_prayers, percent_change, prayer_grid, prayers_score,
-    ranked_deeds, report_lead, sunnah_score,
+    Band, DayDot, DeedId, DeedRank, MarkSplit, Period, PrayerDay, PrayerRow, Report, ReportLead,
+    ScoreBands, SeriesEntry, SunnahSource, WerdyDay, before_logging, categories_weakest_first,
+    deed_split, first_marked_day, nothing_logged, percent_change, prayer_grid, prayer_split,
+    prayers_score, ranked_deeds, report_lead, sunnah_score,
 };
 use werdy_store::DeedName;
 
 use super::context::{I18n, use_actions, use_i18n};
 use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, HalfIcon};
 use super::prayer_icon::PrayerIcon;
-use crate::starter::{fard_prayer_sources, sunnah_sources};
+use crate::starter::{fard_prayer_sources, sunnah_other_sources, sunnah_sources};
 use crate::state::{AppState, Screen};
 
 const PERIODS: [(Period, &str); 5] = [
@@ -26,8 +27,8 @@ const PERIODS: [(Period, &str); 5] = [
     (Period::Year, "reports-year"),
 ];
 
-/// Days of the period shown as prayer dots, counted back from its last day.
-const PRAYER_GRID_DAYS: usize = 7;
+/// Day columns of the prayer grid, counted back from the period's last day.
+const PRAYER_GRID_DAYS: usize = 10;
 /// Deeds in each of the weakest and strongest lists.
 const RANKED_DEEDS: usize = 3;
 
@@ -36,14 +37,17 @@ const RANKED_DEEDS: usize = 3;
 pub fn ReportsScreen() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let (report, previous, period, steps_back, prayers_first) = {
+    let (report, previous, period, steps_back, prayers_first, first_marked) = {
         let state = state.read();
         (
             state.report(),
             state.previous_report(),
             state.report_period,
             state.report_steps_back,
-            !fard_prayer_sources(&state.data).is_empty() || !sunnah_sources(&state.data).is_empty(),
+            !fard_prayer_sources(&state.data).is_empty()
+                || !sunnah_sources(&state.data).is_empty()
+                || !sunnah_other_sources(&state.data).is_empty(),
+            first_marked_day(state.data.marks.keys().map(|(_, day)| *day)),
         )
     };
 
@@ -59,20 +63,22 @@ pub fn ReportsScreen() -> Element {
                 },
                 Ok(report) => {
                     let report = Rc::new(report);
+                    let fresh = nothing_logged(&report.days, first_marked);
                     rsx! {
                         if prayers_first {
                             div { class: "report-surface report-prayers-first",
-                                PrayersBlock { report: Rc::clone(&report) }
-                                SunnahBlock { report: Rc::clone(&report) }
+                                PrayersBlock { report: Rc::clone(&report), first_marked }
+                                SunnahBlock { report: Rc::clone(&report), fresh }
                             }
                         }
                         div { class: "report-layout",
                             div { class: "report-surface",
-                                Headline { report: Rc::clone(&report), previous, steps_back }
+                                Headline { report: Rc::clone(&report), previous, steps_back, fresh }
                                 DaysBlock { report: Rc::clone(&report), show_today: steps_back == 0 }
                             }
                             div { class: "report-surface",
-                                RankedBlock { report: Rc::clone(&report) }
+                                RestTiles { report: Rc::clone(&report), first_marked }
+                                if !fresh { RankedBlock { report: Rc::clone(&report) } }
                                 CategorySplit { report: Rc::clone(&report) }
                                 NotDue { report }
                             }
@@ -149,6 +155,7 @@ fn Headline(
     report: Rc<Report>,
     previous: Result<Report, werdy_core::Error>,
     steps_back: usize,
+    fresh: bool,
 ) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
@@ -173,16 +180,24 @@ fn Headline(
     rsx! {
         section { class: "report-block report-headline",
             div { class: "report-score-line",
-                if let Some(percent) = report.overall.percent {
-                    strong { class: "report-score", {percent_text(&i18n, percent)} }
+                if fresh {
+                    strong { class: "report-score-fresh", {i18n.t("reports-nothing-logged")} }
+                } else if let Some(percent) = report.overall.percent {
+                    strong { class: "report-score", "data-band": band_name(Some(report.bands.band(percent))),
+                        {percent_text(&i18n, percent)}
+                    }
                 }
                 span { class: "report-muted", "{due}" }
             }
-            p { class: "report-change", "data-trend": trend,
-                if let Some(sign) = trend_sign(trend) { span { aria_hidden: "true", "{sign} " } }
-                "{change}"
+            if fresh {
+                p { class: "report-muted", {i18n.t("reports-nothing-logged-hint")} }
+            } else {
+                p { class: "report-change", "data-trend": trend,
+                    if let Some(sign) = trend_sign(trend) { span { aria_hidden: "true", "{sign} " } }
+                    "{change}"
+                }
+                p { class: "report-lead", "{lead}" }
             }
-            p { class: "report-lead", "{lead}" }
             if steps_back == 0 {
                 div { class: "report-today-line",
                     span { {i18n.t("reports-today")} }
@@ -608,16 +623,17 @@ fn RankedBlock(report: Rc<Report>) -> Element {
     }
 }
 
-/// The five prayers, first on the page (decisions 0049 and 0053, #244). The
-/// prayers score and each prayer's percent and missed count cover the whole
-/// period; the dots show only its last days. Each day uses the first
-/// congregation deed due that day, else the on time deed. Unmarked prayers
-/// and recorded X marks draw differently (#192). Missed counts include
-/// unmarked days and X marks on the on time deed; an X on a congregation day
-/// means prayed alone and is not counted as missed. Hidden when the owner
-/// has no prayer deed of either kind.
+/// The five prayers, first on the page (decisions 0049 and 0053, #244).
+///
+/// One card: a grid with a prayer per row and a day per column for the
+/// period's last days, then a bar per prayer splitting the whole period into
+/// done, partial and missed. Each day uses the first congregation deed due
+/// that day, else the on time deed. Unmarked prayers and recorded X marks
+/// draw differently (#192); an X on a congregation day means prayed alone.
+/// Days before the owner's first mark are not logged yet, not missed (0050).
+/// Hidden when the owner has no prayer deed of either kind.
 #[component]
-fn PrayersBlock(report: Rc<Report>) -> Element {
+fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let prayers = fard_prayer_sources(&state.read().data);
@@ -630,108 +646,300 @@ fn PrayersBlock(report: Rc<Report>) -> Element {
     if grid.is_empty() {
         return rsx! {};
     }
-    let missed = missed_prayers(&grid);
-    let start = report.days.len().saturating_sub(PRAYER_GRID_DAYS);
-    let dot_days = report.days.get(start..).unwrap_or_default();
-    let congregation = grid
+    let fresh = nothing_logged(&report.days, first_marked);
+    let splits: Vec<MarkSplit> = grid
         .iter()
-        .flat_map(|row| row.days.iter().filter(|cell| dot_days.contains(&cell.day)))
+        .map(|row| prayer_split(row, first_marked))
+        .collect();
+    let missed = splits
+        .iter()
+        .map(|split| split.missed)
+        .fold(0, usize::saturating_add);
+    let start = report.days.len().saturating_sub(PRAYER_GRID_DAYS);
+    let grid_days = report.days.get(start..).unwrap_or_default().to_vec();
+    let shown_cells = |row: &PrayerRow| -> Vec<PrayerDay> {
+        row.days
+            .iter()
+            .filter(|cell| grid_days.contains(&cell.day))
+            .copied()
+            .collect()
+    };
+    let rows: Vec<(String, Vec<PrayerDay>)> = grid
+        .iter()
+        .map(|row| (row.prayer.0.clone(), shown_cells(row)))
+        .collect();
+    let congregation = rows
+        .iter()
+        .flat_map(|(_, cells)| cells)
         .any(|cell| cell.congregation);
-    let range = dot_days
+    let before = rows
+        .iter()
+        .flat_map(|(_, cells)| cells)
+        .any(|cell| cell.unmarked && before_logging(cell.day, first_marked));
+    let unmarked = rows
+        .iter()
+        .flat_map(|(_, cells)| cells)
+        .any(|cell| cell.unmarked && !before_logging(cell.day, first_marked));
+    let range = grid_days
         .first()
-        .zip(dot_days.last())
+        .zip(grid_days.last())
         .map(|(first, last)| range_text(&i18n, *first, *last));
+    let columns = grid_days.len();
     rsx! {
         section { class: "report-block report-lead-block", aria_labelledby: "reports-prayers-title",
-            ScoreHeading { id: "reports-prayers-title", title: i18n.t("reports-prayers"), percent: scores.total.percent, bands: report.bands }
+            ScoreHeading { id: "reports-prayers-title", title: i18n.t("reports-prayers"), percent: scores.total.percent, bands: report.bands, fresh }
             if missed > 0 {
                 p { class: "report-prayer-total",
                     {i18n.t_with("reports-prayers-missed-total", &[("count", FluentValue::from(missed))])}
                 }
             }
+            div { class: "report-prayer-grid", style: "--days: {columns}",
+                span { class: "report-grid-corner", aria_hidden: "true" }
+                for day in grid_days.iter() {
+                    span { key: "{day:?}", class: "report-grid-date", aria_hidden: "true", {i18n.num(day.date_parts().2)} }
+                }
+                for (slot, cells) in rows {
+                    span { key: "rail-{slot}", class: "report-grid-rail",
+                        PrayerIcon { slot: slot.clone(), tone: "none", size: "large" }
+                        span { class: "sr-only", {i18n.t(&format!("slot-{slot}"))} }
+                    }
+                    for cell in cells {
+                        PrayerDot { key: "{slot}-{cell.day:?}", cell, before: cell.unmarked && before_logging(cell.day, first_marked) }
+                    }
+                }
+            }
             if let Some(range) = range {
                 p { class: "report-muted", {i18n.t_with("reports-prayers-dots", &[("range", FluentValue::from(range))])} }
             }
-            PrayerLegend { congregation }
-            for row in grid {
-                {let tally = row.tally();
-                let tone = band_name(row.score.percent.map(|percent| report.bands.band(percent)));
-                let cells: Vec<PrayerDay> = row.days.iter().filter(|cell| dot_days.contains(&cell.day)).copied().collect();
-                rsx! {
-                div { class: "report-prayer-row", key: "{row.prayer.0}",
-                    div { class: "report-row-head",
-                        span { class: "report-row-name report-prayer-name",
-                            PrayerIcon { slot: row.prayer.0.clone(), tone, size: "large" }
-                            {i18n.t(&format!("slot-{}", row.prayer.0))}
-                        }
-                        if tally.missed > 0 {
-                            span { class: "report-prayer-missed",
-                                {i18n.t_with("reports-prayer-missed", &[("count", FluentValue::from(tally.missed))])}
-                            }
-                        } else if tally.due > 0 {
-                            span { class: "report-muted", {i18n.t("reports-prayer-none-missed")} }
-                        }
-                        if let Some(percent) = row.score.percent {
-                            strong { {percent_text(&i18n, percent)} }
-                        }
-                    }
-                    div { class: "report-dots", role: "list",
-                        for cell in cells {
-                            PrayerDot { key: "{cell.day:?}", cell }
-                        }
-                    }
-                }
-                }}
+            PrayerLegend { congregation, before, unmarked }
+            for (row, split) in grid.iter().zip(splits) {
+                PrayerSplitRow { key: "{row.prayer.0}", slot: row.prayer.0.clone(), percent: if fresh { None } else { row.score.percent }, bands: report.bands, split }
             }
         }
     }
 }
 
-/// The sunnah score under the prayers (#244): the total, then one line per
-/// prayer that has sunnah deeds. Hidden when the owner has none.
+/// One prayer over the whole period: its percent, how many were missed, and
+/// a bar split into done, partial, alone, missed and not logged yet.
 #[component]
-fn SunnahBlock(report: Rc<Report>) -> Element {
+fn PrayerSplitRow(
+    slot: String,
+    percent: Option<u8>,
+    bands: ScoreBands,
+    split: MarkSplit,
+) -> Element {
     let i18n = use_i18n();
-    let state = use_context::<Signal<AppState>>();
-    let sources = sunnah_sources(&state.read().data);
-    let Ok(scores) = sunnah_score(&report, &sources, &report.days) else {
+    let Some(shares) = split.shares() else {
         return rsx! {};
     };
-    if scores.per_prayer.is_empty() {
-        return rsx! {};
-    }
+    let parts = [
+        ("done", "reports-split-done", shares.done, true),
+        ("partial", "reports-split-partial", shares.partial, true),
+        (
+            "alone",
+            "reports-split-alone",
+            shares.alone,
+            split.alone > 0,
+        ),
+        ("missed", "reports-split-missed", shares.missed, true),
+        (
+            "before",
+            "reports-split-not-logged",
+            shares.not_logged,
+            split.not_logged > 0,
+        ),
+    ];
+    let tone = band_name(percent.map(|percent| bands.band(percent)));
     rsx! {
-        section { class: "report-block report-lead-block", aria_labelledby: "reports-sunnah-title",
-            ScoreHeading { id: "reports-sunnah-title", title: i18n.t("reports-sunnah"), percent: scores.total.percent, bands: report.bands }
-            for (slot, score) in scores.per_prayer {
-                MeterRow { key: "{slot.0}",
-                    label: i18n.t(&format!("slot-{}", slot.0)),
-                    percent: score.percent,
-                    band: score.percent.map(|percent| report.bands.band(percent)),
-                    detail: if score.percent.is_some() {
-                        i18n.t_with("reports-score-due", &[("due", FluentValue::from(score.due))])
-                    } else {
-                        String::new()
-                    },
+        div { class: "report-split-row",
+            div { class: "report-row-head",
+                span { class: "report-row-name report-prayer-name",
+                    PrayerIcon { slot: slot.clone(), tone, size: "large" }
+                    {i18n.t(&format!("slot-{slot}"))}
+                }
+                if split.missed > 0 {
+                    span { class: "report-prayer-missed",
+                        {i18n.t_with("reports-prayer-missed", &[("count", FluentValue::from(split.missed))])}
+                    }
+                } else if split.not_logged < split.due() {
+                    span { class: "report-muted", {i18n.t("reports-prayer-none-missed")} }
+                }
+                if let Some(percent) = percent {
+                    strong { {percent_text(&i18n, percent)} }
+                }
+            }
+            div { class: "report-split-bar", aria_hidden: "true",
+                for (kind, _, share, _) in parts {
+                    if share > 0 {
+                        span { key: "{kind}", "data-kind": kind, style: "inline-size: {share}%" }
+                    }
+                }
+            }
+            ul { class: "report-split-legend",
+                for (kind, key, share, show) in parts {
+                    if show {
+                        li { key: "{kind}",
+                            span { class: "report-split-swatch", "data-kind": kind, aria_hidden: "true" }
+                            {i18n.t_with("reports-split-part", &[
+                                ("part", FluentValue::from(i18n.t(key))),
+                                ("percent", FluentValue::from(percent_text(&i18n, share))),
+                            ])}
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/// A block title with its score at the other end, coloured by band.
+/// The sunnah under the prayers (#244): the sunnah score of decision 0053,
+/// which is the rawatib, then the rawatib and each other sunnah prayer the
+/// owner has, such as witr and duha. Hidden when the owner has none.
+#[component]
+fn SunnahBlock(report: Rc<Report>, fresh: bool) -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let (rawatib, others) = {
+        let state = state.read();
+        (
+            sunnah_sources(&state.data),
+            sunnah_other_sources(&state.data),
+        )
+    };
+    let (names, other_sources): (Vec<String>, Vec<SunnahSource>) = others.into_iter().unzip();
+    let (Ok(rawatib), Ok(others)) = (
+        sunnah_score(&report, &rawatib, &report.days),
+        sunnah_score(&report, &other_sources, &report.days),
+    ) else {
+        return rsx! {};
+    };
+    let mut lines = Vec::new();
+    if !rawatib.per_prayer.is_empty() {
+        lines.push((
+            "rawatib".to_owned(),
+            i18n.t("reports-sunnah"),
+            rawatib.total,
+        ));
+    }
+    for (key, score) in others.per_prayer {
+        let name = other_sources
+            .iter()
+            .position(|source| source.prayer == key)
+            .and_then(|index| names.get(index))
+            .map_or_else(String::new, |name| i18n.t(name));
+        lines.push((key.0, name, score));
+    }
+    if lines.is_empty() {
+        return rsx! {};
+    }
+    let heading = if rawatib.per_prayer.is_empty() {
+        None
+    } else {
+        rawatib.total.percent
+    };
+    rsx! {
+        section { class: "report-block report-lead-block", aria_labelledby: "reports-sunnah-title",
+            ScoreHeading { id: "reports-sunnah-title", title: i18n.t("reports-sunnah-title"), percent: heading, bands: report.bands, fresh }
+            if !fresh {
+                for (key, label, score) in lines {
+                    MeterRow { key: "{key}",
+                        label,
+                        percent: score.percent,
+                        band: score.percent.map(|percent| report.bands.band(percent)),
+                        detail: if score.percent.is_some() {
+                            i18n.t_with("reports-score-due", &[("due", FluentValue::from(score.due))])
+                        } else {
+                            String::new()
+                        },
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every deed other than the prayers and the sunnah, split into done,
+/// partial and missed, as three tiles. Days before the first mark are
+/// counted apart under the tiles.
+#[component]
+fn RestTiles(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let skip: BTreeSet<DeedId> = {
+        let state = state.read();
+        let prayers = fard_prayer_sources(&state.data)
+            .into_iter()
+            .flat_map(|source| source.on_time.into_iter().chain(source.congregation));
+        let sunnah = sunnah_sources(&state.data)
+            .into_iter()
+            .chain(
+                sunnah_other_sources(&state.data)
+                    .into_iter()
+                    .map(|(_, source)| source),
+            )
+            .flat_map(|source| source.deeds);
+        prayers.chain(sunnah).collect()
+    };
+    let split = deed_split(&report, &skip, first_marked);
+    let Some(shares) = split.shares() else {
+        return rsx! {};
+    };
+    let tiles = [
+        ("done", "reports-split-done", shares.done, split.done),
+        (
+            "partial",
+            "reports-split-partial",
+            shares.partial,
+            split.partial,
+        ),
+        (
+            "missed",
+            "reports-split-missed",
+            shares.missed,
+            split.missed,
+        ),
+    ];
+    rsx! {
+        section { class: "report-block", aria_labelledby: "reports-rest-title",
+            h2 { id: "reports-rest-title", class: "report-block-title", {i18n.t("reports-rest")} }
+            div { class: "report-tiles",
+                for (kind, key, share, count) in tiles {
+                    div { key: "{kind}", class: "report-tile",
+                        span { class: "report-tile-label",
+                            span { class: "report-split-swatch", "data-kind": kind, aria_hidden: "true" }
+                            {i18n.t(key)}
+                        }
+                        strong { class: "report-tile-value", {percent_text(&i18n, share)} }
+                        span { class: "report-muted", {i18n.t_with("reports-times", &[("count", FluentValue::from(count))])} }
+                    }
+                }
+            }
+            if split.not_logged > 0 {
+                p { class: "report-muted",
+                    {i18n.t_with("reports-not-logged-count", &[("count", FluentValue::from(split.not_logged))])}
+                }
+            }
+        }
+    }
+}
+
+/// A block title with its score at the other end, coloured by band. Before
+/// the first mark it says nothing is marked yet instead of a red zero.
 #[component]
 fn ScoreHeading(
     id: &'static str,
     title: String,
     percent: Option<u8>,
     bands: ScoreBands,
+    fresh: bool,
 ) -> Element {
     let i18n = use_i18n();
     rsx! {
         div { class: "report-score-heading",
             h2 { id, class: "report-block-title", "{title}" }
-            if let Some(percent) = percent {
+            if fresh {
+                span { class: "report-muted", {i18n.t("reports-nothing-logged")} }
+            } else if let Some(percent) = percent {
                 strong { class: "report-lead-score", "data-band": band_name(Some(bands.band(percent))),
                     {percent_text(&i18n, percent)}
                 }
@@ -746,12 +954,14 @@ fn prayer_dot_style(
     dot: DayDot,
     unmarked: bool,
     congregation: bool,
+    before: bool,
 ) -> (&'static str, &'static str) {
     match dot {
         DayDot::Done if congregation => ("done", "reports-prayer-first"),
         DayDot::Done => ("done", "reports-history-done"),
         DayDot::Partial if congregation => ("partial", "reports-prayer-later"),
         DayDot::Partial => ("partial", "reports-history-partial"),
+        DayDot::Missed if unmarked && before => ("before", "reports-history-before"),
         DayDot::Missed if unmarked => ("unmarked", "reports-history-unmarked"),
         DayDot::Missed if congregation => ("missed", "reports-prayer-alone"),
         DayDot::Missed => ("missed", "reports-history-missed"),
@@ -769,19 +979,24 @@ fn prayer_dot_glyph(dot: DayDot, unmarked: bool) -> Element {
 }
 
 #[component]
-fn PrayerLegend(congregation: bool) -> Element {
+fn PrayerLegend(congregation: bool, before: bool, unmarked: bool) -> Element {
     let i18n = use_i18n();
-    let samples = [
-        (DayDot::Done, false),
-        (DayDot::Partial, false),
-        (DayDot::Missed, false),
-        (DayDot::Missed, true),
-        (DayDot::NotDue, false),
+    let mut samples = vec![
+        (DayDot::Done, false, false),
+        (DayDot::Partial, false, false),
+        (DayDot::Missed, false, false),
     ];
+    if unmarked {
+        samples.push((DayDot::Missed, true, false));
+    }
+    if before {
+        samples.push((DayDot::Missed, true, true));
+    }
+    samples.push((DayDot::NotDue, false, false));
     rsx! {
         ul { class: "report-legend report-prayer-legend",
-            for (dot, unmarked) in samples {
-                {let (kind, key) = prayer_dot_style(dot, unmarked, congregation);
+            for (dot, unmarked, before) in samples {
+                {let (kind, key) = prayer_dot_style(dot, unmarked, congregation, before);
                 rsx! {
                     li { key: "{kind}",
                         span { class: "report-dot", "data-kind": kind, aria_hidden: "true",
@@ -800,10 +1015,10 @@ fn PrayerLegend(congregation: bool) -> Element {
 }
 
 #[component]
-fn PrayerDot(cell: PrayerDay) -> Element {
+fn PrayerDot(cell: PrayerDay, before: bool) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let (kind, key) = prayer_dot_style(cell.dot, cell.unmarked, cell.congregation);
+    let (kind, key) = prayer_dot_style(cell.dot, cell.unmarked, cell.congregation, before);
     let mut label = i18n.t_with(
         "reports-history-label",
         &[
@@ -821,7 +1036,7 @@ fn PrayerDot(cell: PrayerDay) -> Element {
         label = detail_label(&i18n, &label, &i18n.t("mark-added-later"));
     }
     rsx! {
-        span { class: "report-dot", role: "listitem", "data-kind": kind,
+        span { class: "report-dot", role: "img", "data-kind": kind,
             "data-sign": cell.noted || cell.added_later,
             aria_label: label.clone(), title: label,
             {prayer_dot_glyph(cell.dot, cell.unmarked)}
@@ -877,13 +1092,23 @@ fn deed_name(state: &AppState, i18n: &I18n, id: DeedId) -> String {
 mod tests {
     use super::*;
     use crate::ui::context::Actions;
+    use werdy_core::{Mark, MarkEntry};
     use werdy_store::{MemoryStore, Store};
 
-    /// A week old sheet with the five prayers and the sunnah set, rendered.
+    /// A sheet set up on 20 November and seen on 30 November, rendered. With
+    /// `marked`, every deed is marked done on that day of November.
     #[allow(clippy::unwrap_used)]
-    fn rendered_reports(sets: &'static [&'static str], language: &'static str) -> String {
+    fn rendered(
+        sets: &'static [&'static str],
+        language: &'static str,
+        marked: Option<u8>,
+    ) -> String {
         #[component]
-        fn Harness(sets: &'static [&'static str], language: &'static str) -> Element {
+        fn Harness(
+            sets: &'static [&'static str],
+            language: &'static str,
+            marked: Option<u8>,
+        ) -> Element {
             use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
             let state = use_signal(|| {
                 let mut app = AppState::start(
@@ -895,6 +1120,15 @@ mod tests {
                 for set in sets {
                     app.toggle_set(set).unwrap();
                 }
+                if let Some(number) = marked {
+                    let day = WerdyDay::new(2026, 11, number).unwrap();
+                    let ids: Vec<_> = app.data.deeds.iter().map(|deed| deed.id).collect();
+                    for id in ids {
+                        app.data
+                            .marks
+                            .insert((id, day), MarkEntry::new(Mark::Done, day));
+                    }
+                }
                 app.today = WerdyDay::new(2026, 11, 30).unwrap();
                 app
             });
@@ -904,38 +1138,66 @@ mod tests {
             rsx! { ReportsScreen {} }
         }
 
-        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { sets, language });
+        let mut dom = VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                sets,
+                language,
+                marked,
+            },
+        );
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
     }
 
-    #[test]
+    fn rendered_reports(sets: &'static [&'static str], language: &'static str) -> String {
+        rendered(sets, language, Some(24))
+    }
+
     #[allow(clippy::unwrap_used)]
+    fn in_order(html: &str, texts: &[&str]) -> bool {
+        let positions: Vec<_> = texts.iter().map(|text| html.find(text).unwrap()).collect();
+        positions.windows(2).all(|pair| pair[0] < pair[1])
+    }
+
+    #[test]
     fn prayers_then_sunnah_come_before_every_other_block() {
-        let html = rendered_reports(&["five_prayers", "sunnah_prayers"], "en");
-        let positions = [
-            "The five prayers",
-            "The regular sunnah",
-            "Days and months",
-            "Strongest and weakest",
-        ]
-        .map(|title| html.find(title).unwrap());
-        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+        let html = rendered_reports(&["five_prayers", "sunnah_prayers", "quran"], "en");
+        assert!(in_order(
+            &html,
+            &[
+                "The five prayers",
+                "Sunnah",
+                "Days and months",
+                "The rest of your deeds",
+                "Strongest and weakest",
+            ]
+        ));
     }
 
     #[test]
     #[allow(clippy::unwrap_used)]
-    fn weekly_dhuhr_sunnah_counts_due_deeds_in_both_languages() {
-        for (language, prayer, expected) in [
-            ("en", "Dhuhr", "Out of 14 due deeds"),
-            ("ar", "الظهر", "من 14 عملًا مستحقًا"),
+    fn the_rawatib_line_counts_due_deeds_in_both_languages() {
+        for (language, name, expected) in [
+            ("en", "The regular sunnah", "Out of "),
+            ("ar", "السنن الرواتب", "من "),
         ] {
             let html = rendered_reports(&["sunnah_prayers"], language);
             let (_, sunnah) = html.split_once("id=\"reports-sunnah-title\"").unwrap();
-            let (_, dhuhr) = sunnah.split_once(&format!(">{prayer}</span>")).unwrap();
-            let (row, _) = dhuhr.split_once("</small>").unwrap();
-            assert!(row.ends_with(expected), "{language}: {row}");
+            let (_, line) = sunnah.split_once(&format!(">{name}</span>")).unwrap();
+            let (row, _) = line.split_once("</small>").unwrap();
+            let (_, detail) = row.rsplit_once('>').unwrap();
+            assert!(detail.starts_with(expected), "{language}: {detail}");
         }
+    }
+
+    #[test]
+    fn sunnah_lists_the_rawatib_then_witr_and_duha() {
+        let html = rendered_reports(&["sunnah_prayers", "night_prayer", "morning_evening"], "en");
+        assert!(in_order(
+            &html,
+            &["The regular sunnah", ">Witr<", ">Duha prayer<"]
+        ));
     }
 
     #[test]
@@ -949,6 +1211,58 @@ mod tests {
     fn a_sheet_without_sunnah_deeds_shows_no_sunnah_block() {
         let html = rendered_reports(&["five_prayers"], "en");
         assert!(html.contains("The five prayers"));
-        assert!(!html.contains("The regular sunnah"));
+        assert!(!html.contains("reports-sunnah-title"));
+    }
+
+    #[test]
+    fn a_new_owner_sees_unmarked_days_as_not_logged_not_missed() {
+        let html = rendered(&["five_prayers", "sunnah_prayers"], "ar", None);
+        assert!(html.contains("data-kind=\"before\""));
+        assert!(!html.contains("data-kind=\"unmarked\""));
+        assert!(!html.contains("report-prayer-total"));
+        assert!(!html.contains("report-lead-score"));
+        assert!(!html.contains("class=\"report-score\""));
+        assert!(html.contains("لم تُسجَّل بعد"));
+    }
+
+    #[test]
+    fn after_the_first_mark_later_unmarked_days_are_missed_again() {
+        let html = rendered(&["five_prayers"], "en", Some(25));
+        assert!(html.contains("data-kind=\"before\""));
+        assert!(html.contains("data-kind=\"unmarked\""));
+        assert!(html.contains("report-prayer-total"));
+        assert!(html.contains("report-lead-score"));
+    }
+
+    #[test]
+    fn the_grid_has_a_date_number_per_day_column() {
+        let html = rendered(&["five_prayers"], "en", Some(25));
+        assert!(in_order(
+            &html,
+            &[
+                "report-grid-date\" aria-hidden=\"true\">23<",
+                "report-grid-date\" aria-hidden=\"true\">24<",
+                "report-grid-date\" aria-hidden=\"true\">29<"
+            ]
+        ));
+    }
+
+    #[test]
+    fn every_headline_percent_is_coloured_by_its_band() {
+        let html = rendered(&["five_prayers", "quran"], "en", Some(25));
+        assert!(html.contains("class=\"report-score\" data-band=\"low\""));
+    }
+
+    #[test]
+    fn a_percent_reads_left_to_right_as_one_piece() {
+        let texts = crate::i18n::Texts::load();
+        let text = texts.get(
+            crate::i18n::Language::Arabic,
+            "reports-percent",
+            &[("percent", FluentValue::from(0))],
+        );
+        assert!(text.starts_with('\u{2068}'), "{text:?}");
+        assert!(text.ends_with('\u{2069}'), "{text:?}");
+        assert!(text.trim_matches(['\u{2068}', '\u{2069}']).ends_with('%'));
     }
 }

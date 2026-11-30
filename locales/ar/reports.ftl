@@ -48,7 +48,7 @@ reports-missed-due-days =
        *[other] { $days } يوم مستحق غير مكتمل
     }
 reports-score-due = من { reports-due-deeds }
-reports-percent = { $percent }%
+reports-percent = { "\u2068" }{ $percent }%{ "\u2069" }
 reports-previous-empty = لم تستحق أعمال في الفترة السابقة.
 reports-previous-unavailable = تعذر حساب الفترة السابقة.
 reports-series = الأيام والأشهر
@@ -104,6 +104,26 @@ reports-none-weak = أتممت كل عمل مستحق كاملًا.
 reports-prayers = الصلوات الخمس
 reports-prayers-dots = آخر الأيام: { $range }
 reports-sunnah = السنن الرواتب
+reports-sunnah-title = السنن
+reports-nothing-logged = لم تُسجَّل بعد
+reports-nothing-logged-hint = لم تسجّل شيئًا في هذه المدة. علِّم أعمال اليوم لتبدأ الأرقام.
+reports-history-before = قبل أول تسجيل
+reports-split-done = تم
+reports-split-partial = جزئي
+reports-split-alone = منفردًا
+reports-split-missed = فات
+reports-split-not-logged = لم تُسجَّل
+reports-split-part = { $part } { $percent }
+reports-rest = بقية الأوراد
+reports-times =
+    { $count ->
+        [zero] لا مرة
+        [one] مرة واحدة
+        [two] مرتان
+        [few] { $count } مرات
+       *[other] { $count } مرة
+    }
+reports-not-logged-count = لم تُسجَّل بعد: { $count }
 reports-prayers-missed-total =
     { $count ->
         [one] صلاة واحدة فاتت أو لم تُسجَّل في هذه المدة

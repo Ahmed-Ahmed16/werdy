@@ -1968,6 +1968,16 @@ deeds = ["sunnah_after_maghrib", "lv_maghrib_sunnah_after"]
 slot = "isha"
 deeds = ["sunnah_after_isha", "lv_isha_sunnah_after"]
 
+# Other sunnah prayers shown under the rawatib on Reports, each with every
+# deed key that counts as it. They do not count in the sunnah score (0053).
+[[sunnah_others]]
+key = "witr"
+deeds = ["witr", "lv_witr"]
+
+[[sunnah_others]]
+key = "duha"
+deeds = ["duha", "lv_duha"]
+
 # Deeds a Support person can add in one tap (0053), in groups.
 [[support_picks]]
 group = "fasting"

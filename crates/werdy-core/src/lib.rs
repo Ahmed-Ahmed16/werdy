@@ -82,6 +82,7 @@ mod flag_progress;
 mod flags;
 mod hijri;
 mod mark;
+mod mark_split;
 mod note;
 mod prayer_score;
 mod report;
@@ -108,6 +109,10 @@ pub use flags::{
 };
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
+pub use mark_split::{
+    MarkSplit, SplitShares, before_logging, deed_split, first_marked_day, nothing_logged,
+    prayer_split,
+};
 pub use note::{DayNote, DeedNote, ExcuseCredit, MAX_NOTE_BYTES, NoteId};
 pub use prayer_score::{
     PrayerPeriod, PrayerScores, SunnahSource, group_sunnah, pooled_score, prayers_score,

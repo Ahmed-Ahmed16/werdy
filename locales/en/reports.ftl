@@ -28,7 +28,7 @@ reports-missed-due-days =
        *[other] { $days } due days not done
     }
 reports-score-due = Out of { reports-due-deeds }
-reports-percent = { $percent }%
+reports-percent = { "\u2068" }{ $percent }%{ "\u2069" }
 reports-previous-empty = No deeds were due in the previous period.
 reports-previous-unavailable = Could not calculate the previous period.
 reports-series = Days and months
@@ -84,6 +84,23 @@ reports-none-weak = Every due deed was done in full.
 reports-prayers = The five prayers
 reports-prayers-dots = Last days: { $range }
 reports-sunnah = The regular sunnah
+reports-sunnah-title = Sunnah
+reports-nothing-logged = Nothing marked yet
+reports-nothing-logged-hint = Nothing is marked in this period yet. Mark today's deeds to start your numbers.
+reports-history-before = Before your first mark
+reports-split-done = Done
+reports-split-partial = Partial
+reports-split-alone = Alone
+reports-split-missed = Missed
+reports-split-not-logged = Not marked yet
+reports-split-part = { $part } { $percent }
+reports-rest = The rest of your deeds
+reports-times =
+    { $count ->
+        [one] once
+       *[other] { $count } times
+    }
+reports-not-logged-count = Not marked yet: { $count }
 reports-prayers-missed-total =
     { $count ->
         [one] 1 prayer missed or not marked in this period
