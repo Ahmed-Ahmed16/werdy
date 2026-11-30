@@ -1238,6 +1238,12 @@ pub trait Store {
     fn load(&self) -> Result<Option<OwnerData>, StoreError>;
     /// Saves the records, replacing what was there.
     fn save(&self, data: &OwnerData) -> Result<(), StoreError>;
+    /// Counts the owner changes this store has seen, after reading what
+    /// other copies of the app wrote. A save asked for under one count must
+    /// not be written under another. A store with one owner keeps 0.
+    fn owner_generation(&self) -> u64 {
+        0
+    }
 }
 
 /// Store that keeps the JSON in memory. Used in tests and as a fallback when

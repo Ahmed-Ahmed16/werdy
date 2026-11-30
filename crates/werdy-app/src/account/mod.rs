@@ -477,6 +477,15 @@ impl AccountStore {
 }
 
 impl Store for AccountStore {
+    /// Follows a sign in or sign out in another copy first, so a switch made
+    /// there counts.
+    fn owner_generation(&self) -> u64 {
+        let mut account = self.account.borrow_mut();
+        if self.reread_session(&mut account).is_err() {
+            dioxus::prelude::warn!("Account session could not be reread");
+        }
+        account.generation
+    }
     fn load(&self) -> Result<Option<OwnerData>, StoreError> {
         let mut account = self.account.borrow_mut();
         self.reread_checkpoint(&mut account)?;

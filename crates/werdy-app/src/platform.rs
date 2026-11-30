@@ -774,25 +774,28 @@ pub fn wide_layout() -> bool {
     }
 }
 
-/// Watches for a new day, saved changes, and viewport resize.
+/// Watches for a new day, saved changes, viewport resize, and the page
+/// going away (`on_leave`, web only: a reload, a closed tab, or the back
+/// forward cache).
 pub fn watch_changes(
     mode: DataMode,
     on_clock: impl FnMut() + 'static,
     on_storage: impl FnMut() + 'static,
     on_resize: impl FnMut() + 'static,
+    on_leave: impl FnMut() + 'static,
 ) -> WatchHandle {
     #[cfg(target_arch = "wasm32")]
     {
-        web::watch_changes(mode.key(), on_clock, on_storage, on_resize)
+        web::watch_changes(mode.key(), on_clock, on_storage, on_resize, on_leave)
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (mode, on_storage);
+        let _ = (mode, on_storage, on_leave);
         android::watch_changes(on_clock, on_resize)
     }
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     {
-        let _ = (mode, on_clock, on_storage, on_resize);
+        let _ = (mode, on_clock, on_storage, on_resize, on_leave);
         WatchHandle
     }
 }
@@ -1109,6 +1112,7 @@ mod web {
         clock: Closure<dyn FnMut(web_sys::Event)>,
         storage: Closure<dyn FnMut(web_sys::StorageEvent)>,
         resize: Closure<dyn FnMut(web_sys::Event)>,
+        leave: Closure<dyn FnMut(web_sys::Event)>,
         _timer: Closure<dyn FnMut()>,
         interval: Option<i32>,
     }
@@ -1128,6 +1132,10 @@ mod web {
                     "resize",
                     self.resize.as_ref().unchecked_ref(),
                 );
+                let _ = window.remove_event_listener_with_callback(
+                    "pagehide",
+                    self.leave.as_ref().unchecked_ref(),
+                );
                 if let Some(interval) = self.interval {
                     window.clear_interval_with_handle(interval);
                 }
@@ -1146,6 +1154,7 @@ mod web {
         on_clock: impl FnMut() + 'static,
         mut on_storage: impl FnMut() + 'static,
         mut on_resize: impl FnMut() + 'static,
+        mut on_leave: impl FnMut() + 'static,
     ) -> WatchHandle {
         let on_clock = Rc::new(RefCell::new(on_clock));
         let clock_event = on_clock.clone();
@@ -1159,6 +1168,8 @@ mod web {
         }) as Box<dyn FnMut(_)>);
         let resize =
             Closure::wrap(Box::new(move |_: web_sys::Event| on_resize()) as Box<dyn FnMut(_)>);
+        let leave =
+            Closure::wrap(Box::new(move |_: web_sys::Event| on_leave()) as Box<dyn FnMut(_)>);
         let timer = Closure::wrap(Box::new(move || (on_clock.borrow_mut())()) as Box<dyn FnMut()>);
         let window = web_sys::window();
         let document = window.as_ref().and_then(web_sys::Window::document);
@@ -1169,6 +1180,8 @@ mod web {
                 .add_event_listener_with_callback("storage", storage.as_ref().unchecked_ref());
             let _ =
                 window.add_event_listener_with_callback("resize", resize.as_ref().unchecked_ref());
+            let _ =
+                window.add_event_listener_with_callback("pagehide", leave.as_ref().unchecked_ref());
             window
                 .set_interval_with_callback_and_timeout_and_arguments_0(
                     timer.as_ref().unchecked_ref(),
@@ -1188,6 +1201,7 @@ mod web {
             clock,
             storage,
             resize,
+            leave,
             _timer: timer,
             interval,
         }
