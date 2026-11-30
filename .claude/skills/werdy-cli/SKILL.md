@@ -1,6 +1,6 @@
 ---
 name: werdy-cli
-description: werdy's shared task runner, `cargo xtask`. Use it for every recurring job in this repo instead of writing a one off script, temp file or inline loop: running the CI gates locally, inspecting an APK (SDK levels, CPU types, signer), reading a PR's review threads, or waiting for CodeRabbit to finish on a PR.
+description: werdy's shared task runner, `cargo xtask`. Use it for every recurring job in this repo instead of writing a one off script, temp file or inline loop: running the CI gates locally, inspecting an APK (SDK levels, CPU types, signer), reading a PR's review threads, waiting for CodeRabbit to finish on a PR, removing worktrees and branches of merged pull requests, or checking free disk space before a large build.
 ---
 
 # werdy CLI (`cargo xtask`)
@@ -26,6 +26,9 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 | Create a cohort | `cargo xtask cohort create "Cohort 3"` | 1 on a duplicate or bad name |
 | Appoint or remove a mentor by Google email | `cargo xtask cohort add-mentor "Cohort 1" a@gmail.com` and `cohort remove-mentor ...` | 1 over the limit, unknown cohort or bad email |
 | Check a release tag against the app version | `cargo xtask release check-tag <tag>` | 1 when they differ |
+| See which merged worktrees and branches would go, with sizes | `cargo xtask clean merged` | 1 when git or gh fails |
+| Remove them (orchestrators, after merging) | `cargo xtask clean merged --yes` | 1 when any removal failed |
+| Free space and the biggest worktrees, before a large build | `cargo xtask disk` | 0, with a warning under 20 GB |
 
 ## What the output means
 
@@ -34,6 +37,9 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 * **pr comments**: one block per thread, `path:line`, marked `[resolved]` or `[outdated]`, with each comment's author, a three line summary and its link. The summary drops HTML and CodeRabbit's `<details>` logs; use `--full` before replying to a comment.
 * **release check-tag**: prints the version when the tag is `v` + the version in `crates/werdy-app/Cargo.toml`. The release workflow runs it first. To release, raise the version, merge, then push the tag (ask the owner first).
 * **pr wait-review**: checks CodeRabbit's check run every 30 seconds and prints a line when its state changes. `pr comments` shows only inline review threads. Read the debate review's round summary in the review body on the PR page. "Skipped" means CodeRabbit did not review this commit. Ask the owner before posting `@coderabbitai review`.
+
+* **clean merged**: fetches `origin` first, then prints the worktrees to remove (size, path, branch, pull request state), the worktrees kept with the reason, and the local and remote branches to delete. A worktree under `.claude/worktrees` goes only when its branch has a merged or closed pull request, it has no uncommitted or untracked changes (ignored build output does not count), and its HEAD is in `origin/main` or is the pull request head on GitHub. A worktree with no pull request stays, since a new session looks the same. A branch goes when its tip is in `origin/main` or is the head of a merged or closed pull request, it has no open pull request, and no kept worktree has it checked out. Never touched: the main checkout, `main`, the folder the command runs in, locked worktrees, and worktrees outside `.claude/worktrees` (such as the debate review's temporary ones). Without `--yes` nothing changes. With `--yes` it runs `git worktree remove` (never `--force`), `git worktree prune` for entries whose folder is gone, `git branch -D`, and one `git push origin --delete`; a failed step is reported and the rest goes on. Run it from the main checkout so your own worktree can go too.
+* **disk**: free space on the drive of the main checkout, the biggest worktrees under `.claude/worktrees`, and the main checkout's `target` folder. Prints a `WARNING:` line under 20 GB free; then run `clean merged` before building. Sizes are found by walking each folder, so it takes a few seconds per large worktree.
 
 * **cohort**: owner only, about once a year (decision 0053). Needs `psql` and `SUPABASE_DB_URL` (the database connection string, never printed). `add-mentor` reads the `cohort_watcher_limit` setting and refuses a mentor over it; a mentor must have signed in once so an account exists. Agents do not run it against the live database without the owner's word.
 
