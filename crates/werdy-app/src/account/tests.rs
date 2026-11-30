@@ -876,6 +876,38 @@ fn two_tabs() -> (AccountStore, AccountStore) {
     (first, second)
 }
 
+#[test]
+fn a_save_queued_for_one_account_never_writes_into_the_next() {
+    let (first, second) = two_tabs();
+    let mut state = AppState::start(&first, day(), vec![]);
+    state.tap(DeedId(1), crate::state::Tap::Done);
+    let queued_for = first.owner_generation();
+    // While the mark waits for the lock, another tab switches accounts.
+    second.sign_out(&records()).unwrap();
+    let mut other = session();
+    other.user_id = "00000000-0000-4000-8000-000000000024".into();
+    second.sign_in(other, &OwnerData::default()).unwrap();
+    let before = second.load().unwrap();
+
+    state.save_for_owner(&first, queued_for);
+
+    assert_eq!(second.load().unwrap(), before);
+    assert!(state.data.marks.is_empty());
+    assert_eq!(state.save_status, crate::state::SaveStatus::Saved);
+}
+
+#[test]
+fn a_save_queued_while_the_account_stays_the_same_is_written() {
+    let (first, second) = two_tabs();
+    let mut state = AppState::start(&first, day(), vec![]);
+    state.tap(DeedId(1), crate::state::Tap::Done);
+    let queued_for = first.owner_generation();
+
+    state.save_for_owner(&first, queued_for);
+
+    assert_eq!(second.load().unwrap().unwrap().marks.len(), 1);
+}
+
 fn sync_tab(tab: &AccountStore, backend: &mut FakeBackend, now: u64) -> OwnerData {
     let (_, mut checkpoint, generation) = tab.claim_flight(now).unwrap().unwrap();
     let mut records = from_json(&checkpoint.records).unwrap();

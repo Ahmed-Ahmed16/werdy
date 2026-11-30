@@ -491,6 +491,8 @@ pub struct AppState {
     checked_level_group_move_after_sync: bool,
     /// User saves asked for and not yet run.
     saves_waiting: u32,
+    /// The store owner when the oldest waiting save was asked for.
+    waiting_owner: Option<u64>,
 }
 
 impl AppState {
@@ -560,6 +562,7 @@ impl AppState {
             deed_changes: BTreeMap::new(),
             checked_level_group_move_after_sync: false,
             saves_waiting: 0,
+            waiting_owner: None,
         };
         state.backfill_setup_deed_ids();
         state
@@ -2219,10 +2222,12 @@ impl AppState {
         local
     }
 
-    /// Marks a user save as asked for. It runs later, under the lock shared
-    /// with other copies of the app; `finish_save` closes it.
-    pub fn begin_save(&mut self) {
+    /// Marks a user save, asked for while the store had owner `owner`. It
+    /// runs later, under the lock shared with other copies of the app;
+    /// `finish_save` closes it.
+    pub fn begin_save(&mut self, owner: u64) {
         self.saves_waiting = self.saves_waiting.saturating_add(1);
+        self.waiting_owner.get_or_insert(owner);
         if self.save_status != SaveStatus::LoadFailed {
             self.save_status = SaveStatus::Saving;
         }
@@ -2233,6 +2238,9 @@ impl AppState {
     /// unless another save is still waiting and will set it.
     pub fn finish_save(&mut self) {
         self.saves_waiting = self.saves_waiting.saturating_sub(1);
+        if self.saves_waiting == 0 {
+            self.waiting_owner = None;
+        }
         if self.saves_waiting == 0 && self.save_status == SaveStatus::Saving {
             self.save_status = if self.has_unsaved_changes() {
                 SaveStatus::SaveFailed
@@ -2240,6 +2248,39 @@ impl AppState {
                 SaveStatus::Saved
             };
         }
+    }
+
+    /// The page is going away while a save still waits for the lock, so it
+    /// is written now, without the lock: a page being hidden cannot wait.
+    /// The queued save stays queued and closes the wait if the page comes
+    /// back from the back forward cache.
+    pub fn flush_waiting_save(&mut self, store: &dyn Store) {
+        if let Some(owner) = self.waiting_owner {
+            self.save_for_owner(store, owner);
+        }
+    }
+
+    /// Runs a save asked for while the store had owner `owner`.
+    pub fn save_for_owner(&mut self, store: &dyn Store, owner: u64) {
+        if !self.drop_for_new_owner(store, owner) {
+            self.save_to(store);
+        }
+    }
+
+    /// Another copy of the app may have signed in to another account, or
+    /// out, while a save waited. Changes made for the old owner must not be
+    /// written into the new owner's records, so they are dropped and the
+    /// screen shows what the new owner has stored. Returns whether that
+    /// happened.
+    pub fn drop_for_new_owner(&mut self, store: &dyn Store, owner: u64) -> bool {
+        if self.save_status == SaveStatus::LoadFailed || store.owner_generation() == owner {
+            return false;
+        }
+        match store.load() {
+            Ok(records) => self.accept_sync(records.unwrap_or_default()),
+            Err(_) => self.save_status = SaveStatus::LoadFailed,
+        }
+        true
     }
 
     /// Saves the data, unless saved data could not be read at start.
@@ -2442,6 +2483,38 @@ mod tests {
         assert!(request.start().is_some());
         assert!(request.is_finding());
         assert_eq!(request.error_key(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_save_still_waiting_when_the_page_hides_is_written_then() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = started(&store)?;
+        let id = *sheet_ids(&state).first().ok_or("no deed on the sheet")?;
+        state.tap(id, Tap::Done);
+        state.begin_save(store.owner_generation());
+
+        state.flush_waiting_save(&store);
+
+        assert_eq!(store.load()?.ok_or("nothing saved")?.marks.len(), 1);
+        // A page kept in the back forward cache runs the queued save later;
+        // it writes the same records again and closes the wait.
+        state.save_for_owner(&store, store.owner_generation());
+        state.finish_save();
+        assert_eq!(state.save_status, SaveStatus::Saved);
+        assert_eq!(store.load()?.ok_or("nothing saved")?.marks.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn hiding_the_page_with_no_save_waiting_writes_nothing() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = AppState::start(&store, today()?, slot_order());
+        state.data.last_welcome_day = Some(today()?);
+
+        state.flush_waiting_save(&store);
+
+        assert!(store.load()?.is_none());
         Ok(())
     }
 
