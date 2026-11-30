@@ -268,3 +268,35 @@ fn deleting_a_deed_removes_its_marks() -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[test]
+fn a_deed_is_active_later_when_no_archive_covers_every_later_day() -> Result<(), Error> {
+    let open = Deed::new(DeedId(1), day(21)?, daily());
+    assert!(open.is_active_on_or_after(day(10)?));
+    assert!(open.is_active_on_or_after(day(30)?));
+
+    let mut archived = Deed::new(DeedId(2), day(21)?, daily());
+    archived.archive(day(21)?)?;
+    assert!(!archived.is_active_on_or_after(day(21)?));
+    assert!(!archived.is_active_on_or_after(day(10)?));
+
+    let mut archived_later = Deed::new(DeedId(3), day(21)?, daily());
+    archived_later.archive(day(25)?)?;
+    assert!(archived_later.is_active_on_or_after(day(24)?));
+    assert!(!archived_later.is_active_on_or_after(day(25)?));
+    Ok(())
+}
+
+#[test]
+fn a_past_archive_that_ends_later_leaves_the_deed_active_later() -> Result<(), Error> {
+    let mut deed = Deed::new(DeedId(1), day(21)?, daily());
+    deed.archive(day(22)?)?;
+    deed.restore(day(25)?)?;
+    assert!(deed.is_archived_on(day(23)?));
+    assert!(deed.is_active_on_or_after(day(23)?));
+
+    deed.archive(day(25)?)?;
+    assert!(!deed.is_active_on_or_after(day(23)?));
+    assert!(deed.is_active_on_or_after(day(21)?));
+    Ok(())
+}

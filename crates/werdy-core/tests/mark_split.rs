@@ -142,6 +142,33 @@ fn nothing_due_has_no_shares() {
     assert_eq!(MarkSplit::default().shares(), None);
 }
 
+#[test]
+fn logged_shares_leave_out_days_before_the_first_mark() {
+    let split = MarkSplit {
+        done: 1,
+        partial: 0,
+        alone: 0,
+        missed: 0,
+        not_logged: 6,
+    };
+    assert_eq!(
+        split.logged_shares(),
+        Some(SplitShares {
+            done: 100,
+            ..SplitShares::default()
+        })
+    );
+}
+
+#[test]
+fn nothing_logged_has_no_logged_shares() {
+    let split = MarkSplit {
+        not_logged: 3,
+        ..MarkSplit::default()
+    };
+    assert_eq!(split.logged_shares(), None);
+}
+
 fn report_with(entries: BTreeMap<DeedId, Vec<DeedDay>>) -> Report {
     Report {
         bands: ScoreBands::default(),

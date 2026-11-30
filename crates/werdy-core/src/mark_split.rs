@@ -84,6 +84,17 @@ impl MarkSplit {
             not_logged: percent(whole[4]),
         })
     }
+
+    /// Shares of the logged days only: days before the first mark are left
+    /// out, so done, partial, alone and missed add to 100. No shares when
+    /// nothing was logged.
+    pub fn logged_shares(&self) -> Option<SplitShares> {
+        MarkSplit {
+            not_logged: 0,
+            ..*self
+        }
+        .shares()
+    }
 }
 
 /// The earliest day with any mark, if the owner ever marked anything.

@@ -225,6 +225,29 @@ impl Deed {
                 .any(|(start, end)| *start <= day && day < *end)
     }
 
+    /// Says whether the deed has an active day on or after this day, counting
+    /// from its creation day if that is later. An open archive covers every
+    /// day from its start, but a past archive ends, so a deed inside one is
+    /// active again from its end day.
+    pub fn is_active_on_or_after(&self, day: WerdyDay) -> bool {
+        let mut day = day.max(self.created_on());
+        loop {
+            if self.archived_from.is_some_and(|archived| day >= archived) {
+                return false;
+            }
+            // Each step moves strictly forward, since a span covers the day
+            // only when it ends after it.
+            match self
+                .past_archives
+                .iter()
+                .find(|(start, end)| *start <= day && day < *end)
+            {
+                Some((_, end)) => day = *end,
+                None => return true,
+            }
+        }
+    }
+
     /// Changes the rule from this day onward. Replaces an edit on the same day.
     /// Errors if the day precedes creation or the latest rule.
     pub fn change_rule(&mut self, from_day: WerdyDay, rule: DeedRule) -> Result<(), Error> {
