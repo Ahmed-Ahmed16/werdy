@@ -102,6 +102,7 @@ impl FakeCohorts {
     }
 
     /// A source with nobody in it, like a person who follows no cohort.
+    #[cfg(test)]
     pub fn empty() -> Self {
         Self {
             cohorts: Vec::new(),

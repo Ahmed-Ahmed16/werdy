@@ -15,6 +15,8 @@ pub use werdy_store::DeedKey;
 /// so edits to different dated rules do not discard one another.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DeedRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_by: Option<String>,
     pub created_on: WerdyDay,
     pub archived_from: Option<WerdyDay>,
     pub past_archives: Vec<(WerdyDay, WerdyDay)>,
@@ -184,6 +186,7 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
         snapshot.push(Change::Deed {
             id: id.clone(),
             row: Some(DeedRow {
+                added_by: records.added_by.get(&deed.id).cloned(),
                 created_on: deed.created_on(),
                 archived_from: deed.archived_from(),
                 past_archives: deed.past_archives().to_vec(),
@@ -436,7 +439,11 @@ fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Dee
     records.deeds.retain(|deed| deed.id != local);
     records.names.remove(&local);
     records.starter_keys.remove(&local);
+    records.added_by.remove(&local);
     if let Some((deed, header)) = replacement {
+        if let Some(watcher) = &header.added_by {
+            records.added_by.insert(local, watcher.clone());
+        }
         records.deeds.push(deed);
         records.deleted_deeds.remove(&local);
         if let Some(name) = &header.name {

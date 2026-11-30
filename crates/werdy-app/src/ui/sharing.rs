@@ -91,6 +91,7 @@ impl Sharing {
     fn receive(&mut self, request: &Request, result: Result<Reply, SyncError>) -> bool {
         self.busy = false;
         match result {
+            Ok(Reply::Cohort(_)) => {}
             Ok(Reply::Lists(watchers, watched, incoming, outgoing)) => {
                 self.watchers = watchers;
                 self.watched = watched;
@@ -187,7 +188,7 @@ pub fn use_sharing() -> Signal<Sharing> {
     sharing
 }
 
-struct Flight(Rc<crate::account::AccountStore>, u64);
+pub(super) struct Flight(pub(super) Rc<crate::account::AccountStore>, pub(super) u64);
 impl Drop for Flight {
     fn drop(&mut self) {
         let mut account = self.0.account.borrow_mut();
@@ -225,12 +226,12 @@ fn run(mut sharing: Signal<Sharing>, store: Rc<crate::account::AccountStore>, re
 
 /// Serializes token refresh with owner sync. No borrow crosses an await.
 /// Returns false when the account changed while waiting.
-async fn wait_for_sync(store: &crate::account::AccountStore, generation: u64) -> bool {
+pub(super) async fn wait_for_sync(store: &crate::account::AccountStore, generation: u64) -> bool {
     loop {
         if store.account.borrow().generation != generation {
             return false;
         }
-        if !store.account.borrow().schedule.is_running() {
+        if !store.account.borrow().schedule.is_running() && !store.account.borrow().sharing_busy {
             return true;
         }
         crate::account::runtime::sleep(Duration::from_millis(100)).await;
@@ -554,7 +555,7 @@ pub fn share_qr(link: &str) -> Option<String> {
     )
 }
 
-async fn copy_code(code: String) -> bool {
+pub(super) async fn copy_code(code: String) -> bool {
     let mut eval = document::eval(
         r#"const code=await dioxus.recv(); try {
         if(navigator.clipboard) {await navigator.clipboard.writeText(code); dioxus.send(true);}

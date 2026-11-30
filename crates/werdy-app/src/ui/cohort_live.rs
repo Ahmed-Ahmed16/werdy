@@ -1,0 +1,371 @@
+use std::{cell::RefCell, rc::Rc};
+
+use dioxus::prelude::*;
+use werdy_sync::WatcherOps;
+
+use super::{cohort::CohortHandle, context::use_i18n};
+use crate::{
+    account::{
+        runtime::{AccountHandle, AccountView},
+        sharing,
+    },
+    cohort::live::{LiveCohorts, Request, Snapshot, error_key},
+};
+
+type Live = Rc<RefCell<LiveCohorts>>;
+
+pub fn use_live_cohorts() {
+    let handle = use_context::<CohortHandle>();
+    let account = use_context::<AccountHandle>();
+    let status = use_context::<Signal<AccountView>>();
+    let mut support_ui = use_context::<Signal<super::cohort::SupportUi>>();
+    use_effect(move || {
+        let generation = status.read().generation;
+        let Some(live) = &handle.live else {
+            return;
+        };
+        if live.borrow().generation == generation {
+            return;
+        }
+        *live.borrow_mut() = LiveCohorts {
+            generation,
+            ..LiveCohorts::default()
+        };
+        support_ui.set(super::cohort::SupportUi::default());
+        handle.notify();
+        if generation.is_some() {
+            let ops =
+                account.0.account.borrow().session.as_ref().map(|session| {
+                    WatcherOps::new(&session.user_id, crate::platform::change_time())
+                });
+            match ops {
+                Some(Ok(ops)) => {
+                    live.borrow_mut().ops = Some(ops);
+                    run_with_store(handle.clone(), account.0.clone(), Request::Load);
+                }
+                _ => {
+                    live.borrow_mut().error = Some("support-error");
+                    handle.notify();
+                }
+            }
+        }
+    });
+}
+
+pub fn run(handle: CohortHandle, request: Request) {
+    let account = consume_context::<AccountHandle>();
+    run_with_store(handle, account.0, request);
+}
+
+fn run_with_store(handle: CohortHandle, store: Rc<crate::account::AccountStore>, request: Request) {
+    let Some(live) = handle.live.clone() else {
+        return;
+    };
+    let generation = store.account.borrow().generation;
+    if live.borrow().busy
+        || live.borrow().generation != Some(generation)
+        || live
+            .borrow()
+            .pending
+            .as_ref()
+            .is_some_and(|pending| matches!(pending, Request::Push(..)) && pending != &request)
+    {
+        return;
+    }
+    {
+        let mut live = live.borrow_mut();
+        live.busy = true;
+        live.error = None;
+        live.pending = Some(request.clone());
+        if matches!(request, Request::Redeem(_)) {
+            live.joined = false;
+        }
+        if matches!(request, Request::Invite(_)) {
+            live.invite = None;
+        }
+    }
+    handle.notify();
+    dioxus::dioxus_core::spawn_forever(async move {
+        if !super::sharing::wait_for_sync(&store, generation).await {
+            return;
+        }
+        store.account.borrow_mut().sharing_busy = true;
+        let flight = super::sharing::Flight(store.clone(), generation);
+        let reply = sharing::execute(
+            &store,
+            &sharing::Request::Cohort(request.clone()),
+            generation,
+        )
+        .await;
+        if store.account.borrow().generation != generation
+            || live.borrow().generation != Some(generation)
+        {
+            return;
+        }
+        let reload = receive(&live, generation, &request, reply);
+        handle.notify();
+        drop(flight);
+        if reload {
+            run_with_store(handle, store, Request::Load);
+        }
+    });
+}
+
+fn receive(
+    live: &Live,
+    generation: u64,
+    request: &Request,
+    reply: Result<sharing::Reply, werdy_sync::SyncError>,
+) -> bool {
+    let mut live = live.borrow_mut();
+    if live.generation != Some(generation) {
+        return false;
+    }
+    live.busy = false;
+    match reply {
+        Ok(sharing::Reply::Cohort(reply)) => {
+            live.pending = None;
+            match reply {
+                crate::account::cohort::Reply::Loaded(snapshot) => live.snapshot = snapshot,
+                crate::account::cohort::Reply::Invite(invite) => {
+                    if let Request::Invite(cohort) = request {
+                        live.invite = Some((cohort.clone(), invite));
+                    }
+                }
+                crate::account::cohort::Reply::Changed => {
+                    if matches!(request, Request::Redeem(_)) {
+                        live.joined = true;
+                    }
+                    return true;
+                }
+            }
+        }
+        Err(error) => {
+            live.error = Some(error_key(&error));
+            if matches!(request, Request::Load) || matches!(error, werdy_sync::SyncError::Http(403))
+            {
+                live.snapshot = Snapshot::default();
+                if matches!(error, werdy_sync::SyncError::Http(403)) {
+                    live.pending = None;
+                }
+            }
+        }
+        _ => live.error = Some("support-error"),
+    }
+    false
+}
+
+#[component]
+pub fn LiveStatus() -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<CohortHandle>();
+    handle.subscribe();
+    let Some(live) = &handle.live else {
+        return rsx! {};
+    };
+    let live = live.borrow();
+    let error = live.error;
+    let busy = live.busy;
+    let retry = live.pending.clone().unwrap_or(Request::Load);
+    let retry_handle = handle.clone();
+    rsx! {
+        if busy { p { role: "status", {i18n.t("support-loading")} } }
+        if let Some(error) = error {
+            p { role: "alert", class: "cohort-error", {i18n.t(error)} }
+            button { class: "secondary-button", disabled: busy, onclick: move |_| run(retry_handle.clone(), retry.clone()), {i18n.t("support-retry")} }
+        }
+    }
+}
+
+#[component]
+pub fn InviteButton(cohort: String) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<CohortHandle>();
+    handle.subscribe();
+    let mut copied = use_signal(|| None::<bool>);
+    let Some(live) = &handle.live else {
+        return rsx! {};
+    };
+    let busy = live.borrow().busy;
+    let invite = live
+        .borrow()
+        .invite
+        .clone()
+        .filter(|(id, _)| id == &cohort)
+        .map(|(_, invite)| invite);
+    let create_handle = handle.clone();
+    rsx! {
+        section { class: "cohort-card",
+            button { class: "secondary-button", disabled: busy, onclick: move |_| { copied.set(None); run(create_handle.clone(), Request::Invite(cohort.clone())); }, {i18n.t("support-invite-create")} }
+            if let Some(invite) = invite {
+                label { r#for: "cohort-invite-code", {i18n.t("support-invite-code")} }
+                input { id: "cohort-invite-code", class: "cohort-invite-code", readonly: true, dir: "ltr", value: "{invite.code}" }
+                p { {i18n.t_with("support-invite-expires", &[("date", fluent_bundle::FluentValue::from(crate::account::runtime::display_time(invite.expires_at).unwrap_or_else(|| "___".into())))])} }
+                button { class: "secondary-button", onclick: move |_| {
+                    let code = invite.code.clone();
+                    spawn(async move { copied.set(Some(super::sharing::copy_code(code).await)); });
+                }, {i18n.t("support-invite-copy")} }
+                if let Some(copied) = copied() {
+                    p { role: "status", {i18n.t(if copied { "support-invite-copied" } else { "support-invite-copy-failed" })} }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn RedeemCard() -> Element {
+    let i18n = use_i18n();
+    let status = use_context::<Signal<AccountView>>();
+    let handle = use_context::<CohortHandle>();
+    handle.subscribe();
+    let mut code = use_signal(String::new);
+    let Some(live) = &handle.live else {
+        return rsx! {};
+    };
+    if !status.read().signed_in {
+        return rsx! {};
+    }
+    let busy = live.borrow().busy;
+    let joined = live.borrow().joined;
+    let redeem_handle = handle.clone();
+    rsx! {
+        section { class: "settings-card", aria_labelledby: "support-mentor-title",
+            h2 { id: "support-mentor-title", {i18n.t("support-mentor-title")} }
+            form { onsubmit: move |event| {
+                event.prevent_default();
+                run(redeem_handle.clone(), Request::Redeem(code().trim().to_owned()));
+            },
+                label { r#for: "support-mentor-code", {i18n.t("support-invite-code")} }
+                input { id: "support-mentor-code", class: "editor-input", dir: "ltr", value: "{code}", maxlength: 32, disabled: busy, oninput: move |event| code.set(event.value()) }
+                button { r#type: "submit", class: "primary-button", disabled: busy || code().trim().is_empty(), {i18n.t("support-invite-join")} }
+            }
+            if joined { p { role: "status", {i18n.t("support-invite-joined")} } }
+            LiveStatus {}
+            button { class: "secondary-button", disabled: busy, onclick: move |_| run(handle.clone(), Request::Load), {i18n.t("support-reload")} }
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::account::cohort::Reply;
+    use werdy_sync::{Cohort, SyncError};
+
+    fn live() -> Live {
+        Rc::new(RefCell::new(LiveCohorts {
+            generation: Some(7),
+            busy: true,
+            snapshot: Snapshot {
+                cohorts: vec![Cohort {
+                    id: "c".into(),
+                    name: "Group".into(),
+                    watchers: vec![],
+                    students: vec![],
+                }],
+                ..Snapshot::default()
+            },
+            ..LiveCohorts::default()
+        }))
+    }
+
+    #[test]
+    fn successful_redemption_requests_reload_before_showing_support() {
+        let live = live();
+        live.borrow_mut().snapshot = Snapshot::default();
+        let request = Request::Redeem("ABCDEFGHJK".into());
+        assert!(receive(
+            &live,
+            7,
+            &request,
+            Ok(sharing::Reply::Cohort(Reply::Changed))
+        ));
+        assert!(live.borrow().joined);
+        assert!(!live.borrow().busy);
+        assert!(live.borrow().snapshot.cohorts.is_empty());
+        let loaded = Snapshot {
+            cohorts: vec![Cohort {
+                id: "new".into(),
+                name: "Joined".into(),
+                watchers: vec![],
+                students: vec![],
+            }],
+            ..Snapshot::default()
+        };
+        assert!(!receive(
+            &live,
+            7,
+            &Request::Load,
+            Ok(sharing::Reply::Cohort(Reply::Loaded(loaded)))
+        ));
+        assert_eq!(live.borrow().snapshot.cohorts[0].id, "new");
+    }
+
+    #[test]
+    fn failed_push_keeps_same_operation_for_retry() {
+        let live = live();
+        let mut ops = WatcherOps::new("mentor", 1_800_000_000_000).unwrap();
+        let id = ops.new_deed_key().unwrap();
+        let pending = ops
+            .edit_rule(
+                &id,
+                werdy_core::WerdyDay::from_unix_days(1).unwrap(),
+                werdy_core::DeedRule {
+                    schedule: werdy_core::Schedule::EveryDay,
+                    target: None,
+                    category: werdy_core::CategoryKey::new("other"),
+                    slot: werdy_core::SlotKey::new("any_time"),
+                },
+            )
+            .unwrap();
+        let request = Request::Push(
+            crate::cohort::DeedScope::Student("s".into()),
+            vec![pending.clone()],
+        );
+        live.borrow_mut().pending = Some(request.clone());
+        assert!(!receive(&live, 7, &request, Err(SyncError::Http(503))));
+        assert_eq!(live.borrow().error, Some("support-error"));
+        let Some(Request::Push(_, batch)) = live.borrow().pending.clone() else {
+            panic!("missing retry")
+        };
+        assert_eq!(batch, vec![pending]);
+        assert_eq!(live.borrow().snapshot.cohorts.len(), 1);
+    }
+
+    #[test]
+    fn failed_load_and_revoked_access_clear_cached_cohorts() {
+        for (request, error) in [
+            (Request::Load, SyncError::Http(503)),
+            (Request::Invite("c".into()), SyncError::Http(403)),
+        ] {
+            let live = live();
+            assert!(!receive(&live, 7, &request, Err(error)));
+            assert!(live.borrow().snapshot.cohorts.is_empty());
+            assert!(!live.borrow().busy);
+        }
+    }
+    #[test]
+    fn reply_from_previous_account_cannot_replace_current_snapshot() {
+        let live = live();
+        live.borrow_mut().generation = Some(8);
+        assert!(!receive(
+            &live,
+            7,
+            &Request::Load,
+            Ok(sharing::Reply::Cohort(Reply::Loaded(Snapshot::default())))
+        ));
+        assert_eq!(live.borrow().snapshot.cohorts[0].id, "c");
+        assert!(live.borrow().busy);
+    }
+
+    #[test]
+    fn invite_expiry_uses_utc_and_refuses_unrepresentable_dates() {
+        assert_eq!(
+            crate::account::runtime::display_time(0).as_deref(),
+            Some("1970-01-01 00:00 UTC")
+        );
+        assert_eq!(crate::account::runtime::display_time(u64::MAX), None);
+    }
+}

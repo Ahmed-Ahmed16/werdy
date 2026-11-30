@@ -26,6 +26,7 @@ use crate::state::AppState;
 pub struct CohortHandle {
     source: Rc<RefCell<dyn CohortSource>>,
     version: Signal<u32>,
+    pub(super) live: Option<Rc<RefCell<crate::cohort::live::LiveCohorts>>>,
 }
 
 impl CohortHandle {
@@ -33,7 +34,27 @@ impl CohortHandle {
         Self {
             source: Rc::new(RefCell::new(source)),
             version,
+            live: None,
         }
+    }
+
+    pub fn real(version: Signal<u32>) -> Self {
+        let live = Rc::new(RefCell::new(crate::cohort::live::LiveCohorts::default()));
+        Self {
+            source: live.clone(),
+            live: Some(live),
+            version,
+        }
+    }
+
+    pub(super) fn notify(&self) {
+        let mut version = self.version;
+        let next = version.peek().wrapping_add(1);
+        version.set(next);
+    }
+
+    pub(super) fn subscribe(&self) {
+        let _ = self.version.read();
     }
 
     pub fn cohorts(&self) -> Vec<CohortInfo> {
@@ -61,10 +82,23 @@ impl CohortHandle {
         self.source.borrow().my_cohort()
     }
 
-    fn change<T>(&self, change: impl FnOnce(&mut dyn CohortSource) -> T) -> T {
+    fn change<T>(
+        &self,
+        change: impl FnOnce(&mut dyn CohortSource) -> Result<T, crate::cohort::CohortError>,
+    ) -> Result<T, crate::cohort::CohortError> {
         let result = change(&mut *self.source.borrow_mut());
-        let mut version = self.version;
-        *version.write() += 1;
+        if result.is_err()
+            && let Some(live) = &self.live
+        {
+            live.borrow_mut().error = Some("support-error");
+        }
+        self.notify();
+        if let Some(live) = &self.live {
+            let pending = live.borrow().pending.clone();
+            if let Some(request) = pending.filter(|_| result.is_ok()) {
+                super::cohort_live::run(self.clone(), request);
+            }
+        }
         result
     }
 }
@@ -255,7 +289,7 @@ pub fn SupportScreen() -> Element {
         return rsx! { StudentScreen { id } };
     }
     let Some(cohort) = cohorts.get(ui.read().cohort).or(cohorts.first()).cloned() else {
-        return rsx! {};
+        return rsx! { super::cohort_live::LiveStatus {} };
     };
     let students = handle.students(&cohort.id);
     let refs: Vec<_> = students.iter().collect();
@@ -272,6 +306,7 @@ pub fn SupportScreen() -> Element {
         div { class: "cohort-screen",
             header { class: "cohort-header",
                 h1 { class: "cohort-title", {i18n.t("support-title")} }
+                super::cohort_live::InviteButton { cohort: cohort.id.clone() }
                 div { class: "cohort-switch", role: "tablist", aria_label: i18n.t("support-cohorts-label"),
                     for (index, option) in cohorts.iter().enumerate() {
                         button {
@@ -287,6 +322,7 @@ pub fn SupportScreen() -> Element {
                     }
                 }
             }
+            super::cohort_live::LiveStatus {}
             if let Some(block) = block { PrayersCard { block, cohort: true } }
             // Space for the flagged students (#236, #238).
             section { class: "cohort-flagged-slot", aria_hidden: "true" }
@@ -403,7 +439,7 @@ fn StudentScreen(id: String) -> Element {
         .find(|student| student.id == id);
     let Some(student) = student else {
         ui.write().student = None;
-        return rsx! {};
+        return rsx! { super::cohort_live::LiveStatus {} };
     };
     let cohort_name = cohorts
         .iter()
@@ -428,6 +464,7 @@ fn StudentScreen(id: String) -> Element {
                     span { class: "cohort-caption", "{cohort_name}" }
                 }
             }
+            super::cohort_live::LiveStatus {}
             if let Some(block) = block { PrayersCard { block, cohort: false } }
             if let Some((days, average)) = calendar { MonthCalendar { days, average } }
             section { class: "cohort-deeds", aria_labelledby: "support-deeds-title",

@@ -1626,3 +1626,39 @@ fn collision_keeps_local_deed_separate_from_held_server_header() {
         }
     }
 }
+
+#[test]
+fn watcher_metadata_survives_projection_storage_and_can_be_cleared() {
+    let mut rows = wire_history();
+    let mut header = None;
+    for row in &mut rows {
+        if let Some(deed) = row["pending"]["change"].get_mut("Deed") {
+            deed["row"]["added_by"] = "mentor".into();
+            header = Some(deed.clone());
+        }
+    }
+    let cursor = rows.len() as u64;
+    let mut view = werdy_sync::WatchView::new().unwrap();
+    view.apply(serde_json::from_value(wire_page(cursor, rows)).unwrap())
+        .unwrap();
+    let local = view.records().deeds[0].id;
+    assert_eq!(
+        view.records().added_by.get(&local).map(String::as_str),
+        Some("mentor")
+    );
+    let saved = werdy_store::to_json(view.records()).unwrap();
+    let restored = werdy_store::from_json(&saved).unwrap();
+    assert_eq!(restored.added_by, view.records().added_by);
+    let mut header = header.unwrap();
+    header["row"]["added_by"] = serde_json::Value::Null;
+    view.apply(
+        serde_json::from_value(wire_page(
+            cursor + 1,
+            vec![wire_row(cursor + 1, serde_json::json!({"Deed": header}))],
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(view.records().added_by.is_empty());
+    assert_eq!(view.records().deeds[0].id, local);
+}

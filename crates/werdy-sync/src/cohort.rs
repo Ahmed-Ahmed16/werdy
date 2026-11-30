@@ -250,6 +250,7 @@ mod tests {
     }
     fn row() -> DeedRow {
         DeedRow {
+            added_by: None,
             created_on: day(20754),
             archived_from: None,
             past_archives: vec![],

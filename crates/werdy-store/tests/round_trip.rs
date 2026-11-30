@@ -72,6 +72,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
     )]);
 
     Ok(OwnerData {
+        added_by: BTreeMap::new(),
         deed_keys: BTreeMap::new(),
         demo_generation: None,
         first_run_complete: true,

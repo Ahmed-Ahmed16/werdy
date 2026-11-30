@@ -55,6 +55,7 @@ pub struct NewDeed {
 /// Why a Support change did not happen.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CohortError {
+    Unavailable,
     UnknownStudent,
     UnknownDeed,
     EmptyName,
@@ -69,7 +70,7 @@ pub trait CohortSource {
     /// Cohorts this person follows. Empty means no Support tab.
     fn cohorts(&self) -> Vec<CohortInfo>;
     fn students(&self, cohort: &str) -> Vec<StudentInfo>;
-    /// Adds a deed. Returns how many students got a copy.
+    /// Adds a deed. Returns how many current students are targeted.
     fn add_deed(
         &mut self,
         scope: &DeedScope,
@@ -356,6 +357,7 @@ pub fn deed_rows(student: &StudentInfo, day: WerdyDay) -> Vec<DeedRow> {
 }
 
 mod fake;
+pub mod live;
 pub use fake::FakeCohorts;
 
 #[cfg(test)]

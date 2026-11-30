@@ -7,6 +7,7 @@ use werdy_sync::{
 };
 
 pub enum Request {
+    Cohort(crate::cohort::live::Request),
     Lists,
     // Keep the action name specified for this request.
     #[allow(clippy::enum_variant_names)]
@@ -22,6 +23,7 @@ pub enum Request {
     DeleteAccount,
 }
 pub enum Reply {
+    Cohort(super::cohort::Reply),
     Lists(
         Vec<SharePerson>,
         Vec<SharePerson>,
@@ -65,6 +67,9 @@ pub async fn execute(
 
 async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, SyncError> {
     match request {
+        Request::Cohort(request) => Ok(Reply::Cohort(
+            super::cohort::perform(backend, request).await?,
+        )),
         Request::Lists => Ok(Reply::Lists(
             backend.list_watchers().await?,
             backend.list_watched().await?,

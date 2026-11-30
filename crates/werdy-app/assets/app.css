@@ -2266,3 +2266,19 @@ textarea:focus-visible {
 }
 .cohort-support-joined ul { margin: 0; padding-inline-start: 1.25rem; color: var(--text-muted); font-size: var(--size-caption); }
 .cohort-support-joined h3 { margin: 0; }
+
+.cohort-invite-code {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-block: var(--gap-m);
+  padding: var(--gap-m);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--size-headline);
+  font-weight: var(--weight-bold);
+  text-align: center;
+  user-select: all;
+}

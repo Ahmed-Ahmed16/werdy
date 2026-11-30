@@ -189,6 +189,8 @@ impl Default for Settings {
 /// Everything the app keeps for one owner, in the shapes core works with.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnerData {
+    /// Watcher identity supplied with a deed header. UI locks read this map.
+    pub added_by: BTreeMap<DeedId, String>,
     /// Lasting deed identities. Kept with records when account state is removed.
     pub deed_keys: BTreeMap<DeedId, DeedKey>,
     /// Demo seed identity. Normal records leave this empty.
@@ -636,6 +638,8 @@ fn change_time(data: &OwnerData, key: &(DeedId, WerdyDay)) -> u64 {
 #[derive(Serialize, Deserialize)]
 struct DataFile<S = Settings> {
     schema_version: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    added_by: BTreeMap<DeedId, String>,
     #[serde(default)]
     deed_keys: Vec<DeedKeyEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -719,6 +723,7 @@ impl<S> DataFile<S> {
     fn map_settings<T>(self, convert: impl FnOnce(S) -> T) -> DataFile<T> {
         DataFile {
             schema_version: self.schema_version,
+            added_by: self.added_by,
             deed_keys: self.deed_keys,
             demo_generation: self.demo_generation,
             first_run_complete: self.first_run_complete,
@@ -788,6 +793,7 @@ struct VersionProbe {
 pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
     let file = DataFile {
         schema_version: SCHEMA_VERSION,
+        added_by: data.added_by.clone(),
         deed_keys: data
             .deed_keys
             .iter()
@@ -997,6 +1003,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         }
     }
     Ok(OwnerData {
+        added_by: file.added_by,
         deed_keys,
         demo_generation: file.demo_generation,
         first_run_complete: file.first_run_complete,

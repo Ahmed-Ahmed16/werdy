@@ -10,6 +10,7 @@ pub struct AccountHandle(pub Rc<AccountStore>);
 
 #[derive(Clone, Default, PartialEq)]
 pub struct AccountView {
+    pub generation: Option<u64>,
     pub email: Option<String>,
     pub signed_in: bool,
     pub last_sync: Option<u64>,
@@ -20,6 +21,7 @@ pub struct AccountView {
 pub fn view(store: &AccountStore) -> AccountView {
     let account = store.account.borrow();
     AccountView {
+        generation: account.session.as_ref().map(|_| account.generation),
         email: account
             .session
             .as_ref()
