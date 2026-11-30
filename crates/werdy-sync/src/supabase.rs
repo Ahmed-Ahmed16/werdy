@@ -47,6 +47,13 @@ struct TimeRequest {}
 #[derive(Serialize)]
 struct BoundaryReplacement<'a> {
     boundaries: &'a [DayBoundary],
+    upload_order: u64,
+}
+
+#[derive(Deserialize)]
+pub struct DayBoundaryUpload {
+    pub length: u16,
+    pub upload_order: u64,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -137,19 +144,23 @@ impl SupabaseBackend {
         deleted(self.rpc(DELETE_ACCOUNT, &TimeRequest {}).await?)
     }
 
-    /// Number of days to include in the next upload, including today.
-    pub async fn day_boundary_window(&self) -> Result<u16, SyncError> {
-        self.rpc("werdy_day_boundary_window", &TimeRequest {}).await
+    /// Reserves the upload order before calculating the window on the device.
+    pub async fn begin_day_boundary_upload(&self) -> Result<DayBoundaryUpload, SyncError> {
+        self.rpc("werdy_day_boundary_begin", &TimeRequest {}).await
     }
 
     /// Replaces the signed in owner's UTC day boundaries.
     pub async fn replace_day_boundaries(
         &self,
         boundaries: &[DayBoundary],
+        upload_order: u64,
     ) -> Result<(), SyncError> {
         self.rpc_void(
-            "werdy_day_boundaries_replace",
-            &BoundaryReplacement { boundaries },
+            "werdy_day_boundaries_replace_ordered",
+            &BoundaryReplacement {
+                boundaries,
+                upload_order,
+            },
         )
         .await
     }

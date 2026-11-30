@@ -6,7 +6,8 @@
 //! leaves the phone. The server checks the same rules again.
 
 use serde::Deserialize;
-use werdy_core::{DayNote, DeedRule, WerdyDay};
+use std::collections::BTreeMap;
+use werdy_core::{DayBoundaryPlan, DayNote, DeedRule, WerdyDay};
 
 use crate::rows::{self, Change, DeedKey, DeedRow};
 use crate::{Pending, SyncError, invalid};
@@ -37,6 +38,15 @@ pub struct Cohort {
     pub name: String,
     pub watchers: Vec<CohortPerson>,
     pub students: Vec<CohortStudent>,
+}
+
+/// Flag rule inputs at the time a watcher loaded the cohort dashboard.
+#[derive(Clone, Debug, Deserialize)]
+pub struct CohortFlagContext {
+    pub under_logged_percent: u8,
+    pub flag_run_days: u16,
+    pub now_ms: i64,
+    pub plans: BTreeMap<String, DayBoundaryPlan>,
 }
 
 /// The student's own view: the cohort name and its watchers, read only.
