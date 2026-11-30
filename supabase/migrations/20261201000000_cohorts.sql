@@ -329,6 +329,7 @@ returns jsonb language plpgsql volatile security definer set search_path = '' as
 declare
     caller uuid := werdy_private.share_caller();
     cohort uuid;
+    observed_cohort uuid;
     op jsonb;
 begin
     perform werdy_private.cohort_batch_check(batch);
@@ -336,8 +337,14 @@ begin
     if cohort is null or caller = owner_id or not werdy_private.cohort_watches(cohort, caller) then
         raise exception 'cohort access denied' using errcode = '42501';
     end if;
+    observed_cohort := cohort;
+    -- A new deed lock references the cohort. Take its lock before the stream head.
+    perform 1 from public.werdy_cohorts c where c.id = observed_cohort for share;
     perform 1 from public.werdy_sync_heads h where h.owner = owner_id for update;
     select s.cohort_id into cohort from public.werdy_cohort_students s where s.owner = owner_id for share;
+    if cohort is distinct from observed_cohort then
+        raise exception 'cohort membership changed' using errcode = '40001';
+    end if;
     if cohort is null or caller = owner_id or not werdy_private.cohort_watches(cohort, caller) then
         raise exception 'cohort access denied' using errcode = '42501';
     end if;
