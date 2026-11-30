@@ -1,6 +1,50 @@
 -- A flag warning belongs to one recipient and one run (#238).
 begin;
 
+-- Drain writes before repeating repair. An upload already in flight could
+-- have committed after the earlier migration's repair snapshot.
+lock table werdy_private.day_boundary_plans in access exclusive mode;
+select werdy_private.repair_day_boundary_plans();
+alter table werdy_private.day_boundary_plans add column if not exists window_ordered boolean;
+update werdy_private.day_boundary_plans
+    set window_ordered = upload_order > 0 and boundaries <> '[]'::jsonb
+    where window_ordered is null;
+alter table werdy_private.day_boundary_plans
+    alter column window_ordered set default false,
+    alter column window_ordered set not null;
+
+create or replace function werdy_private.day_boundary_keep_latest()
+returns trigger language plpgsql set search_path = '' as $$
+declare
+    now_ms bigint := werdy_private.cohort_server_time();
+    utc_day bigint := now_ms / 86400000;
+    new_day integer := (new.boundaries->0->>'day')::integer;
+begin
+    if new.boundaries = '[]'::jsonb then
+        new.window_ordered := false;
+        return new;
+    end if;
+    if new_day not between utc_day - 2 and utc_day + 2 then
+        raise exception 'day boundary window is too far from today' using errcode = '22023';
+    end if;
+    new.window_ordered := new.upload_order > 0;
+    if tg_op = 'INSERT' then return new; end if;
+    if new.window_ordered then
+        if new.upload_order <= old.upload_order then return null; end if;
+    else
+        if new_day < (old.boundaries->0->>'day')::integer then return null; end if;
+        if old.upload_order > 0 then
+            if (old.window_ordered and now_ms < (old.boundaries->-1->>'end_ms')::bigint)
+                or now_ms < (new.boundaries->0->>'start_ms')::bigint
+                or now_ms >= (new.boundaries->-1->>'end_ms')::bigint then
+                return null;
+            end if;
+            new.upload_order := old.upload_order;
+        end if;
+    end if;
+    return new;
+end $$;
+
 create table if not exists werdy_private.flag_warning_preferences (
     owner uuid primary key references auth.users(id) on delete cascade,
     enabled boolean not null
@@ -155,7 +199,7 @@ begin
         from public.werdy_cohort_students s
         join werdy_private.day_boundary_plans p on p.owner = s.owner
         left join werdy_private.flag_scan_progress f on f.owner = s.owner
-        where coalesce(f.picked_at, 0) < now_ms - 45000
+        where coalesce(f.picked_at, 0) < now_ms - 45000 and p.boundaries <> '[]'::jsonb
         order by coalesce(f.picked_at, 0), s.owner
         limit max_rows for update of s skip locked
     ), claimed as (

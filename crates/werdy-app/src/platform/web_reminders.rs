@@ -162,10 +162,12 @@ pub async fn refresh_flag_push(
         .await
         .map_err(|error| error.to_string())?;
     if !registered && store.account.borrow().generation == generation {
-        browser("unsubscribe")
-            .join::<bool>()
-            .await
-            .map_err(|_| "expired warning subscription could not be removed".to_owned())?;
+        if !enabled() {
+            browser("unsubscribe")
+                .join::<bool>()
+                .await
+                .map_err(|_| "expired warning subscription could not be removed".to_owned())?;
+        }
         if store.account.borrow().generation == generation {
             set_push_enabled(WARNINGS_KEY, false)?;
         }
