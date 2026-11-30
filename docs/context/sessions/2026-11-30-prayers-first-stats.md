@@ -24,3 +24,17 @@ Finish #244: the student's own Reports page shows a prayers score and a sunnah s
 
 * Not checked on a phone or in the browser; only render tests.
 * The sunnah list in the starter data is still `___` for the owner to confirm.
+
+## Follow up: live check gaps (PR 273)
+
+Asked: fix the Reports gaps from the live UI check (first week reads as failure, grid shape, percent direction, headline colour).
+
+Decided:
+
+* Days before the owner’s first mark show as not marked yet, in grey, and headlines say nothing is marked yet. Pure functions in `werdy-core/src/mark_split.rs`. Scores do not change.
+* The prayers card follows the mockup: icon rail, dated columns (up to ten days), then a split bar per prayer. Prayed alone gets its own segment.
+* The Sunnah heading stays the rawatib score of 0053; witr and duha are listed from a new `[[sunnah_others]]` data list and do not count in it.
+* Three tiles for the rest of the deeds. The period switch is unchanged; "all" would need a new core period.
+* `reports-percent` is one isolate, which also fixes Support. The Today slot chips ("4/2") are in the daily sheet and stay for another session.
+
+Pending: no browser or phone check yet; the owner confirms the sunnah lists.
