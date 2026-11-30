@@ -404,6 +404,7 @@ begin
         select c.pending, c.sequence as position
             from public.werdy_sync_changes c
             where not is_cohort and c.owner = scope_id
+                and pg_catalog.left(c.install, 7) = 'cohort_'
                 and (c.pending #> '{change,Deed,id}' = deed_id
                     or c.pending #> '{change,Rule,id}' = deed_id)
         union all
@@ -422,6 +423,9 @@ begin
 
     if kind = 'Deed' then
         creation_day := (op #>> '{change,Deed,row,created_on}')::integer;
+        if current_header is null and deed_id->>'install' is distinct from op->>'install' then
+            raise exception 'new cohort deed must use the writing install' using errcode = '22023';
+        end if;
         if current_header is not null and current_header <> 'null'::jsonb
             and (current_header->>'created_on')::integer <> creation_day then
             raise exception 'deed creation day can not change' using errcode = '22023';
@@ -816,8 +820,27 @@ begin
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
 
--- The student's push, with the cohort rules of 0053: no cohort installs, no
--- edit of a locked deed or rule. Otherwise the function of 20261028000000_sync.sql.
+-- Only a header written by Support can establish the origin of a reserved
+-- deed id. Owner edits and server lock state events do not establish origin.
+-- This lookup does not depend on current membership or the creator account.
+create index if not exists werdy_sync_cohort_deed_origin
+    on public.werdy_sync_changes (owner, (pending #> '{change,Deed,id}'), sequence)
+    where cohort_locked is true and pg_catalog.left(install, 7) = 'cohort_'
+        and install <> 'cohort_server';
+
+create or replace function werdy_private.cohort_deed_creation(owner_id uuid, deed_id jsonb)
+returns integer language sql stable set search_path = '' as $$
+    select (c.pending #>> '{change,Deed,row,created_on}')::integer
+    from public.werdy_sync_changes c
+    where c.owner = owner_id and c.pending #> '{change,Deed,id}' = deed_id
+        and c.cohort_locked is true and pg_catalog.left(c.install, 7) = 'cohort_'
+        and c.install <> 'cohort_server'
+    order by c.sequence
+    limit 1
+$$;
+
+-- The student's push, with the cohort rules of 0053. A locked deed cannot be
+-- edited. A known unlocked copy remains editable by its owner.
 create or replace function public.werdy_sync_push(batch jsonb)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -825,6 +848,8 @@ declare
     head public.werdy_sync_heads%rowtype;
     receipt public.werdy_sync_changes%rowtype;
     operation_json jsonb;
+    deed_id jsonb;
+    creation_day integer;
     replies jsonb := '[]'::jsonb;
 begin
     if owner_id is null then raise exception 'sign in required' using errcode = '42501'; end if;
@@ -857,13 +882,25 @@ begin
                 raise exception 'operation id reused for different change' using errcode = '22023';
             end if;
         else
+            deed_id := coalesce(operation_json #> '{change,Deed,id}',
+                operation_json #> '{change,Rule,id}');
             if exists (select 1 from werdy_private.cohort_locks l
-                where l.owner = owner_id
-                    and l.deed_install = coalesce(operation_json #>> '{change,Deed,id,install}',
-                        operation_json #>> '{change,Rule,id,install}')
-                    and l.deed_sequence = coalesce(operation_json #>> '{change,Deed,id,sequence}',
-                        operation_json #>> '{change,Rule,id,sequence}')::numeric) then
+                where l.owner = owner_id and l.deed_install = deed_id->>'install'
+                    and l.deed_sequence = (deed_id->>'sequence')::numeric) then
                 raise exception 'deed is locked by a cohort watcher' using errcode = '42501';
+            end if;
+            if pg_catalog.left(deed_id->>'install', 7) = 'cohort_' then
+                creation_day := werdy_private.cohort_deed_creation(owner_id, deed_id);
+                if creation_day is null then
+                    raise exception 'cohort deed has no verified origin' using errcode = '42501';
+                end if;
+                if pg_catalog.jsonb_typeof(operation_json #> '{change,Deed,row}') = 'object'
+                    and (operation_json #>> '{change,Deed,row,created_on}')::integer <> creation_day then
+                    raise exception 'deed creation day can not change' using errcode = '22023';
+                end if;
+                if (operation_json #>> '{change,Rule,from_day}')::integer < creation_day then
+                    raise exception 'rule precedes creation day' using errcode = '22023';
+                end if;
             end if;
             if head.last_sequence = 9223372036854775807 then
                 raise exception 'sync sequence exhausted' using errcode = '22003';

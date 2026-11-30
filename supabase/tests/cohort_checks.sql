@@ -478,6 +478,21 @@ begin
         raise exception 'owner push receipt does not match the pull stream';
     end if;
     perform public.werdy_sync_push('[{"install":"phone","operation":11,"change":{"Deed":{"id":{"install":"cohort_m1","sequence":20},"row":null}}}]');
+    -- The existing owner sync API can also change the unlocked copy's schedule.
+    receipt := public.werdy_sync_push(jsonb_build_array(jsonb_build_object(
+        'install', 'phone',
+        'operation', 1040,
+        'change', jsonb_build_object('Rule', jsonb_build_object(
+            'id', jsonb_build_object('install', 'cohort_m1', 'sequence', 1),
+            'from_day', 20755,
+            'rule', jsonb_build_object(
+                'schedule', 'every_day', 'target', null, 'category', 'prayer', 'slot', 'fajr'
+            )
+        ))
+    )));
+    if receipt #>> '{changes,0,pending,change,Rule,from_day}' is distinct from '20755' then
+        raise exception 'the owner could not change the schedule of an unlocked copy';
+    end if;
 end $$;
 reset role;
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm2';
@@ -488,6 +503,23 @@ begin
     perform public.test_refused(format('select public.werdy_watch_pull(%L, 0, 10)', (select id from ct where name = 's1')), '42501');
 end $$;
 reset role;
+
+-- An allocated id belongs to the stream that received its original header.
+do $$
+declare
+    student uuid := (select id from ct where name = 's1');
+    mentor uuid := (select id from ct where name = 'm2');
+    allocated jsonb := jsonb_build_object('install', 'cohort_m1', 'sequence', 1);
+    unallocated jsonb := jsonb_build_object('install', 'cohort_m1', 'sequence', 99999);
+begin
+    if werdy_private.cohort_deed_creation(student, allocated) is distinct from 20754 then
+        raise exception 'an unlocked copy lost its original creation day';
+    end if;
+    if werdy_private.cohort_deed_creation(mentor, allocated) is not null
+        or werdy_private.cohort_deed_creation(student, unallocated) is not null then
+        raise exception 'provenance exists without an original header in this stream';
+    end if;
+end $$;
 
 -- Archiving keeps the note and its credit and removes it from the active day.
 select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true) from ct where name = 'm1';
@@ -564,6 +596,12 @@ do $$
 begin
     if exists (select 1 from public.werdy_cohort_watchers w join ct on ct.id = w.watcher where ct.name = 'm2') then
         raise exception 'deleted mentor still a watcher';
+    end if;
+    if werdy_private.cohort_deed_creation(
+        (select id from ct where name = 's1'),
+        jsonb_build_object('install', 'cohort_m1', 'sequence', 20)
+    ) is distinct from 20754 then
+        raise exception 'an existing cohort deed lost provenance after its creator left';
     end if;
 end $$;
 rollback;
