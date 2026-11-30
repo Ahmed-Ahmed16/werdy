@@ -6,6 +6,15 @@ whats-new-version = Version { $version }
 whats-new-close = Got it
 whats-new-region = What changed since your last visit
 
+## 0.4.0
+
+whats-new-0-4-0-cohorts = Cohorts with Support: a Support person follows a whole cohort and sees each student's sheet, reports and notes.
+whats-new-0-4-0-locked = Support can add deeds for one student or for the whole cohort. These deeds show a lock and "From Support", and the student can not change them. Support never marks deeds for you.
+whats-new-0-4-0-invite = Support can invite another Support with a one time code from Invite Support. The new person enters it in Settings, under I support a cohort.
+whats-new-0-4-0-connect = Students connect with Support by email from Settings, with the same request as before, and now agree to the cohort clearly before they join.
+whats-new-0-4-0-dashboard = The Support tab puts the five prayers and the regular sunnah first: yesterday, 3 days, a week or a month, a square for each day, and a percent for each prayer.
+whats-new-0-4-0-arabic = Clearer Arabic wording across the app, such as the names of the mosque adhkar, and the name Support is used everywhere.
+
 ## 0.3.0
 
 whats-new-0-3-0-groups = Every deed now sits in one place: a time of day, or a group such as Quran or Dua. Deeds from the Academy level sets move into their groups once, by themselves.
