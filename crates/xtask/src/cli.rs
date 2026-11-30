@@ -249,6 +249,24 @@ mod tests {
             })
         );
         assert_eq!(parse_words("cohort list"), Ok(Command::CohortList));
+        assert_eq!(
+            parse(&["cohort".into(), "create".into(), "Cohort 1".into()]),
+            Ok(Command::CohortCreate {
+                name: "Cohort 1".into(),
+            })
+        );
+        assert_eq!(
+            parse(&[
+                "cohort".into(),
+                "remove-mentor".into(),
+                "Cohort 1".into(),
+                "a@b.test".into()
+            ]),
+            Ok(Command::CohortRemoveMentor {
+                cohort: "Cohort 1".into(),
+                email: "a@b.test".into(),
+            })
+        );
         assert!(parse_words("cohort add-mentor onlyone").is_err());
     }
 

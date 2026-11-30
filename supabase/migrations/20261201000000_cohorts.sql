@@ -133,6 +133,15 @@ declare
 begin
     insert into public.werdy_sync_heads(owner) values (owner_id) on conflict (owner) do nothing;
     select h.* into strict head from public.werdy_sync_heads h where h.owner = owner_id for update;
+    select c.* into receipt from public.werdy_sync_changes c
+        where c.owner = owner_id and c.install = op->>'install'
+            and c.operation = (op->>'operation')::numeric;
+    if found then
+        if receipt.pending <> op then
+            raise exception 'operation id reused for different change' using errcode = '22023';
+        end if;
+        return;
+    end if;
     if cohort is not null then
         select k into strict kind from pg_catalog.jsonb_object_keys(op->'change') as k;
         perform werdy_private.lock_deed(owner_id, op, kind, who, cohort);
@@ -142,15 +151,6 @@ begin
                     and l.deed_sequence = (op #>> '{change,Deed,id,sequence}')::numeric;
             locked := true;
         end if;
-    end if;
-    select c.* into receipt from public.werdy_sync_changes c
-        where c.owner = owner_id and c.install = op->>'install'
-            and c.operation = (op->>'operation')::numeric;
-    if found then
-        if receipt.pending <> op then
-            raise exception 'operation id reused for different change' using errcode = '22023';
-        end if;
-        return;
     end if;
     if head.last_sequence = 9223372036854775807 then
         raise exception 'sync sequence exhausted' using errcode = '22003';
@@ -627,8 +627,8 @@ begin
 end $$;
 
 -- Puts a connected student in a cohort, moves them, or takes them out (cohort
--- null). Only a watcher calls it. A new student must have accepted this
--- watcher first (a share). A late joiner gets the cohort deeds. Leaving keeps
+-- null). Only a watcher calls it. For an assignment or move, the student
+-- must have accepted this watcher first. A late joiner gets the cohort deeds. Leaving keeps
 -- the copies and unlocks them.
 create or replace function public.werdy_cohort_set_student(owner_id uuid, cohort uuid, only_if_unassigned boolean default false)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
@@ -673,7 +673,7 @@ begin
             or not werdy_private.cohort_watches(cohort, caller) then
             raise exception 'cohort access denied' using errcode = '42501';
         end if;
-        if current_cohort is null and not exists (select 1 from public.werdy_shares s
+        if current_cohort is distinct from cohort and not exists (select 1 from public.werdy_shares s
             where s.owner = owner_id and s.watcher = caller and s.cohort_consent for share of s) then
             raise exception 'student has not accepted this watcher' using errcode = '42501';
         end if;
@@ -692,6 +692,12 @@ begin
                 and c.operation = o.operation
             where o.cohort_id = cohort) into rejoining;
         for logged in select o.* from werdy_private.cohort_ops o where o.cohort_id = cohort order by o.seq loop
+            -- A replay can restore a lock even when the old stream receipt still exists.
+            if rejoining then
+                perform werdy_private.lock_deed(owner_id, logged.pending,
+                    (select k from pg_catalog.jsonb_object_keys(logged.pending->'change') as k),
+                    logged.added_by, cohort);
+            end if;
             perform werdy_private.append_change(owner_id, logged.pending, logged.added_by, cohort);
         end loop;
         if rejoining then
@@ -775,7 +781,7 @@ begin
     if not found then
         perform 1 from public.werdy_cohort_students s
             join public.werdy_cohort_watchers w on w.cohort_id = s.cohort_id
-            where s.owner = owner_id and w.watcher = caller for share of s;
+            where s.owner = owner_id and w.watcher = caller for share of s, w;
         if not found then raise exception 'share access denied' using errcode = '42501'; end if;
     end if;
     if after_cursor is null or after_cursor < 0 or after_cursor > 9223372036854775807
