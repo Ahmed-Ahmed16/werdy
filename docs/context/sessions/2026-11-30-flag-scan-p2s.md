@@ -18,6 +18,12 @@ Migration: `20261202090000_flag_scan_checkpoint_reuse.sql`. The resume output ad
 * **D1:** the stored day ends now cover every day after `base_day`, not only those after the replay's `through`, because a settings change restarts the replay from `base_day`. The list is capped at the newest 450 rows, under the server limit of 500.
 * **D2:** a claimed student skipped before its restore now calls `werdy_flag_scan_release`, which sets `picked_at` to 0 and replaces the lease. The next claim then takes that student first, so no student waits behind the same heavy one every tick.
 
+## Review round 2 (two P2s, fixed in a follow up PR)
+
+* **Rollback door.** PR #269 said its door was two way. It is one way for the worker: once a newer worker stores `boundaries`, `werdy_flag_scan_resume` returns that key, and a worker from before PR #269 rejects unknown keys, so every resume for those students fails. The follow up drops `deny_unknown_fields` from `Saved`, so builds from that PR on ignore keys a later migration adds. Rolling back to a build before it still needs `update werdy_private.flag_scan_progress set boundaries = null` first.
+* **Claim order.** `werdy_flag_scan_claim` now orders its result by the previous pick time, then owner (`20261202100000_flag_scan_claim_order.sql`), so a released student really goes first. Check: `supabase/tests/flag_scan_claim_order_checks.sql`.
+* **Released students rotate (PR #275 review, P1).** Releasing to 0 tied every released student, and the owner tie break let two costly restores take turns forever. The claim now keeps the pick time a student had before it (`prior_picked_at`), and a release puts that back. A student that ran moves behind the ones that waited, so a third student is reached by tick three; the same check file simulates those ticks.
+
 ## Files
 
 * `crates/werdy-core/src/day_boundaries.rs`, `crates/werdy-core/tests/flag_progress.rs`
