@@ -367,6 +367,12 @@ pub struct NoteSigns {
     pub late: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NotePrompt {
+    pub day: WerdyDay,
+    pub deed: DeedId,
+}
+
 /// One pending change to a deed until storage accepts it.
 #[derive(Clone, Debug, PartialEq)]
 enum DeedChange {
@@ -443,6 +449,7 @@ pub struct AppState {
     pub today: WerdyDay,
     /// The day on screen. Never after today.
     pub viewing: WerdyDay,
+    pending_note_prompt: Option<NotePrompt>,
     /// Place order from the data file: time slots, then groups, then any time.
     pub slot_order: Vec<SlotKey>,
     /// Save state shown in a banner when something went wrong.
@@ -524,6 +531,7 @@ impl AppState {
             data,
             today,
             viewing: today,
+            pending_note_prompt: None,
             slot_order,
             save_status,
             screen,
@@ -796,6 +804,30 @@ impl AppState {
             .deed_notes
             .iter()
             .filter(move |note| note.day() == day)
+    }
+
+    pub fn note_prompt(&self) -> Option<NotePrompt> {
+        self.pending_note_prompt.filter(|prompt| {
+            werdy_core::should_prompt_for_note(&self.data.records(), prompt.deed, prompt.day)
+        })
+    }
+
+    pub fn dismiss_note_prompt(&mut self) {
+        self.pending_note_prompt = None;
+    }
+
+    pub fn add_prompted_deed(&mut self, prompt: NotePrompt, id: NoteId) -> Result<(), NoteError> {
+        if self.note_prompt() != Some(prompt) {
+            return Err(NoteError::NotEligible);
+        }
+        let note = self.deed_note_on(prompt.day, id)?;
+        let credit = note.credit();
+        let text = note.text().to_owned();
+        let mut deeds = note.deeds().to_vec();
+        deeds.push(prompt.deed);
+        self.save_deed_note(prompt.day, Some(id), &text, credit, deeds)?;
+        self.dismiss_note_prompt();
+        Ok(())
     }
 
     pub fn note_candidates(&self, day: WerdyDay) -> Vec<DeedId> {
@@ -1895,6 +1927,8 @@ impl AppState {
     }
 
     fn set_mark(&mut self, deed_id: DeedId, mark: Option<Mark>) {
+        let day = self.viewing;
+        let before = werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day);
         // The entry day is today, so core can flag a late mark (ADR 0021).
         self.data.set_mark(
             deed_id,
@@ -1902,6 +1936,9 @@ impl AppState {
             mark.map(|mark| MarkEntry::new(mark, self.today)),
             crate::platform::change_time(),
         );
+        self.pending_note_prompt = (!before
+            && werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day))
+        .then_some(NotePrompt { day, deed: deed_id });
         if self.viewing < self.today {
             self.invalidate_kept_days();
         }
@@ -4799,6 +4836,97 @@ mod tests {
         state.save_deed_note(day, None, "Ill", ExcuseCredit::Half, vec![DeedId(2)])?;
         assert!(state.note_signs(day).late);
         assert!(state.recent_week()?.late_noted_days.contains(&day));
+        Ok(())
+    }
+
+    fn with_prompt_note(
+        state: &mut AppState,
+    ) -> Result<werdy_core::NoteId, Box<dyn std::error::Error>> {
+        state.tap(DeedId(1), Tap::Partial);
+        Ok(state.save_deed_note(
+            state.viewing,
+            None,
+            "Ill",
+            ExcuseCredit::Full,
+            vec![DeedId(1)],
+        )?)
+    }
+
+    #[test]
+    fn marking_yellow_on_a_day_with_a_note_prompts() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        with_prompt_note(&mut state)?;
+        state.tap(DeedId(2), Tap::Partial);
+        let prompt = state.note_prompt().ok_or("missing prompt")?;
+        assert_eq!(prompt.deed, DeedId(2));
+        assert_eq!(prompt.day, state.viewing);
+        Ok(())
+    }
+
+    #[test]
+    fn marking_green_or_red_does_not_prompt() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        with_prompt_note(&mut state)?;
+        for tap in [Tap::Done, Tap::Missed] {
+            state.tap(DeedId(2), tap);
+            assert!(state.note_prompt().is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn no_prompt_when_day_has_only_a_legacy_note() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        state.save_day_note(state.viewing, "Ill", ExcuseCredit::Half)?;
+        state.tap(DeedId(2), Tap::Partial);
+        assert!(state.note_prompt().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn no_prompt_when_deed_already_in_a_note() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        with_prompt_note(&mut state)?;
+        state.tap(DeedId(1), Tap::Missed);
+        state.tap(DeedId(1), Tap::Partial);
+        assert!(state.note_prompt().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn saying_no_leaves_the_deed_scored_by_its_mark() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        state.update_today(today()?.next()?);
+        state.show_previous_day();
+        with_prompt_note(&mut state)?;
+        state.tap(DeedId(2), Tap::Partial);
+        assert!(state.note_prompt().is_some());
+        state.dismiss_note_prompt();
+        assert!(state.note_prompt().is_none());
+        assert_eq!(
+            state.viewing_score()?.and_then(|score| score.percent),
+            Some(30)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn saying_yes_with_two_notes_adds_to_the_chosen_one() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        let first = with_prompt_note(&mut state)?;
+        let day = state.viewing;
+        let second =
+            state.save_deed_note(day, None, "Travel", ExcuseCredit::None, vec![DeedId(1)])?;
+        state.tap(DeedId(2), Tap::Partial);
+        let prompt = state.note_prompt().ok_or("missing prompt")?;
+        state.add_prompted_deed(prompt, second)?;
+        assert!(state.note_prompt().is_none());
+        let notes: std::collections::BTreeMap<_, _> = state
+            .deed_notes_on(day)
+            .map(|note| (note.id(), note.deeds()))
+            .collect();
+        assert_eq!(notes[&first], &[DeedId(1)]);
+        assert_eq!(notes[&second], &[DeedId(1), DeedId(2)]);
         Ok(())
     }
 
