@@ -95,6 +95,43 @@ fn web_locks() -> Option<(wasm_bindgen::JsValue, js_sys::Function)> {
     Some((locks, request))
 }
 
+/// The Web Locks API as two copies of the app on one device see it: a job
+/// asked for while another copy holds the lock waits until that job ends.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct QueueLock {
+    held: std::cell::Cell<bool>,
+    waiting: RefCell<std::collections::VecDeque<Job>>,
+}
+
+#[cfg(test)]
+impl TabLock for QueueLock {
+    fn run(&self, job: Job) {
+        if self.held.replace(true) {
+            self.waiting.borrow_mut().push_back(job);
+            return;
+        }
+        job();
+        loop {
+            let next = self.waiting.borrow_mut().pop_front();
+            let Some(next) = next else { break };
+            next();
+        }
+        self.held.set(false);
+    }
+}
+
+/// Runs `job` under `lock` and hands back its result. `None` means the job
+/// was dropped without running, for example while the page closes.
+pub(crate) async fn locked<T: 'static>(
+    lock: &dyn TabLock,
+    job: impl FnOnce() -> T + 'static,
+) -> Option<T> {
+    let (sender, receiver) = oneshot();
+    lock.run(Box::new(move || sender.send(job())));
+    receiver.await
+}
+
 /// The lock this build uses.
 pub fn open() -> Rc<dyn TabLock> {
     #[cfg(target_arch = "wasm32")]

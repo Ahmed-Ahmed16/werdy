@@ -130,6 +130,9 @@ pub fn parse_count(text: &str) -> Option<u32> {
 pub enum SaveStatus {
     /// Everything is saved.
     Saved,
+    /// A change waits for the lock shared with other copies of the app, then
+    /// saves. Usually too short to see.
+    Saving,
     /// The last save failed. The next change tries again.
     SaveFailed,
     /// Saved data could not be read, so nothing is written over it.
@@ -486,6 +489,8 @@ pub struct AppState {
     first_run_dirty: bool,
     deed_changes: BTreeMap<DeedId, DeedChange>,
     checked_level_group_move_after_sync: bool,
+    /// User saves asked for and not yet run.
+    saves_waiting: u32,
 }
 
 impl AppState {
@@ -554,6 +559,7 @@ impl AppState {
             first_run_dirty: false,
             deed_changes: BTreeMap::new(),
             checked_level_group_move_after_sync: false,
+            saves_waiting: 0,
         };
         state.backfill_setup_deed_ids();
         state
@@ -2213,6 +2219,29 @@ impl AppState {
             .cleared_deed_notes
             .retain(|id, _| deed_note_changed(*id));
         local
+    }
+
+    /// Marks a user save as asked for. It runs later, under the lock shared
+    /// with other copies of the app; `finish_save` closes it.
+    pub fn begin_save(&mut self) {
+        self.saves_waiting = self.saves_waiting.saturating_add(1);
+        if self.save_status != SaveStatus::LoadFailed {
+            self.save_status = SaveStatus::Saving;
+        }
+    }
+
+    /// Closes a save opened by `begin_save`. A save that wrote nothing, such
+    /// as a refused note change, leaves the status that the data shows,
+    /// unless another save is still waiting and will set it.
+    pub fn finish_save(&mut self) {
+        self.saves_waiting = self.saves_waiting.saturating_sub(1);
+        if self.saves_waiting == 0 && self.save_status == SaveStatus::Saving {
+            self.save_status = if self.has_unsaved_changes() {
+                SaveStatus::SaveFailed
+            } else {
+                SaveStatus::Saved
+            };
+        }
     }
 
     /// Saves the data, unless saved data could not be read at start.

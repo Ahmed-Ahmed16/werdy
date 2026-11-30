@@ -276,6 +276,9 @@ fn NoteEditor(
         )
     });
     let mut error = use_signal(|| None::<&'static str>);
+    // A save waits for the lock shared with other tabs. Until it answers, a
+    // second tap must not save the same new note twice.
+    let mut busy = use_signal(|| false);
     let mut candidates = app.note_candidates(day);
     let covered = existing
         .as_ref()
@@ -319,12 +322,14 @@ fn NoteEditor(
                 }
                 if let Some(message) = error() { p { class: "editor-error", role: "alert", {i18n.t(message)} } }
                 div { class: "note-actions",
-                    button { class: "primary-button", disabled: !legacy && selected.read().is_empty(), onclick: move |_| {
+                    button { class: "primary-button", disabled: busy() || (!legacy && selected.read().is_empty()), onclick: move |_| async move {
+                        busy.set(true);
                         let saved = match kind {
-                            NoteEditorKind::Legacy => actions.save_note(day, &text(), credit()),
-                            NoteEditorKind::New(_) => actions.save_deed_note(day, None, &text(), credit(), selected()),
-                            NoteEditorKind::Deed(id) => actions.save_deed_note(day, Some(id), &text(), credit(), selected()),
+                            NoteEditorKind::Legacy => actions.save_note(day, text(), credit()).await,
+                            NoteEditorKind::New(_) => actions.save_deed_note(day, None, text(), credit(), selected()).await,
+                            NoteEditorKind::Deed(id) => actions.save_deed_note(day, Some(id), text(), credit(), selected()).await,
                         };
+                        busy.set(false);
                         match saved {
                             Ok(()) => on_saved.call(()),
                             Err(reason) => error.set(Some(note_error_key(reason))),
@@ -332,12 +337,14 @@ fn NoteEditor(
                     }, "{save_label}" }
                     button { class: "secondary-button", onclick: move |_| on_cancel.call(()), {i18n.t("note-cancel")} }
                     if !matches!(kind, NoteEditorKind::New(_)) {
-                        button { class: "danger-button", onclick: move |_| {
+                        button { class: "danger-button", disabled: busy(), onclick: move |_| async move {
+                            busy.set(true);
                             let deleted = match kind {
-                                NoteEditorKind::Legacy => actions.delete_note(day),
-                                NoteEditorKind::Deed(id) => actions.delete_deed_note(day, id),
-                                NoteEditorKind::New(_) => return,
+                                NoteEditorKind::Legacy => actions.delete_note(day).await,
+                                NoteEditorKind::Deed(id) => actions.delete_deed_note(day, id).await,
+                                NoteEditorKind::New(_) => Ok(()),
                             };
+                            busy.set(false);
                             match deleted {
                                 Ok(()) => on_saved.call(()),
                                 Err(reason) => error.set(Some(note_error_key(reason))),
