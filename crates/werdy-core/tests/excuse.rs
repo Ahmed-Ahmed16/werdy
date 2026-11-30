@@ -38,6 +38,7 @@ fn score_day(
             deeds,
             marks,
             day_notes,
+            deed_notes: &[],
             calendar: CalendarSettings::default(),
         },
         &[scored_day],

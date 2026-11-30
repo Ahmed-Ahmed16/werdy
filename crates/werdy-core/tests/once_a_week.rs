@@ -44,6 +44,7 @@ fn score_days(deeds: &[Deed], marks: &Marks, notes: &Notes, days: &[WerdyDay]) -
         deeds,
         marks,
         day_notes: notes,
+        deed_notes: &[],
         calendar: CalendarSettings::default(),
     };
     score(&records, days, day(11, 1).expect("valid day")).expect("test score fits")
@@ -203,6 +204,7 @@ fn consistency_counts_one_due_day_per_week() -> Result<(), Error> {
         deeds: &deeds,
         marks: &marks,
         day_notes: &notes,
+        deed_notes: &[],
         calendar: CalendarSettings::default(),
     };
 

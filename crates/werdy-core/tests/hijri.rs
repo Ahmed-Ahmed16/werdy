@@ -111,6 +111,7 @@ fn ramadan_deed_counts_only_ramadan_days_in_a_score() -> Result<(), Error> {
         deeds: &deeds,
         marks: &BTreeMap::new(),
         day_notes: &BTreeMap::new(),
+        deed_notes: &[],
         calendar: CalendarSettings::default(),
     };
     let days = days_from(day(2027, 1, 1)?, 120)?;
@@ -222,6 +223,7 @@ fn offset_history_preserves_finished_scores_at_ramadan_boundary() -> Result<(), 
             deeds: &deeds,
             marks: &marks,
             day_notes: &notes,
+            deed_notes: &[],
             calendar: calendar.clone(),
         },
         &[boundary],
@@ -247,6 +249,7 @@ fn offset_history_preserves_finished_scores_at_ramadan_boundary() -> Result<(), 
         deeds: &deeds,
         marks: &marks,
         day_notes: &notes,
+        deed_notes: &[],
         calendar,
     };
     assert_eq!(score(&records, &[boundary], next)?, before);

@@ -359,6 +359,7 @@ fn deed_summaries(
                 deeds: std::slice::from_ref(deed),
                 marks: records.marks,
                 day_notes: records.day_notes,
+                deed_notes: records.deed_notes,
                 calendar: records.calendar.clone(),
             },
             days,

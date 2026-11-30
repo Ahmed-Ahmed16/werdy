@@ -38,6 +38,7 @@ fn score_day(deeds: &[Deed], marks: &Marks, on: WerdyDay) -> Score {
         deeds,
         marks,
         day_notes: &notes,
+        deed_notes: &[],
         calendar: CalendarSettings::default(),
     };
     score(&records, &[on], day(11, 1).expect("valid day")).expect("test score fits")
