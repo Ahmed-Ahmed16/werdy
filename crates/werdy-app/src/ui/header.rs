@@ -16,7 +16,7 @@ pub fn DayHeader() -> Element {
     let note_open = use_note_open();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
-    let (viewing, is_today, hijri_offset, noted, note_late, note_count) = {
+    let (viewing, is_today, hijri_offset, note_late, note_count) = {
         let state = state.read();
         let notes = state.note_signs(state.viewing);
         let count = state.deed_notes_on(state.viewing).count()
@@ -25,7 +25,6 @@ pub fn DayHeader() -> Element {
             state.viewing,
             state.is_today(),
             state.data.settings.calendar.offset_on(state.viewing),
-            notes.present,
             notes.late,
             count,
         )
@@ -46,7 +45,6 @@ pub fn DayHeader() -> Element {
                 div { class: "day-dates",
                     h1 { class: "day-title", "{date}" }
                     p { class: "hijri-date", "{hijri}" }
-                    if noted { span { class: "note-sign", role: "img", aria_label: i18n.t("note-sign"), {i18n.t("note-sign-symbol")} } }
                     if note_late { span { class: "late-sign", aria_label: i18n.t("mark-added-later"), {i18n.t("mark-added-later")} } }
                 }
                 button {
@@ -81,6 +79,24 @@ pub fn DayHeader() -> Element {
             }
         }
     }
+}
+
+/// Weekday and Hijri date, as the note sheets show them under their title.
+pub(super) fn hijri_day_text(
+    i18n: &I18n,
+    day: WerdyDay,
+    offset: werdy_core::HijriOffset,
+) -> String {
+    i18n.t_with(
+        "note-hijri-day",
+        &[
+            (
+                "weekday",
+                FluentValue::from(i18n.t(weekday_key(day.weekday()))),
+            ),
+            ("hijri", FluentValue::from(hijri_text(i18n, day, offset))),
+        ],
+    )
 }
 
 fn hijri_text(i18n: &I18n, day: WerdyDay, offset: werdy_core::HijriOffset) -> String {

@@ -9,7 +9,9 @@ use super::context::{use_actions, use_i18n};
 use super::icons::{CheckIcon, FoldChevron, NoteIcon};
 use super::marks::{CountEntry, CountTag, MarkButton};
 use crate::platform;
-use crate::sheet_view::{FoldChoices, SlotProgress, fold_all_opens, nearest_slot, section_views};
+use crate::sheet_view::{
+    FoldChoices, SlotProgress, fold_all_opens, folds_on_its_own, nearest_slot, section_views,
+};
 use crate::starter::place_name_key;
 use crate::state::{AppState, Tap};
 
@@ -80,13 +82,17 @@ pub fn Sheet() -> Element {
         },
     ));
 
+    let yellow = state.read().note_candidates(viewed_day);
     let opens: Vec<bool> = sections
         .iter()
         .map(|section| {
             let slot = &section.slot;
-            choices
-                .read()
-                .open(today, viewed_day, &slot.slot, slot.all_entered)
+            choices.read().open(
+                today,
+                viewed_day,
+                &slot.slot,
+                folds_on_its_own(slot, &yellow),
+            )
         })
         .collect();
     let open_all = fold_all_opens(&opens);
@@ -317,7 +323,9 @@ fn SlotChip(
             aria_label: i18n.t_with("slot-chip-label", &args),
             onclick: move |_| on_jump.call(slot.clone()),
             if progress.complete { span { class: "chip-done", CheckIcon {} } }
-            span { {i18n.t_with("slot-chip", &args)} }
+            // The fraction keeps one left to right run, so "2/4" never reads "4/2".
+            span { {i18n.t_with("slot-chip-name", &args)} }
+            span { class: "chip-fraction", dir: "ltr", {i18n.t_with("slot-chip-fraction", &args)} }
         }
     }
 }
@@ -411,6 +419,9 @@ fn DeedRow(row: SheetRow) -> Element {
                     }
                     if let Some(tag) = row.tag {
                         span { class: "schedule-tag", {i18n.t(row_tag_key(tag))} }
+                    }
+                    if noted {
+                        span { class: "row-noted", NoteIcon {} {i18n.t("deed-noted")} }
                     }
                     if super::cohort::is_locked(deed_id) {
                         super::cohort::LockedTag {}

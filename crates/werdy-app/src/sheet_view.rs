@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use werdy_core::{DailySheet, SheetRow, SheetSlot, SlotKey, WerdyDay};
+use werdy_core::{DailySheet, DeedId, SheetRow, SheetSlot, SlotKey, WerdyDay};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct SlotProgress {
@@ -111,6 +111,29 @@ impl FoldChoices {
     }
 }
 
+/// Puts each fard prayer first in its section: the on time deed, then its
+/// congregation deeds, then the other rows in the order they had.
+pub fn prayers_first(sheet: &mut DailySheet, on_time: &[DeedId], congregation: &[DeedId]) {
+    let rank = |id: &DeedId| {
+        if on_time.contains(id) {
+            0
+        } else if congregation.contains(id) {
+            1
+        } else {
+            2
+        }
+    };
+    for slot in &mut sheet.slots {
+        slot.rows.sort_by_key(|row| rank(&row.deed_id));
+    }
+}
+
+/// A section folds on its own once every counted deed is marked, unless a
+/// deed in it is yellow: a yellow row keeps its note button in view.
+pub fn folds_on_its_own(slot: &SheetSlot, yellow: &[DeedId]) -> bool {
+    slot.all_entered && !slot.rows.iter().any(|row| yellow.contains(&row.deed_id))
+}
+
 /// The fold button opens all sections only when every section is folded.
 pub fn fold_all_opens(open: &[bool]) -> bool {
     !open.is_empty() && open.iter().all(|open| !open)
@@ -151,6 +174,48 @@ mod tests {
             target: None,
             tag: None,
         }
+    }
+
+    #[test]
+    fn the_prayer_comes_first_in_its_section_and_the_rest_keep_their_order()
+    -> Result<(), werdy_core::Error> {
+        let mut sheet = DailySheet {
+            day: WerdyDay::new(2026, 11, 30)?,
+            slots: vec![SheetSlot {
+                slot: SlotKey("fajr".into()),
+                rows: vec![row(1, None), row(2, None), row(3, None), row(4, None)],
+                complete: false,
+                all_entered: false,
+            }],
+        };
+        prayers_first(&mut sheet, &[DeedId(4)], &[DeedId(2)]);
+        let order: Vec<_> = sheet.slots[0]
+            .rows
+            .iter()
+            .map(|row| row.deed_id.0)
+            .collect();
+        assert_eq!(order, [4, 2, 1, 3]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_marked_section_stays_open_while_a_deed_in_it_is_yellow() {
+        let slot = SheetSlot {
+            slot: SlotKey("morning".into()),
+            rows: vec![
+                row(1, Some(Mark::Done)),
+                row(2, Some(Mark::partial_without_target())),
+            ],
+            complete: false,
+            all_entered: true,
+        };
+        assert!(!folds_on_its_own(&slot, &[DeedId(2)]));
+        assert!(folds_on_its_own(&slot, &[DeedId(9)]));
+        let open = SheetSlot {
+            all_entered: false,
+            ..slot
+        };
+        assert!(!folds_on_its_own(&open, &[]));
     }
 
     #[test]

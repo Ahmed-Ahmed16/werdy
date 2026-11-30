@@ -43,7 +43,8 @@ group-heart_and_character = Heart and character
 group-knowledge = Knowledge
 group-self_review = Self review
 slot-count = { $marked } of { $total }
-slot-chip = { $slot } { $marked }/{ $total }
+slot-chip-name = { $slot }
+slot-chip-fraction = { $marked }/{ $total }
 slot-chip-label = { $slot }, { $marked } of { $total } marked
 sheet-slots = Slots of the day
 sheet-fold-all = Fold all
@@ -98,6 +99,8 @@ note-prompt-title = Add { $deed } to a note?
 note-prompt-choose = Choose which note should cover this deed.
 note-prompt-add = Add to this note
 note-prompt-no = No, keep the mark
+note-hijri-day = { $weekday } { $hijri }
+note-prompt-new = New note for this deed
 note-list-subtitle = { $date } · { $notes }
 note-count =
     { $count ->
@@ -127,6 +130,7 @@ note-save-deeds =
     }
 deed-note-add = Add a note for { $deed }
 deed-note-open = Note for { $deed }
+deed-noted = Has a note
 sheet-welcome-back = Welcome back. Pick up where you are today.
 sheet-saying-source = Source: { $source }
 sheet-saying = { $text }

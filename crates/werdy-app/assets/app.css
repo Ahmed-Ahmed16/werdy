@@ -659,6 +659,32 @@ textarea:focus-visible {
   color: var(--primary);
 }
 
+.deed-note-button[data-noted="true"] .icon {
+  padding: 2px;
+  border-radius: var(--radius-mark);
+  background: var(--primary-soft);
+}
+
+/* A noted row says so in words under its name, so the sign does not rest on
+   colour alone. */
+.row-noted {
+  flex-basis: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  color: var(--primary);
+  font-size: var(--size-caption);
+}
+
+.row-noted .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.note-keep-button {
+  justify-content: center;
+}
+
 .note-dialog-head,
 .note-actions,
 .note-choices {
@@ -751,8 +777,25 @@ textarea:focus-visible {
   flex-wrap: wrap;
 }
 
+/* Save takes its own full row, so its label never wraps beside Cancel and
+   Delete on a phone. */
 .note-actions .primary-button {
-  flex: 1;
+  flex: 1 1 100%;
+}
+
+.note-actions .secondary-button,
+.note-actions .danger-button {
+  flex: 1 1 0;
+}
+
+.note-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+}
+
+.note-card > .primary-button {
+  width: 100%;
 }
 
 @media (min-width: 600px) {
@@ -955,6 +998,15 @@ textarea:focus-visible {
   overflow-x: auto;
   scrollbar-width: none;
   background: var(--bg);
+}
+
+/* Beside the summary column the strip stays inside the sheet column; the
+   edge to edge bleed would run under the summary card. */
+@media (min-width: 840px) {
+  .slot-strip {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
 }
 
 .slot-chip {
