@@ -23,7 +23,16 @@ support-prayer-percent = { $prayer }, { $percent }
 support-no-score = nothing due
 support-students = All students
 support-students-hint = Prayers yesterday · week
-support-student-link = Open the page of { $name }. Weekly score { $percent }, { $status }
+support-row-prayers = Prayers { $percent }
+support-row-sunnah = Sunnah { $percent }
+support-flagged = Flagged
+support-flag-unknown = Day times unknown
+support-under-logged-days =
+    { $count ->
+        [one] 1 under logged day
+       *[other] { $count } under logged days
+    }
+support-under-logged-at-least = At least { $count } under logged days
 support-no-students = No students in this cohort yet.
 support-student-count =
     { $count ->
@@ -31,6 +40,7 @@ support-student-count =
        *[other] { $count } students
     }
 support-back = Back
+support-student-records = Sheet and reports
 support-month = Last 30 days
 support-month-average = 30 day average
 support-calendar-label = Days of the month

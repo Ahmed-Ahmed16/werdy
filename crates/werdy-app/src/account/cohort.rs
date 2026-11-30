@@ -51,6 +51,13 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                     }
                 }
             }
+            if !snapshot.cohorts.is_empty() {
+                snapshot.flag_context = match backend.cohort_flag_context().await {
+                    Ok(context) => Some(context),
+                    Err(error @ SyncError::Http(401)) => return Err(error),
+                    Err(_) => None,
+                };
+            }
             Ok(Reply::Loaded(snapshot))
         }
         Request::Push(scope, batch) => {

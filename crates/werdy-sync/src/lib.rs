@@ -18,8 +18,9 @@ mod email;
 mod fake;
 mod incoming;
 pub use cohort::{
-    Cohort, CohortInvite, CohortInviteInfo, CohortPerson, CohortStudent, JoinedCohort, MyCohort,
-    WATCHER_INSTALL_PREFIX, WatcherOps, check_cohort_batch, check_watcher_batch,
+    Cohort, CohortFlagContext, CohortInvite, CohortInviteInfo, CohortPerson, CohortStudent,
+    JoinedCohort, MyCohort, WATCHER_INSTALL_PREFIX, WatcherOps, check_cohort_batch,
+    check_watcher_batch,
 };
 pub use email::normalize_email;
 mod rows;

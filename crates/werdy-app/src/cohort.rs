@@ -8,10 +8,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    Band, CalendarSettings, DeedId, DeedRule, Error, Mark, PrayerPeriod, Report, Score, ScoreBands,
-    SeriesEntry, SlotKey, WerdyDay, build_report, pooled_score, prayers_score, sunnah_score,
+    Band, CalendarSettings, DeedId, DeedRule, Error, FlagSettings, FlagState, Mark, PrayerPeriod,
+    Report, Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report, flag_progress,
+    pooled_score, prayers_score, sunnah_score,
 };
 use werdy_store::{DeedName, OwnerData};
+use werdy_sync::CohortFlagContext;
 
 use crate::starter::{fard_prayer_sources, sunnah_sources};
 
@@ -221,9 +223,14 @@ pub struct StudentRow {
     pub name: String,
     /// Yesterday's five prayers, in day order.
     pub yesterday: Vec<(SlotKey, Tone)>,
+    pub prayers: Option<u8>,
+    pub sunnah: Option<u8>,
     /// All deeds over the last week.
     pub week: Score,
     pub logged_yesterday: bool,
+    pub flag: FlagState,
+    pub under_logged_days: u64,
+    pub run_may_continue: bool,
 }
 
 pub fn student_row(student: &StudentInfo, today: WerdyDay) -> Result<StudentRow, Error> {
@@ -238,13 +245,60 @@ pub fn student_row(student: &StudentInfo, today: WerdyDay) -> Result<StudentRow,
             .into_iter()
             .map(|line| (line.slot, Tone::of(line.cells.first().copied().flatten())))
             .collect(),
+        prayers: block.total,
+        sunnah: block.sunnah,
         week: week.overall,
         logged_yesterday: student
             .records
             .marks
             .keys()
             .any(|(_, day)| Some(*day) == yesterday),
+        flag: FlagState::Unknown,
+        under_logged_days: 0,
+        run_may_continue: false,
     })
+}
+
+pub fn dashboard_rows(
+    students: &[StudentInfo],
+    today: WerdyDay,
+    context: Option<&CohortFlagContext>,
+) -> Vec<StudentRow> {
+    let mut rows: Vec<_> = students
+        .iter()
+        .filter_map(|student| dashboard_row(student, today, context).ok())
+        .collect();
+    rows.sort_by(|left, right| {
+        (left.flag != FlagState::Flagged, &left.name, &left.id).cmp(&(
+            right.flag != FlagState::Flagged,
+            &right.name,
+            &right.id,
+        ))
+    });
+    rows
+}
+
+fn dashboard_row(
+    student: &StudentInfo,
+    today: WerdyDay,
+    context: Option<&CohortFlagContext>,
+) -> Result<StudentRow, Error> {
+    let Some(context) = context else {
+        return student_row(student, today);
+    };
+    let settings = FlagSettings::new(context.under_logged_percent, context.flag_run_days)?;
+    let progress = flag_progress(
+        &student.records.records(),
+        context.plans.get(&student.id),
+        settings,
+        context.now_ms,
+    )?;
+    let score_today = progress.latest_finished_day.and_then(|day| day.next().ok());
+    let mut row = student_row(student, score_today.unwrap_or(today))?;
+    row.flag = progress.state;
+    row.under_logged_days = progress.under_logged_days;
+    row.run_may_continue = progress.run_may_continue;
+    Ok(row)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

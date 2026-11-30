@@ -8,7 +8,7 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{
-    CategoryKey, DeedId, DeedRule, PrayerPeriod, Schedule, SlotKey, Weekday, WerdyDay,
+    CategoryKey, DeedId, DeedRule, FlagState, PrayerPeriod, Schedule, SlotKey, Weekday, WerdyDay,
 };
 use werdy_store::DeedName;
 
@@ -16,8 +16,8 @@ use super::context::{I18n, use_i18n};
 use super::icons::{CheckIcon, CrossIcon, HalfIcon};
 use crate::cohort::{
     CalendarDay, CohortInfo, CohortSource, CohortSummary, DeedRow, DeedScope, MarkKind, NewDeed,
-    PrayerBlock, StudentInfo, Tone, cohort_summary, deed_rows, month_calendar, prayer_block,
-    student_row,
+    PrayerBlock, StudentInfo, StudentRow, Tone, cohort_summary, dashboard_rows, deed_rows,
+    month_calendar, prayer_block,
 };
 use crate::{account::runtime::AccountView, state::AppState};
 
@@ -382,6 +382,54 @@ fn weekly_status(tone: Tone) -> &'static str {
     }
 }
 
+#[component]
+fn DashboardStudent(row: StudentRow) -> Element {
+    let i18n = use_i18n();
+    let mut ui = use_context::<Signal<SupportUi>>();
+    let tone = Tone::of(row.week.percent);
+    let prayers = percent_text(&i18n, row.prayers);
+    let sunnah = percent_text(&i18n, row.sunnah);
+    let percent = percent_text(&i18n, row.week.percent);
+    let days = under_logged_text(&i18n, &row);
+    let flagged = row.flag == FlagState::Flagged;
+    rsx! {
+        button {
+            class: "cohort-student",
+            onclick: move |_| ui.write().student = Some(row.id.clone()),
+            span { class: "cohort-student-main",
+                span { class: "cohort-student-name", "{row.name}" }
+                span { class: "cohort-student-prayers",
+                    for (slot, tone) in row.yesterday.iter() {
+                        PrayerIcon { key: "{slot.0}", slot: slot.0.clone(), tone: tone.name(), size: "small" }
+                    }
+                }
+                span { class: "cohort-caption cohort-student-prayer-scores",
+                    span { {i18n.t_with("support-row-prayers", &[("percent", FluentValue::from(prayers))])} }
+                    span { {i18n.t_with("support-row-sunnah", &[("percent", FluentValue::from(sunnah))])} }
+                }
+            }
+            span { class: "cohort-student-score",
+                strong { class: "cohort-percent", "data-tone": tone.name(), "{percent}" }
+                small { class: "cohort-caption", {i18n.t(weekly_status(tone))} }
+                if flagged { strong { class: "cohort-flag", {i18n.t("support-flagged")} } }
+                small { class: "cohort-caption", "{days}" }
+            }
+        }
+    }
+}
+
+fn under_logged_text(i18n: &I18n, row: &StudentRow) -> String {
+    if row.flag == FlagState::Unknown {
+        return i18n.t("support-flag-unknown");
+    }
+    let key = if row.run_may_continue {
+        "support-under-logged-at-least"
+    } else {
+        "support-under-logged-days"
+    };
+    i18n.t_with(key, &[("count", FluentValue::from(row.under_logged_days))])
+}
+
 /// The Support tab: the cohort switch, the prayers card, then the students.
 #[component]
 pub fn SupportScreen() -> Element {
@@ -408,10 +456,11 @@ pub fn SupportScreen() -> Element {
     } else {
         None
     };
-    let rows: Vec<_> = students
-        .iter()
-        .filter_map(|student| student_row(student, today).ok())
-        .collect();
+    let live = handle.current_live().map(|live| live.borrow());
+    let flag_context = live
+        .as_ref()
+        .and_then(|live| live.snapshot.flag_context.as_ref());
+    let rows = dashboard_rows(&students, today, flag_context);
     let summary = if unavailable.is_empty() && rows.len() == students.len() {
         cohort_summary(&rows).ok()
     } else {
@@ -444,8 +493,6 @@ pub fn SupportScreen() -> Element {
             super::cohort_live::LiveStatus {}
             if let Some(block) = block { PrayersCard { block, cohort: true } }
             if let Some(summary) = summary { SummaryTiles { summary } }
-            // Space for the flagged students (#236, #238).
-            section { class: "cohort-flagged-slot", aria_hidden: "true" }
             section { class: "cohort-students", aria_labelledby: "support-students-title",
                 div { class: "cohort-students-head",
                     h2 { id: "support-students-title", class: "cohort-card-title", {i18n.t("support-students")} }
@@ -464,35 +511,7 @@ pub fn SupportScreen() -> Element {
                     }
                 }
                 for row in rows {
-                    {let id = row.id.clone();
-                    let name = row.name.clone();
-                    let tone = Tone::of(row.week.percent);
-                    let status = i18n.t(weekly_status(tone));
-                    let percent = percent_text(&i18n, row.week.percent);
-                    rsx! {
-                        button {
-                            key: "{row.id}",
-                            class: "cohort-student",
-                            aria_label: i18n.t_with("support-student-link", &[
-                                ("name", FluentValue::from(name.clone())),
-                                ("status", FluentValue::from(status.clone())),
-                                ("percent", FluentValue::from(percent.clone())),
-                            ]),
-                            onclick: move |_| ui.write().student = Some(id.clone()),
-                            span { class: "cohort-student-main",
-                                span { class: "cohort-student-name", "{name}" }
-                                span { class: "cohort-student-prayers",
-                                    for (slot, tone) in row.yesterday.iter() {
-                                        PrayerIcon { key: "{slot.0}", slot: slot.0.clone(), tone: tone.name(), size: "small" }
-                                    }
-                                }
-                            }
-                            span { class: "cohort-student-score",
-                                strong { class: "cohort-percent", "data-tone": tone.name(), "{percent}" }
-                                small { class: "cohort-caption", "{status}" }
-                            }
-                        }
-                    }}
+                    DashboardStudent { key: "{row.id}", row }
                 }
             }
             super::cohort_live::AssignStudent { key: "{cohort.id}", cohort: cohort.id.clone() }
@@ -570,6 +589,7 @@ fn StudentScreen(id: String) -> Element {
     let i18n = use_i18n();
     let handle = use_context::<CohortHandle>();
     let mut ui = use_context::<Signal<SupportUi>>();
+    let mut records_open = use_signal(|| false);
     let state = use_context::<Signal<AppState>>();
     let today = state.read().today;
     let cohorts = handle.cohorts();
@@ -615,6 +635,19 @@ fn StudentScreen(id: String) -> Element {
             super::cohort_live::LiveStatus {}
             if let Some(block) = block { PrayersCard { block, cohort: false } }
             if let Some((days, average)) = calendar { MonthCalendar { days, average } }
+            button {
+                class: "secondary-button",
+                aria_expanded: records_open(),
+                onclick: move |_| records_open.toggle(),
+                {i18n.t("support-student-records")}
+            }
+            if records_open() {
+                super::sharing::ReadOnlyRecords {
+                    records: student.records.clone(),
+                    today,
+                    language: i18n.language.code().to_owned(),
+                }
+            }
             section { class: "cohort-deeds", aria_labelledby: "support-deeds-title",
                 div { class: "cohort-students-head",
                     h2 { id: "support-deeds-title", class: "cohort-card-title", {i18n.t("support-deeds-yesterday")} }
@@ -945,6 +978,68 @@ mod tests {
     use super::*;
     use dioxus::dioxus_core::Mutation;
     use werdy_store::MemoryStore;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn dashboard_mounts_the_row_prayer_sunnah_weekly_scores_and_flag_count() {
+        fn harness() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let mut app = AppState::start(
+                    &MemoryStore::default(),
+                    WerdyDay::new(2026, 11, 30).unwrap(),
+                    Vec::new(),
+                );
+                app.data.settings.language = "en".to_owned();
+                app
+            });
+            use_context_provider(|| state);
+            let ui = use_signal(SupportUi::default);
+            use_context_provider(|| ui);
+            let row = crate::cohort::StudentRow {
+                id: "student".into(),
+                name: "A student".into(),
+                yesterday: Vec::new(),
+                prayers: Some(25),
+                sunnah: Some(50),
+                week: werdy_core::Score {
+                    earned: werdy_core::ScoreValue::from_ratio(3, 1).unwrap(),
+                    due: 4,
+                    percent: Some(75),
+                },
+                logged_yesterday: false,
+                flag: werdy_core::FlagState::Flagged,
+                under_logged_days: 3,
+                run_may_continue: false,
+            };
+            rsx! { DashboardStudent { row } }
+        }
+
+        let mut dom = VirtualDom::new(harness);
+        let mutations = dom.rebuild_to_vec();
+        let text: Vec<_> = mutations
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                Mutation::CreateTextNode { value, .. } => {
+                    Some(value.replace(['\u{2068}', '\u{2069}'], ""))
+                }
+                _ => None,
+            })
+            .collect();
+        for needle in [
+            "Prayers 25%",
+            "Sunnah 50%",
+            "75%",
+            "Flagged",
+            "3 under logged days",
+        ] {
+            assert!(
+                text.iter().any(|value| value.contains(needle)),
+                "missing {needle}"
+            );
+        }
+    }
 
     #[test]
     #[allow(clippy::unwrap_used)]

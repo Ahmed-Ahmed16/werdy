@@ -75,6 +75,48 @@ fn a_silent_student_shows_missed_prayers_yesterday() -> Result {
 }
 
 #[test]
+fn dashboard_puts_expired_boundary_runs_first_and_keeps_unseen_students_unknown() -> Result {
+    use werdy_core::{DAY_MILLIS, DayBoundary, DayBoundaryPlan, FlagState};
+
+    let source = demo()?;
+    let mut students = source.students("cohort-1");
+    let today = today()?;
+    let first = today.previous()?.previous()?;
+    let first_start = first.days_since_unix_epoch() * DAY_MILLIS;
+    let plan = DayBoundaryPlan {
+        first_day: first,
+        boundaries: vec![DayBoundary {
+            day: first,
+            start_ms: first_start,
+            end_ms: first_start + DAY_MILLIS,
+        }],
+    };
+    students.truncate(2);
+    students[0].name = "A unknown".to_owned();
+    students[1].name = "B silent".to_owned();
+    students[1].records.marks.clear();
+    students[1].records.day_notes.clear();
+    let flag_context = werdy_sync::CohortFlagContext {
+        under_logged_percent: 50,
+        flag_run_days: 2,
+        now_ms: first_start + 2 * DAY_MILLIS,
+        plans: [(students[1].id.clone(), plan)].into_iter().collect(),
+    };
+
+    let rows = super::dashboard_rows(&students, today, Some(&flag_context));
+    assert_eq!(
+        rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(),
+        ["B silent", "A unknown"]
+    );
+    assert_eq!(rows[0].flag, FlagState::Flagged);
+    assert_eq!(rows[0].under_logged_days, 2);
+    assert_eq!(rows[0].prayers, Some(0));
+    assert_eq!(rows[0].sunnah, Some(0));
+    assert_eq!(rows[1].flag, FlagState::Unknown);
+    Ok(())
+}
+
+#[test]
 fn the_month_calendar_has_thirty_days_oldest_first() -> Result {
     let source = demo()?;
     let students = source.students("cohort-1");
