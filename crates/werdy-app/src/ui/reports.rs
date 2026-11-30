@@ -36,13 +36,14 @@ const RANKED_DEEDS: usize = 3;
 pub fn ReportsScreen() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let (report, previous, period, steps_back) = {
+    let (report, previous, period, steps_back, prayers_first) = {
         let state = state.read();
         (
             state.report(),
             state.previous_report(),
             state.report_period,
             state.report_steps_back,
+            !fard_prayer_sources(&state.data).is_empty() || !sunnah_sources(&state.data).is_empty(),
         )
     };
 
@@ -59,9 +60,11 @@ pub fn ReportsScreen() -> Element {
                 Ok(report) => {
                     let report = Rc::new(report);
                     rsx! {
-                        div { class: "report-surface report-prayers-first",
-                            PrayersBlock { report: Rc::clone(&report) }
-                            SunnahBlock { report: Rc::clone(&report) }
+                        if prayers_first {
+                            div { class: "report-surface report-prayers-first",
+                                PrayersBlock { report: Rc::clone(&report) }
+                                SunnahBlock { report: Rc::clone(&report) }
+                            }
                         }
                         div { class: "report-layout",
                             div { class: "report-surface",
@@ -918,6 +921,13 @@ mod tests {
         ]
         .map(|title| html.find(title).unwrap());
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn a_sheet_without_prayer_or_sunnah_deeds_shows_no_prayers_first_card() {
+        let html = rendered_reports(&["quran"]);
+        assert!(html.contains("Days and months"));
+        assert!(!html.contains("report-prayers-first"));
     }
 
     #[test]
