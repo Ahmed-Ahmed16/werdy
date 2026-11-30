@@ -58,7 +58,7 @@ pub fn use_background(mut state: Signal<AppState>) {
                         && !account.sharing_busy
                         && account.schedule.start(elapsed_ms())
                 };
-                let flight = if ready { claim(&store) } else { None };
+                let flight = if ready { claim(&store).await } else { None };
                 if let Some((_, checkpoint, generation)) = flight {
                     let store = store.clone();
                     let active = store.clone();
@@ -110,6 +110,7 @@ pub fn use_background(mut state: Signal<AppState>) {
                     });
                     *active.active_task.borrow_mut() = Some(task);
                 }
+                renew(&store).await;
                 let next = view(&store);
                 if *status.peek() != next {
                     status.set(next);
@@ -122,18 +123,35 @@ pub fn use_background(mut state: Signal<AppState>) {
 
 /// Another copy of the app on this device may be syncing; this copy then
 /// tries again later instead of pushing the same queue at the same time.
-fn claim(store: &AccountStore) -> Option<super::Flight> {
-    let claimed = store.claim_flight(crate::platform::change_time());
+/// The lease is read and written under the cross tab lock, so two copies
+/// that check in the same instant cannot both take it.
+async fn claim(store: &Rc<AccountStore>) -> Option<super::Flight> {
+    let claimed = store
+        .locked(|store| store.claim_flight(crate::platform::change_time()))
+        .await;
     let mut account = store.account.borrow_mut();
     match claimed {
-        Ok(Some(flight)) => return Some(flight),
-        Ok(None) => {}
-        Err(_) => account.error = Some("account-storage-error"),
+        Some(Ok(Some(flight))) => return Some(flight),
+        Some(Ok(None)) | None => {}
+        Some(Err(_)) => account.error = Some("account-storage-error"),
     }
     if account.session.is_some() {
         account.schedule.finish(elapsed_ms(), false);
     }
     None
+}
+
+/// Keeps this copy's lease ahead of the clock while its sync runs.
+async fn renew(store: &Rc<AccountStore>) {
+    if !store.account.borrow().schedule.is_running() {
+        return;
+    }
+    let renewed = store
+        .locked(|store| store.renew_lease(crate::platform::change_time()))
+        .await;
+    if !matches!(renewed, Some(Ok(()))) {
+        warn!("Sync lease renewal failed; it runs out by itself");
+    }
 }
 
 pub(super) fn apply_successful_sync(

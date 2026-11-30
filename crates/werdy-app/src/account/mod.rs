@@ -8,6 +8,7 @@ pub mod sharing;
 pub mod signin;
 pub mod storage;
 
+use crate::platform::tab_lock::{self, TabLock};
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, rc::Rc};
 use storage::{File, Vault};
@@ -96,6 +97,8 @@ pub struct AccountStore {
     /// The checkpoint JSON this copy last read or wrote, so an unchanged
     /// checkpoint is not parsed again.
     seen: RefCell<String>,
+    /// Lets one copy of the app at a time read and rewrite the lease.
+    lock: Rc<dyn TabLock>,
 }
 
 pub const LEASE_MS: u64 = 120_000;
@@ -135,7 +138,34 @@ impl AccountStore {
             active_task: RefCell::new(None),
             tab: signin::random_hex::<16>().unwrap_or_else(|()| runtime::elapsed_ms().to_string()),
             seen: RefCell::new(String::new()),
+            lock: tab_lock::open(),
         }
+    }
+
+    /// Replaces the lock this copy shares with other copies of the app.
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_tab_lock(mut self, lock: Rc<dyn TabLock>) -> Self {
+        self.lock = lock;
+        self
+    }
+
+    /// Runs `job` while no other copy of the app runs a locked job: at once,
+    /// or after the copy that holds the lock finishes.
+    pub fn with_lock(self: &Rc<Self>, job: impl FnOnce(&Self) + 'static) {
+        let store = Rc::clone(self);
+        self.lock.run(Box::new(move || job(&store)));
+    }
+
+    /// Like `with_lock`, for async code that needs the job's result. `None`
+    /// means the job was dropped without running.
+    pub async fn locked<T: 'static>(
+        self: &Rc<Self>,
+        job: impl FnOnce(&Self) -> T + 'static,
+    ) -> Option<T> {
+        let (sender, receiver) = tab_lock::oneshot();
+        self.with_lock(move |store| sender.send(job(store)));
+        receiver.await
     }
 
     /// Starts a sync run if no other copy of the app on this device holds
@@ -175,6 +205,21 @@ impl AccountStore {
         }
     }
 
+    /// Pushes this copy's lease forward while its sync runs, so a run longer
+    /// than `LEASE_MS` does not let a second copy start. A lease another copy
+    /// holds, or none, is left alone.
+    pub fn renew_lease(&self, now: u64) -> Result<(), StoreError> {
+        let ours = self
+            .vault
+            .read(File::Lease)?
+            .and_then(|json| serde_json::from_str::<Lease>(&json).ok())
+            .is_some_and(|lease| lease.holder == self.tab);
+        if ours {
+            self.write_lease(now)?;
+        }
+        Ok(())
+    }
+
     fn take_lease(&self, now: u64) -> Result<bool, StoreError> {
         let held = self
             .vault
@@ -189,13 +234,17 @@ impl AccountStore {
         }) {
             return Ok(false);
         }
+        self.write_lease(now)?;
+        Ok(true)
+    }
+
+    fn write_lease(&self, now: u64) -> Result<(), StoreError> {
         let lease = Lease {
             holder: self.tab.clone(),
             until: now.saturating_add(LEASE_MS),
         };
         let json = serde_json::to_string(&lease).map_err(|_| storage_error())?;
-        self.vault.write(File::Lease, &json)?;
-        Ok(true)
+        self.vault.write(File::Lease, &json)
     }
 
     /// Another copy of the app may have saved since this one last read or

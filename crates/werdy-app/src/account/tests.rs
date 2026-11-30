@@ -1020,6 +1020,108 @@ fn only_one_tab_runs_sync_until_it_releases_or_its_lease_runs_out() {
     assert!(second.claim_flight(1_000).unwrap().is_some());
 }
 
+/// The Web Locks API as two copies of the app on one device see it: a job
+/// asked for while another copy holds the lock waits until that job ends.
+#[derive(Default)]
+struct SharedLock {
+    held: std::cell::Cell<bool>,
+    waiting: RefCell<std::collections::VecDeque<tab_lock::Job>>,
+}
+
+impl TabLock for SharedLock {
+    fn run(&self, job: tab_lock::Job) {
+        if self.held.replace(true) {
+            self.waiting.borrow_mut().push_back(job);
+            return;
+        }
+        job();
+        loop {
+            let next = self.waiting.borrow_mut().pop_front();
+            let Some(next) = next else { break };
+            next();
+        }
+        self.held.set(false);
+    }
+}
+
+/// Runs a step of the other copy at the moment this copy reads the lease,
+/// the narrowest gap two copies can meet in.
+#[derive(Default)]
+struct PausingVault {
+    inner: storage::MemoryVault,
+    on_lease_read: RefCell<Option<Box<dyn FnOnce()>>>,
+}
+
+impl Vault for PausingVault {
+    fn read(&self, file: File) -> Result<Option<String>, StoreError> {
+        let text = self.inner.read(file);
+        if file == File::Lease {
+            let step = self.on_lease_read.borrow_mut().take();
+            if let Some(step) = step {
+                step();
+            }
+        }
+        text
+    }
+    fn write(&self, file: File, text: &str) -> Result<(), StoreError> {
+        self.inner.write(file, text)
+    }
+    fn remove(&self, file: File) -> Result<(), StoreError> {
+        self.inner.remove(file)
+    }
+}
+
+type Claims = Rc<RefCell<Vec<bool>>>;
+
+fn claim_into(tab: &Rc<AccountStore>, claims: &Claims, now: u64) {
+    let claims = claims.clone();
+    tab.with_lock(move |tab| {
+        let claimed = tab.claim_flight(now).unwrap().is_some();
+        claims.borrow_mut().push(claimed);
+    });
+}
+
+#[test]
+fn two_tabs_claiming_in_the_same_instant_let_only_one_sync() {
+    let inner: Rc<dyn Store> = Rc::new(werdy_store::MemoryStore::default());
+    let vault = Rc::new(PausingVault::default());
+    let lock: Rc<dyn TabLock> = Rc::new(SharedLock::default());
+    let open = || {
+        Rc::new(AccountStore::open(inner.clone(), vault.clone(), true).with_tab_lock(lock.clone()))
+    };
+    let (first, second) = (open(), open());
+    first.sign_in(session(), &records()).unwrap();
+    let claims = Claims::default();
+    *vault.on_lease_read.borrow_mut() = Some(Box::new({
+        let (second, claims) = (second.clone(), claims.clone());
+        move || claim_into(&second, &claims, 1_000)
+    }));
+
+    claim_into(&first, &claims, 1_000);
+
+    assert_eq!(*claims.borrow(), [true, false]);
+}
+
+#[test]
+fn a_long_sync_renews_its_lease_so_no_second_tab_starts() {
+    let (first, second) = two_tabs();
+    assert!(first.claim_flight(1_000).unwrap().is_some());
+    first.renew_lease(LEASE_MS).unwrap();
+    assert!(second.claim_flight(1_000 + LEASE_MS).unwrap().is_none());
+    // Renewing never takes a lease another copy holds.
+    second.renew_lease(2 * LEASE_MS).unwrap();
+    first.release_flight();
+    assert!(second.claim_flight(2 * LEASE_MS).unwrap().is_some());
+    first.renew_lease(2 * LEASE_MS).unwrap();
+    assert!(first.claim_flight(2 * LEASE_MS).unwrap().is_none());
+}
+
+#[test]
+fn locked_returns_the_job_result_when_no_other_copy_can_hold_the_lock() {
+    let tab = Rc::new(store());
+    assert_eq!(run(tab.locked(|tab| tab.enabled)), Some(true));
+}
+
 #[test]
 fn a_flight_uses_the_session_another_tab_refreshed() {
     let (first, second) = two_tabs();

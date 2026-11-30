@@ -9,6 +9,7 @@ use werdy_store::Store;
 use werdy_store::{Location, PrayerMethod, Settings};
 
 pub(super) mod local_time;
+pub mod tab_lock;
 
 #[cfg(target_os = "android")]
 mod android;
