@@ -14,6 +14,33 @@ fn backend() -> SupabaseBackend {
 }
 
 #[test]
+fn boundary_upload_contains_only_the_day_label_and_utc_times() {
+    let rows = [werdy_core::DayBoundary {
+        day: WerdyDay::from_unix_days(20_567).unwrap(),
+        start_ms: 1_776_992_400_000,
+        end_ms: 1_777_078_680_000,
+    }];
+    let request = backend()
+        .request(
+            "werdy_day_boundaries_replace",
+            &BoundaryReplacement { boundaries: &rows },
+        )
+        .unwrap();
+    assert_eq!(
+        request.url().path(),
+        "/rest/v1/rpc/werdy_day_boundaries_replace"
+    );
+    let body: serde_json::Value =
+        serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({"boundaries": [{
+            "day": 20_567, "start_ms": 1_776_992_400_000_i64, "end_ms": 1_777_078_680_000_i64
+        }]})
+    );
+}
+
+#[test]
 fn pull_response_holds_unreadable_changes() {
     let body = br#"{"changes":[{"pending":{"install":"source","operation":1,
         "change":{"FutureKind":340282366920938463463374607431768211455}},

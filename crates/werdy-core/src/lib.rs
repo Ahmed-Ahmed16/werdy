@@ -73,6 +73,7 @@ impl std::error::Error for Error {}
 
 mod consistency;
 mod day;
+mod day_boundaries;
 mod deed;
 mod flags;
 mod hijri;
@@ -90,6 +91,7 @@ pub use consistency::{
     welcome_after_gap,
 };
 pub use day::{LATE_SIGN_UP_DAYS, Weekday, WerdyDay, first_markable_day};
+pub use day_boundaries::{DayBoundary, day_boundaries};
 pub use deed::{
     CategoryKey, DayStatus, Deed, DeedId, DeedRule, Marks, Schedule, SlotKey, Target,
     active_deed_count, archived_deed_count, decrease_target_amount, delete_deed,

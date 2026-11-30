@@ -39,7 +39,7 @@ fn start_worker() -> Option<mpsc::Sender<OwnerData>> {
 }
 
 fn epoch_at(date: WerdyDay, minute: u16) -> Result<Option<i64>, String> {
-    reminders::epoch_with_lookup(date, minute, super::android::offset_at)
+    super::local_time::epoch_with_lookup(date, minute, super::android::offset_at)
 }
 
 fn replace(owner: &OwnerData, texts: &Texts) -> Result<(), String> {
@@ -52,7 +52,7 @@ fn replace(owner: &OwnerData, texts: &Texts) -> Result<(), String> {
     for _ in 0..3 {
         midnights.insert(
             date,
-            reminders::day_start_with_lookup(date, super::android::offset_at)? / 1000,
+            super::local_time::day_start_with_lookup(date, super::android::offset_at)? / 1000,
         );
         date = date.next().map_err(|error| error.to_string())?;
     }

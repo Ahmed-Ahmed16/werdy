@@ -234,7 +234,7 @@ async fn backend(store: &AccountStore) -> Result<(SupabaseBackend, u64), String>
     Ok((backend, generation))
 }
 
-fn offset_at(seconds: i64) -> i32 {
+pub(super) fn offset_at(seconds: i64) -> i32 {
     let instant = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(seconds as f64 * 1000.0));
     -(instant.get_timezone_offset() as i32)
 }
@@ -255,7 +255,7 @@ fn plan(owner: &OwnerData) -> Result<werdy_reminders::Plan, String> {
     for _ in 0..9 {
         midnights.insert(
             date,
-            reminders::day_start_with_lookup(date, offset_at)? / 1000,
+            super::local_time::day_start_with_lookup(date, offset_at)? / 1000,
         );
         date = date.next().map_err(|error| error.to_string())?;
     }
@@ -276,7 +276,7 @@ async fn replace(store: &AccountStore, owner: &OwnerData) -> Result<(), String> 
         .ok_or_else(|| "push subscription missing".to_owned())?;
     let plan = plan(owner)?;
     let batch = reminders::web_batch(owner, &plan, &Texts::load(), |date, minute| {
-        reminders::epoch_with_lookup(date, minute, offset_at)
+        super::local_time::epoch_with_lookup(date, minute, offset_at)
     })?;
     let (backend, generation) = backend(store).await?;
     if !enabled() || store.account.borrow().generation != generation {

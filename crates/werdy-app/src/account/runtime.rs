@@ -226,9 +226,23 @@ async fn attempt(
     if offset.milliseconds.abs() > 120_000 {
         warn!("Sync clock offset is {} ms", offset.milliseconds);
     }
+    if let Err(error) = upload_day_boundaries(&backend, &records.settings).await {
+        // A failed plan waits for the next sync while saved records still sync.
+        warn!("Day boundary upload failed: {error}");
+    }
     checkpoint.records = werdy_store::to_json(&records)
         .map_err(|_| SyncError::Invalid("invalid synced records".into()))?;
     Ok(Attempt::Synced(Box::new(checkpoint)))
+}
+
+async fn upload_day_boundaries(
+    backend: &SupabaseBackend,
+    settings: &werdy_store::Settings,
+) -> Result<(), SyncError> {
+    let length = backend.day_boundary_window().await?;
+    let boundaries = crate::platform::day_boundaries(settings, length)
+        .map_err(|error| SyncError::Invalid(error.to_string()))?;
+    backend.replace_day_boundaries(&boundaries).await
 }
 
 pub(crate) fn save_refresh(
