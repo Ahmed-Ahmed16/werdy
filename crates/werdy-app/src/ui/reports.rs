@@ -709,7 +709,7 @@ fn SunnahBlock(report: Rc<Report>) -> Element {
                     percent: score.percent,
                     band: score.percent.map(|percent| report.bands.band(percent)),
                     detail: if score.percent.is_some() {
-                        i18n.t_with("reports-deed-due", &[("due", FluentValue::from(score.due))])
+                        i18n.t_with("reports-score-due", &[("due", FluentValue::from(score.due))])
                     } else {
                         String::new()
                     },
@@ -881,9 +881,9 @@ mod tests {
 
     /// A week old sheet with the five prayers and the sunnah set, rendered.
     #[allow(clippy::unwrap_used)]
-    fn rendered_reports(sets: &'static [&'static str]) -> String {
+    fn rendered_reports(sets: &'static [&'static str], language: &'static str) -> String {
         #[component]
-        fn Harness(sets: &'static [&'static str]) -> Element {
+        fn Harness(sets: &'static [&'static str], language: &'static str) -> Element {
             use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
             let state = use_signal(|| {
                 let mut app = AppState::start(
@@ -891,7 +891,7 @@ mod tests {
                     WerdyDay::new(2026, 11, 20).unwrap(),
                     Vec::new(),
                 );
-                app.data.settings.language = "en".to_owned();
+                app.data.settings.language = language.to_owned();
                 for set in sets {
                     app.toggle_set(set).unwrap();
                 }
@@ -904,7 +904,7 @@ mod tests {
             rsx! { ReportsScreen {} }
         }
 
-        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { sets });
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { sets, language });
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
     }
@@ -912,7 +912,7 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn prayers_then_sunnah_come_before_every_other_block() {
-        let html = rendered_reports(&["five_prayers", "sunnah_prayers"]);
+        let html = rendered_reports(&["five_prayers", "sunnah_prayers"], "en");
         let positions = [
             "The five prayers",
             "The regular sunnah",
@@ -924,15 +924,30 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::unwrap_used)]
+    fn weekly_dhuhr_sunnah_counts_due_deeds_in_both_languages() {
+        for (language, prayer, expected) in [
+            ("en", "Dhuhr", "Out of 14 due deeds"),
+            ("ar", "الظهر", "من 14 عملًا مستحقًا"),
+        ] {
+            let html = rendered_reports(&["sunnah_prayers"], language);
+            let (_, sunnah) = html.split_once("id=\"reports-sunnah-title\"").unwrap();
+            let (_, dhuhr) = sunnah.split_once(&format!(">{prayer}</span>")).unwrap();
+            let (row, _) = dhuhr.split_once("</small>").unwrap();
+            assert!(row.ends_with(expected), "{language}: {row}");
+        }
+    }
+
+    #[test]
     fn a_sheet_without_prayer_or_sunnah_deeds_shows_no_prayers_first_card() {
-        let html = rendered_reports(&["quran"]);
+        let html = rendered_reports(&["quran"], "en");
         assert!(html.contains("Days and months"));
         assert!(!html.contains("report-prayers-first"));
     }
 
     #[test]
     fn a_sheet_without_sunnah_deeds_shows_no_sunnah_block() {
-        let html = rendered_reports(&["five_prayers"]);
+        let html = rendered_reports(&["five_prayers"], "en");
         assert!(html.contains("The five prayers"));
         assert!(!html.contains("The regular sunnah"));
     }
