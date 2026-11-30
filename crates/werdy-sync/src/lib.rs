@@ -639,7 +639,7 @@ impl Sync {
             cursor: self.cursor,
         };
         let mut collision = false;
-        // Keep each deed header and its pending rules in one atomic request.
+        // Keep a deed's rules or starter alias with its header or removal.
         let mut batches = std::collections::VecDeque::from(Self::push_batches(&self.outbox, 32));
         while let Some(batch) = batches.pop_front() {
             let receipt = match backend.push(&batch).await {
@@ -653,7 +653,7 @@ impl Sync {
                         }
                     } else if batch
                         .iter()
-                        .all(|op| matches!(op.change, Change::Deed { .. } | Change::Rule { .. }))
+                        .all(|op| Self::atomic_deed_group(&op.change).is_some())
                     {
                         staged.outbox.retain(|op| !batch.contains(op));
                     } else {
