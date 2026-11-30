@@ -10,7 +10,9 @@ insert into auth.users(id,email) select owner,'owner@sharing.test' from sharing_
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',owner,'role','authenticated')::text,true) from sharing_test;
 set local role authenticated;
 do $$
-declare reply jsonb; i integer; rejected boolean := false;
+declare
+    reply jsonb; i integer; rejected boolean := false;
+    note jsonb := '{"install":"sharing_test","operation":2,"change":{"DeedNote":{"id":18446744073709551615,"note":{"day":20754,"text":"Travel","credit":"half","deeds":[{"install":"sharing_test","sequence":1}],"entered_on":20758}}}}';
 begin
     reply := public.werdy_share_create();
     if pg_catalog.length(reply->>'code') <> 10 then raise exception 'code shape failed'; end if;
@@ -19,6 +21,18 @@ begin
     update sharing_test set expired=public.werdy_share_create()->>'code';
     if public.werdy_share_watchers() <> '[]'::jsonb then raise exception 'code granted access'; end if;
     perform public.werdy_sync_push('[{"install":"sharing_test","operation":1,"change":{"Note":{"day":20754,"note":{"text":"late and excused","credit":"half","entered_on":20758}}}}]');
+    perform public.werdy_sync_push(pg_catalog.jsonb_build_array(note));
+    if public.werdy_sync_push(pg_catalog.jsonb_build_array(note))->>'cursor' <> '2' then
+        raise exception 'deed note retry changed the cursor';
+    end if;
+    begin
+        perform public.werdy_sync_push(pg_catalog.jsonb_build_array(pg_catalog.jsonb_set(
+            note, '{change,DeedNote,note,text}', pg_catalog.to_jsonb(pg_catalog.repeat('ن', 4097)))));
+    exception when invalid_parameter_value then
+        rejected := sqlerrm = 'invalid sync operation';
+    end;
+    if not rejected then raise exception 'oversize deed note passed validation'; end if;
+    rejected := false;
     for i in 1..3 loop perform public.werdy_share_create(); end loop;
     begin perform public.werdy_share_create(); exception when invalid_parameter_value then rejected:=true; end;
     if not rejected then raise exception 'active code limit failed'; end if;
@@ -42,6 +56,12 @@ begin
         or reply#>>'{changes,0,pending,change,Note,note,entered_on}' <> '20758' then
         raise exception 'watched note or signs missing';
     end if;
+    reply := public.werdy_watch_pull(t.owner,1,1);
+    if reply#>>'{changes,0,pending,change,DeedNote,note,text}' is distinct from 'Travel'
+        or reply#>>'{changes,0,pending,change,DeedNote,note,deeds,0,sequence}' is distinct from '1'
+        or reply#>>'{changes,0,pending,change,DeedNote,note,credit}' is distinct from 'half' then
+        raise exception 'watched deed note or covered deeds missing';
+    end if;
     if pg_catalog.jsonb_array_length(public.werdy_share_watched()) <> 1 then raise exception 'watched list failed'; end if;
     if exists(select 1 from public.werdy_sync_changes c where c.owner=t.owner) then raise exception 'table read leaked owner'; end if;
     rejected:=false;
@@ -62,7 +82,7 @@ end $$;
 reset role;
 do $$
 begin
-    if (select pg_catalog.count(*) from public.werdy_sync_changes c join sharing_test t on c.owner=t.owner) <> 1 then
+    if (select pg_catalog.count(*) from public.werdy_sync_changes c join sharing_test t on c.owner=t.owner) <> 2 then
         raise exception 'watcher changed owner stream';
     end if;
 end $$;

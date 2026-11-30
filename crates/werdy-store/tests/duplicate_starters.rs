@@ -83,6 +83,28 @@ fn oldest_copy_is_kept_and_takes_the_other_copys_marks() -> TestResult {
 }
 
 #[test]
+fn merging_starters_keeps_note_credit_on_the_retained_deed() -> TestResult {
+    use werdy_core::{DeedNote, ExcuseCredit, NoteId, score};
+
+    let mut records = OwnerData::default();
+    add(&mut records, 1, day(20)?, "web", "fajr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "fajr_on_time");
+    let date = day(25)?;
+    mark(&mut records, 2, date, Mark::partial_without_target(), 500);
+    let id = NoteId(1);
+    let note = DeedNote::new(id, date, "Ill", ExcuseCredit::Full, vec![DeedId(2)], date)?;
+    records.set_deed_note(id, Some(note), 501)?;
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    assert_eq!(records.deed_notes[0].deeds(), &[DeedId(1)]);
+    assert_eq!(
+        score(&records.records(), &[date], day(26)?)?.percent,
+        Some(100)
+    );
+    Ok(())
+}
+
+#[test]
 fn on_a_day_both_copies_marked_the_later_change_wins() -> TestResult {
     let mut records = OwnerData::default();
     add(&mut records, 1, day(20)?, "web", "fajr_on_time");

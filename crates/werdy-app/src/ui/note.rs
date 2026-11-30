@@ -1,15 +1,16 @@
 //! Day note editor for the day on screen.
 
 use dioxus::prelude::*;
-use werdy_core::{Error, ExcuseCredit, WerdyDay};
+use werdy_core::{DeedNote, Error, ExcuseCredit, WerdyDay};
 
-use super::context::{use_actions, use_i18n};
+use super::context::{I18n, use_actions, use_i18n};
 use super::header::date_text;
 use super::icons::CrossIcon;
 use crate::{
     platform,
     state::{AppState, NoteError},
 };
+use werdy_store::{DeedName, OwnerData};
 
 #[component]
 pub fn NoteDialog(day: WerdyDay, on_close: EventHandler<()>) -> Element {
@@ -101,16 +102,53 @@ pub(super) fn CreditChoice(
     on_pick: EventHandler<ExcuseCredit>,
 ) -> Element {
     let i18n = use_i18n();
-    let key = match choice {
-        ExcuseCredit::None => "note-credit-none",
-        ExcuseCredit::Half => "note-credit-half",
-        ExcuseCredit::Full => "note-credit-full",
-    };
     rsx! {
         label { class: "note-choice",
             input { r#type: "radio", name: "note-credit", checked: selected == choice,
                 onchange: move |_| on_pick.call(choice) }
-            span { {i18n.t(key)} }
+            span { {i18n.t(credit_key(choice))} }
         }
+    }
+}
+
+pub(super) fn credit_key(credit: ExcuseCredit) -> &'static str {
+    match credit {
+        ExcuseCredit::None => "note-credit-none",
+        ExcuseCredit::Half => "note-credit-half",
+        ExcuseCredit::Full => "note-credit-full",
+    }
+}
+
+#[component]
+pub(super) fn DeedNoteDetails(note: DeedNote, covered_deeds: Vec<String>) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        if !note.text().is_empty() {
+            p { dir: "auto", {note.text()} }
+        }
+        p { {i18n.t(credit_key(note.credit()))} }
+        if note.is_late_for(note.day()) {
+            small { {i18n.t("mark-added-later")} }
+        }
+        ul {
+            for (id, name) in note.deeds().iter().zip(covered_deeds) {
+                li { key: "{id.0}", dir: "auto", "{name}" }
+            }
+        }
+    }
+}
+
+pub(super) fn covered_deed_names(note: &DeedNote, records: &OwnerData, i18n: &I18n) -> Vec<String> {
+    note.deeds()
+        .iter()
+        .map(|id| deed_name(records, *id, i18n))
+        .collect()
+}
+
+fn deed_name(records: &OwnerData, id: werdy_core::DeedId, i18n: &I18n) -> String {
+    match records.names.get(&id) {
+        Some(DeedName::Key(key)) => i18n.t(key),
+        Some(DeedName::Text(text)) => text.clone(),
+        None => i18n.t("deeds-name-unavailable"),
     }
 }

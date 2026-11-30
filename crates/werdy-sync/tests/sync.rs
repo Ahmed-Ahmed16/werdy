@@ -5,8 +5,8 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use werdy_core::{
-    CategoryKey, DayNote, Deed, DeedId, DeedRule, ExcuseCredit, Mark, MarkEntry, Schedule, SlotKey,
-    WerdyDay,
+    CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, Mark, MarkEntry, NoteId,
+    Schedule, SlotKey, WerdyDay,
 };
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::{Backend, Batch, BatchRow, Change, FakeBackend, Pending, Sync, SyncError};
@@ -904,6 +904,150 @@ fn clears_deletions_and_archive_history_survive_sync_and_stale_phone() {
     sync(&mut second, &mut backend, &mut other);
     assert!(other.deeds.is_empty());
     assert!(other.deleted_deeds.contains(&DeedId(1)));
+}
+
+#[test]
+fn new_note_syncs_between_two_phones() {
+    let mut backend = FakeBackend::new(100);
+    let mut first = Sync::new("first").unwrap();
+    let mut records = history("shared");
+    let id = NoteId(83);
+    let note = DeedNote::new(
+        id,
+        day(),
+        "Travel",
+        ExcuseCredit::Full,
+        vec![DeedId(1)],
+        day(),
+    )
+    .unwrap();
+    records.set_deed_note(id, Some(note), 1).unwrap();
+    sync(&mut first, &mut backend, &mut records);
+
+    let mut second = Sync::new("second").unwrap();
+    let mut other = history("other");
+    sync(&mut second, &mut backend, &mut other);
+    let shared = other
+        .deeds
+        .iter()
+        .find(|deed| other.names.get(&deed.id) == Some(&DeedName::Text("shared".into())))
+        .unwrap()
+        .id;
+    assert_ne!(shared, DeedId(1));
+    let received = &other.deed_notes[0];
+    assert_eq!(received.id(), id);
+    assert_eq!(received.text(), "Travel");
+    assert_eq!(received.deeds(), &[shared]);
+
+    other.set_deed_note(id, None, 2).unwrap();
+    sync(&mut second, &mut backend, &mut other);
+    sync(&mut first, &mut backend, &mut records);
+    assert!(records.deed_notes.is_empty());
+    assert!(records.cleared_deed_notes.contains_key(&id));
+}
+
+#[test]
+fn watcher_sees_new_note_text_and_covered_deeds() {
+    let mut records = history("shared");
+    let note = DeedNote::new(
+        NoteId(51),
+        day(),
+        "Ill",
+        ExcuseCredit::Half,
+        vec![DeedId(1)],
+        day(),
+    )
+    .unwrap();
+    records.set_deed_note(note.id(), Some(note), 1).unwrap();
+    let mut backend = FakeBackend::new(100);
+    sync(&mut Sync::new("owner").unwrap(), &mut backend, &mut records);
+
+    let mut watched = werdy_sync::WatchView::new().unwrap();
+    watched.apply(run(backend.pull(0)).unwrap()).unwrap();
+    let note = &watched.records().deed_notes[0];
+    assert_eq!(note.text(), "Ill");
+    assert_eq!(note.credit(), ExcuseCredit::Half);
+    assert_eq!(note.deeds(), &[watched.records().deeds[0].id]);
+}
+
+#[test]
+fn older_build_skips_a_new_note_row_and_keeps_syncing() {
+    let mut changes = wire_history();
+    let note_sequence = changes.len() as u64 + 1;
+    // An old enum has no DeedNote variant. Rename the tag to exercise that
+    // decoder path while keeping the exact note payload and envelope.
+    let unknown_note = wire_row(
+        note_sequence,
+        serde_json::json!({"FutureDeedNote":{"id":83,"note":{
+            "day":20754, "text":"Travel", "credit":"half",
+            "deeds":[{"install":"source","sequence":1}], "entered_on":20754
+        }}}),
+    );
+    changes.push(unknown_note.clone());
+    let cursor = note_sequence + 1;
+    changes.push(wire_row(
+        cursor,
+        serde_json::json!({"Setting":{"Language":"ar"}}),
+    ));
+    let mut engine = Sync::new("old_phone").unwrap();
+    let mut records = OwnerData::default();
+    sync(
+        &mut engine,
+        &mut WirePull(wire_page(cursor, changes)),
+        &mut records,
+    );
+    engine.capture(&records).unwrap();
+    assert_eq!(records.settings.language, "ar");
+    assert!(records.deed_notes.is_empty());
+    assert!(engine.outbox().is_empty());
+    assert_eq!(
+        serde_json::to_value(&engine).unwrap()["held"][0],
+        unknown_note
+    );
+}
+
+#[test]
+fn oversize_note_text_is_refused_not_panicked() {
+    let create = |text: &str| {
+        DeedNote::new(
+            NoteId(12),
+            day(),
+            text,
+            ExcuseCredit::None,
+            vec![DeedId(1)],
+            day(),
+        )
+    };
+    assert!(create(&"ن".repeat(4096)).is_ok());
+    assert_eq!(
+        create(&"ن".repeat(4097)),
+        Err(werdy_core::Error::NoteTooLong)
+    );
+}
+
+#[test]
+fn deed_note_over_the_wire_limit_stays_local_without_blocking_sync() {
+    let mut records = history("shared");
+    let note = DeedNote::new(
+        NoteId(51),
+        day(),
+        &"\\".repeat(8192),
+        ExcuseCredit::None,
+        vec![DeedId(1)],
+        day(),
+    )
+    .unwrap();
+    records.set_deed_note(note.id(), Some(note), 1).unwrap();
+    let mut backend = FakeBackend::new(100);
+    let mut owner = Sync::new("owner").unwrap();
+    sync(&mut owner, &mut backend, &mut records);
+    assert_eq!(records.deed_notes.len(), 1);
+    assert_eq!(owner.local_only_errors().len(), 1);
+
+    let mut other = OwnerData::default();
+    sync(&mut Sync::new("other").unwrap(), &mut backend, &mut other);
+    assert_eq!(other.deeds.len(), 1);
+    assert!(other.deed_notes.is_empty());
 }
 
 #[test]

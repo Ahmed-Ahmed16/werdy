@@ -1,8 +1,13 @@
+use std::collections::BTreeSet;
+
 use dioxus::prelude::*;
 use werdy_core::{DayNote, ExcuseCredit, WerdyDay};
 
 use super::{CohortHandle, run, use_i18n};
-use crate::ui::{header::date_text, note::CreditChoice};
+use crate::ui::{
+    header::date_text,
+    note::{CreditChoice, DeedNoteDetails, covered_deed_names},
+};
 
 fn input_date(day: WerdyDay) -> String {
     let (year, month, day) = day.date_parts();
@@ -37,6 +42,16 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
     let blocked = live.busy || live.pending.is_some() || live.error == Some("support-note-refresh");
     let chosen = parse_input_date(&date()).filter(|day| *day <= today);
     let note = chosen.and_then(|day| records.day_notes.get(&day)).cloned();
+    let note_days: BTreeSet<_> = records
+        .day_notes
+        .keys()
+        .copied()
+        .chain(records.deed_notes.iter().map(werdy_core::DeedNote::day))
+        .collect();
+    let deed_notes = records
+        .deed_notes
+        .iter()
+        .filter(|note| Some(note.day()) == chosen);
     let open_note = note.clone();
     let text = note.as_ref().map(|note| note.text()).unwrap_or_default();
     let credit = note.as_ref().map(|note| match note.credit() {
@@ -48,12 +63,12 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
     rsx! {
         section { class: "cohort-card", aria_labelledby: "support-notes-title",
             h2 { id: "support-notes-title", class: "cohort-card-title", {i18n.t("support-notes-title")} }
-            if !records.day_notes.is_empty() {
+            if !note_days.is_empty() {
                 label { r#for: "support-existing-notes", class: "editor-label", {i18n.t("support-notes-saved")} }
                 select { id: "support-existing-notes", class: "editor-input", value: "{date}",
                     onchange: move |event| { date.set(event.value()); editor.set(None); },
                     option { value: "", {i18n.t("support-notes-choose")} }
-                    for day in records.day_notes.keys().rev().copied() {
+                    for day in note_days.into_iter().rev() {
                         {let iso = input_date(day);
                         let label = date_text(&i18n, day);
                         rsx! { option { key: "{iso}", value: "{iso}", "{label}" } }}
@@ -66,6 +81,11 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
             if let Some(credit) = credit {
                 if !text.is_empty() { p { "{text}" } }
                 p { class: "cohort-caption", {i18n.t("note-credit-label")} " " {i18n.t(credit)} }
+            }
+            for note in deed_notes {
+                div { key: "{note.id().0}",
+                    DeedNoteDetails { note: note.clone(), covered_deeds: covered_deed_names(note, records, &i18n) }
+                }
             }
             if let Some((day, existing)) = editor() {
                 StudentNoteEditor { student: student.clone(), day, today, existing, blocked,

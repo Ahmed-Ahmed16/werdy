@@ -2,7 +2,10 @@
 //! rules as the normal constructors, so bad data returns an error.
 
 use crate::deed::RuleVersion;
-use crate::{DayNote, Deed, DeedId, Error, ExcuseCredit, HijriRange, ScoreValue, Target, WerdyDay};
+use crate::{
+    DayNote, Deed, DeedId, DeedNote, Error, ExcuseCredit, HijriRange, NoteId, ScoreValue, Target,
+    WerdyDay,
+};
 
 #[derive(serde::Deserialize)]
 pub(crate) struct ScoreValueData {
@@ -59,6 +62,31 @@ impl TryFrom<DayNoteData> for DayNote {
 
     fn try_from(data: DayNoteData) -> Result<Self, Error> {
         Self::new(&data.text, data.credit, data.entered_on)
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct DeedNoteData {
+    id: NoteId,
+    day: WerdyDay,
+    text: String,
+    credit: ExcuseCredit,
+    deeds: Vec<DeedId>,
+    entered_on: WerdyDay,
+}
+
+impl TryFrom<DeedNoteData> for DeedNote {
+    type Error = Error;
+
+    fn try_from(data: DeedNoteData) -> Result<Self, Error> {
+        Self::new(
+            data.id,
+            data.day,
+            &data.text,
+            data.credit,
+            data.deeds,
+            data.entered_on,
+        )
     }
 }
 
