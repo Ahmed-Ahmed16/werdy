@@ -307,3 +307,231 @@ fn an_unreadable_checkpoint_restarts_from_the_first_change()
     assert!(FlagScan::resume("{", &input_on(6)).is_err());
     Ok(())
 }
+
+/// A scan paused on day 6 after judging days 3 to 5 under a two day threshold.
+fn paused_on_day_six() -> Result<String, Box<dyn std::error::Error>> {
+    let saved = settled_after_day_two()?;
+    let mut scan = FlagScan::resume(&saved, &input_on(6))?;
+    scan.apply_page(&page(&[language_on_day_six()]))?;
+    let progress: serde_json::Value = serde_json::from_str(&scan.progress()?)?;
+    Ok(serde_json::json!({
+        "checkpoint": scan.checkpoint()?, "base_day": 2, "replay": progress["replay"]
+    })
+    .to_string())
+}
+
+fn language_on_day_six() -> (serde_json::Value, u64, i64) {
+    (
+        serde_json::json!({"Setting": {"Language": "ar"}}),
+        3,
+        6 * DAY + 400,
+    )
+}
+
+#[test]
+fn a_paused_replay_starts_over_when_the_flag_settings_change()
+-> Result<(), Box<dyn std::error::Error>> {
+    let paused = paused_on_day_six()?;
+    let mut stricter: serde_json::Value = serde_json::from_str(&input_on(6))?;
+    stricter["flag_run_days"] = 5.into();
+    let stricter = stricter.to_string();
+
+    let mut rows = daily_deed();
+    rows.push(language_on_day_six());
+    let mut legacy: serde_json::Value = serde_json::from_str(&paused)?;
+    legacy["replay"]
+        .as_object_mut()
+        .ok_or("no replay")?
+        .remove("settings");
+    // A replay saved before settings were stored with it also starts over.
+    for saved in [paused.clone(), legacy.to_string()] {
+        let mut resumed = FlagScan::resume(&saved, &stricter)?;
+        // Days 3 to 5 were judged with two days. They are read again from
+        // the first change, as a scan at the end of each day would have.
+        assert_eq!(resumed.cursor(), "0");
+        assert!(resumed.checkpoint_changed());
+        resumed.apply_page(&page(&rows))?;
+        let steps: serde_json::Value = serde_json::from_str(&resumed.finish(&stricter)?)?;
+        assert_eq!(
+            steps,
+            serde_json::json!([
+                {"finished_day": 5, "run_start": 1, "qualified_day": 5},
+                {"finished_day": 5, "run_start": 1, "qualified_day": 5}
+            ])
+        );
+    }
+
+    // The same settings keep the stored days and the checkpoint.
+    let same = FlagScan::resume(&paused, &input_on(6))?;
+    assert_eq!(same.cursor(), "3");
+    assert!(!same.checkpoint_changed());
+    Ok(())
+}
+
+#[test]
+fn only_a_read_page_or_a_fresh_start_changes_the_checkpoint()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert!(FlagScan::new()?.checkpoint_changed());
+    let saved = settled_after_day_two()?;
+    let mut scan = FlagScan::resume(&saved, &input_on(6))?;
+    assert!(!scan.checkpoint_changed());
+    scan.apply_page(&page(&[language_on_day_six()]))?;
+    assert!(scan.checkpoint_changed());
+    let unreadable =
+        serde_json::json!({"checkpoint": "{\"cursor\":9}", "base_day": 2, "replay": null});
+    assert!(FlagScan::resume(&unreadable.to_string(), &input_on(6))?.checkpoint_changed());
+    Ok(())
+}
+
+/// An upload on day 3 whose day 5 lasts 23 hours, as on a clock change.
+fn input_with_short_day_five() -> String {
+    const HOUR: i64 = 3_600_000;
+    serde_json::json!({
+        "now_ms": 3 * DAY + 1_000,
+        "under_logged_percent": 50,
+        "flag_run_days": 2,
+        "plan": {"first_day": 1, "boundaries": [
+            {"day": 3, "start_ms": 3 * DAY, "end_ms": 4 * DAY},
+            {"day": 4, "start_ms": 4 * DAY, "end_ms": 5 * DAY},
+            {"day": 5, "start_ms": 5 * DAY, "end_ms": 6 * DAY - HOUR}
+        ]}
+    })
+    .to_string()
+}
+
+#[test]
+fn a_scan_keeps_the_day_ends_a_later_replay_needs() -> Result<(), Box<dyn std::error::Error>> {
+    const HOUR: i64 = 3_600_000;
+    let empty = r#"{"checkpoint":null,"base_day":null,"replay":null}"#;
+    let mut first = FlagScan::resume(empty, &input_with_short_day_five())?;
+    first.apply_page(&page(&daily_deed()))?;
+    let steps: serde_json::Value =
+        serde_json::from_str(&first.finish(&input_with_short_day_five())?)?;
+    assert_eq!(
+        steps,
+        serde_json::json!([{"finished_day": 2, "run_start": 1, "qualified_day": 2}])
+    );
+    let progress: serde_json::Value = serde_json::from_str(&first.progress()?)?;
+    let input: serde_json::Value = serde_json::from_str(&input_with_short_day_five())?;
+    assert_eq!(progress["boundaries"], input["plan"]["boundaries"]);
+
+    // The next upload starts on day 6. A note arrives in the last half hour
+    // of day 4, which a 24 hour estimate would place after day 4 ended.
+    let later = serde_json::json!({
+        "now_ms": 6 * DAY - HOUR + 1_000,
+        "under_logged_percent": 50,
+        "flag_run_days": 2,
+        "plan": {"first_day": 1, "boundaries": [
+            {"day": 6, "start_ms": 6 * DAY - HOUR, "end_ms": 7 * DAY - HOUR}
+        ]}
+    })
+    .to_string();
+    let note = note_on_day_two(5 * DAY - HOUR / 2);
+    let replay =
+        |boundaries: &serde_json::Value| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+            let saved = serde_json::json!({
+                "checkpoint": first.checkpoint()?, "base_day": 2, "replay": null, "boundaries": boundaries
+            });
+            let mut scan = FlagScan::resume(&saved.to_string(), &later)?;
+            scan.apply_page(&page(std::slice::from_ref(&note)))?;
+            Ok(serde_json::from_str(&scan.finish(&later)?)?)
+        };
+    assert_eq!(
+        replay(&progress["boundaries"])?,
+        serde_json::json!([
+            {"finished_day": 3, "run_start": 1, "qualified_day": 2},
+            {"finished_day": 4, "run_start": 3, "qualified_day": 4},
+            {"finished_day": 5, "run_start": 3, "qualified_day": 4}
+        ])
+    );
+    // Without them, the old run is judged through day 4 and hides the new one.
+    assert_eq!(
+        replay(&serde_json::Value::Null)?,
+        serde_json::json!([
+            {"finished_day": 4, "run_start": 1, "qualified_day": 2},
+            {"finished_day": 5, "run_start": 3, "qualified_day": 4}
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn a_restart_after_a_settings_change_keeps_the_day_ends_it_judges_again()
+-> Result<(), Box<dyn std::error::Error>> {
+    const HOUR: i64 = 3_600_000;
+    let empty = r#"{"checkpoint":null,"base_day":null,"replay":null}"#;
+    let mut first = FlagScan::resume(empty, &input_with_short_day_five())?;
+    first.apply_page(&page(&daily_deed()))?;
+    first.finish(&input_with_short_day_five())?;
+    let progress: serde_json::Value = serde_json::from_str(&first.progress()?)?;
+    let settled = serde_json::json!({
+        "checkpoint": first.checkpoint()?, "base_day": 2, "replay": null,
+        "boundaries": progress["boundaries"]
+    });
+
+    // A note lands in the last half hour of day 4, then a later change
+    // after day 4 ends. The scan pauses having judged through day 4.
+    let mut on_day_five: serde_json::Value = serde_json::from_str(&input_with_short_day_five())?;
+    on_day_five["now_ms"] = (5 * DAY + 1_000).into();
+    let on_day_five = on_day_five.to_string();
+    let note = note_on_day_two(5 * DAY - HOUR / 2);
+    let mut language = language_on_day_six();
+    (language.1, language.2) = (4, 5 * DAY + 500);
+    let mut paused = FlagScan::resume(&settled.to_string(), &on_day_five)?;
+    paused.apply_page(&page(&[note.clone(), language.clone()]))?;
+    let progress: serde_json::Value = serde_json::from_str(&paused.progress()?)?;
+    assert_eq!(progress["replay"]["through"], 4);
+    let saved = serde_json::json!({
+        "checkpoint": paused.checkpoint()?, "base_day": 2, "replay": progress["replay"],
+        "boundaries": progress["boundaries"]
+    });
+
+    // The threshold changes and the next upload starts on day 6, so the
+    // restart judges days 3 and 4 again from the kept day ends.
+    let later = serde_json::json!({
+        "now_ms": 6 * DAY - HOUR + 1_000,
+        "under_logged_percent": 60,
+        "flag_run_days": 2,
+        "plan": {"first_day": 1, "boundaries": [
+            {"day": 6, "start_ms": 6 * DAY - HOUR, "end_ms": 7 * DAY - HOUR}
+        ]}
+    })
+    .to_string();
+    let mut restarted = FlagScan::resume(&saved.to_string(), &later)?;
+    assert_eq!(restarted.cursor(), "0");
+    let mut rows = daily_deed();
+    rows.extend([note, language]);
+    restarted.apply_page(&page(&rows))?;
+    let steps: serde_json::Value = serde_json::from_str(&restarted.finish(&later)?)?;
+    assert_eq!(
+        steps,
+        serde_json::json!([
+            {"finished_day": 3, "run_start": 1, "qualified_day": 2},
+            {"finished_day": 4, "run_start": 3, "qualified_day": 4},
+            {"finished_day": 5, "run_start": 3, "qualified_day": 4}
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn stored_day_ends_stay_under_the_server_limit() -> Result<(), Box<dyn std::error::Error>> {
+    let rows = |from: i64, count: i64| -> Vec<serde_json::Value> {
+        (from..from + count)
+            .map(|day| serde_json::json!({"day": day, "start_ms": day * DAY, "end_ms": (day + 1) * DAY}))
+            .collect()
+    };
+    let saved = serde_json::json!({
+        "checkpoint": null, "base_day": null, "replay": null, "boundaries": rows(1, 300)
+    });
+    let input = serde_json::json!({
+        "now_ms": 400 * DAY, "under_logged_percent": 50, "flag_run_days": 2,
+        "plan": {"first_day": 1, "boundaries": rows(400, 366)}
+    });
+    let scan = FlagScan::resume(&saved.to_string(), &input.to_string())?;
+    let progress: serde_json::Value = serde_json::from_str(&scan.progress()?)?;
+    let kept = progress["boundaries"].as_array().ok_or("no day ends")?;
+    assert_eq!(kept.len(), 450);
+    assert_eq!(kept.last(), rows(765, 1).first());
+    Ok(())
+}

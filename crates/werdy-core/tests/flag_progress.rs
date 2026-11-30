@@ -200,21 +200,67 @@ fn a_missed_day_is_judged_as_if_it_had_just_finished() -> Result<(), Error> {
     // Before the uploaded window, each earlier day is taken as 24 hours long.
     let window_start = 14 * DAY_MILLIS + 3_600_000;
     assert_eq!(
-        plan.finished_by(window_start)?,
+        plan.finished_by(window_start, &[])?,
         Some(WerdyDay::from_unix_days(13)?)
     );
-    assert_eq!(plan.finished_by(window_start - 1)?, Some(day_12));
-    assert_eq!(plan.finished_by(window_start - DAY_MILLIS)?, Some(day_12));
+    assert_eq!(plan.finished_by(window_start - 1, &[])?, Some(day_12));
     assert_eq!(
-        plan.finished_by(window_start - DAY_MILLIS - 1)?,
+        plan.finished_by(window_start - DAY_MILLIS, &[])?,
+        Some(day_12)
+    );
+    assert_eq!(
+        plan.finished_by(window_start - DAY_MILLIS - 1, &[])?,
         Some(WerdyDay::from_unix_days(11)?)
     );
     assert_eq!(
-        plan.finished_by(window_start - 3 * DAY_MILLIS)?,
+        plan.finished_by(window_start - 3 * DAY_MILLIS, &[])?,
         Some(first_day)
     );
-    assert_eq!(plan.finished_by(window_start - 3 * DAY_MILLIS - 1)?, None);
-    assert_eq!(plan.finished_by(now)?, plan.latest_finished(now)?);
-    assert_eq!(plan.finished_by(i64::MIN)?, None);
+    assert_eq!(
+        plan.finished_by(window_start - 3 * DAY_MILLIS - 1, &[])?,
+        None
+    );
+    assert_eq!(plan.finished_by(now, &[])?, plan.latest_finished(now)?);
+    assert_eq!(plan.finished_by(i64::MIN, &[])?, None);
+    Ok(())
+}
+
+#[test]
+fn kept_boundaries_place_a_change_before_a_short_day() -> Result<(), Error> {
+    const HOUR: i64 = 3_600_000;
+    let day = WerdyDay::from_unix_days;
+    let row = |label: i64, start_ms: i64, end_ms: i64| -> Result<DayBoundary, Error> {
+        Ok(DayBoundary {
+            day: day(label)?,
+            start_ms,
+            end_ms,
+        })
+    };
+    // An earlier window held days 3 to 5, and day 5 lasted 23 hours. The new
+    // window starts on day 6.
+    let kept = [
+        row(3, 3 * DAY_MILLIS, 4 * DAY_MILLIS)?,
+        row(4, 4 * DAY_MILLIS, 5 * DAY_MILLIS)?,
+        row(5, 5 * DAY_MILLIS, 6 * DAY_MILLIS - HOUR)?,
+    ];
+    let plan = DayBoundaryPlan {
+        first_day: day(1)?,
+        boundaries: vec![row(6, 6 * DAY_MILLIS - HOUR, 7 * DAY_MILLIS - HOUR)?],
+    };
+    let late_on_day_four = 5 * DAY_MILLIS - HOUR / 2;
+    // Without the kept days, day 4 is taken to end an hour early.
+    assert_eq!(plan.finished_by(late_on_day_four, &[])?, Some(day(4)?));
+    assert_eq!(plan.finished_by(late_on_day_four, &kept)?, Some(day(3)?));
+    assert_eq!(plan.finished_by(5 * DAY_MILLIS, &kept)?, Some(day(4)?));
+    assert_eq!(
+        plan.finished_by(6 * DAY_MILLIS - HOUR - 1, &kept)?,
+        Some(day(4)?)
+    );
+    // Days the kept window did not cover still use 24 hour steps.
+    assert_eq!(
+        plan.finished_by(3 * DAY_MILLIS - HOUR, &kept)?,
+        Some(day(2)?)
+    );
+    assert_eq!(plan.finished_by(i64::MIN, &kept)?, None);
     Ok(())
 }

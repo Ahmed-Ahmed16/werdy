@@ -44,24 +44,45 @@ impl DayBoundaryPlan {
     }
 
     /// Like [`Self::latest_finished`], and also answers for a time before the
-    /// uploaded window by taking each earlier day as 24 hours long. Days
-    /// before `first_day` are never finished.
-    pub fn finished_by(&self, at: i64) -> Result<Option<WerdyDay>, Error> {
+    /// uploaded window. A day found in `kept`, the rows of an earlier upload,
+    /// ends where that upload said. Any other earlier day is taken as 24
+    /// hours long. Days before `first_day` are never finished.
+    pub fn finished_by(&self, at: i64, kept: &[DayBoundary]) -> Result<Option<WerdyDay>, Error> {
         let first = self.boundaries.first().ok_or(Error::InvalidDate)?;
         if at >= first.start_ms {
             return self.latest_finished(at);
         }
+        let window_day = first.day.days_since_unix_epoch();
         // Day `first.day - 1` ends at `first.start_ms`, and so on back.
+        let end_of = |day: i64| {
+            kept.iter()
+                .find(|row| row.day.days_since_unix_epoch() == day)
+                .map_or_else(
+                    || {
+                        let days_back = window_day.saturating_sub(day).saturating_sub(1);
+                        first
+                            .start_ms
+                            .saturating_sub(days_back.saturating_mul(DAY_MILLIS))
+                    },
+                    |row| row.end_ms,
+                )
+        };
         let before = first.start_ms.saturating_sub(at);
         let whole_days = before.saturating_add(DAY_MILLIS - 1) / DAY_MILLIS;
-        let day = first
-            .day
-            .days_since_unix_epoch()
-            .saturating_sub(whole_days.saturating_add(1));
-        if day < self.first_day.days_since_unix_epoch() {
-            return Ok(None);
+        let estimate = window_day.saturating_sub(whole_days.saturating_add(1));
+        // A kept day ends within hours of its 24 hour estimate, so the
+        // answer lies just above the estimate or a few kept days below it.
+        let mut day = estimate.saturating_add(2).min(window_day.saturating_sub(1));
+        for _ in 0..kept.len().saturating_add(3) {
+            if day < self.first_day.days_since_unix_epoch() {
+                return Ok(None);
+            }
+            if end_of(day) <= at {
+                return WerdyDay::from_unix_days(day).map(Some);
+            }
+            day = day.saturating_sub(1);
         }
-        WerdyDay::from_unix_days(day).map(Some)
+        Ok(None)
     }
 }
 

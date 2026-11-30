@@ -217,6 +217,73 @@ begin
     end if;
 end $$;
 
+-- A scan that read no new change sends no checkpoint, and keeps its day ends.
+do $$
+declare
+    scan jsonb := (select c.scan from gap_claims c where c.kind = 'steady');
+    student uuid := (scan->>'owner')::uuid;
+    lease uuid := (scan->>'lease')::uuid;
+    unchanged jsonb := '{"base_day":5,"replay":null,"boundaries":[{"day":7,"start_ms":1,"end_ms":2}]}';
+    quiet jsonb := '[{"finished_day":6,"run_start":null,"qualified_day":null}]';
+begin
+    if public.werdy_flag_scan_finish(student, (scan->>'cohort')::uuid, lease, (scan->>'head')::bigint,
+        scan->>'plan_hash', quiet, null, unchanged) is distinct from true then
+        raise exception 'an unchanged scan was rejected';
+    end if;
+    if public.werdy_flag_scan_resume(student, lease) is distinct from
+        '{"checkpoint":"saved steady","base_day":6,"replay":null,"boundaries":[{"day":7,"start_ms":1,"end_ms":2}]}'::jsonb then
+        raise exception 'an unchanged scan lost its checkpoint or day ends';
+    end if;
+    begin
+        perform public.werdy_flag_scan_save(student, lease, (scan->>'head')::bigint, 'x',
+            jsonb_build_object('base_day', 5, 'replay', null, 'boundaries',
+                (select jsonb_agg(jsonb_build_object('day', d, 'start_ms', d, 'end_ms', d + 1))
+                    from generate_series(1, 501) d)));
+        raise exception 'accepted too many day ends';
+    exception when invalid_parameter_value then null;
+    end;
+    begin
+        perform public.werdy_flag_scan_save(student, lease, (scan->>'head')::bigint, 'x',
+            '{"base_day":5,"replay":null,"boundaries":{}}');
+        raise exception 'accepted day ends that are not a list';
+    exception when invalid_parameter_value then null;
+    end;
+end $$;
+
+-- A missing checkpoint never gains progress from a scan that sent none.
+reset role;
+update werdy_private.flag_scan_progress set checkpoint = null
+    where owner = (select id from gap_people where kind = 'steady');
+set local role service_role;
+do $$
+declare scan jsonb := (select c.scan from gap_claims c where c.kind = 'steady');
+begin
+    perform public.werdy_flag_scan_save((scan->>'owner')::uuid, (scan->>'lease')::uuid,
+        (scan->>'head')::bigint, null, '{"base_day":9,"replay":null}');
+    if public.werdy_flag_scan_resume((scan->>'owner')::uuid, (scan->>'lease')::uuid)->'base_day'
+        is distinct from '6'::jsonb then
+        raise exception 'stored progress without its checkpoint';
+    end if;
+end $$;
+
+-- A student skipped for time goes first in the next claim, under a new lease.
+do $$
+declare scan jsonb := (select c.scan from gap_claims c where c.kind = 'early_note');
+begin
+    if public.werdy_flag_scan_release((scan->>'owner')::uuid, gen_random_uuid()) then
+        raise exception 'another lease released a student';
+    end if;
+    if public.werdy_flag_scan_release((scan->>'owner')::uuid, (scan->>'lease')::uuid) is distinct from true then
+        raise exception 'the current lease could not release its student';
+    end if;
+    if public.werdy_flag_scan_resume((scan->>'owner')::uuid, (scan->>'lease')::uuid) is not null then
+        raise exception 'a released lease still read the checkpoint';
+    end if;
+    if public.werdy_flag_scan_claim(1)->0->>'owner' is distinct from scan->>'owner' then
+        raise exception 'a released student was not claimed first';
+    end if;
+end $$;
+
 reset role;
 set local role authenticated;
 do $$
