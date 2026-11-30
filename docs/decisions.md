@@ -2,6 +2,13 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0056 (2026-11-30): Android asks for flag warnings on a timer, with no push service
+On Android a background job asks the server about every 30 minutes, when the phone is online, for new flag warnings (#238), and posts them as notifications. It uses Android's JobScheduler, so it needs no Google services, no Firebase and no new credentials. Huawei and Honor phones without Google services (#85) get warnings the same way. The person turns it on in Settings on each phone; that tap is when Android asks for the notification permission.
+
+The job does not use the account session. When it is turned on, the signed in app asks the server for a random device token (`werdy_flag_device_register`), and the job sends only that token. Sharing the session would mean two refreshers of one refresh token, and Supabase rotates refresh tokens, so one would sign the other out. The server keeps only the token's hash, five phones per person at most. Turning it off or signing out forgets the token. The server decides what is new: a warning made after the phone registered, not dismissed, with warnings switched on, and not yet reported as shown by that phone. The phone reports what it showed on its next ask, so a lost reply is shown again instead of missed.
+
+Why: warnings for a student are not urgent to the minute, and a 30 minute delay costs little. Cost: delivery waits for Android, which can delay jobs in battery saving modes, and some phone makers stop background jobs of apps the person has not opened for a while. Revisit if people miss warnings in practice; then add Firebase for phones that have Google services and keep this job for the rest.
+
 ## 0055 (2026-11-29): Deeds carry a weight, and a late catch up can lift yesterday (replaces 0008)
 Weights are back (#105, #214). The owner settled the points below in chat on 2026-11-29.
 

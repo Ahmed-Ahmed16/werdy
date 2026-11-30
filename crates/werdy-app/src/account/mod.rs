@@ -344,6 +344,7 @@ impl AccountStore {
         // Removing the session first also stops startup from reviving a leftover
         // sync file if deleting that second file fails.
         self.vault.remove(File::Session)?;
+        crate::platform::stop_phone_warnings_on_sign_out();
         if let Some(task) = self.active_task.borrow_mut().take() {
             task.cancel();
         }

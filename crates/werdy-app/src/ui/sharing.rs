@@ -92,6 +92,8 @@ impl Sharing {
         self.busy = false;
         match result {
             Ok(Reply::Cohort(_) | Reply::Flags(_)) => {}
+            #[cfg(target_os = "android")]
+            Ok(Reply::DeviceToken(_)) => {}
             Ok(Reply::Lists(watchers, watched, incoming, outgoing)) => {
                 self.watchers = watchers;
                 self.watched = watched;

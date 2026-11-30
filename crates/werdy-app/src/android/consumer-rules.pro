@@ -2,3 +2,5 @@
 -keep class com.ahmedhossam.werdy.signin.GoogleSignin { *; }
 -keep class com.ahmedhossam.werdy.reminders.ReminderReceiver { *; }
 -keep class com.ahmedhossam.werdy.reminders.BootReceiver { *; }
+-keep class com.ahmedhossam.werdy.warnings.FlagAlerts { *; }
+-keep class com.ahmedhossam.werdy.warnings.FlagPollService { *; }

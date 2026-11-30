@@ -29,6 +29,8 @@ pub enum Request {
     DeleteAccount,
     FlagPreference(bool),
     DismissFlag(String),
+    #[cfg(target_os = "android")]
+    RegisterPhone,
 }
 pub enum Reply {
     Cohort(super::cohort::Reply),
@@ -42,6 +44,8 @@ pub enum Reply {
     Changed,
     View(Box<WatchView>),
     Flags(werdy_sync::FlagWarnings),
+    #[cfg(target_os = "android")]
+    DeviceToken(String),
 }
 
 pub async fn execute(
@@ -142,5 +146,7 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
             Ok(Reply::Flags(backend.set_flag_warnings(*enabled).await?))
         }
         Request::DismissFlag(id) => Ok(Reply::Flags(backend.dismiss_flag_warning(id).await?)),
+        #[cfg(target_os = "android")]
+        Request::RegisterPhone => Ok(Reply::DeviceToken(backend.flag_device_register().await?)),
     }
 }

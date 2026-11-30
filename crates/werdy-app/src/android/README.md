@@ -69,3 +69,36 @@ before the gap.
 7. Leave the app open across midnight and Fajr, then confirm the plan refreshes.
    Reopen after more than two days and confirm planning starts again.
 
+## Flag warnings while the app is closed
+
+`com.ahmedhossam.werdy.warnings.FlagAlerts` runs the background warning check
+(#238, decision 0056). Rust calls `enableWarnings`, `disableWarnings`,
+`warningTexts` and `warningStatus`; the names differ from the other classes
+because one FFI block makes one Rust function per method name.
+
+`enableWarnings` takes `url`, `key` and a 64 character hex `token` from
+`werdy_flag_device_register`, saves them, and schedules a persisted
+JobScheduler job (id 2238) every 30 minutes with a 10 minute flex, network
+required. Nothing here needs Google services. The job posts to
+`werdy_flag_device_poll` with only the token and the ids it showed last time,
+posts one notification per warning (tag `flag:<id>`, channel `flag-warnings`),
+and saves those ids for the next call. A reply with code 42501 means the server
+forgot the token, so the job cancels itself. `disableWarnings` cancels the job,
+clears the token and calls `werdy_flag_device_forget` on a background thread.
+Sign out calls it too.
+
+The reminder worker sends `warningTexts` on every save, so a closed app posts
+the texts in the app language. A watcher's notification never names the
+student. Without notification permission the job reports nothing as shown, so
+the warnings arrive once the person allows notifications.
+
+### Emulator checks for warnings
+
+1. Sign in as a cohort student, turn on phone notifications in Settings, and
+   check the permission sheet on API 33 or newer.
+2. Run the job at once with
+   `adb shell cmd jobscheduler run -f com.ahmedhossam.werdy 2238` after a flag
+   warning is made, with the app closed. Check the text in Arabic and English.
+3. Run it again and confirm no second notification. Dismiss a warning in the
+   app before a run and confirm it is not posted.
+4. Sign out and confirm `adb shell dumpsys jobscheduler` no longer lists job 2238.

@@ -37,6 +37,13 @@ flag-warning-browser-enable = تفعيل إشعارات المتصفح
 flag-warning-browser-refresh = تحديث إشعارات المتصفح
 flag-warning-browser-on = إشعارات المتصفح مفعّلة على هذا الجهاز.
 flag-warning-browser-error = تعذّر تفعيل إشعارات المتصفح. راجع أذونات المتصفح وحاول مرة أخرى.
+flag-phone-title = وِردي
+flag-phone-enable = تفعيل الإشعارات على هذا الهاتف
+flag-phone-on = إشعارات التنبيهات مفعّلة على هذا الهاتف. يتحقق الهاتف كل نصف ساعة تقريبًا عند اتصاله بالإنترنت.
+flag-phone-disable = إيقاف الإشعارات على هذا الهاتف
+flag-phone-allow = السماح بالإشعارات
+flag-phone-permission-help = الإشعارات ممنوعة لوِردي. اسمح بها من الزر أو من إعدادات الهاتف.
+flag-phone-error = تعذّر تغيير إشعارات الهاتف. حاول مرة أخرى.
 support-flag-unknown = أوقات الأيام غير معروفة
 support-under-logged-days =
     { $count ->

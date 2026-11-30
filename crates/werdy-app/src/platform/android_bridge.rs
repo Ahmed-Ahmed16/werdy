@@ -16,6 +16,11 @@ unsafe extern "Kotlin" {
     pub fn start(this: &GoogleSignin, web_client_id: String, nonce: String) -> String;
     pub fn poll(this: &GoogleSignin) -> String;
     pub fn cancel(this: &GoogleSignin) -> String;
+    pub type FlagAlerts;
+    pub fn enableWarnings(this: &FlagAlerts, json: String) -> String;
+    pub fn disableWarnings(this: &FlagAlerts) -> String;
+    pub fn warningTexts(this: &FlagAlerts, json: String) -> String;
+    pub fn warningStatus(this: &FlagAlerts) -> String;
 }
 
 pub fn clear_exception() {

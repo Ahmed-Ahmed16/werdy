@@ -37,6 +37,13 @@ flag-warning-browser-enable = Enable browser notifications
 flag-warning-browser-refresh = Refresh browser notifications
 flag-warning-browser-on = Browser notifications enabled on this device.
 flag-warning-browser-error = Browser notifications could not be enabled. Check browser permissions and try again.
+flag-phone-title = werdy
+flag-phone-enable = Turn on notifications on this phone
+flag-phone-on = Warning notifications are on for this phone. It checks about every half hour while online.
+flag-phone-disable = Turn off notifications on this phone
+flag-phone-allow = Allow notifications
+flag-phone-permission-help = Notifications are blocked for werdy. Allow them with the button or in phone settings.
+flag-phone-error = Phone notifications could not be changed. Try again.
 support-flag-unknown = Day times unknown
 support-under-logged-days =
     { $count ->

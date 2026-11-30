@@ -121,6 +121,7 @@ pub fn FlagWarningSettings() -> Element {
             }
             if failed() { p { role: "alert", {i18n.t("flag-warning-error")} } }
             BrowserFlagPush { enabled }
+            PhoneFlagPush { enabled }
         }
     }
 }
@@ -241,4 +242,107 @@ fn BrowserFlagPush(enabled: bool) -> Element {
         let _ = enabled;
         rsx! {}
     }
+}
+
+/// Android: a background check posts warnings while the app is closed. The
+/// permission sheet opens only when the person taps to turn it on.
+#[component]
+fn PhoneFlagPush(enabled: bool) -> Element {
+    #[cfg(target_os = "android")]
+    {
+        use crate::platform;
+        let i18n = use_i18n();
+        let account = use_context::<AccountHandle>();
+        let mut phone = use_signal(|| None::<crate::phone_warnings::PhoneStatus>);
+        let mut busy = use_signal(|| false);
+        let mut failure = use_signal(|| false);
+        use_future(move || async move {
+            loop {
+                match platform::phone_warnings_status() {
+                    Ok(status) => phone.set(Some(status)),
+                    Err(error) => warn!("Could not read phone warning status: {error}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+        });
+        let Some(status) = phone() else {
+            return rsx! {};
+        };
+        rsx! {
+            if status.enabled {
+                p { class: "settings-help", {i18n.t("flag-phone-on")} }
+                if !status.allowed {
+                    button { class: "primary-button", onclick: move |_| platform::request_reminder_permission(), {i18n.t("flag-phone-allow")} }
+                    p { class: "settings-help", {i18n.t("flag-phone-permission-help")} }
+                }
+                button {
+                    class: "secondary-button",
+                    disabled: busy(),
+                    onclick: move |_| {
+                        let stopped = platform::disable_phone_warnings();
+                        if let Err(error) = &stopped {
+                            warn!("Phone warnings could not stop: {error}");
+                        }
+                        failure.set(stopped.is_err());
+                        if let Ok(next) = platform::phone_warnings_status() {
+                            phone.set(Some(next));
+                        }
+                    },
+                    {i18n.t("flag-phone-disable")}
+                }
+            } else {
+                button {
+                    class: "secondary-button",
+                    disabled: !enabled || busy(),
+                    onclick: move |_| {
+                        if !status.allowed {
+                            platform::request_reminder_permission();
+                        }
+                        let store = account.0.clone();
+                        busy.set(true);
+                        spawn(async move {
+                            let started = register_phone(&store).await;
+                            if let Err(error) = &started {
+                                warn!("Phone warnings could not start: {error}");
+                            }
+                            failure.set(started.is_err());
+                            if let Ok(next) = platform::phone_warnings_status() {
+                                phone.set(Some(next));
+                            }
+                            busy.set(false);
+                        });
+                    },
+                    {i18n.t("flag-phone-enable")}
+                }
+            }
+            if failure() { p { role: "alert", {i18n.t("flag-phone-error")} } }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = enabled;
+        rsx! {}
+    }
+}
+
+/// Asks the server for a device token and hands it to the phone job. A sign
+/// out while the request runs leaves the job off.
+#[cfg(target_os = "android")]
+async fn register_phone(store: &Rc<AccountStore>) -> Result<(), String> {
+    let generation = store.account.borrow().generation;
+    if !sharing::wait_for_sync(store, generation).await {
+        return Err("account changed".into());
+    }
+    store.account.borrow_mut().sharing_busy = true;
+    let _flight = sharing::Flight(store.clone(), generation);
+    let reply = execute(store, &Request::RegisterPhone, generation)
+        .await
+        .map_err(|error| error.to_string())?;
+    let Reply::DeviceToken(token) = reply else {
+        return Err("unexpected reply".into());
+    };
+    if store.account.borrow().generation != generation {
+        return Err("account changed".into());
+    }
+    crate::platform::enable_phone_warnings(&token)
 }
