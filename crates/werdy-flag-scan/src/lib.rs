@@ -58,10 +58,9 @@ impl Assessment {
 }
 
 /// Saved progress through the days a scan gap hid. `through` is the last day
-/// already judged; its steps are valid only for the plan they were judged with.
+/// already judged.
 #[derive(Clone, Deserialize, Serialize)]
 struct ReplayState {
-    plan_hash: String,
     through: WerdyDay,
     steps: Vec<Assessment>,
 }
@@ -155,25 +154,23 @@ impl FlagScan {
         })
     }
 
-    /// Continues from the stored checkpoint. After a completed scan, the days
-    /// since `base_day` are judged one by one as later changes arrive, as a
-    /// scan at the end of each day would have done. A checkpoint this build
-    /// cannot read starts over from the first change.
-    pub fn resume(saved: &str, input: &str, plan_hash: &str) -> Result<FlagScan, String> {
+    /// Continues from the stored checkpoint, or from the first change when
+    /// there is none or this build cannot read it. Once a scan has judged a
+    /// day (`base_day`), later days are judged one by one as later changes
+    /// arrive, as a scan at the end of each day would have done. A student
+    /// warned before checkpoints existed starts from the last flagged day.
+    pub fn resume(saved: &str, input: &str) -> Result<FlagScan, String> {
         let saved: Saved = serde_json::from_str(saved).map_err(|_| "invalid flag checkpoint")?;
         let (input, settings) = ScanInput::parse(input)?;
         let restored = saved
             .checkpoint
             .as_deref()
             .and_then(|checkpoint| WatchView::restore(checkpoint).ok());
-        let Some(view) = restored else {
-            return Self::new();
-        };
-        let mut scan = Self {
-            view,
-            base_day: saved.base_day,
-            replay: None,
-        };
+        let mut scan = Self::new()?;
+        if let Some(view) = restored {
+            scan.view = view;
+        }
+        scan.base_day = saved.base_day;
         let (Some(base_day), Some(plan)) = (saved.base_day, input.plan) else {
             return Ok(scan);
         };
@@ -183,17 +180,18 @@ impl FlagScan {
         else {
             return Ok(scan);
         };
-        let mut state = ReplayState {
-            plan_hash: plan_hash.to_owned(),
-            through: base_day,
-            steps: Vec::new(),
+        // Each stored day records what a scan at its end saw. Day numbers do
+        // not depend on the plan, so the days stay when a new window arrives.
+        let state = match saved.replay {
+            Some(stored) => ReplayState {
+                through: stored.through.max(base_day),
+                steps: stored.steps,
+            },
+            None => ReplayState {
+                through: base_day,
+                steps: Vec::new(),
+            },
         };
-        if let Some(stored) = saved.replay {
-            state.through = stored.through.max(base_day);
-            if stored.plan_hash == plan_hash {
-                state.steps = stored.steps;
-            }
-        }
         let first = WerdyDay::from_unix_days(last.days_since_unix_epoch() - REPLAY_DAYS + 1)
             .map_err(|error| error.to_string())?;
         scan.replay = Some(Replay {

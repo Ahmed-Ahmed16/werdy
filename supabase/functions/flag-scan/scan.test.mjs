@@ -8,7 +8,7 @@ import { CPU_BUDGET_MS, PAGES_PER_STUDENT, PAGES_PER_TICK, scanBatch } from "./w
 await init({ module_or_path: Uint8Array.from(atob(wasmBase64), (char) => char.charCodeAt(0)) });
 
 const DAY = 86400000;
-const scanners = { resume: (saved, input, planHash) => FlagScan.resume(saved, input, planHash) };
+const scanners = { resume: (saved, input) => FlagScan.resume(saved, input) };
 const deed = (sequence) => ({ install: "phone", sequence });
 
 function dailyDeed(sequence, createdOn = 0) {

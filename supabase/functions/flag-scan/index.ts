@@ -27,7 +27,7 @@ Deno.serve(async (request) => {
       });
       if (!response.ok) throw new Error(`${name} failed with ${response.status}`);
       return await response.text();
-    }, { resume: (saved: string, input: string, planHash: string) => FlagScan.resume(saved, input, planHash) });
+    }, { resume: (saved: string, input: string) => FlagScan.resume(saved, input) });
     return Response.json(outcome, { status: outcome.failed > 0 ? 500 : 200 });
   } catch {
     return new Response("Flag scanner failed", { status: 500 });

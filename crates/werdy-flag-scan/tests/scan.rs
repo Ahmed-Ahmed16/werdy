@@ -119,7 +119,7 @@ fn settled_after_day_two() -> Result<String, Box<dyn std::error::Error>> {
 fn a_note_added_after_the_gap_keeps_the_run_that_was_already_flagged()
 -> Result<(), Box<dyn std::error::Error>> {
     let saved = settled_after_day_two()?;
-    let mut scan = FlagScan::resume(&saved, &input_on(6), "plan")?;
+    let mut scan = FlagScan::resume(&saved, &input_on(6))?;
     assert_eq!(scan.cursor(), "2");
     scan.apply_page(&page(&[note_on_day_two(6 * DAY + 500)]))?;
     let steps: serde_json::Value = serde_json::from_str(&scan.finish(&input_on(6))?)?;
@@ -138,7 +138,7 @@ fn a_note_added_after_the_gap_keeps_the_run_that_was_already_flagged()
 #[test]
 fn a_note_added_during_the_gap_starts_a_new_run() -> Result<(), Box<dyn std::error::Error>> {
     let saved = settled_after_day_two()?;
-    let mut scan = FlagScan::resume(&saved, &input_on(6), "plan")?;
+    let mut scan = FlagScan::resume(&saved, &input_on(6))?;
     scan.apply_page(&page(&[note_on_day_two(3 * DAY + 40_000_000)]))?;
     let steps: serde_json::Value = serde_json::from_str(&scan.finish(&input_on(6))?)?;
     // The note cleared the flag on day 3, so days 3 and 4 qualified anew.
@@ -163,7 +163,7 @@ fn a_resumed_scan_matches_a_full_replay() -> Result<(), Box<dyn std::error::Erro
     first.apply_page(&page(&rows[..1]))?;
     let saved =
         serde_json::json!({"checkpoint": first.checkpoint()?, "base_day": null, "replay": null});
-    let mut resumed = FlagScan::resume(&saved.to_string(), &input_on(6), "plan")?;
+    let mut resumed = FlagScan::resume(&saved.to_string(), &input_on(6))?;
     assert_eq!(resumed.cursor(), "1");
     resumed.apply_page(&page(&rows[1..]))?;
     assert_eq!(resumed.finish(&input_on(6))?, full.finish(&input_on(6))?);
@@ -172,10 +172,10 @@ fn a_resumed_scan_matches_a_full_replay() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn a_paused_replay_keeps_its_days_unless_the_plan_changed() -> Result<(), Box<dyn std::error::Error>>
+fn a_paused_replay_keeps_its_days_when_the_plan_changes() -> Result<(), Box<dyn std::error::Error>>
 {
     let saved = settled_after_day_two()?;
-    let mut scan = FlagScan::resume(&saved, &input_on(6), "plan")?;
+    let mut scan = FlagScan::resume(&saved, &input_on(6))?;
     let mut later = note_on_day_two(6 * DAY + 500);
     later.1 = 4;
     let language = (
@@ -186,27 +186,48 @@ fn a_paused_replay_keeps_its_days_unless_the_plan_changed() -> Result<(), Box<dy
     scan.apply_page(&page(&[language]))?;
     let progress: serde_json::Value = serde_json::from_str(&scan.progress()?)?;
     assert_eq!(progress["base_day"], 2);
-    let replay = &progress["replay"];
-    assert_eq!(replay["through"], 5);
+    assert_eq!(progress["replay"]["through"], 5);
+    let paused = serde_json::json!({
+        "checkpoint": scan.checkpoint()?, "base_day": 2, "replay": progress["replay"]
+    })
+    .to_string();
 
-    let paused = |replay: &serde_json::Value| {
-        serde_json::json!({"checkpoint": scan.checkpoint().ok(), "base_day": 2, "replay": replay})
-            .to_string()
-    };
-    let mut same = FlagScan::resume(&paused(replay), &input_on(6), "plan")?;
-    same.apply_page(&page(&[later.clone()]))?;
-    let steps: serde_json::Value = serde_json::from_str(&same.finish(&input_on(6))?)?;
-    assert_eq!(steps[0]["run_start"], 1);
-    assert_eq!(steps.as_array().map(Vec::len), Some(2));
+    // The phone uploads a new window before the scan resumes. Each stored
+    // day records what a scan at its end saw, so it still counts.
+    let mut moved: serde_json::Value = serde_json::from_str(&input_on(6))?;
+    moved["plan"]["boundaries"][0]["end_ms"] = (7 * DAY + 3_600_000).into();
+    let moved = moved.to_string();
+    for input in [input_on(6), moved] {
+        let mut resumed = FlagScan::resume(&paused, &input)?;
+        resumed.apply_page(&page(&[later.clone()]))?;
+        let steps: serde_json::Value = serde_json::from_str(&resumed.finish(&input)?)?;
+        assert_eq!(
+            steps,
+            serde_json::json!([
+                {"finished_day": 5, "run_start": 1, "qualified_day": 2},
+                {"finished_day": 5, "run_start": 3, "qualified_day": 4}
+            ])
+        );
+    }
+    Ok(())
+}
 
-    // Days observed under an old plan are dropped, and never judged again
-    // with records they did not have.
-    let mut moved = FlagScan::resume(&paused(replay), &input_on(6), "new plan")?;
-    moved.apply_page(&page(&[later]))?;
-    let steps: serde_json::Value = serde_json::from_str(&moved.finish(&input_on(6))?)?;
+#[test]
+fn a_student_warned_before_checkpoints_replays_from_the_last_flagged_day()
+-> Result<(), Box<dyn std::error::Error>> {
+    let saved = serde_json::json!({"checkpoint": null, "base_day": 2, "replay": null});
+    let mut scan = FlagScan::resume(&saved.to_string(), &input_on(6))?;
+    assert_eq!(scan.cursor(), "0");
+    let mut rows = daily_deed();
+    rows.push(note_on_day_two(6 * DAY + 500));
+    scan.apply_page(&page(&rows))?;
+    let steps: serde_json::Value = serde_json::from_str(&scan.finish(&input_on(6))?)?;
     assert_eq!(
         steps,
-        serde_json::json!([{"finished_day": 5, "run_start": 3, "qualified_day": 4}])
+        serde_json::json!([
+            {"finished_day": 5, "run_start": 1, "qualified_day": 2},
+            {"finished_day": 5, "run_start": 3, "qualified_day": 4}
+        ])
     );
     Ok(())
 }
@@ -215,15 +236,17 @@ fn a_paused_replay_keeps_its_days_unless_the_plan_changed() -> Result<(), Box<dy
 fn an_unreadable_checkpoint_restarts_from_the_first_change()
 -> Result<(), Box<dyn std::error::Error>> {
     let saved = serde_json::json!({"checkpoint": "{\"cursor\":9}", "base_day": 2, "replay": null});
-    let mut scan = FlagScan::resume(&saved.to_string(), &input_on(6), "plan")?;
+    let mut scan = FlagScan::resume(&saved.to_string(), &input_on(6))?;
     assert_eq!(scan.cursor(), "0");
-    assert_eq!(scan.progress()?, r#"{"base_day":null,"replay":null}"#);
     scan.apply_page(&page(&daily_deed()))?;
     let steps: serde_json::Value = serde_json::from_str(&scan.finish(&input_on(6))?)?;
     assert_eq!(
         steps,
-        serde_json::json!([{"finished_day": 5, "run_start": 1, "qualified_day": 2}])
+        serde_json::json!([
+            {"finished_day": 4, "run_start": 1, "qualified_day": 2},
+            {"finished_day": 5, "run_start": 1, "qualified_day": 2}
+        ])
     );
-    assert!(FlagScan::resume("{", &input_on(6), "plan").is_err());
+    assert!(FlagScan::resume("{", &input_on(6)).is_err());
     Ok(())
 }

@@ -7,7 +7,7 @@ export const PAGES_PER_STUDENT = 20;
 export const TICK_BUDGET_MS = 30_000;
 export const CPU_BUDGET_MS = 1_000;
 
-/// `scanners.resume(saved, input, planHash)` builds a scanner from the stored checkpoint.
+/// `scanners.resume(saved, input)` builds a scanner from the stored checkpoint.
 export async function scanBatch(rpc, scanners, clock = Date.now) {
   const students = JSON.parse(await rpc("werdy_flag_scan_claim", { max_rows: STUDENTS_PER_TICK }));
   const budget = { pages: PAGES_PER_TICK, deadline: clock() + TICK_BUDGET_MS, read: 0, cpu: 0 };
@@ -35,7 +35,7 @@ async function scanStudent(student, rpc, scanners, budget, clock) {
   };
   const saved = await rpc("werdy_flag_scan_resume", { student: student.owner, scan_lease: student.lease });
   if (JSON.parse(saved) === null) return "stale";
-  const scanner = timed(() => scanners.resume(saved, JSON.stringify(student.input), student.plan_hash));
+  const scanner = timed(() => scanners.resume(saved, JSON.stringify(student.input)));
   const start = scanner.cursor();
   const keep = async () => JSON.parse(await rpc("werdy_flag_scan_save", {
     student: student.owner, scan_lease: student.lease, scan_cursor: scanner.cursor(),

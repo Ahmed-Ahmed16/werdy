@@ -97,12 +97,16 @@ begin
 end $$;
 
 -- A stored checkpoint past the head cannot belong to this stream, so the
--- worker starts over from the first change.
+-- worker starts over from the first change. A student warned before
+-- checkpoints existed has no base day, so the replay starts after the last
+-- day a scan saw flagged.
 create or replace function public.werdy_flag_scan_resume(student uuid, scan_lease uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
     select case when f.checkpoint_cursor <= coalesce(h.last_sequence, 0)
-            then pg_catalog.jsonb_build_object('checkpoint', f.checkpoint, 'base_day', f.base_day, 'replay', f.replay)
-            else '{"checkpoint":null,"base_day":null,"replay":null}'::jsonb end
+            then pg_catalog.jsonb_build_object('checkpoint', f.checkpoint,
+                'base_day', coalesce(f.base_day, f.last_flagged_day), 'replay', f.replay)
+            else pg_catalog.jsonb_build_object('checkpoint', null,
+                'base_day', f.last_flagged_day, 'replay', null) end
     from werdy_private.flag_scan_progress f
     left join public.werdy_sync_heads h on h.owner = f.owner
     where f.owner = student and f.lease = scan_lease

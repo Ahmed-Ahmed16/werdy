@@ -9,7 +9,7 @@ create temporary table gap_claims(kind text primary key, scan jsonb not null);
 grant select on gap_people to authenticated, service_role;
 grant select, insert on gap_claims to service_role;
 insert into gap_people select kind, gen_random_uuid()
-    from unnest(array['late_note', 'early_note', 'steady', 'mentor']) kind;
+    from unnest(array['late_note', 'early_note', 'steady', 'upgraded', 'mentor']) kind;
 insert into auth.users(id, email) select id, kind || '@flag-gap.test' from gap_people;
 insert into public.werdy_cohorts(name) values ('Gap cohort');
 insert into public.werdy_cohort_students(owner, cohort_id)
@@ -54,10 +54,26 @@ declare
     accepted boolean;
     who text;
 begin
-    if (select count(*) from gap_claims) <> 3 then
-        raise exception 'expected three claimed students';
+    if (select count(*) from gap_claims) <> 4 then
+        raise exception 'expected four claimed students';
     end if;
-    for who in select kind from gap_claims loop
+    -- A student warned by the worker from before checkpoints.
+    select public.werdy_flag_scan_finish((c.scan->>'owner')::uuid, (c.scan->>'cohort')::uuid,
+        (c.scan->>'lease')::uuid, (c.scan->>'head')::bigint, c.scan->>'plan_hash', 2, 1, 2)
+        into accepted from gap_claims c where c.kind = 'upgraded';
+    if not accepted then raise exception 'the earlier finish was rejected'; end if;
+    if (select public.werdy_flag_scan_resume((c.scan->>'owner')::uuid, (c.scan->>'lease')::uuid)
+        from gap_claims c where c.kind = 'upgraded')
+        is distinct from '{"checkpoint":null,"base_day":2,"replay":null}'::jsonb then
+        raise exception 'an earlier warning did not start the replay at its last flagged day';
+    end if;
+    -- The new worker replays days 3 to 5 from there, as for late_note below.
+    perform public.werdy_flag_scan_finish((c.scan->>'owner')::uuid, (c.scan->>'cohort')::uuid,
+        (c.scan->>'lease')::uuid, (c.scan->>'head')::bigint, c.scan->>'plan_hash',
+        '[{"finished_day":5,"run_start":1,"qualified_day":2},{"finished_day":5,"run_start":3,"qualified_day":4}]',
+        'saved upgraded', '{"base_day":2,"replay":null}')
+        from gap_claims c where c.kind = 'upgraded';
+    for who in select kind from gap_claims where kind <> 'upgraded' loop
         select public.werdy_flag_scan_finish((c.scan->>'owner')::uuid, (c.scan->>'cohort')::uuid,
             (c.scan->>'lease')::uuid, (c.scan->>'head')::bigint, c.scan->>'plan_hash',
             first_step, 'saved ' || who, '{"base_day":null,"replay":null}')
@@ -105,6 +121,10 @@ begin
         or (select pushes from gap_warnings where kind = 'steady') <> 1 then
         raise exception 'a scan without a gap warned again';
     end if;
+    if (select warnings from gap_warnings where kind = 'upgraded') <> 2
+        or (select pushes from gap_warnings where kind = 'upgraded') <> 1 then
+        raise exception 'a student warned before checkpoints was warned again';
+    end if;
     if (select warnings from gap_warnings where kind = 'early_note') <> 4
         or (select pushes from gap_warnings where kind = 'early_note') <> 2 then
         raise exception 'a run after a cleared flag did not warn once';
@@ -120,7 +140,7 @@ declare
     cohort uuid := (scan->>'cohort')::uuid;
     lease uuid := (scan->>'lease')::uuid;
     head bigint := (scan->>'head')::bigint;
-    paused jsonb := '{"base_day":5,"replay":{"plan_hash":"x","through":6,"steps":[]}}';
+    paused jsonb := '{"base_day":5,"replay":{"through":6,"steps":[]}}';
 begin
     if public.werdy_flag_scan_resume(student, lease)
         is distinct from '{"checkpoint":"saved late_note","base_day":5,"replay":null}'::jsonb then
@@ -135,7 +155,7 @@ begin
     end if;
     if not public.werdy_flag_scan_save(student, lease, head, 'paused', paused)
         or public.werdy_flag_scan_resume(student, lease)
-            is distinct from '{"checkpoint":"paused","base_day":5,"replay":{"plan_hash":"x","through":6,"steps":[]}}'::jsonb then
+            is distinct from '{"checkpoint":"paused","base_day":5,"replay":{"through":6,"steps":[]}}'::jsonb then
         raise exception 'a paused scan did not keep its place';
     end if;
 
@@ -187,7 +207,7 @@ do $$
 declare scan jsonb := (select c.scan from gap_claims c where c.kind = 'late_note');
 begin
     if public.werdy_flag_scan_resume((scan->>'owner')::uuid, (scan->>'lease')::uuid)
-        is distinct from '{"checkpoint":null,"base_day":null,"replay":null}'::jsonb then
+        is distinct from '{"checkpoint":null,"base_day":5,"replay":null}'::jsonb then
         raise exception 'resumed from a checkpoint past the head';
     end if;
 end $$;
