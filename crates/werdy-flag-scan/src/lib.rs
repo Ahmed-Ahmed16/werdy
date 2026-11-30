@@ -174,12 +174,10 @@ impl FlagScan {
         let (Some(base_day), Some(plan)) = (saved.base_day, input.plan) else {
             return Ok(scan);
         };
-        let Some(last) = plan
+        let last = plan
             .latest_finished(input.now_ms)
             .map_err(|error| error.to_string())?
-        else {
-            return Ok(scan);
-        };
+            .unwrap_or(base_day);
         // Each stored day records what a scan at its end saw. Day numbers do
         // not depend on the plan, so the days stay when a new window arrives.
         let state = match saved.replay {
@@ -245,10 +243,10 @@ impl FlagScan {
             .map_err(|_| "could not encode the flag assessment".to_owned())
     }
 
-    /// Every day to judge, oldest first. The last entry is the latest day.
+    /// Every day to judge, oldest first. The last entry sets the checkpoint day.
     pub fn finish(&self, payload: &str) -> Result<String, String> {
         let (input, settings) = ScanInput::parse(payload)?;
-        let latest = self.latest(&input, settings)?;
+        let mut latest = self.latest(&input, settings)?;
         let mut steps = Vec::new();
         if let Some(replay) = &self.replay {
             let mut replay = replay.clone();
@@ -256,6 +254,15 @@ impl FlagScan {
             // looked as the records look now.
             if let Some(before) = latest.finished_day.and_then(|day| day.previous().ok()) {
                 replay.observe(&self.view, before)?;
+            }
+            if latest.finished_day < Some(replay.state.through) {
+                // A new window can reopen a day. Keep the judged days and
+                // wait for that day to finish before judging it again.
+                latest = Assessment {
+                    finished_day: Some(replay.state.through),
+                    run_start: None,
+                    qualified_day: None,
+                };
             }
             steps = replay.state.steps;
         }

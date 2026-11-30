@@ -125,7 +125,7 @@ begin
     update werdy_private.flag_scan_progress f
         set checkpoint = scan_checkpoint, checkpoint_cursor = scan_cursor,
             base_day = (scan_progress->>'base_day')::integer,
-            replay = pg_catalog.nullif(scan_progress->'replay', 'null'::jsonb)
+            replay = nullif(scan_progress->'replay', 'null'::jsonb)
         where f.owner = student;
 end $$;
 
@@ -145,8 +145,8 @@ begin
     return true;
 end $$;
 
--- Applies each judged day in order, oldest first; the last one is the latest
--- finished day. A stale result keeps its checkpoint, which is still a valid
+-- Applies each judged day in order, oldest first. The last one sets the
+-- checkpoint day. A stale result keeps its checkpoint, which is still a valid
 -- point in the stream, but issues no warning.
 create or replace function public.werdy_flag_scan_finish(
     student uuid, cohort uuid, scan_lease uuid, scan_head bigint, plan_hash text,

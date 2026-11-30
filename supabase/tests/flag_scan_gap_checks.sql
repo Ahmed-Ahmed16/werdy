@@ -27,6 +27,7 @@ with browser as (
 insert into werdy_private.flag_push_subscribers(subscription, owner) select id, owner from browser;
 
 set local role authenticated;
+select set_config('request.jwt.claim.sub', id::text, true) from gap_people where kind = 'late_note';
 do $$
 declare
     student record;
@@ -70,7 +71,7 @@ begin
     -- The new worker replays days 3 to 5 from there, as for late_note below.
     perform public.werdy_flag_scan_finish((c.scan->>'owner')::uuid, (c.scan->>'cohort')::uuid,
         (c.scan->>'lease')::uuid, (c.scan->>'head')::bigint, c.scan->>'plan_hash',
-        '[{"finished_day":5,"run_start":1,"qualified_day":2},{"finished_day":5,"run_start":3,"qualified_day":4}]',
+        '[{"finished_day":5,"run_start":1,"qualified_day":2},{"finished_day":5,"run_start":3,"qualified_day":4}]'::jsonb,
         'saved upgraded', '{"base_day":2,"replay":null}')
         from gap_claims c where c.kind = 'upgraded';
     for who in select kind from gap_claims where kind <> 'upgraded' loop
@@ -84,22 +85,24 @@ begin
     -- The note came after day 5 finished. Days 3 to 5 extended the warned run first.
     perform public.werdy_flag_scan_finish((c.scan->>'owner')::uuid, (c.scan->>'cohort')::uuid,
         (c.scan->>'lease')::uuid, (c.scan->>'head')::bigint, c.scan->>'plan_hash',
-        '[{"finished_day":5,"run_start":1,"qualified_day":2},{"finished_day":5,"run_start":3,"qualified_day":4}]',
+        '[{"finished_day":5,"run_start":1,"qualified_day":2},{"finished_day":5,"run_start":3,"qualified_day":4}]'::jsonb,
         'saved late_note', '{"base_day":null,"replay":null}')
         from gap_claims c where c.kind = 'late_note';
     -- A scan on day 4 would have seen the same run.
     perform public.werdy_flag_scan_finish((c.scan->>'owner')::uuid, (c.scan->>'cohort')::uuid,
         (c.scan->>'lease')::uuid, (c.scan->>'head')::bigint, c.scan->>'plan_hash',
-        '[{"finished_day":4,"run_start":1,"qualified_day":2}]', 'saved steady', '{"base_day":null,"replay":null}')
+        '[{"finished_day":4,"run_start":1,"qualified_day":2}]'::jsonb,
+        'saved steady', '{"base_day":null,"replay":null}')
         from gap_claims c where c.kind = 'steady';
     perform public.werdy_flag_scan_finish((c.scan->>'owner')::uuid, (c.scan->>'cohort')::uuid,
         (c.scan->>'lease')::uuid, (c.scan->>'head')::bigint, c.scan->>'plan_hash',
-        '[{"finished_day":5,"run_start":3,"qualified_day":4}]', 'saved steady', '{"base_day":null,"replay":null}')
+        '[{"finished_day":5,"run_start":3,"qualified_day":4}]'::jsonb,
+        'saved steady', '{"base_day":null,"replay":null}')
         from gap_claims c where c.kind = 'steady';
     -- The note came during day 3, so days 3 and 4 qualified as a new run.
     perform public.werdy_flag_scan_finish((c.scan->>'owner')::uuid, (c.scan->>'cohort')::uuid,
         (c.scan->>'lease')::uuid, (c.scan->>'head')::bigint, c.scan->>'plan_hash',
-        '[{"finished_day":4,"run_start":3,"qualified_day":4},{"finished_day":5,"run_start":3,"qualified_day":4}]',
+        '[{"finished_day":4,"run_start":3,"qualified_day":4},{"finished_day":5,"run_start":3,"qualified_day":4}]'::jsonb,
         'saved early_note', '{"base_day":null,"replay":null}')
         from gap_claims c where c.kind = 'early_note';
 end $$;
@@ -153,9 +156,11 @@ begin
         or public.werdy_flag_scan_save(student, lease, head + 1, 'ahead', paused) then
         raise exception 'saved a checkpoint from another lease or past the head';
     end if;
-    if not public.werdy_flag_scan_save(student, lease, head, 'paused', paused)
-        or public.werdy_flag_scan_resume(student, lease)
-            is distinct from '{"checkpoint":"paused","base_day":5,"replay":{"through":6,"steps":[]}}'::jsonb then
+    if public.werdy_flag_scan_save(student, lease, head, 'paused', paused) is distinct from true then
+        raise exception 'the current lease could not save a paused scan';
+    end if;
+    if public.werdy_flag_scan_resume(student, lease)
+        is distinct from '{"checkpoint":"paused","base_day":5,"replay":{"through":6,"steps":[]}}'::jsonb then
         raise exception 'a paused scan did not keep its place';
     end if;
 

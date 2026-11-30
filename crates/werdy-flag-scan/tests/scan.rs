@@ -213,6 +213,35 @@ fn a_paused_replay_keeps_its_days_when_the_plan_changes() -> Result<(), Box<dyn 
 }
 
 #[test]
+fn a_plan_that_moves_the_finished_day_back_keeps_replay_in_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    let saved = settled_after_day_two()?;
+    let mut scan = FlagScan::resume(&saved, &input_on(6))?;
+    scan.apply_page(&page(&[note_on_day_two(6 * DAY + 500)]))?;
+    let progress: serde_json::Value = serde_json::from_str(&scan.progress()?)?;
+    let paused = serde_json::json!({
+        "checkpoint": scan.checkpoint()?, "base_day": 2, "replay": progress["replay"]
+    });
+
+    // The phone switches from midnight to Fajr before day 5 ends again.
+    let mut moved: serde_json::Value = serde_json::from_str(&input_on(6))?;
+    moved["plan"]["boundaries"][0] = serde_json::json!({
+        "day": 5, "start_ms": 5 * DAY + 3_600_000, "end_ms": 6 * DAY + 3_600_000
+    });
+    let moved = moved.to_string();
+    let resumed = FlagScan::resume(&paused.to_string(), &moved)?;
+    let steps: serde_json::Value = serde_json::from_str(&resumed.finish(&moved)?)?;
+    assert_eq!(
+        steps,
+        serde_json::json!([
+            {"finished_day": 5, "run_start": 1, "qualified_day": 2},
+            {"finished_day": 5, "run_start": null, "qualified_day": null}
+        ])
+    );
+    Ok(())
+}
+
+#[test]
 fn a_student_warned_before_checkpoints_replays_from_the_last_flagged_day()
 -> Result<(), Box<dyn std::error::Error>> {
     let saved = serde_json::json!({"checkpoint": null, "base_day": 2, "replay": null});
