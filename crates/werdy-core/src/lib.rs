@@ -39,6 +39,8 @@ pub enum Error {
     OffsetBeforeLatest,
     /// Hijri range has a month outside 1 to 12 or days outside 1 to 30, or ends before it starts.
     InvalidHijriRange,
+    /// Flag run length must be at least one day.
+    InvalidFlagRun,
 }
 
 impl std::fmt::Display for Error {
@@ -61,6 +63,7 @@ impl std::fmt::Display for Error {
             Self::InvalidHijriOffset => "Hijri offset must be from minus one to plus one day",
             Self::OffsetBeforeLatest => "Hijri offset change starts before the latest change",
             Self::InvalidHijriRange => "Hijri range is invalid",
+            Self::InvalidFlagRun => "flag run must be at least one day",
         };
         formatter.write_str(text)
     }
@@ -71,6 +74,7 @@ impl std::error::Error for Error {}
 mod consistency;
 mod day;
 mod deed;
+mod flags;
 mod hijri;
 mod mark;
 mod note;
@@ -90,6 +94,10 @@ pub use deed::{
     CategoryKey, DayStatus, Deed, DeedId, DeedRule, Marks, Schedule, SlotKey, Target,
     active_deed_count, archived_deed_count, decrease_target_amount, delete_deed,
     increase_target_amount,
+};
+pub use flags::{
+    DAY_MILLIS, FlagState, LoggedDay, estimated_finished_days, has_note, is_flagged,
+    is_under_logged,
 };
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
