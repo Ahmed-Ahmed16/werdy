@@ -116,3 +116,12 @@ support-summary-logged = سجّلوا أمس
 support-status-good = على المسار
 support-status-mid = تقدّم جزئي
 support-status-low = يحتاج متابعة
+
+support-notes-title = ملاحظات الطالب
+support-notes-saved = الملاحظات المحفوظة
+support-notes-choose = اختر ملاحظة محفوظة
+support-note-date = اليوم
+support-note-add = إضافة ملاحظة
+support-note-edit = تعديل الملاحظة
+support-note-archive = أرشفة الملاحظة
+support-note-refresh = تغيّرت هذه الملاحظة. حدّث بيانات الطالب ثم حاول مرة أخرى.

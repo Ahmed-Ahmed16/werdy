@@ -17,6 +17,9 @@ pub use werdy_store::DeedKey;
 pub struct DeedRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_by: Option<String>,
+    /// None means this header carries no lock update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cohort_locked: Option<bool>,
     pub created_on: WerdyDay,
     pub archived_from: Option<WerdyDay>,
     pub past_archives: Vec<(WerdyDay, WerdyDay)>,
@@ -74,6 +77,22 @@ pub(crate) enum RowKey {
 }
 
 impl Change {
+    pub(crate) fn inherit_deed_metadata(&mut self, previous: &Self) {
+        if let (
+            Self::Deed { row: Some(row), .. },
+            Self::Deed {
+                row: Some(previous),
+                ..
+            },
+        ) = (self, previous)
+            && row.cohort_locked.is_none()
+            && row.added_by.is_none()
+        {
+            row.cohort_locked = previous.cohort_locked;
+            row.added_by.clone_from(&previous.added_by);
+        }
+    }
+
     pub(crate) fn deed_id(&self) -> Option<&DeedKey> {
         match self {
             Self::Deed { id, .. } | Self::Rule { id, .. } | Self::Mark { id, .. } => Some(id),
@@ -186,7 +205,8 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
         snapshot.push(Change::Deed {
             id: id.clone(),
             row: Some(DeedRow {
-                added_by: records.added_by.get(&deed.id).cloned(),
+                added_by: None,
+                cohort_locked: None,
                 created_on: deed.created_on(),
                 archived_from: deed.archived_from(),
                 past_archives: deed.past_archives().to_vec(),
@@ -330,17 +350,29 @@ pub(crate) fn project_with_outbox(
     overlay(&mut changes, engine, records);
     for pending in &engine.outbox {
         let change = &pending.change;
-        changes.retain(|(row, _)| row.key() != change.key());
-        changes.push((change.clone(), local_change_time(change, engine, records)));
+        overlay_change(
+            &mut changes,
+            change,
+            local_change_time(change, engine, records),
+        );
     }
     project_changes(engine, records, &changes)
 }
 
 fn overlay(changes: &mut Vec<(Change, u64)>, engine: &Sync, records: &OwnerData) {
     for change in &engine.local_only {
-        changes.retain(|(row, _)| row.key() != change.key());
-        changes.push((change.clone(), local_change_time(change, engine, records)));
+        overlay_change(changes, change, local_change_time(change, engine, records));
     }
+}
+
+fn overlay_change(changes: &mut Vec<(Change, u64)>, change: &Change, time: u64) {
+    let key = change.key();
+    let mut change = change.clone();
+    if let Some(index) = changes.iter().position(|(row, _)| row.key() == key) {
+        let (previous, _) = changes.remove(index);
+        change.inherit_deed_metadata(&previous);
+    }
+    changes.push((change, time));
 }
 
 fn local_change_time(change: &Change, engine: &Sync, records: &OwnerData) -> u64 {
@@ -439,8 +471,15 @@ fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Dee
     records.deeds.retain(|deed| deed.id != local);
     records.names.remove(&local);
     records.starter_keys.remove(&local);
-    records.added_by.remove(&local);
     if let Some((deed, header)) = replacement {
+        if let Some(locked) = header.cohort_locked {
+            records.added_by.remove(&local);
+            if locked {
+                records.cohort_locked_deeds.insert(local);
+            } else {
+                records.cohort_locked_deeds.remove(&local);
+            }
+        }
         if let Some(watcher) = &header.added_by {
             records.added_by.insert(local, watcher.clone());
         }
@@ -453,6 +492,8 @@ fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Dee
             records.starter_keys.insert(local, key.clone());
         }
     } else {
+        records.added_by.remove(&local);
+        records.cohort_locked_deeds.remove(&local);
         records.deleted_deeds.insert(local);
         records.marks.retain(|(id, _), _| *id != local);
         records.mark_revisions.retain(|(id, _), _| *id != local);

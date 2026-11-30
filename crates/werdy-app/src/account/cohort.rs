@@ -52,6 +52,10 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
             backend.add_student_to_cohort(student, cohort).await?;
             Ok(Reply::Changed)
         }
+        Request::ArchiveNote(student, expected) => {
+            backend.archive_watched_note(student, expected).await?;
+            Ok(Reply::Changed)
+        }
         Request::Invite(id) => Ok(Reply::Invite(backend.create_cohort_invite(id).await?)),
         Request::Redeem(code) => {
             backend.redeem_cohort_invite(code).await?;

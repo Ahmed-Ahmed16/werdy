@@ -784,13 +784,25 @@ impl Sync {
         Ok(())
     }
 
-    fn accept(&mut self, incoming: Accepted) -> Result<(), SyncError> {
+    fn accept(&mut self, mut incoming: Accepted) -> Result<(), SyncError> {
         let key = incoming.pending.change.key();
         if let Some(current) = self
             .accepted
             .iter_mut()
             .find(|row| row.pending.change.key() == key)
         {
+            if incoming.stamp < current.stamp {
+                // A held header can become readable after a newer plain header.
+                current
+                    .pending
+                    .change
+                    .inherit_deed_metadata(&incoming.pending.change);
+                return Ok(());
+            }
+            incoming
+                .pending
+                .change
+                .inherit_deed_metadata(&current.pending.change);
             if incoming.stamp == current.stamp && incoming != *current {
                 return Err(invalid("server stamp has two values"));
             }

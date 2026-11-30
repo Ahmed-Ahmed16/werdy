@@ -234,6 +234,7 @@ mod tests {
                 serde_json::to_value(SetStudent {
                     owner_id: "s",
                     cohort: None,
+                    only_if_unassigned: None,
                 })
                 .unwrap(),
                 serde_json::json!({"owner_id":"s","cohort":null}),
@@ -243,9 +244,10 @@ mod tests {
                 serde_json::to_value(SetStudent {
                     owner_id: "s",
                     cohort: Some("c"),
+                    only_if_unassigned: Some(true),
                 })
                 .unwrap(),
-                serde_json::json!({"owner_id":"s","cohort":"c"}),
+                serde_json::json!({"owner_id":"s","cohort":"c","only_if_unassigned":true}),
             ),
             (
                 "werdy_watcher_push",

@@ -12,6 +12,9 @@ use crate::{
     cohort::live::{LiveCohorts, Request, Snapshot, error_key},
 };
 
+mod notes;
+pub(super) use notes::StudentNotes;
+
 type Live = Rc<RefCell<LiveCohorts>>;
 
 pub fn use_live_cohorts() {
@@ -19,19 +22,20 @@ pub fn use_live_cohorts() {
     let account = use_context::<AccountHandle>();
     let status = use_context::<Signal<AccountView>>();
     let mut support_ui = use_context::<Signal<super::cohort::SupportUi>>();
+    let mut state = use_context::<Signal<crate::state::AppState>>();
     use_effect(move || {
         let generation = status.read().generation;
         let Some(live) = &handle.live else {
             return;
         };
-        if live.borrow().generation == generation {
+        if !live.borrow_mut().set_generation(generation) {
             return;
         }
-        *live.borrow_mut() = LiveCohorts {
-            generation,
-            ..LiveCohorts::default()
-        };
         support_ui.set(super::cohort::SupportUi::default());
+        let on_support = state.peek().screen == crate::state::Screen::Support;
+        if on_support {
+            state.write().show_screen(crate::state::Screen::Sheet);
+        }
         handle.notify();
         if generation.is_some() {
             let ops = account
@@ -67,11 +71,9 @@ fn run_with_store(handle: CohortHandle, store: Rc<crate::account::AccountStore>,
     let generation = store.account.borrow().generation;
     if live.borrow().busy
         || live.borrow().generation != Some(generation)
-        || live
-            .borrow()
-            .pending
-            .as_ref()
-            .is_some_and(|pending| matches!(pending, Request::Push(..)) && pending != &request)
+        || live.borrow().pending.as_ref().is_some_and(|pending| {
+            matches!(pending, Request::Push(..) | Request::ArchiveNote(..)) && pending != &request
+        })
     {
         return;
     }
@@ -143,6 +145,10 @@ fn receive(
                 }
             }
         }
+        Err(werdy_sync::SyncError::Http(409)) if matches!(request, Request::ArchiveNote(..)) => {
+            live.pending = None;
+            live.error = Some("support-note-refresh");
+        }
         Err(error) => {
             live.error = Some(error_key(&error));
             if matches!(request, Request::Load) || matches!(error, werdy_sync::SyncError::Http(403))
@@ -163,7 +169,7 @@ pub fn LiveStatus() -> Element {
     let i18n = use_i18n();
     let handle = use_context::<CohortHandle>();
     handle.subscribe();
-    let Some(live) = &handle.live else {
+    let Some(live) = handle.current_live() else {
         return rsx! {};
     };
     let live = live.borrow();
@@ -186,7 +192,7 @@ pub fn AssignStudent(cohort: String) -> Element {
     let handle = use_context::<CohortHandle>();
     handle.subscribe();
     let mut selected = use_signal(String::new);
-    let Some(live) = &handle.live else {
+    let Some(live) = handle.current_live() else {
         return rsx! {};
     };
     let live = live.borrow();
@@ -204,6 +210,7 @@ pub fn AssignStudent(cohort: String) -> Element {
     } else {
         String::new()
     };
+    drop(live);
     let assign_handle = handle.clone();
 
     rsx! {
@@ -247,7 +254,7 @@ pub fn InviteButton(cohort: String) -> Element {
     let handle = use_context::<CohortHandle>();
     handle.subscribe();
     let mut copied = use_signal(|| None::<bool>);
-    let Some(live) = &handle.live else {
+    let Some(live) = handle.current_live() else {
         return rsx! {};
     };
     let busy = live.borrow().busy;
@@ -280,16 +287,12 @@ pub fn InviteButton(cohort: String) -> Element {
 #[component]
 pub fn RedeemCard() -> Element {
     let i18n = use_i18n();
-    let status = use_context::<Signal<AccountView>>();
     let handle = use_context::<CohortHandle>();
     handle.subscribe();
     let mut code = use_signal(String::new);
-    let Some(live) = &handle.live else {
+    let Some(live) = handle.current_live() else {
         return rsx! {};
     };
-    if !status.read().signed_in {
-        return rsx! {};
-    }
     let busy = live.borrow().busy;
     let joined = live.borrow().joined;
     let redeem_handle = handle.clone();
@@ -333,6 +336,42 @@ mod tests {
             },
             ..LiveCohorts::default()
         }))
+    }
+
+    fn archive_request() -> Request {
+        let day = werdy_core::WerdyDay::new(2026, 11, 30).unwrap();
+        let note = werdy_core::DayNote::new("Rest", werdy_core::ExcuseCredit::None, day).unwrap();
+        let mut ops = WatcherOps::new().unwrap();
+        Request::ArchiveNote("student".into(), ops.note(day, note).unwrap())
+    }
+
+    #[test]
+    fn transient_archive_failure_keeps_the_exact_request_for_retry() {
+        let live = live();
+        let request = archive_request();
+        live.borrow_mut().pending = Some(request.clone());
+
+        assert!(!receive(&live, 7, &request, Err(SyncError::Http(503))));
+        assert!(live.borrow().pending.as_ref() == Some(&request));
+        assert!(receive(
+            &live,
+            7,
+            &request,
+            Ok(sharing::Reply::Cohort(Reply::Changed))
+        ));
+        assert!(live.borrow().pending.is_none());
+    }
+
+    #[test]
+    fn stale_archive_releases_the_request_and_prompts_a_refresh() {
+        let live = live();
+        let request = archive_request();
+        live.borrow_mut().pending = Some(request.clone());
+
+        assert!(!receive(&live, 7, &request, Err(SyncError::Http(409))));
+        assert!(live.borrow().pending.is_none());
+        assert_eq!(live.borrow().error, Some("support-note-refresh"));
+        assert_eq!(live.borrow().snapshot.cohorts[0].id, "c");
     }
 
     #[test]
@@ -410,6 +449,49 @@ mod tests {
             assert!(!live.borrow().busy);
         }
     }
+    #[test]
+    fn account_change_hides_old_cohorts_and_discards_the_cached_invite() {
+        for generation in [None, Some(8)] {
+            let live = live();
+            {
+                let mut current = live.borrow_mut();
+                current.invite = Some((
+                    "c".into(),
+                    werdy_sync::CohortInvite {
+                        code: "ABCDEFGHJK".into(),
+                        expires_at: 1,
+                    },
+                ));
+                current.pending = Some(Request::Invite("c".into()));
+                current
+                    .snapshot
+                    .records
+                    .insert("student".into(), werdy_store::OwnerData::default());
+
+                assert!(current.is_current(Some(7)));
+                assert!(!current.is_current(generation));
+                assert!(current.set_generation(generation));
+                assert!(current.invite.is_none());
+                assert!(current.pending.is_none());
+                assert!(current.snapshot.cohorts.is_empty());
+                assert!(current.snapshot.records.is_empty());
+                assert!(!current.busy);
+            }
+
+            let old_reply = crate::account::cohort::Reply::Invite(werdy_sync::CohortInvite {
+                code: "ABCDEFGHJK".into(),
+                expires_at: 1,
+            });
+            assert!(!receive(
+                &live,
+                7,
+                &Request::Invite("c".into()),
+                Ok(sharing::Reply::Cohort(old_reply)),
+            ));
+            assert!(live.borrow().invite.is_none());
+        }
+    }
+
     #[test]
     fn reply_from_previous_account_cannot_replace_current_snapshot() {
         let live = live();

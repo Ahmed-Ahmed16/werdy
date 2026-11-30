@@ -98,7 +98,11 @@ impl WatcherOps {
         Ok(n)
     }
 
-    fn pending(&mut self, change: Change) -> Result<Pending, SyncError> {
+    fn pending(&mut self, mut change: Change) -> Result<Pending, SyncError> {
+        if let Change::Deed { row: Some(row), .. } = &mut change {
+            row.added_by = None;
+            row.cohort_locked = None;
+        }
         Ok(Pending {
             install: self.install.clone(),
             operation: self.take()?,
@@ -188,6 +192,11 @@ pub fn check_watcher_batch(batch: &[Pending]) -> Result<(), SyncError> {
             return Err(invalid("watcher operations use a cohort install"));
         }
         match &pending.change {
+            Change::Deed { row: Some(row), .. }
+                if row.added_by.is_some() || row.cohort_locked.is_some() =>
+            {
+                return Err(invalid("deed author and lock are supplied by the server"));
+            }
             Change::Deed { row: None, .. } => {
                 return Err(invalid("a watcher can not delete a deed, archive it"));
             }
@@ -237,9 +246,28 @@ mod tests {
             slot: SlotKey::new("fajr"),
         }
     }
+    #[test]
+    fn editing_a_pulled_header_drops_server_metadata() {
+        let mut ops = ops();
+        let id = ops.new_deed_key().unwrap();
+        let mut header = row();
+        header.added_by = Some("mentor".to_owned());
+        header.cohort_locked = Some(true);
+        let mut pending = ops.edit_deed(&id, header).unwrap();
+        let encoded = serde_json::to_value(&pending).unwrap();
+        assert!(encoded.pointer("/change/Deed/row/added_by").is_none());
+        assert!(encoded.pointer("/change/Deed/row/cohort_locked").is_none());
+
+        if let Change::Deed { row: Some(row), .. } = &mut pending.change {
+            row.cohort_locked = Some(false);
+        }
+        assert!(check_watcher_batch(&[pending]).is_err());
+    }
+
     fn row() -> DeedRow {
         DeedRow {
             added_by: None,
+            cohort_locked: None,
             created_on: day(20754),
             archived_from: None,
             past_archives: vec![],

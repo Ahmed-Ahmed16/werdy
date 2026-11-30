@@ -244,6 +244,7 @@ pub fn delete_account(
     mut sharing: Signal<Sharing>,
     state: Signal<AppState>,
     store: Rc<crate::account::AccountStore>,
+    mut status: Signal<AccountView>,
 ) {
     if !sharing.peek().idle() {
         return;
@@ -253,7 +254,6 @@ pub fn delete_account(
     let generation = store.account.borrow().generation;
     dioxus::dioxus_core::spawn_forever(async move {
         if !wait_for_sync(&store, generation).await {
-            sharing.write().deleting = false;
             return;
         }
         store.account.borrow_mut().sharing_busy = true;
@@ -262,14 +262,20 @@ pub fn delete_account(
             .await
             .map(|_| ());
         drop(flight);
+        if store.account.borrow().generation != generation {
+            return;
+        }
         let records = state.peek().data.clone();
-        #[cfg(target_arch = "wasm32")]
-        let delete_session_current = store.account.borrow().generation == generation;
-        match store.settle_delete(result, &records, generation) {
+        let settled = store.settle_delete(result, &records, generation);
+        let next = crate::account::runtime::view(&store);
+        if !next.signed_in {
+            sharing.write().reset_account(None);
+        }
+        status.set(next);
+        match settled {
             Ok(()) => {
-                sharing.write().reset_account(None);
                 #[cfg(target_arch = "wasm32")]
-                if delete_session_current {
+                {
                     let cleanup =
                         crate::platform::web_reminders::forget_after_account_delete(&store);
                     let timeout = gloo_timers::future::TimeoutFuture::new(10_000);

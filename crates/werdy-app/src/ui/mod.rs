@@ -380,6 +380,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_context_provider(|| clock_slot);
     sheet::provide_fold_choices(state.peek().today);
     let cohort_version = use_signal(|| 0_u32);
+    let account_status = use_context::<Signal<crate::account::runtime::AccountView>>();
     use_context_provider(|| {
         let app = state.peek();
         if mode == platform::DataMode::Demo {
@@ -388,7 +389,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 cohort_version,
             )
         } else {
-            cohort::CohortHandle::real(cohort_version)
+            cohort::CohortHandle::real(cohort_version, account_status)
         }
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));

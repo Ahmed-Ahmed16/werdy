@@ -10,6 +10,7 @@ use super::{CohortError, CohortInfo, CohortSource, DeedScope, NewDeed, StudentIn
 pub enum Request {
     Load,
     Push(DeedScope, Vec<Pending>),
+    ArchiveNote(String, Pending),
     Invite(String),
     Redeem(String),
     Assign { student: String, cohort: String },
@@ -51,21 +52,7 @@ pub struct LiveCohorts {
 pub fn locked_deeds(own: &OwnerData) -> BTreeSet<DeedId> {
     own.deeds
         .iter()
-        .filter(|deed| own.added_by.contains_key(&deed.id))
-        .map(|deed| deed.id)
-        .collect()
-}
-
-fn watcher_deeds(records: &OwnerData) -> BTreeSet<DeedId> {
-    records
-        .deeds
-        .iter()
-        .filter(|deed| {
-            records
-                .deed_keys
-                .get(&deed.id)
-                .is_some_and(|key| key.install.starts_with(werdy_sync::WATCHER_INSTALL_PREFIX))
-        })
+        .filter(|deed| own.cohort_locked_deeds.contains(&deed.id))
         .map(|deed| deed.id)
         .collect()
 }
@@ -79,11 +66,69 @@ pub fn error_key(error: &SyncError) -> &'static str {
 }
 
 impl LiveCohorts {
+    pub fn is_current(&self, generation: Option<u64>) -> bool {
+        generation.is_some() && self.generation == generation
+    }
+
+    pub fn set_generation(&mut self, generation: Option<u64>) -> bool {
+        if self.generation == generation {
+            return false;
+        }
+        *self = Self {
+            generation,
+            ..Self::default()
+        };
+        true
+    }
+
     fn ops(&mut self) -> Result<&mut WatcherOps, CohortError> {
         if self.busy || self.pending.is_some() {
             return Err(CohortError::Unavailable);
         }
         self.ops.as_mut().ok_or(CohortError::Unavailable)
+    }
+
+    pub fn save_student_note(
+        &mut self,
+        student: &str,
+        day: WerdyDay,
+        note: werdy_core::DayNote,
+    ) -> Result<Request, CohortError> {
+        if !self.snapshot.records.contains_key(student) {
+            return Err(CohortError::UnknownStudent);
+        }
+        if day > note.entered_on() {
+            return Err(CohortError::Day(werdy_core::Error::InvalidDate));
+        }
+        let operation = self
+            .ops()?
+            .note(day, note)
+            .map_err(|_| CohortError::Unavailable)?;
+        Ok(Request::Push(
+            DeedScope::Student(student.to_owned()),
+            vec![operation],
+        ))
+    }
+
+    pub fn archive_student_note(
+        &mut self,
+        student: &str,
+        day: WerdyDay,
+        expected: &werdy_core::DayNote,
+    ) -> Result<Request, CohortError> {
+        let records = self
+            .snapshot
+            .records
+            .get(student)
+            .ok_or(CohortError::UnknownStudent)?;
+        if records.day_notes.get(&day) != Some(expected) {
+            return Err(CohortError::Unavailable);
+        }
+        let operation = self
+            .ops()?
+            .note(day, expected.clone())
+            .map_err(|_| CohortError::Unavailable)?;
+        Ok(Request::ArchiveNote(student.to_owned(), operation))
     }
 
     fn header(
@@ -96,6 +141,9 @@ impl LiveCohorts {
             .records
             .get(student)
             .ok_or(CohortError::UnknownStudent)?;
+        if !records.cohort_locked_deeds.contains(&deed) {
+            return Err(CohortError::UnknownDeed);
+        }
         let stored = records
             .deeds
             .iter()
@@ -114,7 +162,8 @@ impl LiveCohorts {
                 past_archives: stored.past_archives().to_vec(),
                 name: records.names.get(&deed).cloned(),
                 starter_key: records.starter_keys.get(&deed).cloned(),
-                added_by: records.added_by.get(&deed).cloned(),
+                added_by: None,
+                cohort_locked: None,
             },
         ))
     }
@@ -144,7 +193,7 @@ impl CohortSource for LiveCohorts {
                     id: student.id.clone(),
                     name: student.email.clone().unwrap_or_else(|| student.id.clone()),
                     cohort: cohort.to_owned(),
-                    support_deeds: watcher_deeds(&records),
+                    support_deeds: locked_deeds(&records),
                     records,
                 })
             })
@@ -188,6 +237,7 @@ impl CohortSource for LiveCohorts {
                     name: Some(deed.name),
                     starter_key: deed.starter_key,
                     added_by: None,
+                    cohort_locked: None,
                 },
                 today,
                 deed.rule,
@@ -277,6 +327,7 @@ mod tests {
         own.deeds.push(Deed::new(DeedId(1), day(), rule()));
         own.deeds.push(Deed::new(DeedId(2), day(), rule()));
         own.added_by.insert(DeedId(1), "mentor".into());
+        own.cohort_locked_deeds.insert(DeedId(1));
         own.deed_keys.insert(
             DeedId(1),
             DeedKey {
@@ -332,6 +383,79 @@ mod tests {
     }
 
     #[test]
+    fn student_note_write_targets_only_the_selected_student() {
+        let mut live = source();
+        let noted_day = day().previous().unwrap();
+        let note =
+            werdy_core::DayNote::new("Travel", werdy_core::ExcuseCredit::Half, day()).unwrap();
+
+        assert!(matches!(
+            live.save_student_note("unknown", noted_day, note.clone()),
+            Err(CohortError::UnknownStudent)
+        ));
+        let request = live
+            .save_student_note("s", noted_day, note.clone())
+            .unwrap();
+        let Request::Push(DeedScope::Student(student), operations) = request else {
+            panic!("expected a student note write");
+        };
+        assert_eq!(student, "s");
+        let [operation] = operations.as_slice() else {
+            panic!("expected one note write");
+        };
+        assert!(matches!(
+            &operation.change,
+            Change::Note { day, note: Some(saved) } if *day == noted_day && saved == &note
+        ));
+        assert!(
+            !live.snapshot.records["s"]
+                .day_notes
+                .contains_key(&noted_day)
+        );
+    }
+
+    #[test]
+    fn archive_uses_the_note_seen_for_the_selected_student() {
+        let mut live = source();
+        let current =
+            werdy_core::DayNote::new("Rest", werdy_core::ExcuseCredit::None, day()).unwrap();
+        let other =
+            werdy_core::DayNote::new("Travel", werdy_core::ExcuseCredit::Half, day()).unwrap();
+        live.snapshot
+            .records
+            .get_mut("s")
+            .unwrap()
+            .day_notes
+            .insert(day(), current.clone());
+        let mut second = OwnerData::default();
+        second.day_notes.insert(day(), other.clone());
+        live.snapshot.records.insert("second".into(), second);
+
+        assert!(matches!(
+            live.archive_student_note("s", day(), &other),
+            Err(CohortError::Unavailable)
+        ));
+        let request = live.archive_student_note("s", day(), &current).unwrap();
+        let Request::ArchiveNote(student, operation) = request else {
+            panic!("expected student note archive");
+        };
+        assert_eq!(student, "s");
+        assert!(matches!(
+            operation.change,
+            Change::Note { day: archived_day, note: Some(note) }
+                if archived_day == day() && note == current
+        ));
+        assert_eq!(
+            live.snapshot.records["s"].day_notes.get(&day()),
+            Some(&current)
+        );
+        assert_eq!(
+            live.snapshot.records["second"].day_notes.get(&day()),
+            Some(&other)
+        );
+    }
+
+    #[test]
     fn loaded_students_keep_records_identity_and_ownership() {
         let live = source();
         let students = live.students("c");
@@ -346,10 +470,11 @@ mod tests {
     #[test]
     fn locks_use_metadata_even_for_custom_deeds_and_ignore_deleted_ids() {
         let mut own = source().snapshot.records.remove("s").unwrap();
-        own.added_by.insert(DeedId(99), "mentor".into());
+        own.cohort_locked_deeds.insert(DeedId(99));
         own.starter_keys.insert(DeedId(2), "quran_reading".into());
         assert_eq!(locked_deeds(&own), [DeedId(1)].into_iter().collect());
-        own.added_by.clear();
+        own.cohort_locked_deeds.remove(&DeedId(1));
+        assert!(own.added_by.contains_key(&DeedId(1)));
         assert!(locked_deeds(&own).is_empty());
     }
 

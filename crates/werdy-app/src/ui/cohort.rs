@@ -19,7 +19,7 @@ use crate::cohort::{
     PrayerBlock, StudentInfo, Tone, cohort_summary, deed_rows, month_calendar, prayer_block,
     student_row,
 };
-use crate::state::AppState;
+use crate::{account::runtime::AccountView, state::AppState};
 
 /// The cohort source, shared by every Support screen. A change bumps the
 /// version so the screens read again.
@@ -27,6 +27,7 @@ use crate::state::AppState;
 pub struct CohortHandle {
     source: Rc<RefCell<dyn CohortSource>>,
     version: Signal<u32>,
+    account_status: Option<Signal<AccountView>>,
     pub(super) live: Option<Rc<RefCell<crate::cohort::live::LiveCohorts>>>,
 }
 
@@ -35,16 +36,18 @@ impl CohortHandle {
         Self {
             source: Rc::new(RefCell::new(source)),
             version,
+            account_status: None,
             live: None,
         }
     }
 
-    pub fn real(version: Signal<u32>) -> Self {
+    pub fn real(version: Signal<u32>, account_status: Signal<AccountView>) -> Self {
         let live = Rc::new(RefCell::new(crate::cohort::live::LiveCohorts::default()));
         Self {
             source: live.clone(),
             live: Some(live),
             version,
+            account_status: Some(account_status),
         }
     }
 
@@ -58,13 +61,31 @@ impl CohortHandle {
         let _ = self.version.read();
     }
 
+    fn can_show_cohorts(&self) -> bool {
+        self.account_status.is_none_or(|status| {
+            self.live
+                .as_ref()
+                .is_some_and(|live| live.borrow().is_current(status.read().generation))
+        })
+    }
+
+    pub(super) fn current_live(&self) -> Option<&Rc<RefCell<crate::cohort::live::LiveCohorts>>> {
+        self.live.as_ref().filter(|_| self.can_show_cohorts())
+    }
+
     pub fn cohorts(&self) -> Vec<CohortInfo> {
         let _ = self.version.read();
+        if !self.can_show_cohorts() {
+            return Vec::new();
+        }
         self.source.borrow().cohorts()
     }
 
     pub fn students(&self, cohort: &str) -> Vec<StudentInfo> {
         let _ = self.version.read();
+        if !self.can_show_cohorts() {
+            return Vec::new();
+        }
         self.source.borrow().students(cohort)
     }
 
@@ -80,6 +101,9 @@ impl CohortHandle {
 
     pub fn my_cohort(&self) -> Option<String> {
         let _ = self.version.read();
+        if !self.can_show_cohorts() {
+            return None;
+        }
         self.source.borrow().my_cohort()
     }
 
@@ -87,6 +111,9 @@ impl CohortHandle {
         &self,
         change: impl FnOnce(&mut dyn CohortSource) -> Result<T, crate::cohort::CohortError>,
     ) -> Result<T, crate::cohort::CohortError> {
+        if !self.can_show_cohorts() {
+            return Err(crate::cohort::CohortError::Unavailable);
+        }
         let result = change(&mut *self.source.borrow_mut());
         if result.is_err()
             && let Some(live) = &self.live
@@ -341,6 +368,9 @@ pub fn SupportScreen() -> Element {
     let mut ui = use_context::<Signal<SupportUi>>();
     let state = use_context::<Signal<AppState>>();
     let today = state.read().today;
+    if !handle.can_show_cohorts() {
+        return rsx! {};
+    }
     let cohorts = handle.cohorts();
     if let Some(id) = ui.read().student.clone() {
         return rsx! { StudentScreen { id } };
@@ -550,6 +580,11 @@ fn StudentScreen(id: String) -> Element {
                         DeedItem { key: "{row.id.0}", student: student.id.clone(), row }
                     }
                 }
+            }
+            super::cohort_live::StudentNotes {
+                key: "{student.id}",
+                student: student.id.clone(),
+                today,
             }
             button { class: "secondary-button cohort-add-one",
                 onclick: move |_| ui.write().adding = Some(scope.clone()),

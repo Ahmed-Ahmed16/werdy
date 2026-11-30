@@ -95,7 +95,7 @@ pub fn NoteDialog(day: WerdyDay, on_close: EventHandler<()>) -> Element {
 }
 
 #[component]
-fn CreditChoice(
+pub(super) fn CreditChoice(
     choice: ExcuseCredit,
     selected: ExcuseCredit,
     on_pick: EventHandler<ExcuseCredit>,
