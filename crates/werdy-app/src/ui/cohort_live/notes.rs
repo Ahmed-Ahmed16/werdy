@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use werdy_core::{DayNote, DeedNote, ExcuseCredit, WerdyDay, yellow_deeds_on};
 
 use super::{CohortHandle, run, use_i18n};
-use crate::cohort::live::{DraftProblem, ResumedDraft, SupportNoteDraft};
+use crate::cohort::live::{DraftProblem, ResumedDraft};
 use crate::state::{NoteError, new_note_id};
 use crate::ui::{
     header::date_text,
@@ -55,10 +55,7 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
         return rsx! {};
     };
     let cursor = live.snapshot.student_cursors.get(&student).copied();
-    let kept = live
-        .note_draft
-        .clone()
-        .filter(|draft| draft.student == student);
+    let kept = live.note_draft(&student).cloned();
     let blocked = live.busy || live.pending.is_some() || live.error == Some("support-note-refresh");
     // While a draft is kept, other deed note edits wait, so they can not
     // replace it before Support resumes or discards it.
@@ -132,6 +129,8 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
                  let resumed = resumed.or_else(|_| draft.rebase(records, true)).ok();
                  let resume_live = handle.live.clone();
                  let discard_live = handle.live.clone();
+                 let resume_student = student.clone();
+                 let discard_student = student.clone();
                  let discard_handle = handle.clone();
                  let day = draft.day;
                  rsx! {
@@ -139,12 +138,12 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
                         span { {i18n.t(if deleted { "support-note-draft-deleted" } else { "support-note-draft-kept" })} }
                         if let Some(resumed) = resumed {
                             button { class: "ghost-button", onclick: move |_| {
-                                if let Some(live) = &resume_live { live.borrow_mut().note_draft = None; }
+                                if let Some(live) = &resume_live { live.borrow_mut().discard_note_draft(&resume_student); }
                                 editor.set(Some((day, StudentNoteEdit::Deed { existing: resumed.existing.clone(), cursor, draft: Some(Box::new(resumed.clone())) })));
                             }, {i18n.t(if deleted { "support-note-draft-as-new" } else { "support-note-draft-resume" })} }
                         }
                         button { class: "ghost-button", onclick: move |_| {
-                            if let Some(live) = &discard_live { live.borrow_mut().note_draft = None; }
+                            if let Some(live) = &discard_live { live.borrow_mut().discard_note_draft(&discard_student); }
                             discard_handle.notify();
                         }, {i18n.t("support-note-draft-discard")} }
                     }
@@ -233,15 +232,7 @@ fn SupportDeedNoteEditor(
             let request = save_live.borrow_mut().save_student_deed_note(&save_student, save_existing.as_ref(), &note, cursor);
             match request {
                 Ok(Some(request)) => {
-                    // Kept until the save lands, so a conflict keeps the typing (#257).
-                    save_live.borrow_mut().note_draft = Some(SupportNoteDraft {
-                        student: save_student.clone(),
-                        day,
-                        original: save_existing.clone(),
-                        text: text(),
-                        credit: credit(),
-                        deeds: selected(),
-                    });
+                    // The save keeps the typed draft itself until it lands (#257).
                     run(save_handle.clone(), request);
                     on_close.call(());
                 }

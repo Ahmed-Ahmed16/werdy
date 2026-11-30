@@ -199,7 +199,9 @@ pub struct LiveCohorts {
     pub pending: Option<Request>,
     pub busy: bool,
     pub error: Option<&'static str>,
-    pub note_draft: Option<SupportNoteDraft>,
+    /// At most one kept draft per student, so a save for one student never
+    /// replaces the draft kept for another. Use the `note_draft` methods.
+    pub(crate) note_drafts: BTreeMap<String, SupportNoteDraft>,
 }
 
 pub fn locked_deeds(own: &OwnerData) -> BTreeSet<DeedId> {
@@ -233,6 +235,18 @@ impl LiveCohorts {
             ..Self::default()
         };
         true
+    }
+
+    pub fn note_draft(&self, student: &str) -> Option<&SupportNoteDraft> {
+        self.note_drafts.get(student)
+    }
+
+    pub fn keep_note_draft(&mut self, draft: SupportNoteDraft) {
+        self.note_drafts.insert(draft.student.clone(), draft);
+    }
+
+    pub fn discard_note_draft(&mut self, student: &str) {
+        self.note_drafts.remove(student);
     }
 
     fn ops(&mut self) -> Result<&mut WatcherOps, CohortError> {
@@ -297,11 +311,7 @@ impl LiveCohorts {
     ) -> Result<Option<Request>, CohortError> {
         // A kept draft is resumed or discarded first, so this save can not
         // replace it.
-        if self
-            .note_draft
-            .as_ref()
-            .is_some_and(|draft| draft.student == student)
-        {
+        if self.note_drafts.contains_key(student) {
             return Err(CohortError::Unavailable);
         }
         let records = self
@@ -337,6 +347,15 @@ impl LiveCohorts {
             return Err(CohortError::UnknownDeed);
         }
         let operation = self.student_deed_note_operation(student, note)?;
+        // Kept until the save lands, so a conflict keeps the typing (#257).
+        self.keep_note_draft(SupportNoteDraft {
+            student: student.to_owned(),
+            day: note.day(),
+            original: existing.cloned(),
+            text: note.text().to_owned(),
+            credit: note.credit(),
+            deeds: note.deeds().to_vec(),
+        });
         Ok(Some(Request::SaveDeedNote {
             student: student.to_owned(),
             operation: Box::new(operation),
@@ -863,10 +882,26 @@ mod tests {
         assert_eq!(as_new.text, "Ill and travelling");
     }
 
+    fn typed(note: &DeedNote, text: &str) -> DeedNote {
+        DeedNote::new(
+            note.id(),
+            day(),
+            text,
+            ExcuseCredit::Full,
+            note.deeds().to_vec(),
+            day(),
+        )
+        .unwrap()
+    }
+
     #[test]
     fn a_kept_draft_blocks_saving_another_note_for_that_student() {
         let (mut live, note) = noted_source(ExcuseCredit::Half);
-        live.note_draft = Some(kept(Some(note.clone()), "Typed", ExcuseCredit::Half));
+        assert!(
+            live.save_student_deed_note("s", Some(&note), &typed(&note, "Typed"), 12)
+                .unwrap()
+                .is_some()
+        );
         let other = DeedNote::new(
             werdy_core::NoteId(8),
             day(),
@@ -881,16 +916,45 @@ mod tests {
             live.save_student_deed_note("s", None, &other, 12),
             Err(CohortError::Unavailable)
         ));
-        assert!(
-            live.note_draft
-                .as_ref()
-                .is_some_and(|draft| draft.text == "Typed")
+        assert_eq!(
+            live.note_draft("s").map(|draft| draft.text.as_str()),
+            Some("Typed")
         );
-        live.note_draft = None;
+        live.discard_note_draft("s");
         assert!(
             live.save_student_deed_note("s", None, &other, 12)
                 .unwrap()
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn a_draft_kept_for_one_student_survives_a_save_for_another() {
+        let (mut live, note) = noted_source(ExcuseCredit::Half);
+        let records = live.snapshot.records["s"].clone();
+        live.snapshot.records.insert("t".into(), records);
+        live.snapshot.student_cursors.insert("t".into(), 12);
+
+        assert!(
+            live.save_student_deed_note("s", Some(&note), &typed(&note, "For s"), 12)
+                .unwrap()
+                .is_some()
+        );
+        let kept_for_s = live.note_draft("s").cloned();
+        assert_eq!(
+            kept_for_s.as_ref().map(|draft| draft.text.as_str()),
+            Some("For s")
+        );
+
+        assert!(
+            live.save_student_deed_note("t", Some(&note), &typed(&note, "For t"), 12)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(live.note_draft("s").cloned(), kept_for_s);
+        assert_eq!(
+            live.note_draft("t").map(|draft| draft.text.as_str()),
+            Some("For t")
         );
     }
 
