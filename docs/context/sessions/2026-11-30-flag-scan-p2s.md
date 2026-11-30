@@ -11,7 +11,7 @@ Fix the four P2 findings the debate review left on PR #266 (commit a5c104c), tes
 3. **Unchanged checkpoint.** `FlagScan::checkpoint_changed()` is false while the view is the restored checkpoint. The worker then sends `scan_checkpoint: null`, and `flag_scan_keep` keeps the stored text and updates only the progress, and only when the stored checkpoint sits at the same cursor.
 4. **Days before the uploaded window.** `DayBoundaryPlan::finished_by` takes the day ends kept from earlier uploads. The scanner stores the boundary rows a later replay may need (`boundaries` in the progress, a new column), so a change late on a day just before a 23 hour day is placed on the right side of the day end. Days no upload covered still use 24 hour steps.
 
-Migration: `20261202070000_flag_scan_checkpoint_reuse.sql`. The resume output adds `boundaries` only when a newer worker stored some, so the worker deployed before it keeps working until the function deploy replaces it.
+Migration: `20261202090000_flag_scan_checkpoint_reuse.sql`. The resume output adds `boundaries` only when a newer worker stored some, so the worker deployed before it keeps working until the function deploy replaces it.
 
 ## Review round 1 (two P1s)
 
@@ -23,7 +23,7 @@ Migration: `20261202070000_flag_scan_checkpoint_reuse.sql`. The resume output ad
 * `crates/werdy-core/src/day_boundaries.rs`, `crates/werdy-core/tests/flag_progress.rs`
 * `crates/werdy-flag-scan/src/lib.rs`, `crates/werdy-flag-scan/tests/scan.rs`
 * `supabase/functions/flag-scan/work.mjs`, `supabase/functions/flag-scan/scan.test.mjs`
-* `supabase/migrations/20261202070000_flag_scan_checkpoint_reuse.sql` (also adds `werdy_flag_scan_release`), `supabase/tests/flag_scan_gap_checks.sql`
+* `supabase/migrations/20261202090000_flag_scan_checkpoint_reuse.sql` (also adds `werdy_flag_scan_release`), `supabase/tests/flag_scan_gap_checks.sql`
 
 ## Pending
 
