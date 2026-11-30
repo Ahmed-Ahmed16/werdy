@@ -47,6 +47,11 @@ impl I18n {
         crate::i18n::format_digits(&value.to_string(), self.digits)
     }
 
+    /// A stored cohort name in the interface language ("Cohort 2" reads "دفعة 2").
+    pub fn cohort_name(&self, stored: &str) -> String {
+        crate::i18n::cohort_label(&self.texts, self.language, self.digits, stored)
+    }
+
     pub fn schedule_sentence(&self, schedule: &Schedule) -> String {
         crate::i18n::format_digits(
             &crate::i18n::schedule_sentence(&self.texts, self.language, schedule),

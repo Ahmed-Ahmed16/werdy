@@ -113,6 +113,31 @@ pub fn schedule_sentence(texts: &Texts, language: Language, schedule: &Schedule)
     }
 }
 
+/// Shows a stored cohort name in the interface language. A name of the form
+/// `Cohort <number>` (any spacing around and between the two words) becomes
+/// the `cohort-numbered` message with the chosen digits, so "Cohort 2" reads
+/// "دفعة 2" in Arabic. Any other name is shown exactly as stored.
+pub fn cohort_label(texts: &Texts, language: Language, digits: Digits, stored: &str) -> String {
+    let mut words = stored.split_whitespace();
+    let number = match (words.next(), words.next(), words.next()) {
+        (Some("Cohort"), Some(number), None)
+            if number.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            number.parse::<u64>().ok()
+        }
+        _ => None,
+    };
+    match number {
+        Some(number) => texts.get_with_digits(
+            language,
+            digits,
+            "cohort-numbered",
+            &[("number", FluentValue::from(number))],
+        ),
+        None => stored.to_owned(),
+    }
+}
+
 pub const WEEKDAY_ORDER: [Weekday; 7] = [
     Weekday::Saturday,
     Weekday::Sunday,
@@ -308,6 +333,80 @@ mod tests {
                 .replace(['\u{2068}', '\u{2069}'], ""),
             "٣ من ٥"
         );
+    }
+
+    fn cohort(language: Language, digits: Digits, stored: &str) -> String {
+        super::cohort_label(&Texts::load(), language, digits, stored)
+            .replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    #[test]
+    fn numbered_cohort_reads_in_the_interface_language() {
+        assert_eq!(
+            cohort(Language::Arabic, Digits::Western, "Cohort 1"),
+            "دفعة 1"
+        );
+        assert_eq!(
+            cohort(Language::Arabic, Digits::Western, "Cohort 2"),
+            "دفعة 2"
+        );
+        assert_eq!(
+            cohort(Language::English, Digits::Western, "Cohort 1"),
+            "Cohort 1"
+        );
+        assert_eq!(
+            cohort(Language::English, Digits::Western, "Cohort 2"),
+            "Cohort 2"
+        );
+    }
+
+    #[test]
+    fn numbered_cohort_keeps_numbers_above_nine_and_follows_the_digits_setting() {
+        assert_eq!(
+            cohort(Language::Arabic, Digits::Western, "Cohort 12"),
+            "دفعة 12"
+        );
+        assert_eq!(
+            cohort(Language::Arabic, Digits::ArabicIndic, "Cohort 12"),
+            "دفعة ١٢"
+        );
+        assert_eq!(
+            cohort(Language::English, Digits::ArabicIndic, "Cohort 12"),
+            "Cohort ١٢"
+        );
+    }
+
+    #[test]
+    fn numbered_cohort_ignores_extra_spaces() {
+        assert_eq!(
+            cohort(Language::Arabic, Digits::Western, "  Cohort   3 "),
+            "دفعة 3"
+        );
+        assert_eq!(
+            cohort(Language::English, Digits::Western, "Cohort\t3"),
+            "Cohort 3"
+        );
+    }
+
+    #[test]
+    fn any_other_cohort_name_is_shown_as_stored() {
+        for stored in [
+            "Group",
+            "Cohort",
+            "Cohort A",
+            "Cohort 2 boys",
+            "cohort 2",
+            "Cohort -2",
+            "Cohort ٢",
+            "Cohort 99999999999999999999999",
+            "الدفعة ١",
+            "",
+        ] {
+            assert_eq!(
+                cohort(Language::Arabic, Digits::ArabicIndic, stored),
+                stored
+            );
+        }
     }
 
     fn message_ids(source: &str) -> Result<BTreeSet<String>, String> {

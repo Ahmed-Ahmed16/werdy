@@ -3,6 +3,8 @@ nav-support = الدعم
 support-title = الدعم
 support-cohorts-label = اختيار الدفعة
 support-cohort-tab = { $name } · { $count }
+# A cohort stored as "Cohort <number>" in the database, shown in this language.
+cohort-numbered = دفعة { $number }
 support-prayers = الصلوات
 support-sunnah = السنن الرواتب
 support-periods = مدة الصلوات
