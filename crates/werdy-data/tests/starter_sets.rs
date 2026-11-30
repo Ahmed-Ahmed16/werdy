@@ -940,3 +940,24 @@ fn every_unit_has_a_picker_label_and_hours_is_offered() {
         }
     }
 }
+
+#[test]
+fn other_sunnah_prayers_use_known_deeds() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let keys: Vec<_> = catalog
+        .sunnah_others
+        .iter()
+        .map(|o| o.key.as_str())
+        .collect();
+    assert_eq!(keys, ["witr", "duha"]);
+    let known = format!("{SMALL}\n[[sunnah_others]]\nkey = \"night\"\ndeeds = [\"qiyam\"]\n");
+    assert!(parse(&known).is_ok());
+    let unknown = format!("{SMALL}\n[[sunnah_others]]\nkey = \"witr\"\ndeeds = [\"witr\"]\n");
+    assert_eq!(
+        parse(&unknown),
+        Err(Error::UnknownPrayerDeed {
+            slot: "witr".into(),
+            deed: "witr".into()
+        })
+    );
+}

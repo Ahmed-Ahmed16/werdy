@@ -125,6 +125,41 @@ pub fn sunnah_sources(data: &OwnerData) -> Vec<werdy_core::SunnahSource> {
         .collect()
 }
 
+/// The other sunnah prayers this sheet has, such as witr, in data order. Each
+/// comes with the text key of its name. One with none of its deeds is left
+/// out. They do not count in the sunnah score.
+pub fn sunnah_other_sources(data: &OwnerData) -> Vec<(String, werdy_core::SunnahSource)> {
+    let Ok(catalog) = crate::editor_data::catalog() else {
+        return Vec::new();
+    };
+    catalog
+        .sunnah_others
+        .iter()
+        .filter_map(|other| {
+            let name = catalog.deed(other.deeds.first()?)?.name.clone();
+            let deeds: Vec<_> = other
+                .deeds
+                .iter()
+                .filter_map(|key| {
+                    data.starter_keys
+                        .iter()
+                        .find(|(_, stored)| *stored == key)
+                        .map(|(id, _)| *id)
+                })
+                .collect();
+            (!deeds.is_empty()).then(|| {
+                (
+                    name,
+                    werdy_core::SunnahSource {
+                        prayer: SlotKey::new(&other.key),
+                        deeds,
+                    },
+                )
+            })
+        })
+        .collect()
+}
+
 /// Places in sheet order: time slots, then groups, then any time (0045).
 /// A deed's place is stored in its rule's slot key.
 pub fn slot_order() -> Vec<SlotKey> {

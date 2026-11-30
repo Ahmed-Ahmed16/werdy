@@ -1370,6 +1370,150 @@ textarea:focus-visible {
   color: var(--mark-missed);
 }
 
+.report-score[data-band="good"] {
+  color: var(--mark-done);
+}
+
+.report-score[data-band="mid"] {
+  color: var(--mark-partial);
+}
+
+.report-score[data-band="low"] {
+  color: var(--mark-missed);
+}
+
+.report-score-fresh {
+  color: var(--text-muted);
+  font-size: var(--size-title);
+}
+
+/* The prayer grid: an icon rail, then a column per day under its date. */
+
+.report-prayer-grid {
+  display: grid;
+  grid-template-columns: auto repeat(var(--days), minmax(0, var(--mark-face)));
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gap-xs);
+  padding: var(--gap-s);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--track);
+}
+
+.report-grid-date {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  text-align: center;
+}
+
+.report-grid-rail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+}
+
+.report-dot[data-kind="before"] {
+  border: var(--stroke-thin) dashed var(--mark-open);
+  background: transparent;
+}
+
+/* A bar per prayer split into done, partial, alone, missed and not yet marked. */
+
+.report-split-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  padding: var(--gap-s);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.report-split-bar {
+  display: flex;
+  gap: var(--stroke-thin);
+  block-size: var(--bar-thickness);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--track);
+}
+
+.report-split-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-xs) var(--gap-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.report-split-legend li,
+.report-tile-label {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+}
+
+.report-split-swatch {
+  flex: none;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: var(--radius-pill);
+}
+
+.report-split-bar [data-kind="done"],
+.report-split-swatch[data-kind="done"] {
+  background: var(--mark-done);
+}
+
+.report-split-bar [data-kind="partial"],
+.report-split-swatch[data-kind="partial"] {
+  background: var(--mark-partial);
+}
+
+.report-split-bar [data-kind="alone"],
+.report-split-swatch[data-kind="alone"] {
+  background: var(--mark-open);
+}
+
+.report-split-bar [data-kind="missed"],
+.report-split-swatch[data-kind="missed"] {
+  background: var(--mark-missed);
+}
+
+.report-split-bar [data-kind="before"],
+.report-split-swatch[data-kind="before"] {
+  background: var(--border-strong);
+}
+
+/* The rest of the deeds as three tiles: done, partial, missed. */
+
+.report-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap-xs);
+}
+
+.report-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  min-width: 0;
+  padding: var(--gap-s);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.report-tile-value {
+  color: var(--text);
+  font-size: var(--size-title);
+}
+
 .report-prayer-name {
   display: flex;
   align-items: center;
@@ -1600,8 +1744,7 @@ textarea:focus-visible {
 
 /* A name and percent on one line that wraps, the bar under them. */
 
-.report-meter-row,
-.report-prayer-row {
+.report-meter-row {
   display: flex;
   flex-direction: column;
   gap: var(--gap-xs);
@@ -1640,16 +1783,6 @@ textarea:focus-visible {
 .report-bar {
   block-size: 100%;
   border-radius: var(--radius-pill);
-}
-
-/* A dot per prayer per day, as many columns as days, never wider than a mark face. */
-
-.report-dots {
-  display: grid;
-  grid-auto-columns: minmax(0, var(--mark-face));
-  grid-auto-flow: column;
-  justify-content: space-between;
-  gap: var(--gap-xs);
 }
 
 .report-dot {

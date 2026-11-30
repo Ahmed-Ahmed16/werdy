@@ -43,6 +43,10 @@ pub struct Catalog {
     /// (decision 0053). `___`: to confirm with the owner.
     #[serde(default)]
     pub sunnah_prayers: Vec<SunnahPrayer>,
+    /// Other sunnah prayers listed under the rawatib on Reports, such as
+    /// witr. They do not count in the sunnah score.
+    #[serde(default)]
+    pub sunnah_others: Vec<SunnahOther>,
     /// Deeds a Support person can pick when adding a deed, in groups
     /// (decision 0053).
     #[serde(default)]
@@ -55,6 +59,16 @@ pub struct Catalog {
 pub struct SupportPicks {
     /// Names the group's title: the text key is `cohort-pick-<group>`.
     pub group: String,
+    /// Deed keys, each from the catalog.
+    pub deeds: Vec<String>,
+}
+
+/// One other sunnah prayer and every deed key that counts as it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SunnahOther {
+    /// Names it: the first deed's name is its title.
+    pub key: String,
     /// Deed keys, each from the catalog.
     pub deeds: Vec<String>,
 }
@@ -482,6 +496,14 @@ fn check_keys(catalog: &Catalog) -> Result<(), Error> {
         if let Some(key) = picks.deeds.iter().find(|key| catalog.deed(key).is_none()) {
             return Err(Error::UnknownPrayerDeed {
                 slot: picks.group.clone(),
+                deed: key.clone(),
+            });
+        }
+    }
+    for other in &catalog.sunnah_others {
+        if let Some(key) = other.deeds.iter().find(|key| catalog.deed(key).is_none()) {
+            return Err(Error::UnknownPrayerDeed {
+                slot: other.key.clone(),
                 deed: key.clone(),
             });
         }
