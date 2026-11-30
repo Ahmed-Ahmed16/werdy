@@ -316,6 +316,7 @@ begin
         select o.notice, o.subscription, n.recipient, n.student from werdy_private.flag_push_outbox o
         join werdy_private.flag_warning_notices n on n.id = o.notice
         where o.available_at <= now_ms and o.attempts < 4
+            and not n.dismissed and werdy_private.flag_may_receive(n.recipient, n.student, n.cohort)
         order by n.created_at, o.notice, o.subscription limit max_rows for update of o skip locked
     ), claimed as (
         update werdy_private.flag_push_outbox o
@@ -349,7 +350,7 @@ begin
 end $$;
 
 -- A failed attempt keeps its row. The next lease retries with the same
--- browser topic so a repeated delivery replaces the original notification.
+-- browser topic so a repeated delivery can replace a pending notification.
 create or replace function public.werdy_flag_push_ack(notice_id uuid, subscription_id uuid, lease_id uuid)
 returns void language sql volatile security definer set search_path = '' as $$
     delete from werdy_private.flag_push_outbox o
