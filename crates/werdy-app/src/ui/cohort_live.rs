@@ -130,6 +130,7 @@ fn receive(
     match reply {
         Ok(sharing::Reply::Cohort(reply)) => {
             live.pending = None;
+            live.error = None;
             match reply {
                 crate::account::cohort::Reply::Loaded(snapshot) => live.snapshot = snapshot,
                 crate::account::cohort::Reply::Invite(invite) => {
@@ -160,9 +161,11 @@ fn receive(
             if !retry_write {
                 live.pending = None;
             }
-            if matches!(request, Request::Load) || matches!(error, SyncError::Http(401 | 403)) {
+            if matches!(error, SyncError::Http(401 | 403)) {
                 live.snapshot = Snapshot::default();
                 live.invite = None;
+            } else if matches!(request, Request::Load) && !live.snapshot.cohorts.is_empty() {
+                live.error = Some("support-refresh-failed");
             }
         }
         _ => {
@@ -211,7 +214,7 @@ pub fn AssignStudent(cohort: String) -> Element {
         .get(&cohort)
         .cloned()
         .unwrap_or_default();
-    let busy = live.busy;
+    let busy = live.busy || live.pending.is_some();
     let assignment = live.snapshot.assignment(&cohort, &selected());
     let disabled = busy || assignment.is_none();
     let visible_selection = if assignment.is_some() {
@@ -266,7 +269,10 @@ pub fn InviteButton(cohort: String) -> Element {
     let Some(live) = handle.current_live() else {
         return rsx! {};
     };
-    let busy = live.borrow().busy;
+    let busy = {
+        let live = live.borrow();
+        live.busy || live.pending.is_some()
+    };
     let invite = live
         .borrow()
         .invite
@@ -280,7 +286,11 @@ pub fn InviteButton(cohort: String) -> Element {
             if let Some(invite) = invite {
                 label { r#for: "cohort-invite-code", {i18n.t("support-invite-code")} }
                 input { id: "cohort-invite-code", class: "cohort-invite-code", readonly: true, dir: "ltr", value: "{invite.code}" }
-                p { {i18n.t_with("support-invite-expires", &[("date", fluent_bundle::FluentValue::from(crate::account::runtime::display_time(invite.expires_at).unwrap_or_else(|| "___".into())))])} }
+                if let Some(date) = crate::account::runtime::display_time(invite.expires_at) {
+                    p { {i18n.t_with("support-invite-expires", &[("date", fluent_bundle::FluentValue::from(date))])} }
+                } else {
+                    p { {i18n.t("support-invite-expiry-unavailable")} }
+                }
                 button { class: "secondary-button", onclick: move |_| {
                     let code = invite.code.clone();
                     spawn(async move { copied.set(Some(super::sharing::copy_code(code).await)); });
@@ -302,7 +312,10 @@ pub fn RedeemCard() -> Element {
     let Some(live) = handle.current_live() else {
         return rsx! {};
     };
-    let busy = live.borrow().busy;
+    let busy = {
+        let live = live.borrow();
+        live.busy || live.pending.is_some()
+    };
     let joined = live.borrow().joined;
     let redeem_handle = handle.clone();
     rsx! {
@@ -469,17 +482,37 @@ mod tests {
     }
 
     #[test]
-    fn failed_load_and_revoked_access_clear_cached_cohorts() {
-        for (request, error) in [
-            (Request::Load, SyncError::Http(503)),
-            (Request::Invite("c".into()), SyncError::Http(403)),
-        ] {
+    fn failed_refresh_keeps_the_roster_until_a_successful_refresh() {
+        let live = live();
+        let request = Request::Load;
+        live.borrow_mut().pending = Some(request.clone());
+
+        assert!(!receive(&live, 7, &request, Err(SyncError::Http(503))));
+        assert_eq!(live.borrow().snapshot.cohorts[0].id, "c");
+        assert_eq!(live.borrow().error, Some("support-refresh-failed"));
+        assert!(live.borrow().pending.is_none());
+
+        assert!(!receive(
+            &live,
+            7,
+            &request,
+            Ok(sharing::Reply::Cohort(Reply::Loaded(Snapshot::default()))),
+        ));
+        assert!(live.borrow().snapshot.cohorts.is_empty());
+        assert!(live.borrow().error.is_none());
+    }
+
+    #[test]
+    fn lost_access_clears_cached_cohorts() {
+        for status in [401, 403] {
             let live = live();
-            assert!(!receive(&live, 7, &request, Err(error)));
+            let request = Request::Load;
+            assert!(!receive(&live, 7, &request, Err(SyncError::Http(status))));
             assert!(live.borrow().snapshot.cohorts.is_empty());
             assert!(!live.borrow().busy);
         }
     }
+
     #[test]
     fn account_change_hides_old_cohorts_and_discards_the_cached_invite() {
         for generation in [None, Some(8)] {

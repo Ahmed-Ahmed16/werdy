@@ -11,6 +11,21 @@ pub enum Reply {
     Changed,
 }
 
+async fn load_student(
+    backend: &SupabaseBackend,
+    student: &str,
+) -> Result<werdy_store::OwnerData, SyncError> {
+    let mut view = WatchView::new()?;
+    loop {
+        let page = backend.watch_pull(student, view.cursor(), 500).await?;
+        let more = page.has_more;
+        view.apply(page.batch())?;
+        if !more {
+            return Ok(view.records().clone());
+        }
+    }
+}
+
 pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, SyncError> {
     match request {
         Request::Load => {
@@ -25,18 +40,15 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                     backend.cohort_candidates(&cohort.id).await?,
                 );
                 for student in &cohort.students {
-                    let mut view = WatchView::new()?;
-                    loop {
-                        let page = backend.watch_pull(&student.id, view.cursor(), 500).await?;
-                        let more = page.has_more;
-                        view.apply(page.batch())?;
-                        if !more {
-                            break;
+                    match load_student(backend, &student.id).await {
+                        Ok(records) => {
+                            snapshot.records.insert(student.id.clone(), records);
                         }
+                        // Let the account executor refresh its token and retry.
+                        Err(error @ SyncError::Http(401)) => return Err(error),
+                        // A partial or failed stream must not be scored.
+                        Err(_) => {}
                     }
-                    snapshot
-                        .records
-                        .insert(student.id.clone(), view.records().clone());
                 }
             }
             Ok(Reply::Loaded(snapshot))

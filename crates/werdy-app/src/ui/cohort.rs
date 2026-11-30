@@ -89,6 +89,28 @@ impl CohortHandle {
         self.source.borrow().students(cohort)
     }
 
+    fn roster_size(&self, cohort: &str) -> usize {
+        self.current_live().map_or_else(
+            || self.students(cohort).len(),
+            |live| live.borrow().snapshot.roster(cohort).len(),
+        )
+    }
+
+    fn unavailable_students(&self, cohort: &str) -> Vec<(String, String)> {
+        self.current_live().map_or_else(Vec::new, |live| {
+            live.borrow()
+                .snapshot
+                .unavailable_students(cohort)
+                .map(|student| {
+                    (
+                        student.id.clone(),
+                        student.email.clone().unwrap_or_else(|| student.id.clone()),
+                    )
+                })
+                .collect()
+        })
+    }
+
     /// Whether the signed in person follows a cohort, so the Support tab shows.
     pub fn has_support(&self) -> bool {
         !self.cohorts().is_empty()
@@ -165,7 +187,7 @@ fn slot_icon(slot: &str) -> &'static str {
 
 fn percent_text(i18n: &I18n, percent: Option<u8>) -> String {
     percent.map_or_else(
-        || "—".to_owned(),
+        || i18n.t("support-no-score"),
         |value| i18n.t_with("reports-percent", &[("percent", FluentValue::from(value))]),
     )
 }
@@ -379,13 +401,18 @@ pub fn SupportScreen() -> Element {
         return rsx! { super::cohort_live::LiveStatus {} };
     };
     let students = handle.students(&cohort.id);
-    let refs: Vec<_> = students.iter().collect();
-    let block = blocks_for(&refs, ui.read().period, today);
+    let unavailable = handle.unavailable_students(&cohort.id);
+    let block = if unavailable.is_empty() {
+        let refs: Vec<_> = students.iter().collect();
+        blocks_for(&refs, ui.read().period, today)
+    } else {
+        None
+    };
     let rows: Vec<_> = students
         .iter()
         .filter_map(|student| student_row(student, today).ok())
         .collect();
-    let summary = if rows.len() == students.len() {
+    let summary = if unavailable.is_empty() && rows.len() == students.len() {
         cohort_summary(&rows).ok()
     } else {
         None
@@ -408,15 +435,15 @@ pub fn SupportScreen() -> Element {
                             onclick: move |_| ui.write().cohort = index,
                             {i18n.t_with("support-cohort-tab", &[
                                 ("name", FluentValue::from(option.name.clone())),
-                                ("count", FluentValue::from(i18n.num(handle.students(&option.id).len()))),
+                                ("count", FluentValue::from(i18n.num(handle.roster_size(&option.id)))),
                             ])}
                         }
                     }
                 }
             }
             super::cohort_live::LiveStatus {}
-            if let Some(summary) = summary { SummaryTiles { summary } }
             if let Some(block) = block { PrayersCard { block, cohort: true } }
+            if let Some(summary) = summary { SummaryTiles { summary } }
             // Space for the flagged students (#236, #238).
             section { class: "cohort-flagged-slot", aria_hidden: "true" }
             section { class: "cohort-students", aria_labelledby: "support-students-title",
@@ -424,7 +451,18 @@ pub fn SupportScreen() -> Element {
                     h2 { id: "support-students-title", class: "cohort-card-title", {i18n.t("support-students")} }
                     span { class: "cohort-caption", {i18n.t("support-students-hint")} }
                 }
-                if rows.is_empty() { p { class: "cohort-caption", {i18n.t("support-no-students")} } }
+                if rows.is_empty() && unavailable.is_empty() {
+                    p { class: "cohort-caption", {i18n.t("support-no-students")} }
+                }
+                if !unavailable.is_empty() {
+                    p { class: "cohort-caption", role: "status", {i18n.t("support-students-incomplete")} }
+                    for (id, name) in unavailable {
+                        div { key: "{id}", class: "cohort-student",
+                            span { class: "cohort-student-name", "{name}" }
+                            small { class: "cohort-caption", {i18n.t("support-student-unavailable")} }
+                        }
+                    }
+                }
                 for row in rows {
                     {let id = row.id.clone();
                     let name = row.name.clone();
@@ -540,8 +578,16 @@ fn StudentScreen(id: String) -> Element {
         .flat_map(|cohort| handle.students(&cohort.id))
         .find(|student| student.id == id);
     let Some(student) = student else {
-        ui.write().student = None;
-        return rsx! { super::cohort_live::LiveStatus {} };
+        return rsx! {
+            div { class: "cohort-screen",
+                button { class: "secondary-button",
+                    onclick: move |_| ui.write().student = None,
+                    {i18n.t("support-back")}
+                }
+                p { class: "cohort-caption", {i18n.t("support-student-unavailable")} }
+                super::cohort_live::LiveStatus {}
+            }
+        };
     };
     let cohort_name = cohorts
         .iter()
@@ -610,7 +656,7 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
     let handle = use_context::<CohortHandle>();
     let app = use_context::<Signal<AppState>>();
     let mut editing = use_signal(|| None::<String>);
-    let mut error = use_signal(|| false);
+    let mut error = use_signal(|| None::<&'static str>);
     let name = deed_name(&i18n, &row.name);
     let mark = row.mark;
     let kind = match mark {
@@ -633,20 +679,29 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
                     MarkKind::Open => rsx! {},
                 }
             }
-            if let Some(text) = editing() {
+            if let Some(text) = editing().filter(|_| row.by_support) {
                 form { class: "cohort-edit",
                     onsubmit: move |event| {
                         event.prevent_default();
+                        if text.trim().is_empty() {
+                            error.set(Some("support-error-name"));
+                            return;
+                        }
                         let saved = handle_for_save.change(|source| source.rename_deed(&student_for_save, id, &text));
-                        if saved.is_ok() { editing.set(None); error.set(false); } else { error.set(true); }
+                        if saved.is_ok() {
+                            editing.set(None);
+                            error.set(None);
+                        } else {
+                            error.set(Some("support-error"));
+                        }
                     },
                     label { class: "editor-label", r#for: "cohort-edit-{id.0}", {i18n.t("support-edit-name")} }
                     input { id: "cohort-edit-{id.0}", class: "editor-input", value: "{editing().unwrap_or_default()}",
                         oninput: move |event| editing.set(Some(event.value())) }
-                    if error() { p { role: "alert", class: "cohort-error", {i18n.t("support-error-name")} } }
+                    if let Some(key) = error() { p { role: "alert", class: "cohort-error", {i18n.t(key)} } }
                     div { class: "settings-options",
                         button { class: "primary-button", r#type: "submit", {i18n.t("support-save")} }
-                        button { class: "secondary-button", r#type: "button", onclick: move |_| { editing.set(None); error.set(false); }, {i18n.t("support-cancel")} }
+                        button { class: "secondary-button", r#type: "button", onclick: move |_| { editing.set(None); error.set(None); }, {i18n.t("support-cancel")} }
                     }
                 }
             } else {
@@ -656,17 +711,19 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
                         small { class: "cohort-lock", LockIcon {} {i18n.t("support-by-support")} }
                     }
                 }
-                button { class: "icon-button", aria_label: i18n.t("support-edit"),
-                    onclick: {let name = name.clone(); move |_| editing.set(Some(name.clone()))},
-                    GlyphIcon { path: "M4 20h4L19 9l-4-4L4 16z" }
-                }
-                button { class: "icon-button", aria_label: i18n.t("support-archive"),
-                    onclick: move |_| {
-                        let today = app.read().today;
-                        let student = student.clone();
-                        let _ = handle_for_archive.change(|source| source.archive_deed(&student, id, today));
-                    },
-                    GlyphIcon { path: "M4 7h16M6 7v12h12V7M9 4h6M10 12h4" }
+                if row.by_support {
+                    button { class: "icon-button", aria_label: i18n.t("support-edit"),
+                        onclick: {let name = name.clone(); move |_| editing.set(Some(name.clone()))},
+                        GlyphIcon { path: "M4 20h4L19 9l-4-4L4 16z" }
+                    }
+                    button { class: "icon-button", aria_label: i18n.t("support-archive"),
+                        onclick: move |_| {
+                            let today = app.read().today;
+                            let student = student.clone();
+                            let _ = handle_for_archive.change(|source| source.archive_deed(&student, id, today));
+                        },
+                        GlyphIcon { path: "M4 7h16M6 7v12h12V7M9 4h6M10 12h4" }
+                    }
                 }
             }
         }
@@ -682,6 +739,9 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
     let app = use_context::<Signal<AppState>>();
     let cohorts = handle.cohorts();
     let cohort = cohorts.get(ui.read().cohort).or(cohorts.first()).cloned();
+    let count = cohort
+        .as_ref()
+        .map_or(students.len(), |cohort| handle.roster_size(&cohort.id));
     let one_student = students.len() == 1 && matches!(scope, DeedScope::Student(_));
     let mut whole = use_signal(|| matches!(scope, DeedScope::Cohort(_)));
     let mut picked = use_signal(|| match &scope {
@@ -717,7 +777,6 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
             }
         }
     };
-    let count = students.len();
     let cohort_name = cohorts
         .get(ui.read().cohort)
         .map(|cohort| cohort.name.clone())
@@ -876,6 +935,58 @@ pub fn SupportCard() -> Element {
                         li { {i18n.t("support-card-marks")} }
                     }
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::dioxus_core::Mutation;
+    use werdy_store::MemoryStore;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn only_support_deeds_show_mentor_edit_controls() {
+        #[component]
+        fn Harness(by_support: bool) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let mut app = AppState::start(
+                    &MemoryStore::default(),
+                    WerdyDay::new(2026, 11, 30).unwrap(),
+                    Vec::new(),
+                );
+                app.data.settings.language = "en".to_owned();
+                app
+            });
+            use_context_provider(|| state);
+            let version = use_signal(|| 0_u32);
+            use_context_provider(|| {
+                CohortHandle::new(crate::cohort::FakeCohorts::empty(), version)
+            });
+            let row = DeedRow {
+                id: DeedId(1),
+                name: DeedName::Text("Reading".to_owned()),
+                mark: MarkKind::Done,
+                by_support,
+                prayer: false,
+            };
+            rsx! { DeedItem { student: "student".to_owned(), row } }
+        }
+
+        let texts = crate::i18n::Texts::load();
+        for by_support in [false, true] {
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { by_support });
+            let mutations = dom.rebuild_to_vec();
+            for key in ["support-edit", "support-archive"] {
+                let label = texts.get(crate::i18n::Language::English, key, &[]);
+                let visible = mutations.edits.iter().any(|edit| {
+                    matches!(edit, Mutation::SetAttribute { name: "aria-label", value, .. }
+                        if format!("{value:?}").contains(&label))
+                });
+                assert_eq!(visible, by_support, "{key} visibility");
             }
         }
     }

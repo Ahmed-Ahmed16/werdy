@@ -63,6 +63,8 @@ pub enum SyncError {
     Locked,
     /// The cohort already has the most watchers its setting allows.
     CohortFull,
+    /// Five unused and unexpired invitations already exist for this cohort.
+    CohortInviteLimit,
     OperationReused,
     Collision(Box<Collision>),
 }
@@ -79,6 +81,7 @@ impl std::fmt::Display for SyncError {
             Self::Exhausted => formatter.write_str("sync counter exhausted"),
             Self::WatchRequestLimit => formatter.write_str("watch request limit reached"),
             Self::CohortFull => formatter.write_str("cohort already has the most watchers"),
+            Self::CohortInviteLimit => formatter.write_str("active invite code limit reached"),
             Self::Locked => formatter.write_str("deed is locked by a cohort watcher"),
         }
     }

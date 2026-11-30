@@ -303,6 +303,7 @@ pub enum EditorError {
     NoWeekday,
     InvalidTarget,
     MissingDeed,
+    LockedDeed,
     RuleChange,
     DeleteNotConfirmed,
 }
@@ -1069,7 +1070,9 @@ impl AppState {
                 self.toggle_set(&key)?;
             }
             for id in self.data.first_run.own_deed_ids.clone() {
-                if self.data.marks.keys().any(|(deed_id, _)| *deed_id == id) {
+                if self.data.cohort_locked_deeds.contains(&id)
+                    || self.data.marks.keys().any(|(deed_id, _)| *deed_id == id)
+                {
                     continue;
                 }
                 self.delete_deed_confirmed(id, true)?;
@@ -1314,6 +1317,7 @@ impl AppState {
             .starter_keys
             .iter()
             .filter(|(_, key)| wanted.contains(*key))
+            .filter(|(id, _)| !self.data.cohort_locked_deeds.contains(id))
             .filter_map(|(id, _)| {
                 self.data
                     .deeds
@@ -1334,6 +1338,7 @@ impl AppState {
             .starter_keys
             .iter()
             .filter(|(_, key)| !wanted.contains(*key))
+            .filter(|(id, _)| !self.data.cohort_locked_deeds.contains(id))
             .filter_map(|(id, _)| {
                 self.data
                     .deeds
@@ -1417,11 +1422,21 @@ impl AppState {
         })
     }
 
+    fn check_deed_editable(&self, id: DeedId) -> Result<(), EditorError> {
+        if self.data.cohort_locked_deeds.contains(&id) {
+            return Err(EditorError::LockedDeed);
+        }
+        Ok(())
+    }
+
     pub fn save_deed(
         &mut self,
         id: Option<DeedId>,
         draft: &EditorDraft,
     ) -> Result<DeedId, EditorError> {
+        if let Some(id) = id {
+            self.check_deed_editable(id)?;
+        }
         let name = draft.name.trim();
         if name.is_empty() {
             return Err(EditorError::EmptyName);
@@ -1498,6 +1513,7 @@ impl AppState {
     }
 
     pub fn archive_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
+        self.check_deed_editable(id)?;
         let deed = self
             .data
             .deeds
@@ -1511,6 +1527,7 @@ impl AppState {
     }
 
     pub fn restore_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
+        self.check_deed_editable(id)?;
         let deed = self
             .data
             .deeds
@@ -1531,6 +1548,7 @@ impl AppState {
         if !confirmed {
             return Err(EditorError::DeleteNotConfirmed);
         }
+        self.check_deed_editable(id)?;
         if !self.data.deeds.iter().any(|deed| deed.id == id) {
             return Err(EditorError::MissingDeed);
         }
@@ -2714,6 +2732,39 @@ mod tests {
             saved.data.names.get(&id),
             Some(&werdy_store::DeedName::Text("Friday reading".to_owned()))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn support_lock_blocks_deed_changes_and_preserves_marks() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = started(&store)?;
+        let id = DeedId(1);
+        state.data.cohort_locked_deeds.insert(id);
+        state.tap(id, Tap::Done);
+        assert_eq!(state.mark(id), Some(Mark::Done));
+        let mut draft = state.draft_for(id).ok_or("missing deed draft")?;
+        draft.name = "Student edit".to_owned();
+        let before = state.data.clone();
+
+        assert_eq!(
+            state.save_deed(Some(id), &draft),
+            Err(EditorError::LockedDeed)
+        );
+        assert_eq!(state.archive_deed(id), Err(EditorError::LockedDeed));
+        assert_eq!(
+            state.delete_deed_confirmed(id, true),
+            Err(EditorError::LockedDeed)
+        );
+        assert!(state.data == before);
+
+        state.data.cohort_locked_deeds.remove(&id);
+        state.update_today(today()?.next()?);
+        state.archive_deed(id)?;
+        state.data.cohort_locked_deeds.insert(id);
+        let archived = state.data.clone();
+        assert_eq!(state.restore_deed(id), Err(EditorError::LockedDeed));
+        assert!(state.data == archived);
         Ok(())
     }
 

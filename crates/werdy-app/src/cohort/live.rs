@@ -25,6 +25,22 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn roster(&self, cohort: &str) -> &[werdy_sync::CohortStudent] {
+        self.cohorts
+            .iter()
+            .find(|candidate| candidate.id == cohort)
+            .map_or(&[], |cohort| cohort.students.as_slice())
+    }
+
+    pub fn unavailable_students(
+        &self,
+        cohort: &str,
+    ) -> impl Iterator<Item = &werdy_sync::CohortStudent> {
+        self.roster(cohort)
+            .iter()
+            .filter(|student| !self.records.contains_key(&student.id))
+    }
+
     pub fn assignment(&self, cohort: &str, student: &str) -> Option<Request> {
         self.assignment_candidates
             .get(cohort)?
@@ -60,6 +76,7 @@ pub fn locked_deeds(own: &OwnerData) -> BTreeSet<DeedId> {
 pub fn error_key(error: &SyncError) -> &'static str {
     match error {
         SyncError::CohortFull => "support-invite-full",
+        SyncError::CohortInviteLimit => "support-invite-limit",
         SyncError::Invalid(reason) if reason == "invite refused" => "support-invite-refused",
         _ => "support-error",
     }
@@ -453,6 +470,27 @@ mod tests {
             live.snapshot.records["second"].day_notes.get(&day()),
             Some(&other)
         );
+    }
+
+    #[test]
+    fn incomplete_student_stream_keeps_the_roster_and_other_students() {
+        let mut live = source();
+        live.snapshot.cohorts[0].students.push(CohortStudent {
+            id: "unavailable".into(),
+            email: Some("unavailable@example.test".into()),
+            created_at: 2,
+        });
+
+        assert_eq!(live.snapshot.roster("c").len(), 2);
+        let unavailable: Vec<_> = live
+            .snapshot
+            .unavailable_students("c")
+            .map(|student| student.id.as_str())
+            .collect();
+        assert_eq!(unavailable, ["unavailable"]);
+        let loaded = live.students("c");
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].id, "s");
     }
 
     #[test]

@@ -125,3 +125,9 @@ support-note-add = إضافة ملاحظة
 support-note-edit = تعديل الملاحظة
 support-note-archive = أرشفة الملاحظة
 support-note-refresh = تغيّرت هذه الملاحظة. حدّث بيانات الطالب ثم حاول مرة أخرى.
+
+support-refresh-failed = تعذر تحديث الدفعات. تظهر آخر بيانات تم تحميلها.
+support-students-incomplete = تعذر تحميل بعض السجلات. حدّث قائمة الطلاب وحاول مرة أخرى.
+support-student-unavailable = سجلات الطالب غير متاحة
+support-invite-expiry-unavailable = وقت انتهاء الصلاحية غير متاح.
+support-invite-limit = لهذه الدفعة خمسة أكواد دعوة صالحة. انتظر حتى يُستخدم كود أو تنتهي صلاحيته.
