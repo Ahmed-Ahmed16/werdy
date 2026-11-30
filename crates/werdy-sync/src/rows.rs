@@ -1,12 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use werdy_core::{CalendarSettings, DayNote, Deed, DeedId, DeedRule, MarkEntry, WerdyDay};
+use werdy_core::{
+    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, MarkEntry, NoteId,
+    WerdyDay,
+};
 use werdy_store::{DeedName, Digits, OwnerData, Settings, Theme};
 
 use crate::{Pending, Sync, SyncError, incoming::DeedDependency, invalid};
 
-pub const MAX_NOTE_BYTES: usize = 8192;
+pub use werdy_core::MAX_NOTE_BYTES;
 pub const MAX_NAME_BYTES: usize = 1024;
 
 pub use werdy_store::DeedKey;
@@ -54,6 +57,17 @@ pub enum Setting {
     Calendar(CalendarSettings),
 }
 
+/// A deed note with lasting deed identities in place of local deed ids.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeedNoteRow {
+    pub day: WerdyDay,
+    pub text: String,
+    pub credit: ExcuseCredit,
+    pub deeds: Vec<DeedKey>,
+    pub entered_on: WerdyDay,
+}
+
 /// A whole row replacement. `None` is a lasting tombstone, never an omission.
 /// Entry days are display history and do not determine conflict order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -77,6 +91,10 @@ pub enum Change {
         day: WerdyDay,
         note: Option<DayNote>,
     },
+    DeedNote {
+        id: NoteId,
+        note: Option<DeedNoteRow>,
+    },
     Setting(Setting),
     ChosenSet {
         key: String,
@@ -90,6 +108,7 @@ pub(crate) enum RowKey {
     Rule(DeedKey, WerdyDay),
     Mark(DeedKey, WerdyDay),
     Note(WerdyDay),
+    DeedNote(NoteId),
     Setting(u8),
     ChosenSet(String),
 }
@@ -123,6 +142,7 @@ impl Change {
             Self::Rule { id, from_day, .. } => RowKey::Rule(id.clone(), *from_day),
             Self::Mark { id, day, .. } => RowKey::Mark(id.clone(), *day),
             Self::Note { day, .. } => RowKey::Note(*day),
+            Self::DeedNote { id, .. } => RowKey::DeedNote(*id),
             Self::ChosenSet { key, .. } => RowKey::ChosenSet(key.clone()),
             Self::Setting(setting) => RowKey::Setting(match setting {
                 Setting::Language(_) => 0,
@@ -153,12 +173,17 @@ pub(crate) fn validate_pending(pending: &Pending) -> Result<(), SyncError> {
     validate_operation(&pending.install, pending.operation)?;
     match &pending.change {
         Change::Deed { id, .. } | Change::Rule { id, .. } | Change::Mark { id, .. } => {
-            validate_install(&id.install)?;
-            if id.sequence == 0 {
-                return Err(invalid("deed sequence is zero"));
-            }
+            validate_deed_key(id)?;
         }
         _ => {}
+    }
+    Ok(())
+}
+
+fn validate_deed_key(id: &DeedKey) -> Result<(), SyncError> {
+    validate_install(&id.install)?;
+    if id.sequence == 0 {
+        return Err(invalid("deed sequence is zero"));
     }
     Ok(())
 }
@@ -184,6 +209,24 @@ pub(crate) fn validate_limits(change: &Change) -> Result<(), SyncError> {
             note: Some(note), ..
         } if note.text().len() > MAX_NOTE_BYTES => {
             return Err(invalid("note text exceeds 8192 bytes"));
+        }
+        Change::DeedNote { id, note } => {
+            if id.0 == 0 {
+                return Err(invalid("note id is zero"));
+            }
+            if let Some(note) = note {
+                if note.text.len() > MAX_NOTE_BYTES {
+                    return Err(invalid("note text exceeds 8192 bytes"));
+                }
+                if note.deeds.is_empty()
+                    || (note.text.is_empty() && note.credit == ExcuseCredit::None)
+                {
+                    return Err(invalid("invalid deed note"));
+                }
+                for deed in &note.deeds {
+                    validate_deed_key(deed)?;
+                }
+            }
         }
         Change::Deed { row: Some(row), .. } => {
             match &row.name {
@@ -268,6 +311,33 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
         day: *day,
         note: None,
     }));
+    for note in &records.deed_notes {
+        let mut deeds = note
+            .deeds()
+            .iter()
+            .map(|id| engine.wire_id(*id))
+            .collect::<Result<Vec<_>, _>>()?;
+        deeds.sort_unstable();
+        snapshot.push(Change::DeedNote {
+            id: note.id(),
+            note: Some(DeedNoteRow {
+                day: note.day(),
+                text: note.text().to_owned(),
+                credit: note.credit(),
+                deeds,
+                entered_on: note.entered_on(),
+            }),
+        });
+    }
+    snapshot.extend(
+        records
+            .cleared_deed_notes
+            .keys()
+            .map(|id| Change::DeedNote {
+                id: *id,
+                note: None,
+            }),
+    );
     snapshot.extend(settings_snapshot(&records.settings));
     snapshot.extend(records.chosen_sets.iter().map(|key| Change::ChosenSet {
         key: key.clone(),
@@ -331,6 +401,10 @@ fn retain_removals(snapshot: &mut Vec<Change>, previous: &[Change]) -> Result<()
             },
             Change::Note { day, .. } => Change::Note {
                 day: *day,
+                note: None,
+            },
+            Change::DeedNote { id, .. } => Change::DeedNote {
+                id: *id,
                 note: None,
             },
             Change::ChosenSet { key, .. } => Change::ChosenSet {
@@ -409,6 +483,10 @@ fn local_change_time(change: &Change, engine: &Sync, records: &OwnerData) -> u64
             .note_revisions
             .get(day)
             .or_else(|| records.cleared_notes.get(day)),
+        Change::DeedNote { id, .. } => records
+            .deed_note_revisions
+            .get(id)
+            .or_else(|| records.cleared_deed_notes.get(id)),
         Change::Mark { id, day, .. } => engine
             .bindings
             .iter()
@@ -468,10 +546,40 @@ fn project_changes(
         {
             continue;
         }
-        apply_row(records, change, *time, &ids)?;
+        if let Change::DeedNote { id, note } = change {
+            apply_deed_note(engine, records, *id, note.as_ref(), *time)?;
+        } else {
+            apply_row(records, change, *time, &ids)?;
+        }
     }
     records.deeds.sort_by_key(|deed| deed.id);
+    engine.remember_deed_keys(records);
     validate_records(records)
+}
+
+fn apply_deed_note(
+    engine: &mut Sync,
+    records: &mut OwnerData,
+    id: NoteId,
+    row: Option<&DeedNoteRow>,
+    time: u64,
+) -> Result<(), SyncError> {
+    let replacement = if let Some(row) = row {
+        let mut deeds = Vec::with_capacity(row.deeds.len());
+        for remote in &row.deeds {
+            let local = engine.local_id(remote, records)?;
+            deeds.push(local);
+        }
+        Some(
+            DeedNote::new(id, row.day, &row.text, row.credit, deeds, row.entered_on)
+                .map_err(|error| invalid(&error.to_string()))?,
+        )
+    } else {
+        None
+    };
+    records
+        .replace_deed_note(id, replacement, time)
+        .map_err(|error| invalid(&error.to_string()))
 }
 
 fn rules_deferred(

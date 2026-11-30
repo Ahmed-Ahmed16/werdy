@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, ExcuseCredit, HijriOffset,
-    Mark, MarkEntry, Period, Schedule, ScoreBands, SlotKey, Target, WerdyDay, build_report,
+    CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit,
+    HijriOffset, Mark, MarkEntry, NoteId, Period, Schedule, ScoreBands, SlotKey, Target, WerdyDay,
+    build_report,
 };
 use werdy_store::{
     DeedName, Digits, MemoryStore, OwnerData, SCHEMA_VERSION, Settings, Store, StoreError, Theme,
@@ -94,6 +95,9 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         day_notes,
         note_revisions: BTreeMap::new(),
         cleared_notes: BTreeMap::new(),
+        deed_notes: Vec::new(),
+        deed_note_revisions: BTreeMap::new(),
+        cleared_deed_notes: BTreeMap::new(),
         dismissed_milestones: [7, 30].into(),
         last_welcome_day: Some(WerdyDay::new(2026, 10, 20)?),
         last_seen_version: None,
@@ -122,6 +126,44 @@ fn save_then_load_returns_identical_data() -> TestResult {
     store.save(&data)?;
 
     assert_eq!(store.load()?, Some(data));
+    Ok(())
+}
+
+#[test]
+fn new_note_round_trips_through_json() -> TestResult {
+    let mut data = sample()?;
+    let day = WerdyDay::new(2026, 10, 5)?;
+    let note = DeedNote::new(
+        NoteId(10),
+        day,
+        "Ill after morning prayers",
+        ExcuseCredit::Full,
+        vec![DeedId(1)],
+        day.next()?,
+    )?;
+    data.set_deed_note(note.id(), Some(note.clone()), 42)?;
+
+    let loaded = from_json(&to_json(&data)?)?;
+    assert_eq!(loaded.records().deed_notes, &[note]);
+    assert_eq!(loaded, data);
+    Ok(())
+}
+
+#[test]
+fn old_saved_json_with_day_note_loads_and_scores_the_same() -> TestResult {
+    let date = WerdyDay::new(2026, 10, 5)?;
+    let data = sample()?;
+    let mut old: serde_json::Value = serde_json::from_str(&to_json(&data)?)?;
+    old.as_object_mut()
+        .ok_or("expected owner data")?
+        .remove("deed_notes");
+    let loaded = from_json(&old.to_string())?;
+    let today = date.next()?;
+    let score = |data: &OwnerData| werdy_core::score(&data.records(), &[date], today);
+    assert_eq!(loaded.day_notes, data.day_notes);
+    assert!(loaded.records().deed_notes.is_empty());
+    assert_eq!(score(&loaded), score(&data));
+    assert_eq!(score(&loaded)?.percent, Some(100));
     Ok(())
 }
 

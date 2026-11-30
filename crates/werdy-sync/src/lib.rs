@@ -30,7 +30,7 @@ mod supabase;
 
 pub use fake::FakeBackend;
 pub use incoming::{BatchRow, HeldRow};
-pub use rows::{Change, DeedKey, DeedRow, MAX_NAME_BYTES, MAX_NOTE_BYTES, Setting};
+pub use rows::{Change, DeedKey, DeedNoteRow, DeedRow, MAX_NAME_BYTES, MAX_NOTE_BYTES, Setting};
 #[cfg(feature = "supabase")]
 pub use supabase::PushSubscription;
 #[cfg(feature = "supabase")]
@@ -337,6 +337,17 @@ impl Sync {
             {
                 id.install = new_install.to_owned();
             }
+            if let Change::DeedNote {
+                note: Some(note), ..
+            } = change
+            {
+                for deed in &mut note.deeds {
+                    if conflicts.contains(deed) {
+                        deed.install = new_install.to_owned();
+                    }
+                }
+                note.deeds.sort_unstable();
+            }
         }
     }
 
@@ -583,10 +594,10 @@ impl Sync {
     /// After capture, persist these domain identities with the same records.
     /// They survive deletion of the account session and sync cursor.
     pub fn remember_deed_keys(&self, records: &mut OwnerData) {
+        let ids = records.retained_deed_ids();
+        records.deed_keys.retain(|id, _| ids.contains(id));
         for binding in &self.bindings {
-            if records.deeds.iter().any(|deed| deed.id == binding.local)
-                || records.deleted_deeds.contains(&binding.local)
-            {
+            if ids.contains(&binding.local) {
                 records
                     .deed_keys
                     .insert(binding.local, binding.remote.clone());

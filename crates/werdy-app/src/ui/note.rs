@@ -1,7 +1,7 @@
 //! Day note editor for the day on screen.
 
 use dioxus::prelude::*;
-use werdy_core::{Error, ExcuseCredit, WerdyDay};
+use werdy_core::{DeedNote, Error, ExcuseCredit, WerdyDay};
 
 use super::context::{use_actions, use_i18n};
 use super::header::date_text;
@@ -101,16 +101,40 @@ pub(super) fn CreditChoice(
     on_pick: EventHandler<ExcuseCredit>,
 ) -> Element {
     let i18n = use_i18n();
-    let key = match choice {
-        ExcuseCredit::None => "note-credit-none",
-        ExcuseCredit::Half => "note-credit-half",
-        ExcuseCredit::Full => "note-credit-full",
-    };
     rsx! {
         label { class: "note-choice",
             input { r#type: "radio", name: "note-credit", checked: selected == choice,
                 onchange: move |_| on_pick.call(choice) }
-            span { {i18n.t(key)} }
+            span { {i18n.t(credit_key(choice))} }
+        }
+    }
+}
+
+pub(super) fn credit_key(credit: ExcuseCredit) -> &'static str {
+    match credit {
+        ExcuseCredit::None => "note-credit-none",
+        ExcuseCredit::Half => "note-credit-half",
+        ExcuseCredit::Full => "note-credit-full",
+    }
+}
+
+#[component]
+pub(super) fn DeedNoteDetails(note: DeedNote) -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let app = state.read();
+    rsx! {
+        if !note.text().is_empty() {
+            p { dir: "auto", {note.text()} }
+        }
+        p { {i18n.t(credit_key(note.credit()))} }
+        if note.is_late_for(note.day()) {
+            small { {i18n.t("mark-added-later")} }
+        }
+        ul {
+            for id in note.deeds() {
+                li { key: "{id.0}", dir: "auto", {super::deeds::deed_name(&app, *id, &i18n)} }
+            }
         }
     }
 }

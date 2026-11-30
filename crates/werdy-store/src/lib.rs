@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use werdy_core::{
-    CalendarSettings, DayNote, Deed, DeedId, DeedRule, HijriOffset, MarkEntry, OwnerRecords,
-    WerdyDay,
+    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, HijriOffset, MarkEntry, NoteId,
+    OwnerRecords, WerdyDay,
 };
 
 /// Version of the JSON layout written by this code.
@@ -227,6 +227,12 @@ pub struct OwnerData {
     pub note_revisions: BTreeMap<WerdyDay, u64>,
     /// Deleted notes and their change times.
     pub cleared_notes: BTreeMap<WerdyDay, u64>,
+    /// Notes covering chosen deeds, ordered by id.
+    pub deed_notes: Vec<DeedNote>,
+    /// Change time for each live deed note.
+    pub deed_note_revisions: BTreeMap<NoteId, u64>,
+    /// Deleted deed notes and their change times.
+    pub cleared_deed_notes: BTreeMap<NoteId, u64>,
     /// Private milestone notices the owner has dismissed.
     pub dismissed_milestones: BTreeSet<usize>,
     /// Last werdy day when a welcome was shown.
@@ -267,7 +273,7 @@ impl OwnerData {
             deeds: &self.deeds,
             marks: &self.marks,
             day_notes: &self.day_notes,
-            deed_notes: &[],
+            deed_notes: &self.deed_notes,
             calendar: self.settings.calendar.clone(),
         }
     }
@@ -279,6 +285,7 @@ impl OwnerData {
             .iter()
             .map(|deed| deed.id.0)
             .chain(self.deleted_deeds.iter().map(|id| id.0))
+            .chain(self.deed_keys.keys().map(|id| id.0))
             .max()
             .unwrap_or(0)
             .max(self.last_deed_id);
@@ -330,6 +337,61 @@ impl OwnerData {
                 self.cleared_notes.insert(day, changed_at);
             }
         }
+    }
+
+    /// Records a note edit or deletion with a time that grows in this copy.
+    pub fn set_deed_note(
+        &mut self,
+        id: NoteId,
+        note: Option<DeedNote>,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        let changed_at = now.max(self.deed_note_time(id).unwrap_or(0).saturating_add(1));
+        self.replace_deed_note(id, note, changed_at)
+    }
+
+    /// Installs a deed note state with its original revision.
+    pub fn replace_deed_note(
+        &mut self,
+        id: NoteId,
+        note: Option<DeedNote>,
+        changed_at: u64,
+    ) -> Result<(), StoreError> {
+        if id.0 == 0 || note.as_ref().is_some_and(|note| note.id() != id) {
+            return Err(StoreError::Corrupt("invalid deed note id".into()));
+        }
+        self.deed_notes.retain(|existing| existing.id() != id);
+        self.deed_note_revisions.remove(&id);
+        self.cleared_deed_notes.remove(&id);
+        if let Some(note) = note {
+            self.deed_notes.push(note);
+            self.deed_notes.sort_unstable_by_key(DeedNote::id);
+            self.deed_note_revisions.insert(id, changed_at);
+        } else {
+            self.cleared_deed_notes.insert(id, changed_at);
+        }
+        Ok(())
+    }
+
+    fn deed_note_time(&self, id: NoteId) -> Option<u64> {
+        self.deed_note_revisions
+            .get(&id)
+            .or_else(|| self.cleared_deed_notes.get(&id))
+            .copied()
+    }
+
+    /// A lasting identity is useful while the deed or a note refers to it.
+    pub fn retained_deed_ids(&self) -> BTreeSet<DeedId> {
+        self.deeds
+            .iter()
+            .map(|deed| deed.id)
+            .chain(self.deleted_deeds.iter().copied())
+            .chain(
+                self.deed_notes
+                    .iter()
+                    .flat_map(|note| note.deeds().iter().copied()),
+            )
+            .collect()
     }
 
     /// Keeps one deed per starter key. A sheet set up on one device and an
@@ -518,6 +580,18 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
     merge_clears(&mut merged, local);
     merge_live_notes(&mut merged, local);
     merge_cleared_notes(&mut merged, local);
+    for note in &local.deed_notes {
+        let id = note.id();
+        let time = local.deed_note_time(id).unwrap_or(0);
+        if merged.deed_note_time(id).is_none_or(|stored| time > stored) {
+            merged.replace_deed_note(id, Some(note.clone()), time)?;
+        }
+    }
+    for (&id, &time) in &local.cleared_deed_notes {
+        if merged.deed_note_time(id).is_none_or(|stored| time > stored) {
+            merged.replace_deed_note(id, None, time)?;
+        }
+    }
     merged
         .deeds
         .retain(|deed| !merged.deleted_deeds.contains(&deed.id));
@@ -550,12 +624,7 @@ impl OwnerData {
     /// Copies identities only after the caller has chosen the surviving deeds.
     /// Conflicting identities need caller intervention, never silent reassignment.
     pub fn merge_deed_keys(&mut self, local: &Self) -> Result<(), StoreError> {
-        let ids: BTreeSet<_> = self
-            .deeds
-            .iter()
-            .map(|deed| deed.id)
-            .chain(self.deleted_deeds.iter().copied())
-            .collect();
+        let ids = self.retained_deed_ids();
         let mut keys = self.deed_keys.clone();
         keys.retain(|id, _| ids.contains(id));
         for (id, key) in &local.deed_keys {
@@ -684,6 +753,10 @@ struct DataFile<S = Settings> {
     day_notes: Vec<NoteRecord>,
     #[serde(default)]
     cleared_notes: Vec<NoteClearRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    deed_notes: Vec<DeedNoteRecord>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cleared_deed_notes: BTreeMap<NoteId, u64>,
     #[serde(default)]
     dismissed_milestones: Vec<usize>,
     #[serde(default)]
@@ -757,6 +830,8 @@ impl<S> DataFile<S> {
             cleared_marks: self.cleared_marks,
             day_notes: self.day_notes,
             cleared_notes: self.cleared_notes,
+            deed_notes: self.deed_notes,
+            cleared_deed_notes: self.cleared_deed_notes,
             dismissed_milestones: self.dismissed_milestones,
             last_welcome_day: self.last_welcome_day,
             last_seen_version: self.last_seen_version,
@@ -792,6 +867,12 @@ struct NoteRecord {
     day: WerdyDay,
     note: DayNote,
     #[serde(default)]
+    changed_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct DeedNoteRecord {
+    note: DeedNote,
     changed_at: u64,
 }
 
@@ -887,6 +968,15 @@ pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
                 changed_at: *changed_at,
             })
             .collect(),
+        deed_notes: data
+            .deed_notes
+            .iter()
+            .map(|note| DeedNoteRecord {
+                note: note.clone(),
+                changed_at: data.deed_note_time(note.id()).unwrap_or(0),
+            })
+            .collect(),
+        cleared_deed_notes: data.cleared_deed_notes.clone(),
         dismissed_milestones: data.dismissed_milestones.iter().copied().collect(),
         last_welcome_day: data.last_welcome_day,
         last_seen_version: data.last_seen_version.clone(),
@@ -1002,8 +1092,28 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
     }
     let mut deed_keys = BTreeMap::new();
     let mut wire_ids = BTreeSet::new();
+    let mut deed_note_revisions = BTreeMap::new();
+    let mut deed_notes = Vec::new();
+    for record in file.deed_notes {
+        let id = record.note.id();
+        if id.0 == 0
+            || file.cleared_deed_notes.contains_key(&id)
+            || deed_note_revisions.insert(id, record.changed_at).is_some()
+        {
+            return Err(StoreError::Corrupt(
+                "invalid or duplicate deed note id".into(),
+            ));
+        }
+        deed_notes.push(record.note);
+    }
+    if file.cleared_deed_notes.contains_key(&NoteId(0)) {
+        return Err(StoreError::Corrupt("invalid deed note id".into()));
+    }
+    deed_notes.sort_unstable_by_key(DeedNote::id);
     for entry in file.deed_keys {
-        if (!deed_ids.contains(&entry.deed_id) && !deleted_deeds.contains(&entry.deed_id))
+        if (!deed_ids.contains(&entry.deed_id)
+            && !deleted_deeds.contains(&entry.deed_id)
+            && !deed_notes.iter().any(|note| note.covers(entry.deed_id)))
             || entry.key.sequence == 0
             || entry.key.install.is_empty()
             || entry.key.install.len() > 128
@@ -1041,6 +1151,9 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         day_notes,
         note_revisions,
         cleared_notes,
+        deed_notes,
+        deed_note_revisions,
+        cleared_deed_notes: file.cleared_deed_notes,
         dismissed_milestones,
         last_welcome_day: file.last_welcome_day,
         last_seen_version: file.last_seen_version,

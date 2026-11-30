@@ -1826,7 +1826,8 @@ impl AppState {
             .filter_map(|(id, change)| {
                 (matches!(change, DeedChange::Upsert { created: true, .. })
                     && (stored.deeds.iter().any(|deed| deed.id == *id)
-                        || stored.deleted_deeds.contains(id)))
+                        || stored.deleted_deeds.contains(id)
+                        || stored.deed_keys.contains_key(id)))
                 .then_some(*id)
             })
             .collect();
@@ -1873,6 +1874,9 @@ impl AppState {
             self.data.level_group_move_handled.insert(new_id);
         }
         self.move_mark_ids(old_id, new_id);
+        for note in &mut self.data.deed_notes {
+            note.move_deed_id(old_id, new_id);
+        }
         if let Some(DeedChange::Upsert { mut deed, name, .. }) = self.deed_changes.remove(&old_id) {
             deed.id = new_id;
             self.deed_changes.insert(
@@ -1984,6 +1988,17 @@ impl AppState {
         local.day_notes.retain(|day, _| note_changed(day));
         local.note_revisions.retain(|day, _| note_changed(day));
         local.cleared_notes.retain(|day, _| note_changed(day));
+        let deed_note_changed = |id| {
+            self.data.deed_note_revisions.get(&id) != saved.deed_note_revisions.get(&id)
+                || self.data.cleared_deed_notes.get(&id) != saved.cleared_deed_notes.get(&id)
+        };
+        local.deed_notes.retain(|note| deed_note_changed(note.id()));
+        local
+            .deed_note_revisions
+            .retain(|id, _| deed_note_changed(*id));
+        local
+            .cleared_deed_notes
+            .retain(|id, _| deed_note_changed(*id));
         local
     }
 
@@ -2036,6 +2051,7 @@ impl AppState {
                     .retain(|(id, _), _| live_ids.contains(id));
                 let history_changed = merged.marks != self.data.marks
                     || merged.day_notes != self.data.day_notes
+                    || merged.deed_notes != self.data.deed_notes
                     || merged.deeds != self.data.deeds
                     || merged.settings.calendar != self.data.settings.calendar;
                 match store.save(&merged) {
