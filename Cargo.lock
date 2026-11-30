@@ -6095,6 +6095,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "werdy-flag-scan"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "werdy-core",
+ "werdy-sync",
+]
+
+[[package]]
 name = "werdy-reminders"
 version = "0.1.0"
 dependencies = [

@@ -13,6 +13,7 @@ use crate::{Accepted, Backend, Batch, Pending, SyncError, invalid, rows};
 pub(crate) mod auth;
 mod cohort;
 pub(crate) mod sharing;
+pub(crate) mod warnings;
 
 /// Client for the sync and sharing RPCs in `supabase/migrations`.
 /// Uses only a public publishable key and the owner's current access token.

@@ -43,6 +43,8 @@ pub use supabase::sharing::{
     SentWatchRequest, ShareCode, SharePerson, WATCH_REQUEST_LIMIT, WatchDirection, WatchPage,
     WatchRequest,
 };
+#[cfg(feature = "supabase")]
+pub use supabase::warnings::{FlagWarning, FlagWarnings};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

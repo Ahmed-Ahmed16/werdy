@@ -19,6 +19,7 @@ use crate::{
 };
 
 const ENABLED_KEY: &str = "werdy.push.enabled";
+const WARNINGS_KEY: &str = "werdy.push.flag-warnings";
 
 #[derive(Clone, Copy, Default, Deserialize)]
 pub struct BrowserStatus {
@@ -51,18 +52,30 @@ pub fn register(store: Rc<AccountStore>) {
 }
 
 pub fn enabled() -> bool {
+    push_enabled(ENABLED_KEY)
+}
+
+pub fn flag_push_enabled() -> bool {
+    push_enabled(WARNINGS_KEY)
+}
+
+fn push_enabled(key: &str) -> bool {
     web_sys::window()
         .and_then(|window| window.local_storage().ok().flatten())
-        .and_then(|storage| storage.get_item(ENABLED_KEY).ok().flatten())
+        .and_then(|storage| storage.get_item(key).ok().flatten())
         .is_some_and(|value| value == "true")
 }
 
 fn set_enabled(value: bool) -> Result<(), String> {
+    set_push_enabled(ENABLED_KEY, value)
+}
+
+fn set_push_enabled(key: &str, value: bool) -> Result<(), String> {
     let storage = web_sys::window()
         .and_then(|window| window.local_storage().ok().flatten())
         .ok_or_else(|| "browser storage unavailable".to_owned())?;
     storage
-        .set_item(ENABLED_KEY, if value { "true" } else { "false" })
+        .set_item(key, if value { "true" } else { "false" })
         .map_err(|_| "browser storage unavailable".to_owned())
 }
 
@@ -98,6 +111,70 @@ pub async fn finish_subscribe(request: Eval) -> Result<bool, String> {
     Ok(true)
 }
 
+pub async fn finish_flag_subscribe(
+    store: &AccountStore,
+    generation: u64,
+    request: Eval,
+) -> Result<bool, String> {
+    let Some(subscription) = request
+        .join::<Option<PushSubscription>>()
+        .await
+        .map_err(|_| "warning push subscription failed".to_owned())?
+    else {
+        return Ok(false);
+    };
+    let (backend, current_generation) = backend(store).await?;
+    if current_generation != generation {
+        return Err("account changed".to_owned());
+    }
+    backend
+        .flag_push_subscribe(&subscription)
+        .await
+        .map_err(|error| error.to_string())?;
+    if store.account.borrow().generation != generation {
+        backend
+            .push_forget(&subscription.endpoint)
+            .await
+            .map_err(|error| error.to_string())?;
+        return Err("account changed".to_owned());
+    }
+    set_push_enabled(WARNINGS_KEY, true)?;
+    Ok(true)
+}
+
+pub async fn refresh_flag_push(
+    store: &AccountStore,
+    backend: &SupabaseBackend,
+    generation: u64,
+) -> Result<(), String> {
+    if !flag_push_enabled() {
+        return Ok(());
+    }
+    let subscription = current().await?;
+    if store.account.borrow().generation != generation {
+        return Ok(());
+    }
+    let Some(subscription) = subscription else {
+        return set_push_enabled(WARNINGS_KEY, false);
+    };
+    let registered = backend
+        .flag_push_registered(&subscription.endpoint)
+        .await
+        .map_err(|error| error.to_string())?;
+    if !registered && store.account.borrow().generation == generation {
+        if !enabled() {
+            browser("unsubscribe")
+                .join::<bool>()
+                .await
+                .map_err(|_| "expired warning subscription could not be removed".to_owned())?;
+        }
+        if store.account.borrow().generation == generation {
+            set_push_enabled(WARNINGS_KEY, false)?;
+        }
+    }
+    Ok(())
+}
+
 async fn current() -> Result<Option<PushSubscription>, String> {
     browser("current")
         .join::<Option<PushSubscription>>()
@@ -126,6 +203,7 @@ async fn forget_with_intent(
         super::ForgetIntent::SignOut | super::ForgetIntent::AccountDeleted
     ) {
         set_enabled(false)?;
+        set_push_enabled(WARNINGS_KEY, false)?;
     }
     if config::VAPID_PUBLIC_KEY.is_empty() || !status().await.supported {
         return Ok(());
@@ -137,6 +215,13 @@ async fn forget_with_intent(
     let mut unsubscribed = false;
     let result = async {
         if let Some(subscription) = current().await? {
+            if matches!(intent, super::ForgetIntent::Settings) && flag_push_enabled() {
+                let (backend, _) = backend(store).await?;
+                return backend
+                    .push_stop_reminders(&subscription.endpoint)
+                    .await
+                    .map_err(|error| error.to_string());
+            }
             super::unsubscribe_then_forget(
                 intent,
                 async {
@@ -287,10 +372,12 @@ async fn replace(store: &AccountStore, owner: &OwnerData) -> Result<(), String> 
         .await
         .map_err(|error| error.to_string())?;
     if !enabled() || store.account.borrow().generation != generation {
-        backend
-            .push_forget(&subscription.endpoint)
-            .await
-            .map_err(|error| error.to_string())?;
+        let cleanup = if store.account.borrow().generation == generation && flag_push_enabled() {
+            backend.push_stop_reminders(&subscription.endpoint).await
+        } else {
+            backend.push_forget(&subscription.endpoint).await
+        };
+        cleanup.map_err(|error| error.to_string())?;
     }
     Ok(())
 }

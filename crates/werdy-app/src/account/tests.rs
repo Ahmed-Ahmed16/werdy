@@ -487,6 +487,38 @@ fn a_mark_made_during_the_first_sync_survives_the_starter_merge() {
 }
 
 #[test]
+fn warning_replies_cannot_replace_the_inbox_after_the_account_changes() {
+    let store = store();
+    let records = records();
+    let enabled = werdy_sync::FlagWarnings {
+        available: true,
+        enabled: true,
+        warnings: vec![],
+    };
+    store.sign_in(session(), &records).unwrap();
+    let original_generation = store.account.borrow().generation;
+    runtime::accept_flag_warnings(&store, original_generation, enabled.clone());
+    assert_eq!(runtime::view(&store).flag_warnings, Some(enabled.clone()));
+
+    store.sign_out(&records).unwrap();
+    let signed_out_generation = store.account.borrow().generation;
+    runtime::accept_flag_warnings(&store, signed_out_generation, enabled.clone());
+    assert_eq!(runtime::view(&store).flag_warnings, None);
+
+    let mut next = session();
+    next.user_id = "00000000-0000-4000-8000-000000000024".into();
+    store.sign_in(next, &records).unwrap();
+    let active_generation = store.account.borrow().generation;
+    let disabled = werdy_sync::FlagWarnings {
+        enabled: false,
+        ..enabled.clone()
+    };
+    runtime::accept_flag_warnings(&store, active_generation, disabled.clone());
+    runtime::accept_flag_warnings(&store, original_generation, enabled);
+    assert_eq!(runtime::view(&store).flag_warnings, Some(disabled));
+}
+
+#[test]
 fn signout_clears_secrets_and_rejects_late_completion_without_losing_history() {
     let store = store();
     let records = records();

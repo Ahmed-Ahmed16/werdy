@@ -7,6 +7,7 @@ mod cohort_live;
 mod context;
 mod deeds;
 mod first_run;
+mod flag_warnings;
 mod header;
 mod icons;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -444,6 +445,9 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     }
                 }
                 summary::StatusBanner {}
+                if matches!(state.read().screen, Screen::Sheet | Screen::Support) {
+                    flag_warnings::FlagWarningBanner {}
+                }
                 if state.read().screen == Screen::Sheet { {install_banner()} }
                 match state.read().screen {
                     Screen::FirstRunLevel => rsx! { first_run::LevelStep {} },

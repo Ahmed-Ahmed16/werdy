@@ -1,4 +1,4 @@
-export type ReplyAction = "sent" | "drop_subscription" | "log_and_drop_row";
+export type ReplyAction = "sent" | "drop_subscription" | "retry" | "log_and_drop_row";
 
 export function isAllowedPushEndpoint(url: string): boolean {
   try {
@@ -48,6 +48,9 @@ export function buildHeaders(topic: string): Record<string, string> {
 export function classifyReply(status: number): ReplyAction {
   if (status >= 200 && status < 300) return "sent";
   if (status === 404 || status === 410) return "drop_subscription";
+  if (status === 408 || status === 425 || status === 429 || (status >= 500 && status < 600)) {
+    return "retry";
+  }
   return "log_and_drop_row";
 }
 

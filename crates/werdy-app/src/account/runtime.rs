@@ -16,6 +16,7 @@ pub struct AccountView {
     pub last_sync: Option<u64>,
     pub error: Option<&'static str>,
     pub busy: bool,
+    pub flag_warnings: Option<werdy_sync::FlagWarnings>,
 }
 
 pub fn view(store: &AccountStore) -> AccountView {
@@ -33,6 +34,7 @@ pub fn view(store: &AccountStore) -> AccountView {
             .and_then(|saved| saved.last_sync),
         error: account.error,
         busy: account.signing_in || account.schedule.running,
+        flag_warnings: account.flag_warnings.clone(),
     }
 }
 
@@ -230,9 +232,31 @@ async fn attempt(
         // A failed plan waits for the next sync while saved records still sync.
         warn!("Day boundary upload failed: {error}");
     }
+    match backend.flag_warnings().await {
+        Ok(warnings) => accept_flag_warnings(store, generation, warnings),
+        Err(SyncError::Http(404)) => {}
+        Err(error) => warn!("Flag warnings could not be read: {error}"),
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Err(error) =
+        crate::platform::web_reminders::refresh_flag_push(store, &backend, generation).await
+    {
+        warn!("Flag push registration could not refresh: {error}");
+    }
     checkpoint.records = werdy_store::to_json(&records)
         .map_err(|_| SyncError::Invalid("invalid synced records".into()))?;
     Ok(Attempt::Synced(Box::new(checkpoint)))
+}
+
+pub fn accept_flag_warnings(
+    store: &AccountStore,
+    generation: u64,
+    warnings: werdy_sync::FlagWarnings,
+) {
+    let mut account = store.account.borrow_mut();
+    if account.generation == generation && account.session.is_some() {
+        account.flag_warnings = Some(warnings);
+    }
 }
 
 async fn upload_day_boundaries(

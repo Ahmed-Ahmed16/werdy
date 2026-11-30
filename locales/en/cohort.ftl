@@ -26,6 +26,17 @@ support-students-hint = Prayers yesterday · week
 support-row-prayers = Prayers { $percent }
 support-row-sunnah = Sunnah { $percent }
 support-flagged = Flagged
+flag-warning-student = Recent days are missing marks. Check your sheet.
+flag-warning-watcher = A student is missing marks. Check Support.
+flag-warning-watcher-name = { $name } is missing marks. Check Support.
+flag-warning-dismiss = Dismiss
+flag-warning-settings = Flag warnings
+flag-warning-toggle = Receive flag warnings
+flag-warning-error = The warning setting could not be saved. Try again.
+flag-warning-browser-enable = Enable browser notifications
+flag-warning-browser-refresh = Refresh browser notifications
+flag-warning-browser-on = Browser notifications enabled on this device.
+flag-warning-browser-error = Browser notifications could not be enabled. Check browser permissions and try again.
 support-flag-unknown = Day times unknown
 support-under-logged-days =
     { $count ->

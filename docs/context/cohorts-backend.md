@@ -13,7 +13,7 @@ Deeds, rules, marks and notes are rows in each person's change stream, not table
 * `werdy_watcher_save_deed_note` saves a deed note for one student when the stream cursor still matches the picker. If the student's records changed, Support must refresh before saving again. `werdy_watcher_archive_deed_note` archives the exact note Support read.
 * Watcher operations use an install that starts with `cohort_`. Deed ids under that install are locked for the student: `werdy_sync_push` refuses an edit of one (error 403, `SyncError::Locked`). A student's own phone can not use a `cohort_` install. When a watcher takes a student out of the cohort, the locks go and the copies stay.
 * The student can not revoke a cohort watcher (`werdy_share_revoke` refuses). Family shares are unchanged.
-* The settings rows for the flag work (`under_logged_percent` 50, `flag_run_days` 2, `boundary_days_ahead` 7) exist but nothing reads them yet (#235, #236, #238).
+* The dashboard and warning job read `under_logged_percent` (50) and `flag_run_days` (2). The app gets the number of days to upload from `boundary_days_ahead` (7).
 
 * **Invite codes** (`20261201000100_cohort_invites.sql`): a watcher makes a one time code with `werdy_cohort_invite_create`, lists unused ones (no codes) with `werdy_cohort_invite_list`, and anyone signed in redeems it with `werdy_cohort_invite_redeem`. A full cohort refuses the redeem and the code stays unused.
 

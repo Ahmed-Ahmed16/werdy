@@ -140,6 +140,21 @@ textarea:focus-visible {
   grid-area: status;
 }
 
+.flag-warning {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-s) var(--gap-m);
+  padding: var(--gap-m);
+  border: var(--stroke-thin) solid var(--danger);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
 .install-banner {
   grid-area: install;
   min-width: 0;

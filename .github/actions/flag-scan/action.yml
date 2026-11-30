@@ -1,0 +1,23 @@
+name: Build flag scanner
+description: Compile the shared Rust flag rules for the Supabase worker
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=$(python3 -c 'import tomllib; lock = tomllib.load(open("Cargo.lock", "rb")); print(next(p["version"] for p in lock["package"] if p["name"] == "wasm-bindgen"))')
+        if [[ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $version" ]]; then
+          cargo install wasm-bindgen-cli --version "$version" --locked --force
+        fi
+        cargo build --release --locked -p werdy-flag-scan --target wasm32-unknown-unknown
+        output=supabase/functions/flag-scan/generated
+        mkdir -p "$output"
+        input="${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/werdy_flag_scan.wasm"
+        wasm-bindgen --target web --out-dir "$output" --out-name worker "$input"
+        # The Supabase API bundler follows JavaScript imports. It does not need
+        # a separate WebAssembly file when the same bytes come from this module.
+        {
+          printf 'export const wasmBase64 = "'
+          base64 -w0 "$output/worker_bg.wasm"
+          printf '";\n'
+        } > "$output/embedded.js"

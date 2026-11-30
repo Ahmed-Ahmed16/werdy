@@ -71,8 +71,11 @@ test("classifies push service replies", () => {
   for (const status of [404, 410]) {
     assert.equal(classifyReply(status), "drop_subscription");
   }
-  for (const status of [301, 413, 429, 500]) {
+  for (const status of [301, 400, 401, 403, 413]) {
     assert.equal(classifyReply(status), "log_and_drop_row");
+  }
+  for (const status of [408, 425, 429, 500, 503]) {
+    assert.equal(classifyReply(status), "retry");
   }
 });
 

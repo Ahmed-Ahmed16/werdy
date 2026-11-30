@@ -91,7 +91,7 @@ impl Sharing {
     fn receive(&mut self, request: &Request, result: Result<Reply, SyncError>) -> bool {
         self.busy = false;
         match result {
-            Ok(Reply::Cohort(_)) => {}
+            Ok(Reply::Cohort(_) | Reply::Flags(_)) => {}
             Ok(Reply::Lists(watchers, watched, incoming, outgoing)) => {
                 self.watchers = watchers;
                 self.watched = watched;

@@ -26,6 +26,17 @@ support-students-hint = صلوات أمس · الأسبوع
 support-row-prayers = الصلوات { $percent }
 support-row-sunnah = السنن { $percent }
 support-flagged = تنبيه
+flag-warning-student = تسجيل بعض الأيام الأخيرة ناقص. راجع وردك.
+flag-warning-watcher = تسجيل أحد الطلاب ناقص. راجع صفحة الدعم.
+flag-warning-watcher-name = تسجيل { $name } ناقص. راجع صفحة الدعم.
+flag-warning-dismiss = إخفاء
+flag-warning-settings = تنبيهات نقص التسجيل
+flag-warning-toggle = استلام تنبيهات نقص التسجيل
+flag-warning-error = تعذّر حفظ إعداد التنبيهات. حاول مرة أخرى.
+flag-warning-browser-enable = تفعيل إشعارات المتصفح
+flag-warning-browser-refresh = تحديث إشعارات المتصفح
+flag-warning-browser-on = إشعارات المتصفح مفعّلة على هذا الجهاز.
+flag-warning-browser-error = تعذّر تفعيل إشعارات المتصفح. راجع أذونات المتصفح وحاول مرة أخرى.
 support-flag-unknown = أوقات الأيام غير معروفة
 support-under-logged-days =
     { $count ->
