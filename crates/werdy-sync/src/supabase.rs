@@ -6,6 +6,7 @@ use std::time::Duration;
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderValue};
 use reqwest::{Client, Request, StatusCode, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use werdy_core::DayBoundary;
 
 use crate::{Accepted, Backend, Batch, Pending, SyncError, invalid, rows};
 
@@ -42,6 +43,11 @@ struct PullRequest {
 
 #[derive(Serialize)]
 struct TimeRequest {}
+
+#[derive(Serialize)]
+struct BoundaryReplacement<'a> {
+    boundaries: &'a [DayBoundary],
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -129,6 +135,23 @@ impl SupabaseBackend {
     /// device are the caller's to keep.
     pub async fn delete_account(&self) -> Result<(), SyncError> {
         deleted(self.rpc(DELETE_ACCOUNT, &TimeRequest {}).await?)
+    }
+
+    /// Number of days to include in the next upload, including today.
+    pub async fn day_boundary_window(&self) -> Result<u16, SyncError> {
+        self.rpc("werdy_day_boundary_window", &TimeRequest {}).await
+    }
+
+    /// Replaces the signed in owner's UTC day boundaries.
+    pub async fn replace_day_boundaries(
+        &self,
+        boundaries: &[DayBoundary],
+    ) -> Result<(), SyncError> {
+        self.rpc_void(
+            "werdy_day_boundaries_replace",
+            &BoundaryReplacement { boundaries },
+        )
+        .await
     }
 
     pub async fn push_replace<T: Serialize + Sync>(

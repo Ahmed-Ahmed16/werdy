@@ -2,6 +2,8 @@ use super::*;
 use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey};
 use werdy_store::{Digits, SlotReminder};
 
+use crate::platform::local_time::{day_start_with_lookup, epoch_millis, epoch_with_lookup};
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]

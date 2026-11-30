@@ -8,6 +8,8 @@ use werdy_core::{Error, WerdyDay};
 use werdy_store::Store;
 use werdy_store::{Location, PrayerMethod, Settings};
 
+pub(super) mod local_time;
+
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_os = "android")]
@@ -381,6 +383,42 @@ pub fn fajr_today(settings: &Settings) -> Result<Option<u16>, Error> {
     {
         let offset = 0;
         fajr_with_offset_lookup(day, settings, offset, |_| offset)
+    }
+}
+
+pub fn day_boundaries(
+    settings: &Settings,
+    length: u16,
+) -> Result<Vec<werdy_core::DayBoundary>, Error> {
+    #[cfg(target_arch = "wasm32")]
+    let offset_at = web_reminders::offset_at;
+    #[cfg(target_os = "android")]
+    let offset_at = android::offset_at;
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    let offset_at = |_| 0;
+
+    let first = today_with_settings(settings)?;
+    werdy_core::day_boundaries(first, length, |day| {
+        boundary_start(day, settings, offset_at)
+    })
+}
+
+fn boundary_start(
+    day: WerdyDay,
+    settings: &Settings,
+    offset_at: impl Fn(i64) -> i32,
+) -> Result<i64, Error> {
+    let midnight =
+        local_time::day_start_with_lookup(day, &offset_at).map_err(|_| Error::InvalidDate)?;
+    let midnight_seconds = midnight / 1000;
+    let fajr = fajr_with_offset_lookup(day, settings, offset_at(midnight_seconds), |minutes| {
+        offset_at(midnight_seconds + i64::from(minutes) * 60)
+    })?;
+    match fajr {
+        Some(minute) => local_time::epoch_with_lookup(day, minute, offset_at)
+            .map_err(|_| Error::InvalidDate)?
+            .ok_or(Error::InvalidDate),
+        None => Ok(midnight),
     }
 }
 
