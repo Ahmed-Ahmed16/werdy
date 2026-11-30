@@ -70,7 +70,8 @@ pub enum CohortError {
 /// on `day`. A ready pick is refused then, so the deed counts once.
 pub fn tracks_starter(records: &OwnerData, key: &str, day: WerdyDay) -> bool {
     records.deeds.iter().any(|deed| {
-        !deed.is_archived_on(day)
+        deed.created_on() <= day
+            && !deed.is_archived_on(day)
             && records.starter_keys.get(&deed.id).map(String::as_str) == Some(key)
     })
 }

@@ -305,6 +305,7 @@ pub enum EditorError {
     InvalidTarget,
     MissingDeed,
     LockedDeed,
+    StarterAlreadyTracked,
     RuleChange,
     DeleteNotConfirmed,
 }
@@ -1488,7 +1489,9 @@ impl AppState {
             })
             .collect();
         for id in restore {
-            self.restore_deed(id)?;
+            if !self.support_restore_conflicts(id) {
+                self.restore_deed(id)?;
+            }
         }
         Ok(())
     }
@@ -1689,6 +1692,9 @@ impl AppState {
 
     pub fn restore_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
         self.check_deed_editable(id)?;
+        if self.support_restore_conflicts(id) {
+            return Err(EditorError::StarterAlreadyTracked);
+        }
         let deed = self
             .data
             .deeds
@@ -1699,6 +1705,18 @@ impl AppState {
             .map_err(|_| EditorError::RuleChange)?;
         self.record_upsert(id);
         Ok(())
+    }
+
+    fn support_restore_conflicts(&self, id: DeedId) -> bool {
+        self.data
+            .deed_keys
+            .get(&id)
+            .is_some_and(|key| key.install.starts_with(werdy_store::WATCHER_INSTALL_PREFIX))
+            && self
+                .data
+                .starter_keys
+                .get(&id)
+                .is_some_and(|key| crate::cohort::tracks_starter(&self.data, key, self.today))
     }
 
     pub fn delete_deed_confirmed(
@@ -2953,6 +2971,61 @@ mod tests {
         let archived = state.data.clone();
         assert_eq!(state.restore_deed(id), Err(EditorError::LockedDeed));
         assert!(state.data == archived);
+        Ok(())
+    }
+
+    #[test]
+    fn restoring_an_unlocked_support_starter_keeps_the_local_score_single() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = started(&store)?;
+        let personal = DeedId(1);
+        let support = state.save_deed(
+            None,
+            &EditorDraft {
+                name: "Support reading".into(),
+                ..EditorDraft::default()
+            },
+        )?;
+        for id in [personal, support] {
+            state.data.starter_keys.insert(id, "quran_reading".into());
+        }
+        state.data.deed_keys.insert(
+            support,
+            werdy_store::DeedKey {
+                install: "cohort_mentor".into(),
+                sequence: 1,
+            },
+        );
+        state.tap(personal, Tap::Done);
+        state.archive_deed(support)?;
+        let today = today()?;
+        let tomorrow = today.next()?;
+        let before = werdy_core::score(&state.data.records(), &[today], tomorrow)?;
+
+        assert_eq!(
+            state.restore_deed(support),
+            Err(EditorError::StarterAlreadyTracked)
+        );
+        state.restore_selected_deeds(&BTreeSet::from(["quran_reading".into()]))?;
+        assert_eq!(
+            werdy_core::score(&state.data.records(), &[today], tomorrow)?,
+            before
+        );
+        assert_eq!(state.mark(personal), Some(Mark::Done));
+
+        state.update_today(tomorrow);
+        state.archive_deed(personal)?;
+        state.restore_deed(support)?;
+        assert!(
+            !state
+                .data
+                .deeds
+                .iter()
+                .find(|deed| deed.id == support)
+                .ok_or("missing Support deed")?
+                .is_archived_on(tomorrow)
+        );
+        assert_eq!(state.data.marks[&(personal, today)].mark, Mark::Done);
         Ok(())
     }
 

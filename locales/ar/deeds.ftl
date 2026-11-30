@@ -38,6 +38,7 @@ editor-error-no-weekday = اختر يومًا واحدًا على الأقل.
 editor-error-invalid-target = اختر هدفًا صالحًا.
 editor-error-rule-change = تعذر إجراء هذا التغيير اليوم.
 editor-error-locked-deed = هذا الورد يديره فريق الدعم.
+editor-error-starter-already-tracked = أنت تتابع هذا الورد بالفعل.
 editor-error-missing-deed = هذا العمل غير موجود.
 editor-data-failed = تعذر تحميل خيارات التعديل.
 schedule-every-day-sentence = مستحق كل يوم.

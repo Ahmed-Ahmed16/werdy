@@ -42,6 +42,7 @@ editor-error-no-weekday = Pick at least one weekday.
 editor-error-invalid-target = Choose a valid target.
 editor-error-rule-change = This change could not be made today.
 editor-error-locked-deed = Support manages this deed.
+editor-error-starter-already-tracked = You already track this starter deed.
 editor-error-missing-deed = This deed was not found.
 editor-data-failed = Editor choices could not be loaded.
 schedule-every-day-sentence = Due every day.
