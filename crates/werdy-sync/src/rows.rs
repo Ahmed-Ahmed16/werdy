@@ -314,6 +314,12 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
             rule: rule.clone(),
         }));
     }
+    for (&from, &into) in &records.starter_deed_aliases {
+        snapshot.push(Change::StarterDeedAlias {
+            from: engine.wire_id(from)?,
+            into: engine.wire_id(into)?,
+        });
+    }
     for local in &records.deleted_deeds {
         snapshot.push(Change::Deed {
             id: engine.wire_id(*local)?,
@@ -371,12 +377,6 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
                 note: None,
             }),
     );
-    for (&from, &into) in &records.starter_deed_aliases {
-        snapshot.push(Change::StarterDeedAlias {
-            from: engine.wire_id(from)?,
-            into: engine.wire_id(into)?,
-        });
-    }
     snapshot.extend(settings_snapshot(&records.settings));
     snapshot.extend(records.chosen_sets.iter().map(|key| Change::ChosenSet {
         key: key.clone(),

@@ -717,22 +717,18 @@ impl Sync {
         let mut batches: Vec<Vec<Pending>> = vec![Vec::new()];
         let mut grouped = std::collections::BTreeSet::new();
         for pending in outbox {
-            let group = match &pending.change {
-                Change::Deed { id, .. } | Change::Rule { id, .. } => {
+            let group = match Self::atomic_deed_group(&pending.change) {
+                Some(id) => {
                     if !grouped.insert(id.clone()) {
                         continue;
                     }
                     outbox
                         .iter()
-                        .filter(|pending| {
-                            matches!(&pending.change,
-                            Change::Deed { id: other, .. } | Change::Rule { id: other, .. }
-                            if other == id)
-                        })
+                        .filter(|pending| Self::atomic_deed_group(&pending.change) == Some(id))
                         .cloned()
                         .collect::<Vec<_>>()
                 }
-                _ => vec![pending.clone()],
+                None => vec![pending.clone()],
             };
             if let Some(batch) = batches.last_mut() {
                 if !batch.is_empty() && batch.len() + group.len() > limit {
@@ -746,6 +742,14 @@ impl Sync {
             .into_iter()
             .filter(|batch| !batch.is_empty())
             .collect()
+    }
+
+    fn atomic_deed_group(change: &Change) -> Option<&DeedKey> {
+        match change {
+            Change::Deed { id, .. } | Change::Rule { id, .. } => Some(id),
+            Change::StarterDeedAlias { from, .. } => Some(from),
+            _ => None,
+        }
     }
 
     fn validate_push(&self, pushed: &Batch) -> Result<(), SyncError> {

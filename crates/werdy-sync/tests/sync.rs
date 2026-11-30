@@ -1321,6 +1321,34 @@ fn failed_second_push_never_leaves_a_deed_header_without_its_rules() {
 }
 
 #[test]
+fn a_failed_batch_does_not_split_a_starter_merge() {
+    let mut backend = FakeBackend::new(100);
+    let (mut first, mut second) = (Sync::new("a").unwrap(), Sync::new("b").unwrap());
+    let (mut left, mut right) = (duplicate_starter(), duplicate_starter());
+    sync(&mut first, &mut backend, &mut left);
+    sync(&mut second, &mut backend, &mut right);
+    sync(&mut first, &mut backend, &mut left);
+    for number in 0..31 {
+        left.chosen_sets.insert(format!("set_{number}"));
+    }
+    first.capture(&left).unwrap();
+    assert!(left.merge_duplicate_starters(&first.unsent_marks(), &first.held_deed_ids()));
+    let mut failing = FailSecondBatch {
+        inner: backend,
+        pushes: 0,
+    };
+
+    assert!(run(first.sync(&mut failing, &mut left, || 1000)).is_err());
+    sync(&mut second, &mut failing.inner, &mut right);
+    assert_eq!(right.deeds.len(), 2);
+    assert!(right.starter_deed_aliases.is_empty());
+    sync(&mut first, &mut failing, &mut left);
+    sync(&mut second, &mut failing.inner, &mut right);
+    assert_eq!(right.deeds.len(), 1);
+    assert_eq!(right.starter_deed_aliases.len(), 1);
+}
+
+#[test]
 fn incomplete_header_and_marks_wait_for_later_rule_without_stalling_cursor() {
     let mut source = Sync::new("source").unwrap();
     source.capture(&history("shared")).unwrap();
