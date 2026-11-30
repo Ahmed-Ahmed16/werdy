@@ -215,6 +215,14 @@ impl Actions {
         self.change_note(day, |state| state.delete_deed_note(day, id))
     }
 
+    pub fn add_prompted_deed(
+        self,
+        prompt: crate::state::NotePrompt,
+        id: NoteId,
+    ) -> Result<(), NoteError> {
+        self.change_note(prompt.day, |state| state.add_prompted_deed(prompt, id))
+    }
+
     /// Changes only what is on screen, such as the day shown. Nothing is saved.
     pub fn view(self, change: impl FnOnce(&mut AppState)) {
         let mut state = self.state;

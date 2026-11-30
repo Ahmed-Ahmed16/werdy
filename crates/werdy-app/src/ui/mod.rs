@@ -13,6 +13,7 @@ mod icons;
 mod install;
 mod marks;
 mod note;
+mod note_prompt;
 mod rail;
 #[cfg(any(target_os = "android", target_arch = "wasm32"))]
 mod reminders;
@@ -476,6 +477,14 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                         platform::close_note_dialog();
                         platform::focus_element("note-open");
                         note_day.set(None);
+                    }
+                }
+            } else if let Some(prompt) = state.read().note_prompt().filter(|_| state.read().screen == Screen::Sheet) {
+                note_prompt::NotePromptDialog {
+                    key: "{prompt:?}", prompt,
+                    on_close: move |_| {
+                        platform::close_note_dialog();
+                        state.write().dismiss_note_prompt();
                     }
                 }
             }
