@@ -228,6 +228,50 @@ begin
     then
         raise exception 'archiving one Support copy did not restore the other outside the overlap';
     end if;
+
+    -- Phone B removes the overlap before Phone A syncs its cached rename.
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', missing_owner, 'role', 'authenticated')::text, true);
+    perform public.werdy_sync_push(jsonb_build_array(jsonb_set(personal_archive, '{operation}', '6')));
+    acknowledgement := public.werdy_sync_pull(0);
+    if acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,past_archives}'
+            is distinct from '[[20755,20756]]'::jsonb then
+        raise exception 'expected a finite overlap before the offline rename';
+    end if;
+    perform public.werdy_sync_push('[{"install":"phone_b","operation":1,"change":{"Deed":{"id":{"install":"phone","sequence":1},"row":null}}}]');
+    student_rename := jsonb_set(owner_support_header, '{operation}', '7');
+    student_rename := jsonb_set(student_rename, '{change,Deed,row}', (student_rename #> '{change,Deed,row}')
+        || '{"name":{"text":"Offline new name"},"past_archives":[[20755,20756]],"starter_edit":{"rename":true,"archive":"keep"}}'::jsonb);
+    acknowledgement := public.werdy_sync_push(jsonb_build_array(student_rename));
+    if public.werdy_sync_push(jsonb_build_array(student_rename)) is distinct from acknowledgement then
+        raise exception 'the cached rename did not keep its receipt on retry';
+    end if;
+    acknowledgement := public.werdy_sync_pull(0);
+    if acknowledgement #>> '{changes,-1,pending,change,Deed,row,cohort_deed,name,text}' is distinct from 'Offline new name'
+        or acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,past_archives}' is distinct from '[]'::jsonb
+        or acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,archived_from}' is distinct from 'null'::jsonb
+    then
+        raise exception 'the cached rename archived the days that no longer overlapped';
+    end if;
+    -- Deliberate archive and restore still affect the saved Support schedule.
+    perform public.werdy_sync_push(jsonb_build_array(
+        jsonb_set(jsonb_set(jsonb_set(student_rename, '{install}', '"phone_b"'), '{operation}', '2'),
+            '{change,Deed,row,name,text}', '"Second phone name"')));
+    support_archive := jsonb_set(student_rename, '{operation}', '8');
+    support_archive := jsonb_set(support_archive, '{change,Deed,row}', (support_archive #> '{change,Deed,row}')
+        || '{"archived_from":20758,"past_archives":[],"starter_edit":{"rename":false,"archive":{"archive":20758}}}'::jsonb);
+    perform public.werdy_sync_push(jsonb_build_array(support_archive));
+    support_restore := jsonb_set(student_rename, '{operation}', '9');
+    support_restore := jsonb_set(support_restore, '{change,Deed,row}', (support_restore #> '{change,Deed,row}')
+        || '{"past_archives":[[20758,20760]],"starter_edit":{"rename":false,"archive":{"restore":20760}}}'::jsonb);
+    perform public.werdy_sync_push(jsonb_build_array(support_restore));
+    acknowledgement := public.werdy_sync_pull(0);
+    if acknowledgement #> '{changes,-1,pending,change,Deed,row,cohort_deed,past_archives}'
+            is distinct from '[[20758,20760]]'::jsonb
+        or acknowledgement #>> '{changes,-1,pending,change,Deed,row,cohort_deed,name,text}'
+            is distinct from 'Second phone name'
+    then
+        raise exception 'the owner could not archive and restore without changing the other phone name';
+    end if;
 end $$;
 
 rollback;

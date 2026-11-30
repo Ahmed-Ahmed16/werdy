@@ -2022,6 +2022,52 @@ fn unlocking_keeps_the_creator_and_plain_headers_do_not_restore_the_lock() {
 }
 
 #[test]
+fn unlocked_support_starter_captures_only_the_owner_archive_intent() {
+    let mut records = history("Support starter");
+    let id = DeedId(1);
+    records.deed_keys.insert(
+        id,
+        werdy_store::DeedKey {
+            install: "cohort_mentor".into(),
+            sequence: 1,
+        },
+    );
+    records.starter_keys.insert(id, "quran_reading".into());
+    let mut engine = Sync::new("phone").unwrap();
+    engine.capture(&records).unwrap();
+    records.names.insert(id, DeedName::Text("New name".into()));
+    engine.capture(&records).unwrap();
+    let archived = day().next().unwrap();
+    records.deeds[0].archive(archived).unwrap();
+    engine.capture(&records).unwrap();
+    let restored = archived.next().unwrap();
+    records.deeds[0].restore(restored).unwrap();
+    engine.capture(&records).unwrap();
+
+    let checkpoint = serde_json::to_string(&engine).unwrap();
+    let reopened: Sync = serde_json::from_str(&checkpoint).unwrap();
+    assert_eq!(reopened.outbox(), engine.outbox());
+    let intent: Vec<_> = reopened
+        .outbox()
+        .iter()
+        .filter_map(|op| {
+            serde_json::to_value(op)
+                .unwrap()
+                .pointer("/change/Deed/row/starter_edit")
+                .cloned()
+        })
+        .collect();
+    assert_eq!(
+        intent,
+        [
+            serde_json::json!({"rename": true, "archive": "keep"}),
+            serde_json::json!({"rename": false, "archive": {"archive": archived}}),
+            serde_json::json!({"rename": false, "archive": {"restore": restored}}),
+        ]
+    );
+}
+
+#[test]
 fn locked_rename_rolls_back_and_unrelated_changes_sync() {
     let mut records = history("Assigned");
     let mut engine = Sync::new("phone").unwrap();

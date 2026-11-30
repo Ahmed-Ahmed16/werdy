@@ -70,7 +70,9 @@ create or replace function werdy_private.keep_support_starter_intent(
 returns void language plpgsql volatile set search_path = '' as $$
 declare
     target_deed_id jsonb := candidate->'id';
-    header jsonb := candidate->'row';
+    edit jsonb := candidate #> '{row,starter_edit}';
+    archive_edit jsonb := edit->'archive';
+    header jsonb := (candidate->'row') - 'starter_edit';
     old_intent jsonb;
     previous_days int8multirange;
     requested_days int8multirange;
@@ -79,7 +81,23 @@ begin
     if header->>'starter_key' is null then return; end if;
     select s.base_header into old_intent from werdy_private.cohort_starter_skips s
         where s.owner = student and s.deed_id = target_deed_id;
-    if old_intent is not null and pg_catalog.jsonb_typeof(previous_projection) = 'object' then
+    if edit is not null then
+        old_intent := coalesce(old_intent,
+            case when pg_catalog.jsonb_typeof(previous_projection) = 'object' then previous_projection end,
+            header);
+        intended_days := werdy_private.starter_active_days(old_intent);
+        if archive_edit ? 'archive' then
+            intended_days := intended_days * pg_catalog.int8multirange(
+                pg_catalog.int8range(null, (archive_edit->>'archive')::bigint));
+        elsif archive_edit ? 'restore' then
+            intended_days := intended_days + pg_catalog.int8multirange(
+                pg_catalog.int8range((archive_edit->>'restore')::bigint, null));
+        end if;
+        if edit->'rename' = 'false'::jsonb then
+            header := pg_catalog.jsonb_set(header, '{name}', old_intent->'name');
+        end if;
+        header := werdy_private.starter_header_with_days(header, intended_days);
+    elsif old_intent is not null and pg_catalog.jsonb_typeof(previous_projection) = 'object' then
         previous_days := werdy_private.starter_active_days(previous_projection);
         requested_days := werdy_private.starter_active_days(header);
         intended_days := (werdy_private.starter_active_days(old_intent) - (previous_days - requested_days))
@@ -105,7 +123,7 @@ declare
     locked boolean;
     next_event bigint;
 begin
-    if header = deed_body->'row' then return; end if;
+    if header = (deed_body->'row') - 'starter_edit' then return; end if;
     select l.added_by into creator from werdy_private.cohort_locks l where l.owner = student
         and l.deed_install = target_deed_id->>'install' and l.deed_sequence = (target_deed_id->>'sequence')::numeric;
     locked := found;
@@ -473,6 +491,45 @@ begin
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
 
+-- Only the owner push accepts explicit edit fields. All public stream readers
+-- can still read the enclosed deed row, including older clients.
+create or replace function werdy_private.owner_operation_valid(op jsonb)
+returns boolean language plpgsql immutable set search_path = '' as $$
+declare
+    edit jsonb := op #> '{change,Deed,row,starter_edit}';
+    archive_edit jsonb := edit->'archive';
+    deed jsonb := op #> '{change,Deed}';
+    clean_op jsonb := op;
+begin
+    if edit is not null then
+        clean_op := op #- '{change,Deed,row,starter_edit}';
+    end if;
+    if pg_catalog.octet_length(clean_op::text) > 16384
+        or not werdy_private.sync_valid(clean_op, 'pending') then
+        return false;
+    end if;
+    if edit is null then return true; end if;
+    if not werdy_private.sync_object(edit, array['rename','archive'])
+        or pg_catalog.jsonb_typeof(edit->'rename') is distinct from 'boolean'
+        or pg_catalog.left(deed #>> '{id,install}', 7) is distinct from 'cohort_'
+        or deed #>> '{row,starter_key}' is null then
+        return false;
+    end if;
+    if archive_edit = '"keep"'::jsonb then return true; end if;
+    if werdy_private.sync_object(archive_edit, array['archive']) then
+        return werdy_private.sync_valid(archive_edit->'archive', 'day')
+            and archive_edit->'archive' = deed #> '{row,archived_from}';
+    end if;
+    if werdy_private.sync_object(archive_edit, array['restore']) then
+        if not werdy_private.sync_valid(archive_edit->'restore', 'day') then return false; end if;
+        return (archive_edit->>'restore')::bigint >= (deed #>> '{row,created_on}')::bigint
+            and deed #> '{row,archived_from}' = 'null'::jsonb;
+    end if;
+    return false;
+end $$;
+
+revoke all on function werdy_private.owner_operation_valid(jsonb) from public, anon, authenticated;
+
 create or replace function public.werdy_sync_push(batch jsonb)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -494,7 +551,7 @@ begin
     end if;
     -- Validate before obtaining the lock. Any later failure rolls back the batch.
     for operation_json in select pg_catalog.jsonb_array_elements(batch) loop
-        if pg_catalog.octet_length(operation_json::text) > 16384 or not werdy_private.sync_valid(operation_json,'pending') then
+        if not werdy_private.owner_operation_valid(operation_json) then
             raise exception 'invalid sync operation' using errcode = '22023';
         end if;
     end loop;

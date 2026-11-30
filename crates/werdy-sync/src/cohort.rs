@@ -316,6 +316,7 @@ mod tests {
             past_archives: vec![],
             name: None,
             starter_key: None,
+            starter_edit: None,
         }
     }
     fn ops() -> WatcherOps {

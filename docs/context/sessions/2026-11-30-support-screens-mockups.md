@@ -31,3 +31,5 @@ A ready pick such as Quran reading could give a student a second scored copy. Th
 A starter deed created offline can sync after Support created its copy, even after the student leaves. The server accepts the personal deed and marks, then archives only the overlapping days on the Support copy. The Support copy keeps its marks and days outside the overlap. Rejoining and later edits recheck the overlap. Both the student's and Support's reports read the archive from the same stream. The local Restore button refuses an unlocked Support starter while another copy is active on the device.
 
 When several Support copies share a starter key, earlier copies get the days the personal deed leaves free. A mentor editing a ready deed must refresh if the student's stream changed after it was opened.
+
+An owner can rename, archive or restore a Support starter after leaving. When the phone is offline, it saves which fields the owner changed. A rename leaves later changes to archived days intact. An archive or restore leaves a newer name alone.
