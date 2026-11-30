@@ -28,7 +28,7 @@ class FakeStudent {
     this.changes = changes.map((change) => ({ change, received_at: 1 }));
     this.finishedDay = finishedDay;
     this.flagRunDays = flagRunDays;
-    this.stored = { checkpoint: null, cursor: null, base_day: null, replay: null };
+    this.stored = { checkpoint: null, cursor: null, base_day: null, replay: null, boundaries: null };
     this.finished = [];
     this.pageReads = 0;
     this.failPage = null;
@@ -46,10 +46,13 @@ class FakeStudent {
     };
   }
 
+  /// Like `flag_scan_keep`: a null checkpoint keeps the stored one at the same cursor.
   keep(body, cursor) {
+    if (body.scan_checkpoint === null && this.stored.cursor !== Number(cursor)) return;
     this.stored = {
-      checkpoint: body.scan_checkpoint, cursor: Number(cursor),
+      checkpoint: body.scan_checkpoint ?? this.stored.checkpoint, cursor: Number(cursor),
       base_day: body.scan_progress.base_day, replay: body.scan_progress.replay,
+      boundaries: body.scan_progress.boundaries ?? null,
     };
   }
 
@@ -65,8 +68,9 @@ class FakeStudent {
       case "werdy_flag_scan_resume": {
         if (body.scan_lease !== `lease ${this.lease}`) return "null";
         const usable = this.stored.cursor !== null && this.stored.cursor <= this.head;
+        const { checkpoint, base_day, replay, boundaries } = this.stored;
         return JSON.stringify(usable
-          ? { checkpoint: this.stored.checkpoint, base_day: this.stored.base_day, replay: this.stored.replay }
+          ? { checkpoint, base_day, replay, ...(boundaries === null ? {} : { boundaries }) }
           : { checkpoint: null, base_day: null, replay: null });
       }
       case "werdy_flag_scan_page": {
@@ -96,7 +100,7 @@ class FakeStudent {
         }
         this.finished.push(body);
         const latest = body.scan_steps.at(-1).finished_day ?? body.scan_progress.base_day;
-        this.keep({ ...body, scan_progress: { base_day: latest, replay: null } }, body.scan_head);
+        this.keep({ ...body, scan_progress: { ...body.scan_progress, base_day: latest, replay: null } }, body.scan_head);
         return "true";
       }
       default: throw new Error(`Unexpected RPC ${name}`);
@@ -122,7 +126,7 @@ test("cron publishes a flagged run from the expired phone plan", async () => {
   assert.deepEqual({ ...published, scan_checkpoint: "saved" }, {
     student: "student", cohort: "cohort", scan_lease: "lease 1", scan_head: "2", plan_hash: "version",
     scan_steps: [{ finished_day: 1, run_start: 0, qualified_day: 1 }],
-    scan_checkpoint: "saved", scan_progress: { base_day: null, replay: null },
+    scan_checkpoint: "saved", scan_progress: { base_day: null, replay: null, boundaries: [{ day: 0, start_ms: 0, end_ms: DAY }] },
   });
 });
 
@@ -203,6 +207,9 @@ test("a long first scan finishes over bounded ticks with the result of one full 
   t.diagnostic(`unchanged rescan ${Math.round(performance.now() - started)} ms`);
   assert.equal(student.pageReads, reads);
   assert.equal(student.finished.length, 2);
+  // Nor does it send back the checkpoint it did not change.
+  assert.equal(student.finished[1].scan_checkpoint, null);
+  assert.equal(student.stored.checkpoint, student.finished[0].scan_checkpoint);
 });
 
 test("a failed page keeps the pages read before it, and the retry warns once", async () => {
@@ -248,4 +255,51 @@ test("a tick pauses once the scanner has used its CPU budget", async () => {
   const outcome = await scanBatch(student.rpc, scanners, clock);
   assert.deepEqual(outcome, { completed: 0, paused: 1, stale: 0, failed: 0, pages: 2 });
   assert.equal(student.stored.cursor, 1000);
+});
+
+test("a checkpoint whose restore takes the whole budget still reads a page each tick", async () => {
+  const student = new FakeStudent(longHistory(), { finishedDay: 731 });
+  await scanBatch(student.rpc, scanners);
+  const paused = student.stored.cursor;
+  assert.ok(paused > 0 && paused < student.head);
+  // Restoring the checkpoint appears to take the whole CPU budget.
+  let now = 0;
+  const clock = () => now;
+  const slowRestore = {
+    resume: (saved, input) => {
+      now += CPU_BUDGET_MS;
+      return scanners.resume(saved, input);
+    },
+  };
+  for (const tick of [1, 2]) {
+    const before = student.stored.cursor;
+    assert.deepEqual(await scanBatch(student.rpc, slowRestore, clock),
+      { completed: 0, paused: 1, stale: 0, failed: 0, pages: 1 }, `tick ${tick}`);
+    assert.equal(student.stored.cursor, before + 500);
+  }
+});
+
+test("a tick that has spent its CPU budget does not restore the next student", async () => {
+  const first = new FakeStudent(longHistory(), { finishedDay: 731 });
+  const second = new FakeStudent(dailyDeed(1));
+  let resumed = 0;
+  let now = 0;
+  const counting = {
+    resume: (saved, input) => {
+      resumed++;
+      now += CPU_BUDGET_MS;
+      return scanners.resume(saved, input);
+    },
+  };
+  const rpc = async (name, body) => {
+    if (name === "werdy_flag_scan_claim") {
+      const claims = [...JSON.parse(await first.rpc(name, body)), ...JSON.parse(await second.rpc(name, body))];
+      claims[1].owner = "second";
+      return JSON.stringify(claims);
+    }
+    return (body.student === "second" ? second : first).rpc(name, { ...body, student: "student" });
+  };
+  assert.deepEqual(await scanBatch(rpc, counting, () => now),
+    { completed: 0, paused: 2, stale: 0, failed: 0, pages: 1 });
+  assert.equal(resumed, 1);
 });

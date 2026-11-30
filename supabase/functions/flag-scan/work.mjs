@@ -33,6 +33,9 @@ async function scanStudent(student, rpc, scanners, budget, clock) {
       budget.cpu += clock() - started;
     }
   };
+  // A restore costs CPU too, so a tick that has spent its budget leaves the
+  // rest of its students for later ticks.
+  if (budget.cpu >= CPU_BUDGET_MS || clock() >= budget.deadline) return "paused";
   const saved = await rpc("werdy_flag_scan_resume", { student: student.owner, scan_lease: student.lease });
   if (JSON.parse(saved) === null) return "stale";
   const scanner = timed(() => scanners.resume(saved, JSON.stringify(student.input)));
@@ -44,8 +47,10 @@ async function scanStudent(student, rpc, scanners, budget, clock) {
   try {
     let pages = 0;
     while (scanner.cursor() !== student.head) {
-      if (pages >= PAGES_PER_STUDENT || budget.pages <= 0 || budget.cpu >= CPU_BUDGET_MS
-        || clock() >= budget.deadline) {
+      // The first page is always read, so a checkpoint whose restore takes
+      // the whole budget still moves forward.
+      if (pages >= PAGES_PER_STUDENT || budget.pages <= 0 || clock() >= budget.deadline
+        || (pages > 0 && budget.cpu >= CPU_BUDGET_MS)) {
         if (scanner.cursor() === start) return "paused";
         return (await keep()) ? "paused" : "stale";
       }
@@ -63,7 +68,9 @@ async function scanStudent(student, rpc, scanners, budget, clock) {
     return JSON.parse(await rpc("werdy_flag_scan_finish", {
       student: student.owner, cohort: student.cohort, scan_lease: student.lease,
       scan_head: student.head, plan_hash: student.plan_hash, scan_steps: JSON.parse(steps),
-      scan_checkpoint: timed(() => scanner.checkpoint()), scan_progress: JSON.parse(scanner.progress()),
+      // An unchanged checkpoint is not sent back, so the server keeps its copy.
+      scan_checkpoint: scanner.checkpoint_changed() ? timed(() => scanner.checkpoint()) : null,
+      scan_progress: JSON.parse(scanner.progress()),
     })) ? "completed" : "stale";
   } catch (error) {
     // Keep the pages already read, so a retry continues from there.

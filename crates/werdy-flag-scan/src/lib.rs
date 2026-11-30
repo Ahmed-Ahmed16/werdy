@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 use werdy_core::{
-    DayBoundaryPlan, FlagProgress, FlagSettings, FlagState, WerdyDay, flag_progress,
+    DayBoundary, DayBoundaryPlan, FlagProgress, FlagSettings, FlagState, WerdyDay, flag_progress,
     flag_progress_through,
 };
 use werdy_sync::{Batch, WatchView};
@@ -27,6 +27,20 @@ impl ScanInput {
             .map_err(|error| error.to_string())?;
         Ok((input, settings))
     }
+
+    fn judged_with(&self) -> JudgedWith {
+        JudgedWith {
+            under_logged_percent: self.under_logged_percent,
+            flag_run_days: self.flag_run_days,
+        }
+    }
+}
+
+/// The flag settings a replay judged its days with.
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+struct JudgedWith {
+    under_logged_percent: u8,
+    flag_run_days: u16,
 }
 
 /// What a scan at the end of `finished_day` would have seen.
@@ -58,11 +72,14 @@ impl Assessment {
 }
 
 /// Saved progress through the days a scan gap hid. `through` is the last day
-/// already judged.
+/// already judged, with the settings it was judged under. A replay saved
+/// before settings were stored has none.
 #[derive(Clone, Deserialize, Serialize)]
 struct ReplayState {
     through: WerdyDay,
     steps: Vec<Assessment>,
+    #[serde(default)]
+    settings: Option<JudgedWith>,
 }
 
 /// What the worker stored for this student, as returned by the server.
@@ -72,6 +89,9 @@ struct Saved {
     checkpoint: Option<String>,
     base_day: Option<WerdyDay>,
     replay: Option<ReplayState>,
+    /// Day ends from earlier uploads that a later replay may still need.
+    #[serde(default)]
+    boundaries: Option<Vec<DayBoundary>>,
 }
 
 #[derive(Clone)]
@@ -84,6 +104,21 @@ struct Replay {
     first: WerdyDay,
     /// The latest finished day at the scan's `now`.
     last: WerdyDay,
+}
+
+/// Earlier day ends that the new upload no longer holds, followed by the
+/// new upload, so a day keeps the end it had when it was uploaded.
+fn known_boundaries(kept: Vec<DayBoundary>, plan: Option<&DayBoundaryPlan>) -> Vec<DayBoundary> {
+    let Some(plan) = plan else {
+        return kept;
+    };
+    let window = plan.boundaries.first().map(|row| row.day);
+    let mut known: Vec<_> = kept
+        .into_iter()
+        .filter(|row| window.is_some_and(|first| row.day < first))
+        .collect();
+    known.extend(plan.boundaries.iter().copied());
+    known
 }
 
 impl Replay {
@@ -140,6 +175,10 @@ pub struct FlagScan {
     /// The latest day the last completed scan judged, kept with the checkpoint.
     base_day: Option<WerdyDay>,
     replay: Option<Replay>,
+    /// Day ends from this and earlier uploads, oldest first.
+    known: Vec<DayBoundary>,
+    /// False while the view is the stored checkpoint, unchanged.
+    changed: bool,
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
@@ -151,6 +190,8 @@ impl FlagScan {
             view: WatchView::new().map_err(|error| error.to_string())?,
             base_day: None,
             replay: None,
+            known: Vec::new(),
+            changed: true,
         })
     }
 
@@ -159,18 +200,29 @@ impl FlagScan {
     /// day (`base_day`), later days are judged one by one as later changes
     /// arrive, as a scan at the end of each day would have done. A student
     /// warned before checkpoints existed starts from the last flagged day.
+    /// Days judged under other flag settings are judged again from the
+    /// first change.
     pub fn resume(saved: &str, input: &str) -> Result<FlagScan, String> {
         let saved: Saved = serde_json::from_str(saved).map_err(|_| "invalid flag checkpoint")?;
         let (input, settings) = ScanInput::parse(input)?;
+        let judged_with = input.judged_with();
+        let had_replay = saved.replay.is_some();
+        let stored_replay = saved
+            .replay
+            .filter(|stored| stored.settings == Some(judged_with));
+        let start_over = had_replay && stored_replay.is_none();
         let restored = saved
             .checkpoint
             .as_deref()
+            .filter(|_| !start_over)
             .and_then(|checkpoint| WatchView::restore(checkpoint).ok());
         let mut scan = Self::new()?;
         if let Some(view) = restored {
             scan.view = view;
+            scan.changed = false;
         }
         scan.base_day = saved.base_day;
+        scan.known = known_boundaries(saved.boundaries.unwrap_or_default(), input.plan.as_ref());
         let (Some(base_day), Some(plan)) = (saved.base_day, input.plan) else {
             return Ok(scan);
         };
@@ -180,14 +232,16 @@ impl FlagScan {
             .unwrap_or(base_day);
         // Each stored day records what a scan at its end saw. Day numbers do
         // not depend on the plan, so the days stay when a new window arrives.
-        let state = match saved.replay {
+        let state = match stored_replay {
             Some(stored) => ReplayState {
                 through: stored.through.max(base_day),
                 steps: stored.steps,
+                settings: Some(judged_with),
             },
             None => ReplayState {
                 through: base_day,
                 steps: Vec::new(),
+                settings: Some(judged_with),
             },
         };
         let first = WerdyDay::from_unix_days(last.days_since_unix_epoch() - REPLAY_DAYS + 1)
@@ -213,10 +267,13 @@ impl FlagScan {
         let batch: Batch = serde_json::from_str(payload).map_err(|_| "invalid flag stream page")?;
         if self.replay.is_none() {
             // The view keeps itself unchanged on bad input.
-            return self.view.apply(batch).map_err(|error| error.to_string());
+            self.view.apply(batch).map_err(|error| error.to_string())?;
+            self.changed = true;
+            return Ok(());
         }
         let mut staged = self.clone();
         staged.apply_batch(batch)?;
+        staged.changed = true;
         *self = staged;
         Ok(())
     }
@@ -226,12 +283,33 @@ impl FlagScan {
         self.view.save().map_err(|error| error.to_string())
     }
 
-    /// What to store with a paused checkpoint: the base day and the days
-    /// judged since, as `{"base_day": .., "replay": ..}`.
+    /// False when the view is still the stored checkpoint, so the worker
+    /// need not send it back.
+    pub fn checkpoint_changed(&self) -> bool {
+        self.changed
+    }
+
+    /// What to store with the checkpoint: the base day, the days judged
+    /// since and the day ends a later replay may need, as
+    /// `{"base_day": .., "replay": .., "boundaries": ..}`.
     pub fn progress(&self) -> Result<String, String> {
+        // Days up to the last judged one are never judged again.
+        let judged = self
+            .replay
+            .as_ref()
+            .map(|replay| replay.state.through)
+            .or(self.base_day);
+        let earliest = self.replay.as_ref().map(|replay| replay.first);
+        let boundaries: Vec<_> = self
+            .known
+            .iter()
+            .filter(|row| judged.is_none_or(|day| row.day > day))
+            .filter(|row| earliest.is_none_or(|day| row.day >= day))
+            .collect();
         serde_json::to_string(&serde_json::json!({
             "base_day": self.base_day,
             "replay": self.replay.as_ref().map(|replay| &replay.state),
+            "boundaries": (!boundaries.is_empty()).then_some(boundaries),
         }))
         .map_err(|_| "could not encode the flag progress".to_owned())
     }
@@ -295,7 +373,7 @@ impl FlagScan {
             let at = i64::try_from(stamp.received_at).map_err(|_| "invalid change time")?;
             let finished = replay
                 .plan
-                .finished_by(at)
+                .finished_by(at, &self.known)
                 .map_err(|error| error.to_string())?;
             if let Some(day) = finished
                 && day > replay.state.through
