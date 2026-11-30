@@ -90,10 +90,10 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
             if let Some((day, existing)) = editor() {
                 StudentNoteEditor { student: student.clone(), day, today, existing, blocked,
                     on_close: move |_| editor.set(None) }
-            } else if let Some(day) = chosen {
+            } else if let Some(day) = chosen && let Some(note) = open_note {
                 button { class: "secondary-button", disabled: blocked,
-                    onclick: move |_| editor.set(Some((day, open_note.clone()))),
-                    {i18n.t(if note.is_some() { "support-note-edit" } else { "support-note-add" })}
+                    onclick: move |_| editor.set(Some((day, Some(note.clone())))),
+                    {i18n.t("support-note-edit")}
                 }
             }
         }
