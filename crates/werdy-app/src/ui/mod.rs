@@ -383,12 +383,6 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     wide_layout.set(wide);
                 }
             },
-            move || {
-                // A hidden page cannot wait for the lock, so a save still
-                // waiting is written now rather than lost.
-                let saved = store.peek().clone();
-                state.write().flush_waiting_save(saved.as_ref());
-            },
         ))
     });
     use_context_provider(|| context::Actions::new(state, store, account.0.tab_lock()));

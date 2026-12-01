@@ -175,12 +175,11 @@ impl Actions {
     fn save(self) {
         let store = self.store.peek().clone();
         let lock = self.lock.peek().clone();
-        let owner = store.owner_generation();
         let mut state = self.state;
-        state.write().begin_save(owner);
+        state.write().begin_save();
         lock.run(Box::new(move || {
             let mut state = state.write();
-            state.save_for_owner(store.as_ref(), owner);
+            state.save_to(store.as_ref());
             state.finish_save();
         }));
     }
@@ -198,16 +197,11 @@ impl Actions {
         }
         let store = self.store.peek().clone();
         let lock = self.lock.peek().clone();
-        let owner = store.owner_generation();
         let mut state = self.state;
-        state.write().begin_save(owner);
+        state.write().begin_save();
         let saved = tab_lock::locked(lock.as_ref(), move || {
             let mut state = state.write();
-            let saved = if state.drop_for_new_owner(store.as_ref(), owner) {
-                Err(NoteError::Unavailable)
-            } else {
-                note_change(&mut state, store.as_ref(), day, change)
-            };
+            let saved = note_change(&mut state, store.as_ref(), day, change);
             state.finish_save();
             saved
         })
