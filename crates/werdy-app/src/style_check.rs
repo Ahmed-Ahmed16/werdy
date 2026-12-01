@@ -350,10 +350,11 @@ fn type_sizes_follow_the_phone_text_size() {
 #[test]
 fn slot_reminder_switch_keeps_native_checkbox_and_visible_states() {
     let reminders = include_str!("ui/reminders.rs");
-    assert!(reminders.contains("label { class: \"reminder-switch\","));
-    assert!(reminders.contains("r#type: \"checkbox\", checked: rule.is_some()"));
+    assert!(reminders.contains("label { class: \"reminder-switch notification-toggle\","));
+    assert!(reminders.contains("r#type: \"checkbox\", role: \"switch\", checked: rule.is_some()"));
     assert!(reminders.contains("event.checked()"));
-    assert!(reminders.contains("span { \"{name}\" }"));
+    assert!(reminders.contains("r#for: \"reminder-switch-{slot}\", \"{name}\""));
+    assert!(reminders.contains("id: \"reminder-switch-{slot}\""));
     assert!(touch_sized(APP_CSS, ".reminder-switch"));
     for (selector, property, value) in [
         (

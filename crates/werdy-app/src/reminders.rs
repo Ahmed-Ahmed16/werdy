@@ -218,6 +218,7 @@ mod tests;
 struct Reply {
     ok: Option<bool>,
     allowed: Option<bool>,
+    enabled: Option<bool>,
     error: Option<String>,
 }
 
@@ -240,8 +241,10 @@ pub fn ok_reply(json: &str) -> Result<(), String> {
 }
 
 #[cfg(any(test, target_os = "android"))]
-pub fn permission_reply(json: &str) -> Result<bool, String> {
-    reply(json)?
-        .allowed
-        .ok_or_else(|| "Android did not return reminder permission".into())
+pub fn device_status_reply(json: &str) -> Result<(bool, bool), String> {
+    let reply = reply(json)?;
+    reply
+        .enabled
+        .zip(reply.allowed)
+        .ok_or_else(|| "Android did not return the reminder setting and permission".into())
 }

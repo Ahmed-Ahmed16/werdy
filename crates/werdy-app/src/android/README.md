@@ -26,7 +26,9 @@ The JSON object has `channel_name` and a `notifications` array. Each entry has
 the new list with a synchronous SharedPreferences commit, then arms future alarms.
 The next refresh retries a failed replacement. Boot restores the last committed list.
 
-Methods return `{"ok":true}`, `{"allowed":true}` or `{"error":"reason"}`.
+The device reminder switch defaults to on for existing installations. Turning it off cancels queued alarms. Saves still update the reminder plan while the switch is off. Turning it on arms future entries in the latest plan. Boot and delivery both check the switch.
+
+Methods return `{"ok":true}`, `{"allowed":true,"enabled":true}` or `{"error":"reason"}`.
 `requestPermission` queues the Android permission sheet on the main thread and
 returns before the answer. Settings polls `permission` while visible. Permission
 includes both app access and channel access. The phone's notification settings

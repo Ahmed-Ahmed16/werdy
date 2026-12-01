@@ -1,5 +1,6 @@
 //! Reminder controls. Saving follows the same path as other settings.
 use super::context::{use_actions, use_i18n};
+#[cfg(any(target_os = "android", target_arch = "wasm32"))]
 use super::icons::{LineIcon, line};
 #[cfg(target_os = "android")]
 use crate::platform;
@@ -20,11 +21,12 @@ pub fn ReminderSettings() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let actions = use_actions();
-    let mut allowed = use_signal(|| None::<bool>);
+    let mut device = use_signal(|| None::<(bool, bool)>);
+    let mut failed = use_signal(|| false);
     use_future(move || async move {
         loop {
-            match platform::reminder_permission() {
-                Ok(permission) => allowed.set(Some(permission)),
+            match platform::reminder_device_status() {
+                Ok(status) => device.set(Some(status)),
                 Err(error) => {
                     dioxus::prelude::warn!("Could not read notification permission: {error}")
                 }
@@ -45,18 +47,45 @@ pub fn ReminderSettings() -> Element {
     };
     rsx! {
         section { class: "settings-card",
-            h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-title")} }
+            h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-device")} }
             p { class: "settings-help", {i18n.t("reminders-help")} }
-            if allowed() == Some(false) {
+            if let Some((enabled, allowed)) = device() {
+                label { class: "reminder-switch",
+                    input { r#type: "checkbox", role: "switch", checked: enabled,
+                        onchange: move |event| {
+                            let desired = event.checked();
+                            match platform::set_reminders_enabled(desired) {
+                                Ok(()) => {
+                                    failed.set(false);
+                                    device.set(Some((desired, allowed)));
+                                    if desired && !allowed { platform::request_reminder_permission(); }
+                                }
+                                Err(error) => {
+                                    warn!("Could not change reminder setting: {error}");
+                                    failed.set(true);
+                                }
+                            }
+                        }
+                    }
+                    span { {i18n.t("reminders-push-switch")} }
+                }
+            }
+            if failed() { p { role: "alert", {i18n.t("reminders-device-error")} } }
+            if device() == Some((true, false)) {
                 button { class: "primary-button", onclick: move |_| platform::request_reminder_permission(), {i18n.t("reminders-allow")} }
                 p { class: "settings-help", {i18n.t("reminders-permission-help")} }
             }
             if needs_location {
                 button { class: "settings-location", onclick: move |_| actions.view(|app| app.show_screen(crate::state::Screen::FirstRunLocation)), {i18n.t("reminders-location")} }
             }
-            for slot in reminder_places() {
+        }
+        PrayerReminderRows {}
+        section { class: "settings-card",
+            h2 { class: "slot-title", {i18n.t("reminders-clock-group")} }
+            for slot in clock_places() {
                 SlotReminderRow { key: "{slot}", slot }
             }
+            p { class: "settings-help", {i18n.t("reminders-deed-help")} }
         }
     }
 }
@@ -77,6 +106,8 @@ pub fn WebReminderSettings() -> Element {
     let handle = use_context::<AccountHandle>();
     let actions = use_actions();
     let mut on = use_signal(web_reminders::enabled);
+    let mut busy = use_signal(|| false);
+    let mut failed = use_signal(|| false);
     let mut browser = use_signal(web_reminders::BrowserStatus::default);
     use_future(move || async move {
         browser.set(web_reminders::status().await);
@@ -93,7 +124,7 @@ pub fn WebReminderSettings() -> Element {
                 && status.permission != Permission::Denied));
     rsx! {
         section { class: "settings-card",
-            h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-title")} }
+            h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-device")} }
             p { class: "settings-help", {i18n.t("reminders-push-privacy")} }
             if config::VAPID_PUBLIC_KEY.is_empty() {
                 p { role: "status", {i18n.t("reminders-push-unavailable")} }
@@ -110,7 +141,9 @@ pub fn WebReminderSettings() -> Element {
             }
             if available {
                 label { class: "reminder-switch",
-                    input { r#type: "checkbox", checked: on(), onchange: move |event| {
+                    input { r#type: "checkbox", role: "switch", checked: on(), disabled: busy(), onchange: move |event| {
+                        busy.set(true);
+                        failed.set(false);
                         if event.checked() {
                             let request = web_reminders::subscribe_from_tap();
                             spawn(async move {
@@ -122,10 +155,12 @@ pub fn WebReminderSettings() -> Element {
                                     Ok(false) => on.set(false),
                                     Err(error) => {
                                         on.set(false);
+                                        failed.set(true);
                                         warn!("Push subscription failed: {error}");
                                     }
                                 }
                                 browser.set(web_reminders::status().await);
+                                busy.set(false);
                             });
                         } else {
                             let store = handle.0.clone();
@@ -134,15 +169,29 @@ pub fn WebReminderSettings() -> Element {
                                     Ok(()) => on.set(false),
                                     Err(error) => {
                                         on.set(true);
+                                        failed.set(true);
                                         warn!("Push reminder removal failed: {error}");
                                     }
                                 }
+                                busy.set(false);
                             });
                         }
                     } }
                     span { {i18n.t("reminders-push-switch")} }
                 }
             }
+            if failed() { p { role: "alert", {i18n.t("reminders-device-error")} } }
+        }
+        PrayerReminderRows {}
+    }
+}
+
+#[component]
+pub(super) fn PrayerReminderRows() -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        section { class: "settings-card",
+            h2 { class: "slot-title", {i18n.t("reminders-prayer-group")} }
             for slot in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
                 SlotReminderRow { key: "{slot}", slot: slot.to_owned() }
             }
@@ -150,16 +199,13 @@ pub fn WebReminderSettings() -> Element {
     }
 }
 
-/// Prayer slots first, then the clock slots, then the groups from the data
-/// file (decision 0045), which also use a clock time.
+/// Clock slots and the groups from the data file (decision 0045).
 #[cfg(target_os = "android")]
-fn reminder_places() -> Vec<String> {
-    let mut places: Vec<String> = [
-        "fajr", "dhuhr", "asr", "maghrib", "isha", "morning", "night", "any_time",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect();
+fn clock_places() -> Vec<String> {
+    let mut places: Vec<String> = ["morning", "night", "any_time"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     if let Ok(catalog) = crate::editor_data::catalog() {
         places.extend(catalog.groups.iter().cloned());
     }
@@ -194,21 +240,12 @@ fn SlotReminderRow(slot: String) -> Element {
     let toggle_time = time.clone();
     let (toggle_key, delay_key, time_key) = (slot_key.clone(), slot_key.clone(), slot_key);
     rsx! {
-        fieldset { class: "settings-row",
-            legend { "{name}" }
-            label { class: "reminder-switch",
-                input { r#type: "checkbox", checked: rule.is_some(), onchange: move |event| {
-                    let reminder = if !event.checked() { None }
-                        else if prayer { Some(SlotReminder::Prayer { offset_minutes: delay }) }
-                        else { parse_time(&toggle_time).map(SlotReminder::Clock) };
-                    actions.change(|app| app.set_slot_reminder(toggle_key.clone(), reminder));
-                } }
-                span { "{name}" }
-            }
+        div { class: "notification-row",
+            if prayer { super::prayer_icon::PrayerIcon { slot: slot.clone(), tone: "neutral", size: "small" } }
+            label { class: "notification-name", r#for: "reminder-switch-{slot}", "{name}" }
             if rule.is_some() {
                 if prayer {
-                    label { class: "editor-label", r#for: "reminder-delay-{slot}", {i18n.t("reminders-delay")} }
-                    select { id: "reminder-delay-{slot}", class: "editor-input", value: "{delay_minutes}", onchange: move |event| {
+                    select { aria_label: format!("{name} · {}", i18n.t("reminders-delay")), class: "editor-input", value: "{delay_minutes}", onchange: move |event| {
                         if let Ok(delay) = event.value().parse::<u8>() && let Ok(delay) = PrayerDelay::try_from(delay) {
                             actions.change(|app| app.set_slot_reminder(delay_key.clone(), Some(SlotReminder::Prayer { offset_minutes: delay })));
                         }
@@ -228,6 +265,17 @@ fn SlotReminderRow(slot: String) -> Element {
                         }
                     } }
                 }
+            } else {
+                span { class: "settings-help", {i18n.t("reminders-off")} }
+            }
+            label { class: "reminder-switch notification-toggle",
+                input { id: "reminder-switch-{slot}", aria_label: "{name}", r#type: "checkbox", role: "switch", checked: rule.is_some(), onchange: move |event| {
+                    let reminder = if !event.checked() { None }
+                        else if prayer { Some(SlotReminder::Prayer { offset_minutes: delay }) }
+                        else { parse_time(&toggle_time).map(SlotReminder::Clock) };
+                    actions.change(|app| app.set_slot_reminder(toggle_key.clone(), reminder));
+                } }
+                span { aria_hidden: "true" }
             }
         }
     }

@@ -17,7 +17,7 @@ mod note;
 mod note_prompt;
 mod prayer_icon;
 mod rail;
-#[cfg(any(target_os = "android", target_arch = "wasm32"))]
+#[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
 mod reminders;
 mod reports;
 mod settings;
@@ -227,6 +227,70 @@ mod tests {
         );
         assert_eq!(stale.mark(deed_id), None);
         Ok(())
+    }
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn notifications_show_each_prayer_once_with_its_saved_delay() {
+        use dioxus::prelude::*;
+        use werdy_core::SlotKey;
+        use werdy_store::{PrayerDelay, SlotReminder};
+
+        fn rows() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| Rc::new(demo_store()));
+            let state = use_signal(|| {
+                let mut app = start_app_state(DataMode::Normal, &store).unwrap();
+                app.data.settings.language = "en".into();
+                app.data.settings.digits = werdy_store::Digits::Western;
+                app.data.settings.reminders.slots.clear();
+                app.set_slot_reminder(
+                    SlotKey::new("fajr"),
+                    Some(SlotReminder::Prayer {
+                        offset_minutes: PrayerDelay::try_from(45).unwrap(),
+                    }),
+                );
+                app
+            });
+            let store = use_signal(|| store as Rc<dyn werdy_store::Store>);
+            use_context_provider(|| state);
+            use_context_provider(|| super::context::Actions::new(state, store));
+            rsx! { super::reminders::PrayerReminderRows {} }
+        }
+
+        let mut dom = VirtualDom::new(rows);
+        let edits = dom.rebuild_to_vec();
+        let labels: Vec<_> = edits
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } => Some(value.as_str()),
+                _ => None,
+            })
+            .collect();
+        let texts = crate::i18n::Texts::load();
+        for prayer in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
+            let label = texts.get(
+                crate::i18n::Language::English,
+                &format!("slot-{prayer}"),
+                &[],
+            );
+            assert_eq!(labels.iter().filter(|text| **text == label).count(), 1);
+        }
+        for minutes in [0, 5, 10, 15, 30, 45] {
+            let label = texts.get_with_digits(
+                crate::i18n::Language::English,
+                werdy_store::Digits::Western,
+                "reminders-delay-minutes",
+                &[(
+                    "minutes",
+                    fluent_bundle::FluentValue::from(i64::from(minutes)),
+                )],
+            );
+            assert!(
+                labels.contains(&label.as_str()),
+                "missing delay {minutes}: {labels:?}"
+            );
+        }
     }
     #[test]
     #[allow(clippy::unwrap_used)]

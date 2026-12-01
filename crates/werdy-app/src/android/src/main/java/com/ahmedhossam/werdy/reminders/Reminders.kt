@@ -25,7 +25,15 @@ class Reminders(private val activity: Activity) {
     }
 
     fun permission(): String = reply {
-        JSONObject().put("allowed", AlarmStore.allowed(activity))
+        JSONObject().put("allowed", AlarmStore.allowed(activity)).put("enabled", AlarmStore.enabled(activity))
+    }
+
+    fun enable(): String = setEnabled(true)
+    fun disable(): String = setEnabled(false)
+
+    private fun setEnabled(enabled: Boolean): String = reply {
+        AlarmStore.setEnabled(activity.applicationContext, enabled)
+        JSONObject().put("ok", true)
     }
 
     fun requestPermission(): String = reply {
@@ -58,6 +66,14 @@ internal object AlarmStore {
     private const val SAVED = "plan"
 
     private fun preferences(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun enabled(context: Context) = preferences(context).getBoolean("enabled", true)
+
+    @Synchronized
+    fun setEnabled(context: Context, enabled: Boolean) {
+        check(preferences(context).edit().putBoolean("enabled", enabled).commit()) { "Could not save reminder setting" }
+        if (enabled) restore(context) else cancel(context, read(saved(context)))
+    }
+
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
     private fun alarms(context: Context) = context.getSystemService(AlarmManager::class.java)
 
@@ -100,21 +116,25 @@ internal object AlarmStore {
         val plan = JSONObject(json)
         val next = read(plan)
         val channelName = plan.getString("channel_name")
-        val previous = read(saved(context))
-        for (alarm in previous) {
+        cancel(context, read(saved(context)))
+        // Commit before arming: after process death, boot or the next save can recover the list.
+        check(preferences(context).edit().putString(SAVED, plan.toString()).commit()) { "Could not save reminders" }
+        channel(context, channelName)
+        if (enabled(context)) next.forEach { arm(context, it) }
+    }
+
+    private fun cancel(context: Context, entries: List<Alarm>) {
+        for (alarm in entries) {
             pending(context, alarm, PendingIntent.FLAG_NO_CREATE)?.let {
                 alarms(context).cancel(it)
                 it.cancel()
             }
         }
-        // Commit before arming: after process death, boot or the next save can recover the list.
-        check(preferences(context).edit().putString(SAVED, plan.toString()).commit()) { "Could not save reminders" }
-        channel(context, channelName)
-        next.forEach { arm(context, it) }
     }
 
     @Synchronized
     fun restore(context: Context) {
+        if (!enabled(context)) return
         val plan = saved(context)
         val entries = read(plan)
         if (entries.isEmpty()) return
@@ -138,7 +158,7 @@ internal object AlarmStore {
     fun deliver(context: Context, intent: Intent) {
         val plan = saved(context)
         val alarm = read(plan).find { it.id == intent.getStringExtra("id") && it.epoch == intent.getLongExtra("epoch_millis", -1) } ?: return
-        if (!allowed(context)) return
+        if (!enabled(context) || !allowed(context)) return
         channel(context, plan.getString("channel_name"))
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         launch.setData(Uri.parse("werdy-reminder-open:" + Uri.encode(alarm.id)))

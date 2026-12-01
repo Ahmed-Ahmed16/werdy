@@ -34,5 +34,9 @@ reminders-push-switch = التذكيرات على هذا الجهاز
 reminders-push-title = وِردي
 reminders-push-body = أعمال { $prayer } تنتظرك.
 reminders-push-last = أعمال { $prayer } تنتظرك. افتح وِردي لتستمر التذكيرات.
-
-
+reminders-device = هذا الجهاز
+reminders-prayer-group = تذكير بعد الصلاة
+reminders-clock-group = تذكيرات بوقت محدد
+reminders-deed-help = تذكير عمل بعينه يُضبط من صفحة ذلك العمل.
+reminders-device-error = تعذّر تغيير التذكيرات على هذا الجهاز. حاول مرة أخرى.
+reminders-off = متوقف

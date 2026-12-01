@@ -11,6 +11,8 @@ unsafe extern "Kotlin" {
     pub type Reminders;
     pub fn schedule(this: &Reminders, json: String) -> String;
     pub fn permission(this: &Reminders) -> String;
+    pub fn enable(this: &Reminders) -> String;
+    pub fn disable(this: &Reminders) -> String;
     pub fn requestPermission(this: &Reminders) -> String;
     pub type GoogleSignin;
     pub fn start(this: &GoogleSignin, web_client_id: String, nonce: String) -> String;

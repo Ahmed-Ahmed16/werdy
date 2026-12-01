@@ -107,8 +107,9 @@ pub fn FlagWarningSettings() -> Element {
     rsx! {
         section { class: "settings-card",
             h2 { class: "cohort-card-title card-title", LineIcon { path: line::FLAG } {i18n.t("flag-warning-settings")} }
-            label { class: "settings-choice",
+            label { class: "reminder-switch",
                 input {
+                    role: "switch",
                     r#type: "checkbox",
                     checked: enabled,
                     disabled: busy(),
@@ -118,7 +119,7 @@ pub fn FlagWarningSettings() -> Element {
                         submit(busy, failed, update(store, Request::FlagPreference(desired)));
                     }
                 }
-                {i18n.t("flag-warning-toggle")}
+                span { {i18n.t("flag-warning-toggle")} }
             }
             if failed() { p { role: "alert", {i18n.t("flag-warning-error")} } }
             BrowserFlagPush { enabled }
