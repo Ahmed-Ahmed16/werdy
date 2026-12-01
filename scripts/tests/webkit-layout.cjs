@@ -1,0 +1,198 @@
+// Layout check in WebKit, the engine of Safari on iPhone (#305, #307).
+//
+// Serves a built web app on localhost, opens the demo at phone size, and
+// checks the Reports prayer grid: in the 3 days and Week periods every mark
+// must sit inside the grid card and stay square. iPhone Safari once drew four
+// of the five rows outside the card (#305). Then the test saves a mark with
+// the server hanging and reads it back after the server stops.
+//
+// Run on a release build prepared by scripts/prepare-pages.ps1:
+//   node scripts/tests/webkit-layout.cjs target/dx/werdy-app/release/web/public
+// ENGINES=webkit,chromium picks the engines (default: webkit). Playwright
+// must be installed where `require` finds it, for example with NODE_PATH set
+// to `npm root -g` after `npm i -g playwright`.
+//
+// WebKit on Linux does not show iPhone safe areas, so the home indicator gap
+// (#306) is checked by `crates/werdy-app/tests/safe_area.rs` instead.
+
+"use strict";
+
+const { createServer } = require("node:http");
+const { readFileSync, statSync } = require("node:fs");
+const { extname, join, normalize, resolve, sep } = require("node:path");
+const playwright = require("playwright");
+
+const publicDir = resolve(process.argv[2] ?? "target/dx/werdy-app/release/web/public");
+const engines = (process.env.ENGINES ?? "webkit").split(",").map((name) => name.trim());
+const RUN_LIMIT_MS = 4 * 60 * 1000;
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
+  ".wasm": "application/wasm", ".json": "application/json", ".webmanifest": "application/manifest+json",
+  ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2",
+};
+
+// The app shows the period chips in this order (`PERIODS` in reports.rs).
+const PERIODS = [
+  { index: 0, name: "3 days", days: 3 },
+  { index: 1, name: "Week", days: 7 },
+];
+
+function isFile(file) {
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function serve(network) {
+  const server = createServer((request, response) => {
+    if (network.hanging) return;
+    try {
+      const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+      const relative = path.slice("/werdy/".length);
+      const file = normalize(join(publicDir, relative || "index.html"));
+      if (!path.startsWith("/werdy/") || !file.startsWith(publicDir + sep) || !isFile(file)) {
+        response.writeHead(404).end();
+        return;
+      }
+      const body = readFileSync(file);
+      response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+      response.end(body);
+    } catch {
+      response.writeHead(400);
+      response.end();
+    }
+  });
+  return new Promise((done) => server.listen(0, "127.0.0.1", () => done(server)));
+}
+
+// Every mark of the grid, measured against the grid card.
+async function gridProblems(page, days) {
+  return page.evaluate((days) => {
+    const grid = document.querySelector(".report-prayer-grid");
+    if (!grid) return ["no prayer grid on the page"];
+    const box = grid.getBoundingClientRect();
+    const dots = [...grid.querySelectorAll(".report-dot")];
+    if (dots.length !== days * 5) return [`expected ${days * 5} prayer marks, saw ${dots.length}`];
+    const problems = [];
+    const dates = [...grid.querySelectorAll(".report-grid-date")];
+    if (dates.length !== days) return [`expected ${days} date headings, saw ${dates.length}`];
+    const dateBottom = Math.max(...dates.map((date) => date.getBoundingClientRect().bottom));
+    dots.forEach((dot, index) => {
+      const mark = dot.getBoundingClientRect();
+      if (mark.width <= 0 || mark.height <= 0) problems.push(`mark ${index} is empty`);
+      const priorBottom = index < days ? dateBottom : dots[index - days].getBoundingClientRect().bottom;
+      if (mark.top < priorBottom - 1) problems.push(`mark ${index} overlaps the row above it`);
+      if (mark.left < box.left - 1 || mark.right > box.right + 1) problems.push(`mark ${index} overflows horizontally`);
+      if (mark.top < box.top - 1 || mark.bottom > box.bottom + 1) {
+        problems.push(`mark ${index} spans ${Math.round(mark.top)} to ${Math.round(mark.bottom)}, outside the card at ${Math.round(box.top)} to ${Math.round(box.bottom)}`);
+      }
+      if (Math.abs(mark.width - mark.height) > 2) {
+        problems.push(`mark ${index} is ${Math.round(mark.width)} by ${Math.round(mark.height)}, not square`);
+      }
+    });
+    return problems;
+  }, days);
+}
+
+async function checkOffline(page, network, server) {
+  // The first visit installs the worker. A fresh navigation gives it control.
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  network.hanging = true;
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
+  await page.locator(".bottom-nav button").first().waitFor();
+  const mark = page.locator('button[data-kind="done"][aria-pressed="false"]').first();
+  const foldedSlot = page.locator('.slot-toggle[aria-expanded="false"]').first();
+  while (!(await mark.count()) && await foldedSlot.count()) {
+    await foldedSlot.click();
+  }
+  const records = () => localStorage.getItem("werdy.demo.records");
+  const { slotId, rowLabel } = await mark.evaluate((button) => ({
+    slotId: button.closest(".slot").id,
+    rowLabel: button.closest(".deed-row").getAttribute("aria-labelledby"),
+  }));
+  const before = await page.evaluate(records);
+  await mark.click();
+  await page.waitForFunction((before) => {
+    const saved = localStorage.getItem("werdy.demo.records");
+    return saved && saved !== before;
+  }, before);
+  const saved = await page.evaluate(records);
+  server.close();
+  server.closeAllConnections();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".bottom-nav button").first().waitFor();
+  const slot = page.locator(`[id="${slotId}"]`);
+  const folded = slot.locator('.slot-toggle[aria-expanded="false"]');
+  if (await folded.count()) await folded.click();
+  await slot.locator(`[aria-labelledby="${rowLabel}"] button[data-kind="done"][aria-pressed="true"]`).waitFor();
+  if (await page.evaluate(records) !== saved) throw new Error("offline mark lost on reload");
+}
+
+async function check(engine) {
+  const network = { hanging: false };
+  const server = await serve(network);
+  const base = `http://localhost:${server.address().port}/werdy`;
+  const browser = await playwright[engine].launch();
+  const failures = [];
+  try {
+    const page = await browser.newPage(playwright.devices["iPhone 13"]);
+    await page.goto(`${base}/?demo`, { waitUntil: "domcontentloaded" });
+    const viewport = await page.evaluate(() => ({
+      ios: CSS.supports("-webkit-touch-callout", "none"),
+      cover: document.querySelector('meta[name="viewport"]').content.includes("viewport-fit=cover"),
+    }));
+    if (viewport.ios !== viewport.cover) failures.push(`${engine}: unexpected viewport fit`);
+    // The second bottom bar button is Reports, in every language.
+    await page.locator(".bottom-nav button").nth(1).click();
+    await page.locator(".period-chip").first().waitFor();
+    for (const period of PERIODS) {
+      await page.locator(".period-chip").nth(period.index).click();
+      await page.waitForFunction(
+        (index) => document.querySelectorAll(".period-chip")[index]?.getAttribute("aria-pressed") === "true",
+        period.index,
+      );
+      // Wait for this period's grid, then one frame, so layout is done.
+      await page.waitForFunction(
+        (days) => document.querySelector(".report-prayer-grid")?.style.getPropertyValue("--days").trim() === String(days),
+        period.days,
+      );
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
+      for (const problem of await gridProblems(page, period.days)) {
+        failures.push(`${engine}, ${period.name}: ${problem}`);
+      }
+    }
+    await checkOffline(page, network, server);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    await browser.close();
+  }
+  return failures;
+}
+
+async function main() {
+  const watchdog = setTimeout(() => {
+    console.error("webkit layout check: stopped after the time limit");
+    process.exit(1);
+  }, RUN_LIMIT_MS);
+  const failures = [];
+  try {
+    for (const engine of engines) failures.push(...(await check(engine)));
+  } finally {
+    clearTimeout(watchdog);
+  }
+  if (failures.length > 0) {
+    console.error(`webkit layout check failed:\n${failures.slice(0, 20).join("\n")}`);
+    process.exit(1);
+  }
+  console.log(`webkit layout check passed in ${engines.join(", ")}`);
+}
+
+main().catch((error) => {
+  console.error(`webkit layout check failed: ${error.stack ?? error}`);
+  process.exit(1);
+});
