@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Support, signed out</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1411}
+a{color:#7FD3A8}a:hover{color:#A8E6C6}
+.ph{width:390px;height:844px;box-sizing:border-box;background:#0E1411;color:#E7EDE9;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden}
+.ib{width:44px;height:44px;border-radius:22px;border:1px solid #26312B;background:#17201B;color:#E7EDE9;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:8px 16px 0;padding:4px;background:#17201B;border:1px solid #26312B;border-radius:14px}
+.seg button{min-height:44px;border:0;border-radius:10px;background:none;color:#A2AFA7;font:inherit;font-size:15px;font-weight:600}
+.seg button[aria-pressed="true"]{background:#15281D;color:#7FD3A8}
+.card{background:#17201B;border:1px solid #26312B;border-radius:16px;margin:0 16px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:64px;width:100%;box-sizing:border-box;background:none;border:0;color:inherit;font:inherit;text-align:right}
+.row+.row{border-top:1px solid #26312B}
+.av{width:40px;height:40px;border-radius:20px;background:#222C27;color:#E7EDE9;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;flex:none}
+.tx{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.tx strong{font-size:15px;font-weight:600}
+.tx span{font-size:13px;color:#A2AFA7}
+.sec{font-size:13px;color:#A2AFA7;margin:22px 28px 8px;font-weight:600}
+.pill{align-self:flex-start;font-size:12px;padding:2px 9px;border-radius:999px;background:#15281D;color:#7FD3A8;white-space:nowrap}
+.pill.c{background:#2A2210;color:#F0B64D}
+.btn{min-height:48px;border-radius:14px;font:inherit;font-weight:600;font-size:15px;border:0;padding:0 18px;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn.p{background:#7FD3A8;color:#08140D}
+.btn.s{background:#222C27;color:#E7EDE9;border:1px solid #2C3832}
+.chev{color:#7C8983;flex:none}
+.nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #26312B;background:#17201B;margin-top:auto;padding:6px 4px 10px}
+.nav button{position:relative;min-height:60px;background:none;border:0;color:#A2AFA7;font:inherit;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0}
+.nav .pill{width:56px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.nav button[aria-current]{color:#7FD3A8}
+.nav button[aria-current] .pill{background:#15281D}
+.nav .nb{position:absolute;top:2px;inset-inline-start:calc(50% + 8px);min-width:18px;height:18px;border-radius:9px;background:#F0B64D;color:#2A1D00;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px;box-sizing:border-box}
+</style>
+</helmet>
+<div class="ph">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 20px 16px 4px">
+    <h1 style="margin: 0; font-size: 22px; font-weight: 700; flex: 1; min-height: 44px; display: flex; align-items: center">الدعم</h1>
+  </div>
+  <div style="margin: 24px 16px 0; padding: 24px 20px; border-radius: 16px; background: #17201B; border: 1px solid #26312B; display: flex; flex-direction: column; gap: 16px; align-items: center; text-align: center">
+    <span style="width: 64px; height: 64px; border-radius: 32px; background: #15281D; color: #7FD3A8; display: flex; align-items: center; justify-content: center"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19c0-3 3-5 6-5s6 2 6 5M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6M17 11a2.5 2.5 0 1 0 0-5M15 15c3 0 6 1.5 6 4"/></svg></span>
+    <h2 style="margin: 0; font-size: 19px; font-weight: 700">لا تمشِ وحدك</h2>
+    <p style="margin: 0; font-size: 14px; line-height: 1.8; color: #A2AFA7">شارك سجلك مع صديق أو أحد والديك ليتابعك، أو تابع من تحب. وإن كنت في حلقة أو أكاديمية، يدعمك مشرفك من هنا.</p>
+    <button class="btn p" style="width: 100%">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FFFFFF"/><path d="M12 7.5v3.2h4.4a4.6 4.6 0 1 1-1.3-3.4" fill="none" stroke="#08140D" stroke-width="1.8" stroke-linecap="round"/></svg>
+      الدخول بحساب Google
+    </button>
+    <p style="margin: 0; font-size: 12px; color: #7C8983">الدعم يحتاج حسابًا. أورادك تبقى على جهازك كما هي.</p>
+  </div>
+  <nav class="nav" aria-label="التنقل">
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 21H6V3h8l4 4v4M14 3v4h4M8 10h6M8 14h4M15 21l1-3 4-4 2 2-4 4z"/></svg></span>اليوم</button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V6M17 16V9"/></svg></span>التقارير</button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/></svg></span>أعمالي</button>
+    <button aria-current="page"><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19c0-3 3-5 6-5s6 2 6 5M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6M17 11a2.5 2.5 0 1 0 0-5M15 15c3 0 6 1.5 6 4"/></svg></span>الدعم</button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6M12 18a6 6 0 1 0 0-12a6 6 0 0 0 0 12M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2"/></svg></span>الإعدادات</button>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -32,12 +32,17 @@ a{color:#7FD3A8}a:hover{color:#A8E6C6}
 .btn.p{background:#7FD3A8;color:#08140D}
 .btn.s{background:#222C27;color:#E7EDE9;border:1px solid #2C3832}
 .chev{color:#7C8983;flex:none}
+.nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #26312B;background:#17201B;margin-top:auto;padding:6px 4px 10px}
+.nav button{position:relative;min-height:60px;background:none;border:0;color:#A2AFA7;font:inherit;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0}
+.nav .pill{width:56px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.nav button[aria-current]{color:#7FD3A8}
+.nav button[aria-current] .pill{background:#15281D}
+.nav .nb{position:absolute;top:2px;inset-inline-start:calc(50% + 8px);min-width:18px;height:18px;border-radius:9px;background:#F0B64D;color:#2A1D00;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px;box-sizing:border-box}
 </style>
 </helmet>
 <div class="ph">
   <div style="display: flex; align-items: center; gap: 12px; padding: 20px 16px 4px">
-    <button class="ib" aria-label="رجوع"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-    <h1 style="margin: 0; font-size: 22px; font-weight: 700; flex: 1">الدعم والمتابعة</h1>
+    <h1 style="margin: 0; font-size: 22px; font-weight: 700; flex: 1; min-height: 44px; display: flex; align-items: center">الدعم</h1>
   </div>
 
   <div class="seg" role="group" aria-label="الاتجاه">
@@ -49,7 +54,7 @@ a{color:#7FD3A8}a:hover{color:#A8E6C6}
   <div class="card">
     <button class="row">
       <span class="av" style="background: #2A2210; color: #F0B64D"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.6 0 4.5 1.8 4.5 4.5"/></svg></span>
-      <span class="tx"><strong>دفعة الفجر</strong><span>١٢ طالبًا · ٢ يحتاجان متابعة</span></span>
+      <span class="tx"><strong>دفعة الفجر</strong><span>١٢ طالبًا · ٢ يحتاجان متابعة · أنت المدير</span></span>
       <span style="font-size: 13px; color: #7FD3A8; font-weight: 600">فتح اللوحة</span>
       <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: #7FD3A8"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
@@ -74,7 +79,7 @@ a{color:#7FD3A8}a:hover{color:#A8E6C6}
   <div style="padding: 24px 16px 0">
     <button class="btn p" style="width: 100%">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      تابع شخصًا أو انضم لدفعة
+      تابع شخصًا برمزه
     </button>
   </div>
 
@@ -82,6 +87,13 @@ a{color:#7FD3A8}a:hover{color:#A8E6C6}
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7FD3A8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>
     <p style="margin: 0; font-size: 13px; line-height: 1.7; color: #E7EDE9">تنبيهات نقص التسجيل صارت في <a href="Settings.dc.html">الإعدادات ثم التنبيهات</a>.</p>
   </div>
+  <nav class="nav" aria-label="التنقل">
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 21H6V3h8l4 4v4M14 3v4h4M8 10h6M8 14h4M15 21l1-3 4-4 2 2-4 4z"/></svg></span>اليوم</button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V6M17 16V9"/></svg></span>التقارير</button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/></svg></span>أعمالي</button>
+    <button aria-current="page"><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19c0-3 3-5 6-5s6 2 6 5M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6M17 11a2.5 2.5 0 1 0 0-5M15 15c3 0 6 1.5 6 4"/></svg></span>الدعم<span class="nb" aria-label="طلب واحد ينتظر ردك">١</span></button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6M12 18a6 6 0 1 0 0-12a6 6 0 0 0 0 12M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2"/></svg></span>الإعدادات</button>
+  </nav>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>

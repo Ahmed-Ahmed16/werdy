@@ -34,9 +34,39 @@ Settings is one long scroll reached only through My deeds. The Support part show
 
 ## Settled with the owner (2026-12-01)
 
-* **One code field.** Share codes and cohort invite codes are both ten base32 characters, so the app cannot tell them apart by shape. The field tries the code as a share code first, then as a cohort invite code. No server change, no migration.
-* **Sync now.** The Account page has no Sync now row, since the app has no manual sync action. Issue #291 tracks adding one.
-* **Support is for everyone.** Plain Support is a friend or family member who follows your records (read only sharing); a cohort is the formal version for an academy. The Support tab shows for every signed in user and holds the two tabs, Following me and I follow. Cohorts a user supports appear inside I follow and open the dashboard. The Settings home has no Support row.
+All of these were settled in a question round with the owner on 2026-12-01. They replace the open points and anything above that disagrees. The mockups in this folder were redrawn to match (screens 2 to 6, and the new 14 and 15).
+
+### One personal code
+
+* **One code per person.** Each signed in user has exactly one personal code, ten base32 characters, shown with a QR in the Share my code sheet (`AddSheet.dc.html`). It does not expire and works any number of times. A "Make a new code" button retires a leaked code at once; people already linked stay linked.
+* **A code only sends a request.** Entering someone's code never grants access by itself. It sends a request that the code owner accepts or declines. Nothing is shared before the accept.
+* **The follower chooses, the mentor is in control.** The person who enters the code (or accepts an email invite) picks what the link is: view their records, support them in one of my cohorts (with the cohort picked), or add them as a co mentor of one of my cohorts. The last two show only for someone who runs a cohort. The code owner only accepts or declines; they cannot change the access or the cohort.
+* **Email works the same way.** A request by Google email carries the same choice, made by the follower.
+* **Co mentors.** A mentor adds a co mentor by entering that person's personal code and choosing "add as co mentor". Cohort invite codes go away.
+* **Old codes are dropped.** The migration deletes every unused share code and cohort invite code, so old and new codes never conflict. Links that already exist (shares, cohort students, cohort watchers) stay.
+* **Server first.** The server change is its own pull request with SQL tests that fail before the change and pass after, merged only after the owner reads it (a migration deploys live on merge). The Support screens come after it.
+
+### Support
+
+* **Support is for everyone.** Plain Support is a friend or family member who follows your records; a cohort is the formal version for an academy. The Support tab shows for every signed in user, with the tabs Following me and I follow. Cohorts I run appear inside I follow and open the dashboard.
+* **Signed out.** The Support tab still shows, with a short explanation and the Google sign in button (`SupportSignedOut.dc.html`).
+* **Badge.** The Support item in the bottom bar counts only requests waiting for my answer, not requests I sent.
+* **Default tab.** Following me when a request waits for my answer, otherwise I follow.
+* **Ending a link.** A student can leave a cohort, but cannot remove the mentor and cannot change the access. A view only follower can be removed. The mentor can open a student's record, move them to another cohort they run, change them to view only, or end it (`PersonSheet.dc.html`). Ending always asks for a short confirm.
+* **Flag warnings.** The switch moves to Notifications and shows only for someone in a cohort.
+* **Cohort creation** stays on the Support dashboard; this redesign does not touch it.
+
+### Settings and the rest
+
+* **No Support row** on the Settings home. Rows: Notifications, Language and theme, Location and date, Install (only while not installed), Account, About.
+* **About** shows the version and opens What's new.
+* **My deeds** keeps "Add from a ready set" and loses "City and Fajr"; location lives only in Location and date.
+* **Signed out Account row** reads "Not signed in"; its page shows the Google sign in button.
+* **Wide screens** use the same push navigation as phones for now.
+* **Back.** Each Settings page has a back arrow, and the phone or browser Back button returns to the Settings list.
+* **Notifications** keeps the 0, 5, 10, 15 and 30 minute delay choices per prayer.
+* **Sync now.** The Account row shows once manual sync (#291) is on `main`, wired to `sync_now`, disabled while syncing, with the last sync time under it.
+* **What's new.** The release that ships this is 0.6.0, not an addition to 0.5.0. It keeps the 0.5.0 notes visible, since people have had less than a day to read them.
 
 ## Suggested tickets, in order
 
@@ -44,8 +74,9 @@ Settings is one long scroll reached only through My deeds. The Support part show
 2. Settings home as a list of rows, with one sub screen per row (new `Screen` variants or a settings sub route). Move the existing sections into their pages unchanged first.
 3. Language and theme, Location and date, Account, Install pages in the new layout.
 4. Notifications page, with the flag warnings switch moved in.
-5. Support page with the two tabs, built from the existing sharing and cohort data; the Support item shows for every signed in user, with the request badge.
-6. Add someone sheet and Follow or join sheet, replacing `SupportCard`, `RedeemCard` and the request fieldsets.
-7. Remove the old sections once nothing uses them, and their unused strings in both `locales/ar` and `locales/en`.
+5. Server: one personal code per person, requests on redeem with the follower's choice, co mentors by code, old codes dropped. Migration and SQL tests, reviewed by the owner before merge.
+6. Support tab with Following me and I follow, for every signed in user, with the request badge and the signed out state.
+7. Share my code and Follow someone sheets and the person sheet, replacing `SupportCard`, `RedeemCard` and the request fieldsets.
+8. Remove the old sections once nothing uses them, and their unused strings in both `locales/ar` and `locales/en`.
 
 Each ticket: tests first (the repo rule), Arabic and English strings, right to left checked, 44 px touch targets, no hard coded colours (tokens only), and the guard test `every_settings_button_and_text_field_has_a_style_class` kept green.

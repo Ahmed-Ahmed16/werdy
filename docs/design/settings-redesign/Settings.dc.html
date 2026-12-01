@@ -25,21 +25,17 @@ a{color:#7FD3A8}a:hover{color:#A8E6C6}
 .sec{font-size:13px;color:#A2AFA7;margin:22px 28px 8px;font-weight:600}
 .badge{min-width:22px;height:22px;border-radius:11px;background:#F0B64D;color:#2A1D00;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px;box-sizing:border-box}
 .chev{color:#7C8983;flex:none}
+.nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #26312B;background:#17201B;margin-top:auto;padding:6px 4px 10px}
+.nav button{position:relative;min-height:60px;background:none;border:0;color:#A2AFA7;font:inherit;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0}
+.nav .pill{width:56px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.nav button[aria-current]{color:#7FD3A8}
+.nav button[aria-current] .pill{background:#15281D}
+.nav .nb{position:absolute;top:2px;inset-inline-start:calc(50% + 8px);min-width:18px;height:18px;border-radius:9px;background:#F0B64D;color:#2A1D00;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px;box-sizing:border-box}
 </style>
 </helmet>
 <div class="ph">
   <div style="display: flex; align-items: center; gap: 12px; padding: 20px 16px 4px">
     <h1 style="margin: 0; font-size: 22px; font-weight: 700; flex: 1; min-height: 44px; display: flex; align-items: center">الإعدادات</h1>
-  </div>
-
-  <div class="sec">الناس</div>
-  <div class="card" style="border-color: #2F4A3C">
-    <button class="row">
-      <span class="ico" style="background: #15281D"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.6 0 4.5 1.8 4.5 4.5"/></svg></span>
-      <span class="tx"><strong>الدعم والمتابعة</strong><span>من يتابعك، ومن تتابعه</span></span>
-      <span class="badge" aria-label="طلب واحد ينتظر ردك">١</span>
-      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
-    </button>
   </div>
 
   <div class="sec">التطبيق</div>
@@ -73,9 +69,19 @@ a{color:#7FD3A8}a:hover{color:#A8E6C6}
       <span class="tx"><strong>الحساب والمزامنة</strong><span>مسجّل الدخول بحساب Google</span></span>
       <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
+    <button class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></span>
+      <span class="tx"><strong>عن وِردي</strong><span>الإصدار ٠٫٦٫٠، وما الجديد فيه</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
   </div>
-
-  <p style="margin: auto 0 24px; text-align: center; font-size: 12px; color: #7C8983">وِردي ٠٫٥٫٠</p>
+  <nav class="nav" aria-label="التنقل">
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 21H6V3h8l4 4v4M14 3v4h4M8 10h6M8 14h4M15 21l1-3 4-4 2 2-4 4z"/></svg></span>اليوم</button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V6M17 16V9"/></svg></span>التقارير</button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/></svg></span>أعمالي</button>
+    <button><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19c0-3 3-5 6-5s6 2 6 5M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6M17 11a2.5 2.5 0 1 0 0-5M15 15c3 0 6 1.5 6 4"/></svg></span>الدعم<span class="nb" aria-label="طلب واحد ينتظر ردك">١</span></button>
+    <button aria-current="page"><span class="pill"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6M12 18a6 6 0 1 0 0-12a6 6 0 0 0 0 12M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2"/></svg></span>الإعدادات</button>
+  </nav>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
