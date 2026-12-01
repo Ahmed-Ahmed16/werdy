@@ -19,7 +19,7 @@ The workspace is in `Cargo.toml` (edition 2024, resolver 3, `unsafe_code = "forb
 | `crates/werdy-sync` | The sync engine `Sync` (`src/lib.rs:195`), the `Backend` trait (`:156`), `FakeBackend`, `WatchView`, cohort ops (`WatcherOps`), and with feature `supabase` the network adapter `SupabaseBackend` and `SupabaseAuth` | core, store |
 | `crates/werdy-reminders` | Pure reminder planning | core, store, calendar |
 | `crates/werdy-flag-scan` | Flag rules compiled to wasm for the `flag-scan` Edge Function | core, sync |
-| `crates/werdy-app` | The Dioxus app (web and Android), version `0.5.0` | core, store, data, calendar, reminders, sync (`supabase` feature) |
+| `crates/werdy-app` | The Dioxus app (web and Android), version `0.6.0` | core, store, data, calendar, reminders, sync (`supabase` feature) |
 | `crates/xtask` | `cargo xtask` task runner (gates, apk, pr, clean, disk, cohort, release) | none |
 
 Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` and `store`; `reminders` on `core`, `store`, `calendar`; `flag-scan` on `core` and `sync`; `app` on everything except `flag-scan` and `xtask`.
@@ -371,9 +371,9 @@ Edge Functions: `supabase/functions/push-send` (web push for prayer reminders an
 
 ## 8. What's new
 
-* Data: `data/whats-new.json`, `releases` newest first, each `{version, notes: [locale keys]}`. Current releases: 0.5.0, 0.4.0, 0.3.0 and older.
+* Data: `data/whats-new.json`, `releases` newest first, each with a version and feature groups containing locale keys. The current release is 0.6.0.
 * Text: `locales/ar/whats-new.ftl`, `locales/en/whats-new.ftl` (`whats-new-title`, `-version`, `-close`, `-region`, and `whats-new-X-Y-Z-<topic>` per note).
-* Logic: `src/whats_new.rs`: `load` (parses and rejects duplicate versions), `notes_to_show(releases, seen, current, max)` picks versions newer than `last_seen_version`, not newer than the build (`CURRENT_VERSION` from `CARGO_PKG_VERSION`), newest first, at most `MAX_VERSIONS = 3`.
+* Logic: `src/whats_new.rs`: `load` (parses and rejects duplicate versions), `notes_to_show(releases, seen, current, max)` opens the card when a release newer than `last_seen_version` is available for this build. It includes up to three releases with earlier versions folded.
 * State: `AppState::show_whats_new_on_open` (`state.rs:720`, normal mode only, called from `start_app_state`), `dismiss_whats_new` (`:742`), `acknowledge_whats_new` (`:750`, never lowers a saved version). First run records the version without showing a card.
 * Render: `src/ui/sheet.rs:142`, a `sheet-notice whats-new` section on the sheet; Got it calls `actions.change(AppState::acknowledge_whats_new)`.
 * Tests: `whats_new.rs` (`versions_parse_strictly_and_order_numerically`, `missed_notes_obey_seen_current_and_cap`, `empty_notes_do_not_consume_cap_and_input_is_sorted`, `bundled_releases_are_valid_ordered_translated_and_cover_current_version` at `:131`, `malformed_release_data_returns_error`), `state.rs:2637` to `:2675` (first run, legacy user, never lowered), `ui/mod.rs:170` (`demo_never_shows_or_records_whats_new`).

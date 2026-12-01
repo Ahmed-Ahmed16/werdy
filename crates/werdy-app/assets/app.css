@@ -2877,12 +2877,59 @@ textarea:focus-visible {
 
 .whats-new {
   display: block;
+  background: var(--surface);
 }
 
-.whats-new h2,
-.whats-new h3,
-.whats-new ul {
-  margin-block: var(--gap-s);
+.whats-new h2 { margin: 0; }
+.whats-new h3 {
+  margin-block: var(--gap-l) var(--gap-xs);
+  font-size: var(--size-caption);
+  color: var(--text-muted);
+}
+
+.release-version, .release-note p {
+  font-size: var(--size-caption);
+  color: var(--text-muted);
+}
+
+.release-note { border-block-start: var(--stroke-thin) solid var(--border); }
+.release-note summary {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-m);
+  min-height: var(--touch-min);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  list-style: none;
+}
+.release-note summary::-webkit-details-marker { display: none; }
+.release-note .fold-chevron { margin-inline-start: auto; }
+.release-note[open] .fold-chevron { transform: rotate(180deg); }
+.release-icon {
+  display: grid;
+  place-items: center;
+  padding: var(--gap-s);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  color: var(--primary);
+}
+.release-note p { margin-block-end: var(--gap-m); }
+.release-history {
+  margin-block-start: var(--gap-m);
+  padding-inline: var(--gap-m);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-control);
+}
+.release-history > summary {
+  min-height: var(--touch-min);
+  align-content: center;
+  cursor: pointer;
+}
+.whats-new .notice-dismiss {
+  margin-block-start: var(--gap-l);
+  width: 100%;
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 /* Support screens (decision 0053). Tones: good, mid, low, empty. */

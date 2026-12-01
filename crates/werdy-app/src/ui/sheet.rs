@@ -6,7 +6,7 @@ use werdy_core::{RowTag, SheetRow, SheetSlot, SlotKey, WerdyDay};
 use werdy_store::DeedName;
 
 use super::context::{use_actions, use_i18n};
-use super::icons::{CheckIcon, FoldChevron, NoteIcon};
+use super::icons::{CheckIcon, FoldChevron, LineIcon, NoteIcon, line};
 use super::marks::{CountEntry, CountTag, MarkButton};
 use crate::platform;
 use crate::sheet_view::{
@@ -139,22 +139,9 @@ pub fn Sheet() -> Element {
     rsx! {
         section { class: "sheet",
             if has_whats_new {
-                section { class: "sheet-notice whats-new", role: "region", aria_label: i18n.t("whats-new-region"),
-                    h2 { {i18n.t("whats-new-title")} }
-                    for release in &whats_new {
-                        div {
-                            h3 { {i18n.t_with("whats-new-version", &[("version", FluentValue::from(i18n.num(&release.version)))])} }
-                            ul {
-                                for note in &release.notes {
-                                    li { {i18n.t(note)} }
-                                }
-                            }
-                        }
-                    }
-                    button { id: "whats-new-close", class: "notice-dismiss",
-                        onclick: move |_| actions.change(AppState::acknowledge_whats_new),
-                        {i18n.t("whats-new-close")}
-                    }
+                ReleaseCard {
+                    releases: whats_new,
+                    on_close: move |_| actions.change(AppState::acknowledge_whats_new),
                 }
             }
             if welcome {
@@ -263,6 +250,73 @@ fn observe_strip_height() {
         }
         "#,
     );
+}
+
+#[component]
+fn ReleaseCard(releases: Vec<crate::whats_new::ReleaseNotes>, on_close: EventHandler) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        section { class: "sheet-notice whats-new", role: "region", aria_label: i18n.t("whats-new-region"),
+            h2 { {i18n.t("whats-new-title")} }
+            for (index, release) in releases.iter().enumerate() {
+                {
+                    let count: usize = release.groups.iter().map(|group| group.notes.len()).sum();
+                    let label = i18n.t_with("whats-new-version", &[
+                        ("version", FluentValue::from(i18n.num(&release.version))),
+                        ("count", FluentValue::from(count)),
+                    ]);
+                    rsx! {
+                        if index == 0 {
+                            p { class: "release-version", "{label}" }
+                            ReleaseItems { release: release.clone(), first_open: true }
+                        } else {
+                            details { class: "release-history", key: "{release.version}",
+                                summary { "{label}" }
+                                ReleaseItems { release: release.clone(), first_open: false }
+                            }
+                        }
+                    }
+                }
+            }
+            button { id: "whats-new-close", class: "notice-dismiss",
+                onclick: move |_| on_close.call(()),
+                {i18n.t("whats-new-close")}
+            }
+        }
+    }
+}
+
+/// Native disclosures preserve keyboard controls and the reader's open rows.
+#[component]
+fn ReleaseItems(release: crate::whats_new::ReleaseNotes, first_open: bool) -> Element {
+    use crate::whats_new::Section;
+
+    let i18n = use_i18n();
+    rsx! {
+        for (group_index, group) in release.groups.iter().enumerate() {
+            {
+                let (heading, icon) = match group.section {
+                    Section::Settings => ("nav-settings", line::GEAR),
+                    Section::Sheet => ("nav-sheet", line::SHEET),
+                    Section::Reports => ("nav-reports", line::CHART),
+                    Section::Support => ("nav-support", line::PEOPLE),
+                };
+                rsx! {
+                    h3 { {i18n.t(heading)} }
+                    for (index, note) in group.notes.iter().enumerate() {
+                        details { key: "{note}", class: "release-note", open: first_open && group_index == 0 && index == 0,
+                            summary {
+                                span { class: "release-icon", LineIcon { path: icon } }
+                                span { {i18n.t(&format!("{note}-title"))} }
+                                FoldChevron {}
+                            }
+                            p { {i18n.t(note)} }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Text key for the notice above a sheet filtered to open deeds. A day with
@@ -464,6 +518,58 @@ fn DeedRow(row: SheetRow) -> Element {
 #[cfg(test)]
 mod tests {
     use super::{should_scroll_to_slot, unmarked_notice};
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn whats_new_card_opens_one_item_and_folds_previous_releases() {
+        use super::{AppState, ReleaseCard, WerdyDay};
+        use dioxus::prelude::*;
+        use std::rc::Rc;
+
+        fn root() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let mut app = AppState::start(
+                    &werdy_store::MemoryStore::default(),
+                    WerdyDay::new(2026, 12, 1).unwrap(),
+                    Vec::new(),
+                );
+                app.data.settings.language = "en".into();
+                app
+            });
+            use_context_provider(|| state);
+            let releases = crate::whats_new::notes_to_show(
+                &crate::whats_new::load().unwrap(),
+                Some("0.5.0"),
+                "0.6.0",
+                3,
+            );
+            rsx! { ReleaseCard { releases, on_close: |_| {} } }
+        }
+        let mut dom = VirtualDom::new(root);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "");
+        let details: Vec<_> = html
+            .split("<details")
+            .skip(1)
+            .map(|rest| rest.split('>').next().unwrap())
+            .collect();
+        assert_eq!(
+            details.iter().filter(|tag| tag.contains(" open")).count(),
+            1
+        );
+        assert!(details[0].contains(" open"));
+        assert_eq!(
+            details
+                .iter()
+                .filter(|tag| tag.contains("release-history"))
+                .count(),
+            2
+        );
+        assert!(html.contains("Settings has its own tab"));
+        assert!(html.contains("A note for each deed"));
+        assert!(html.contains("3 changes"));
+    }
 
     #[test]
     #[allow(clippy::unwrap_used, clippy::panic)]

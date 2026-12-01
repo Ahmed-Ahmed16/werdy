@@ -9,7 +9,22 @@ pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ReleaseNotes {
     pub version: String,
+    pub groups: Vec<NoteGroup>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct NoteGroup {
+    pub section: Section,
     pub notes: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Section {
+    Settings,
+    Sheet,
+    Reports,
+    Support,
 }
 
 #[derive(Deserialize)]
@@ -47,13 +62,19 @@ pub fn notes_to_show(
         .iter()
         .filter_map(|release| {
             let version = Version::parse(&release.version)?;
-            (version <= current
-                && seen.is_none_or(|seen| version > seen)
-                && !release.notes.is_empty())
-            .then_some((version, release))
+            (version <= current && release.groups.iter().any(|group| !group.notes.is_empty()))
+                .then_some((version, release))
         })
         .collect();
     selected.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
+    // A new release opens the card. Its folded history stays available even
+    // when the reader dismissed the previous release.
+    if selected
+        .first()
+        .is_none_or(|(latest, _)| seen.is_some_and(|seen| *latest <= seen))
+    {
+        return Vec::new();
+    }
     selected
         .into_iter()
         .take(max_versions)
@@ -70,7 +91,10 @@ mod tests {
             .into_iter()
             .map(|version| ReleaseNotes {
                 version: version.into(),
-                notes: vec!["note".into()],
+                groups: vec![NoteGroup {
+                    section: Section::Sheet,
+                    notes: vec!["note".into()],
+                }],
             })
             .collect()
     }
@@ -96,7 +120,7 @@ mod tests {
         let releases = releases();
         for (seen, current, cap, expected) in [
             (None, "0.10.0", 3, vec!["0.10.0", "0.9.3", "0.8.0"]),
-            (Some("0.9.3"), "0.10.0", 3, vec!["0.10.0"]),
+            (Some("0.9.3"), "0.10.0", 3, vec!["0.10.0", "0.9.3", "0.8.0"]),
             (
                 Some("0.7.0"),
                 "0.11.0",
@@ -120,7 +144,7 @@ mod tests {
     #[test]
     fn empty_notes_do_not_consume_cap_and_input_is_sorted() {
         let mut releases = releases();
-        releases[0].notes.clear();
+        releases[0].groups.clear();
         releases.reverse();
         let shown = notes_to_show(&releases, None, "0.11.0", 1);
         assert_eq!(shown[0].version, "0.10.0");
@@ -137,12 +161,14 @@ mod tests {
             let version = Version::parse(&release.version).ok_or("bad version")?;
             assert!(previous.is_none_or(|p| p > version));
             previous = Some(version);
-            for key in &release.notes {
-                for language in [
-                    crate::i18n::Language::Arabic,
-                    crate::i18n::Language::English,
-                ] {
-                    assert_ne!(texts.get(language, key, &[]), *key);
+            for note in release.groups.iter().flat_map(|group| &group.notes) {
+                for key in [note.clone(), format!("{note}-title")] {
+                    for language in [
+                        crate::i18n::Language::Arabic,
+                        crate::i18n::Language::English,
+                    ] {
+                        assert_ne!(texts.get(language, &key, &[]), key);
+                    }
                 }
             }
         }
@@ -158,8 +184,8 @@ mod tests {
     fn malformed_release_data_returns_error() {
         for text in [
             "bad",
-            r#"{"releases":[{"version":"bad","notes":[]}]}"#,
-            r#"{"releases":[{"version":"1.0.0","notes":[]},{"version":"1.0.0","notes":[]}]}"#,
+            r#"{"releases":[{"version":"bad","groups":[]}]}"#,
+            r#"{"releases":[{"version":"1.0.0","groups":[]},{"version":"1.0.0","groups":[]}]}"#,
         ] {
             assert!(parse(text).is_err());
         }
