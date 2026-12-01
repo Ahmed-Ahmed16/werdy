@@ -786,6 +786,9 @@ mod tests {
             direction: WatchDirection::WatchMe,
             cohort_consent: false,
             created_at: 1,
+            role: None,
+            cohort_id: None,
+            cohort_name: None,
         }
     }
 
@@ -1004,6 +1007,9 @@ mod tests {
             direction: WatchDirection::WatchMe,
             created_at: 1,
             expires_at: 2592000001,
+            role: None,
+            cohort_id: None,
+            cohort_name: None,
         };
         assert!(sharing.receive(
             &Request::SendWatchRequest(sent.email.clone(), sent.direction, WatchAccess::ReadOnly),
@@ -1101,6 +1107,9 @@ mod tests {
                 direction,
                 cohort_consent: false,
                 created_at: 1,
+                role: None,
+                cohort_id: None,
+                cohort_name: None,
             };
             sharing.receive(
                 &Request::Lists,

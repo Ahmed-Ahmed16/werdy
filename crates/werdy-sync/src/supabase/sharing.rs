@@ -50,6 +50,15 @@ pub struct WatchRequest {
     pub created_at: u64,
     #[serde(default)]
     pub cohort_consent: bool,
+    /// Set when the sender chose what the link is (a personal code request):
+    /// "view", "student" or "co_mentor". None for an email request.
+    #[serde(default)]
+    pub role: Option<String>,
+    /// The cohort a student or co mentor request is for.
+    #[serde(default)]
+    pub cohort_id: Option<String>,
+    #[serde(default)]
+    pub cohort_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -71,6 +80,15 @@ pub struct SentWatchRequest {
     pub direction: WatchDirection,
     pub created_at: u64,
     pub expires_at: u64,
+    /// Set when the sender chose what the link is (a personal code request):
+    /// "view", "student" or "co_mentor". None for an email request.
+    #[serde(default)]
+    pub role: Option<String>,
+    /// The cohort a student or co mentor request is for.
+    #[serde(default)]
+    pub cohort_id: Option<String>,
+    #[serde(default)]
+    pub cohort_name: Option<String>,
 }
 #[derive(Serialize)]
 struct RequestId<'a> {

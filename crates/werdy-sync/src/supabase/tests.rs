@@ -433,3 +433,19 @@ fn an_active_invite_limit_has_its_own_error_for_invite_creation() {
         );
     }
 }
+
+/// The server added role, cohort_id and cohort_name to both request lists
+/// (20261203000000_personal_codes.sql). Older and newer replies must both
+/// still parse, or the sharing lists fail to load.
+#[test]
+fn request_lists_parse_with_the_personal_code_fields() {
+    let incoming = r#"[{"id":"r1","email":"a@b.test","direction":"watch_them","created_at":1,
+        "cohort_consent":true,"role":"student","cohort_id":"c1","cohort_name":"Fajr"}]"#;
+    let parsed: Vec<crate::WatchRequest> = serde_json::from_str(incoming).expect("incoming parses");
+    assert_eq!(parsed[0].id, "r1");
+    let outgoing = r#"[{"id":"r2","email":"a@b.test","direction":"watch_me","created_at":1,
+        "expires_at":2,"role":null,"cohort_id":null,"cohort_name":null}]"#;
+    let parsed: Vec<crate::SentWatchRequest> =
+        serde_json::from_str(outgoing).expect("outgoing parses");
+    assert_eq!(parsed[0].expires_at, 2);
+}
