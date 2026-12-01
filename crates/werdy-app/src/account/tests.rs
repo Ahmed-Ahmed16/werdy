@@ -256,6 +256,18 @@ fn sync_now_during_a_run_runs_once_more_right_after_it() {
 }
 
 #[test]
+fn a_save_after_sync_now_does_not_delay_it() {
+    let mut schedule = Schedule::default();
+    schedule.immediate();
+    assert!(schedule.start(0));
+    schedule.finish(1000, true);
+    schedule.sync_now();
+    schedule.saved(2000);
+    schedule.saved(2500);
+    assert!(schedule.start(2600));
+}
+
+#[test]
 fn sync_now_when_signed_out_starts_nothing() {
     let store = store();
     store.sync_now();

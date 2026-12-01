@@ -33,6 +33,9 @@ pub struct Schedule {
     periodic: Option<u64>,
     running: bool,
     dirty: bool,
+    /// Sync now was tapped. Kept apart from `due`, so a save's debounce
+    /// cannot push it back.
+    requested: bool,
 }
 
 impl Schedule {
@@ -44,11 +47,18 @@ impl Schedule {
         self.dirty = true;
     }
     pub fn start(&mut self, now: u64) -> bool {
-        let due = self.due.into_iter().chain(self.periodic).min();
+        let requested = self.requested.then_some(0);
+        let due = self
+            .due
+            .into_iter()
+            .chain(self.periodic)
+            .chain(requested)
+            .min();
         if self.running || due.is_none_or(|due| now < due) {
             return false;
         }
         self.running = true;
+        self.requested = false;
         self.dirty = false;
         true
     }
@@ -65,8 +75,7 @@ impl Schedule {
     /// The person asked to sync now. A run already going finishes first,
     /// then one more starts, so changes made during it are sent too.
     pub fn sync_now(&mut self) {
-        self.due = Some(0);
-        self.dirty = true;
+        self.requested = true;
     }
 }
 
