@@ -58,7 +58,12 @@ jobs:
       - name: Install Dioxus CLI
         run: |
           if ! command -v dx >/dev/null || [[ "$(dx --version)" != "dioxus 0.7.10 ("* ]]; then
-            cargo install dioxus-cli --version 0.7.10 --locked --force
+            archive="$RUNNER_TEMP/dx.tar.gz"
+            curl --fail --silent --show-error --location --retry 3 \
+              https://github.com/DioxusLabs/dioxus/releases/download/v0.7.10/dx-x86_64-unknown-linux-gnu.tar.gz -o "$archive"
+            echo "4363e4ed2a3f1eb7f4d38d2d59aed59ce43271c44c16b425e92c89a64761fbe7  $archive" | sha256sum --check
+            tar -xzf "$archive" -C "$RUNNER_TEMP" dx
+            install -m 755 "$RUNNER_TEMP/dx" "$HOME/.cargo/bin/dx"
           fi
       - name: Build the web app
         run: dx build --platform web --release --base-path werdy

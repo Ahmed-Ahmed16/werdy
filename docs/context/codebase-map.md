@@ -34,7 +34,7 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `locales/ar`, `locales/en` | Fluent `.ftl` files, one per feature (section 7) |
 | `data/` | `starter-sets.toml` (catalog), `cities.jsonc`, `prayer-methods.json`, `consistency.json`, `editor-hijri-ranges.json`, `whats-new.json`. Also `time-slots.json` and `starter-sets/five-prayers.json`, which no code reads (`git grep` finds no reference). Their purpose is `___` (flagged) |
 | `supabase/` | `migrations/` (SQL, deploy live on merge), `tests/` (SQL checks), `functions/flag-scan` and `functions/push-send` (Edge Functions) |
-| `.github/` | `workflows/` (`ci.yml`, `sql-tests.yml`, `supabase-deploy.yml`, `release.yml`, `backup.yml`, `keep-alive.yml`, `push-setup.yml`), `actions/flag-scan` (builds the wasm scanner), `release-notes.md` |
+| `.github/` | `workflows/` (`ci.yml`, `android-debug.yml`, `sql-tests.yml`, `supabase-deploy.yml`, `release.yml`, `backup.yml`, `keep-alive.yml`, `push-setup.yml`), `actions/flag-scan` (builds the wasm scanner), `release-notes.md` |
 | `.claude/skills/` | Installed agent skills (see `AGENTS.md` section 6) plus the local `werdy-cli` skill. `.claude/settings.json` denies `rm`, `rmdir`, `git clean` |
 | `scripts/` | `backup.sh`, `service-worker.template.js`, PowerShell helpers (`prepare-pages.ps1`, `build-android-release.ps1`, `make-icons.ps1`, `test-android-release.ps1`), `tests/` (`service-worker.test.mjs`, `offline-smoke.mjs`, `backup.sh`) |
 | `.scratch/` | v1 spec drafts and idea notes, not code |
@@ -403,7 +403,8 @@ CI workflows:
 
 | Workflow | Trigger | Does |
 | --- | --- | --- |
-| `ci.yml` | push to `main`, every PR | Job `check`: the gates, service worker test, flag scan build and JS tests, browser tests. Job `android`: Android clippy and debug APK. Job `pages`: on `main` only, web release build, offline smoke test, deploy to GitHub Pages |
+| `ci.yml` | push to `main`, every PR | `check` runs the Rust, JavaScript and headless Chrome tests. `webkit` checks safe areas, builds the web release and tests offline saves and Reports in WebKit and Chromium. On `main` it also runs the Chrome offline smoke test and uploads the tested build. `pages` deploys that artifact after both jobs pass. |
+| `android-debug.yml` | manual dispatch | Runs Android clippy, builds the debug APK for ARM64 phones and uploads it. |
 | `sql-tests.yml` | PRs touching `supabase/**` | Section 5 |
 | `supabase-deploy.yml` | push to `main` on server paths | Section 5 |
 | `release.yml` | tag `v*` | Signed APK, `cargo xtask apk inspect`, GitHub release |
