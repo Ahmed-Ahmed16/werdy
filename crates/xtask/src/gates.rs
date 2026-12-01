@@ -63,6 +63,9 @@ pub fn steps(android: bool) -> Vec<Step> {
 }
 
 pub fn run(android: bool, dry_run: bool) -> Result<(), String> {
+    eprintln!(
+        "CI also checks WebKit and Chromium offline with a prepared Pages build. See scripts/tests/webkit-layout.cjs for the local command."
+    );
     process::run_all(&steps(android), dry_run)
 }
 

@@ -56,21 +56,23 @@ jobs:
           if ! command -v dx >/dev/null || [[ "$(dx --version)" != "dioxus 0.7.10 ("* ]]; then
             cargo install dioxus-cli --version 0.7.10 --locked --force
           fi
-      # A debug build skips wasm-opt; layout is the same as in release.
       - name: Build the web app
-        run: dx build --platform web
+        run: dx build --platform web --release --base-path werdy
         working-directory: crates/werdy-app
+      - name: Prepare the offline app
+        shell: pwsh
+        run: ./scripts/prepare-pages.ps1 -PublicDir target/dx/werdy-app/release/web/public
       - name: Install Playwright with WebKit and Chromium
         run: |
           npm install -g playwright@1.63.0
           npx playwright@1.63.0 install --with-deps webkit chromium
-      - name: Reports layout in WebKit, with Chromium as the control
+      - name: Reports layout and offline saves in WebKit and Chromium
         timeout-minutes: 6
         env:
           ENGINES: webkit,chromium
         run: |
           export NODE_PATH="$(npm root -g)"
-          node scripts/tests/webkit-layout.cjs target/dx/werdy-app/debug/web/public
+          node scripts/tests/webkit-layout.cjs target/dx/werdy-app/release/web/public
 
   android:
     runs-on: ubuntu-latest

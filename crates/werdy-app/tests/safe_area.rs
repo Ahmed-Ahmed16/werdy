@@ -37,6 +37,7 @@ fn everything_at_the_bottom_edge_clears_the_home_indicator() {
         ".bottom-nav",
         ".first-run-footer",
         ".cohort-sheet",
+        ".support-sheet",
         ".cohort-fab",
         ".note-dialog",
     ] {
@@ -49,13 +50,12 @@ fn everything_at_the_bottom_edge_clears_the_home_indicator() {
 }
 
 #[test]
-fn the_sides_clear_the_notch_in_landscape() {
+fn the_page_clears_the_notch_in_portrait_and_landscape() {
     let body = section_rule("body");
     assert!(
-        body.is_some_and(
-            |body| body.contains("padding-left: env(safe-area-inset-left")
-                && body.contains("padding-right: env(safe-area-inset-right")
-        ),
+        body.is_some_and(|body| body.contains("padding-top: env(safe-area-inset-top")
+            && body.contains("padding-left: env(safe-area-inset-left")
+            && body.contains("padding-right: env(safe-area-inset-right")),
         "{body:?}"
     );
 }
