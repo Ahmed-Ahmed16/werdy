@@ -9,7 +9,7 @@
 use dioxus::prelude::*;
 
 use super::context::use_actions;
-use crate::state::{AppState, Screen};
+use crate::state::{AppState, Screen, SettingsPage};
 
 /// Where Back goes from this screen, or None when it leaves the app.
 pub fn back_target(screen: Screen) -> Option<Screen> {
@@ -22,51 +22,73 @@ pub fn back_target(screen: Screen) -> Option<Screen> {
 /// What the history needs after the screen changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryStep {
-    Push,
+    Push(SettingsPage),
     Pop,
     Nothing,
 }
 
-/// Whether our entry is on the history, and how many Back events are our
-/// own pops still to arrive.
+/// Tracks the extra history entry while a Settings page is open.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BackHistory {
     pushed: bool,
-    own_pops: u32,
+    pop_pending: bool,
 }
 
 impl BackHistory {
-    /// The screen changed: push an entry for a page that has Back, or take
-    /// ours off when the page was left another way.
     pub fn on_screen(&mut self, screen: Screen) -> HistoryStep {
-        match (back_target(screen).is_some(), self.pushed) {
-            (true, false) => {
+        // history.back() completes later. Pushing before popstate would
+        // let the browser land behind the newly opened page.
+        if self.pop_pending {
+            return HistoryStep::Nothing;
+        }
+        match (screen, self.pushed) {
+            (Screen::SettingsPage(page), false) => {
                 self.pushed = true;
-                HistoryStep::Push
+                HistoryStep::Push(page)
             }
-            (false, true) => {
+            (Screen::SettingsPage(_), true) | (_, false) => HistoryStep::Nothing,
+            (_, true) => {
                 self.pushed = false;
-                self.own_pops = self.own_pops.saturating_add(1);
+                self.pop_pending = true;
                 HistoryStep::Pop
             }
-            _ => HistoryStep::Nothing,
         }
     }
 
-    /// A Back event arrived. Our own pops move nothing; a real Back leaves
-    /// the page.
-    pub fn on_popstate(&mut self, screen: Screen) -> Option<Screen> {
-        if self.own_pops > 0 {
-            self.own_pops -= 1;
-            return None;
+    pub fn on_popstate(&mut self, screen: Screen, page: Option<SettingsPage>) -> Option<Screen> {
+        let our_back = std::mem::take(&mut self.pop_pending);
+        self.pushed = page.is_some();
+        if let Some(page) = page {
+            // Browser Forward revisits a Settings entry.
+            Some(Screen::SettingsPage(page))
+        } else if our_back {
+            None
+        } else {
+            back_target(screen)
         }
-        self.pushed = false;
-        back_target(screen)
+    }
+}
+
+impl HistoryStep {
+    fn apply(self) {
+        match self {
+            Self::Push(page) => {
+                if let Ok(page) = serde_json::to_string(&page) {
+                    let _ = document::eval(&format!(
+                        "history.pushState({{werdySettings: {page}}}, '')"
+                    ));
+                }
+            }
+            Self::Pop => {
+                let _ = document::eval("history.back()");
+            }
+            Self::Nothing => {}
+        }
     }
 }
 
 const LISTEN: &str = r#"
-    const back = () => dioxus.send(true);
+    const back = event => dioxus.send(event.state?.werdySettings ?? null);
     window.addEventListener('popstate', back);
     try {
         await dioxus.recv();
@@ -83,22 +105,21 @@ pub fn use_back_button() {
     use_hook(move || {
         spawn(async move {
             let mut listener = document::eval(LISTEN);
-            while listener.recv::<bool>().await.is_ok() {
+            while let Ok(entry) = listener.recv::<serde_json::Value>().await {
+                let page = serde_json::from_value::<SettingsPage>(entry).ok();
                 let screen = state.peek().screen;
-                if let Some(target) = history.write().on_popstate(screen) {
+                let target = history.write().on_popstate(screen, page);
+                if let Some(target) = target {
                     actions.view(|state| state.show_screen(target));
+                } else {
+                    history.write().on_screen(screen).apply();
                 }
             }
         })
     });
     use_effect(move || {
         let screen = state.read().screen;
-        let script = match history.write().on_screen(screen) {
-            HistoryStep::Push => "history.pushState({werdy: 'page'}, '')",
-            HistoryStep::Pop => "history.back()",
-            HistoryStep::Nothing => return,
-        };
-        let _ = document::eval(script);
+        history.write().on_screen(screen).apply();
     });
 }
 
@@ -120,10 +141,13 @@ mod tests {
     fn a_page_pushes_one_entry_and_back_returns_to_the_list() {
         let mut history = BackHistory::default();
         assert_eq!(history.on_screen(Screen::Settings), HistoryStep::Nothing);
-        assert_eq!(history.on_screen(PAGE), HistoryStep::Push);
+        assert_eq!(
+            history.on_screen(PAGE),
+            HistoryStep::Push(SettingsPage::Account)
+        );
         // A render of the same page pushes nothing more.
         assert_eq!(history.on_screen(PAGE), HistoryStep::Nothing);
-        assert_eq!(history.on_popstate(PAGE), Some(Screen::Settings));
+        assert_eq!(history.on_popstate(PAGE, None), Some(Screen::Settings));
         // The entry is gone already: showing the list pops nothing.
         assert_eq!(history.on_screen(Screen::Settings), HistoryStep::Nothing);
     }
@@ -136,15 +160,32 @@ mod tests {
         assert_eq!(history.on_screen(Screen::Sheet), HistoryStep::Pop);
         // That pop arrives later as a Back event; it must not move anything,
         // even when a new page opened meanwhile.
-        assert_eq!(history.on_screen(PAGE), HistoryStep::Push);
-        assert_eq!(history.on_popstate(PAGE), None);
+        assert_eq!(history.on_screen(PAGE), HistoryStep::Nothing);
+        assert_eq!(history.on_popstate(PAGE, None), None);
+        assert_eq!(
+            history.on_screen(PAGE),
+            HistoryStep::Push(SettingsPage::Account)
+        );
         // A real Back after that still works.
-        assert_eq!(history.on_popstate(PAGE), Some(Screen::Settings));
+        assert_eq!(history.on_popstate(PAGE, None), Some(Screen::Settings));
+    }
+
+    #[test]
+    fn forward_restores_the_page_without_pushing_another_entry() {
+        let mut history = BackHistory::default();
+        history.on_screen(PAGE);
+        history.on_popstate(PAGE, None);
+        assert_eq!(
+            history.on_popstate(Screen::Settings, Some(SettingsPage::Account)),
+            Some(PAGE)
+        );
+        assert_eq!(history.on_screen(PAGE), HistoryStep::Nothing);
+        assert_eq!(history.on_popstate(PAGE, None), Some(Screen::Settings));
     }
 
     #[test]
     fn back_elsewhere_does_nothing() {
         let mut history = BackHistory::default();
-        assert_eq!(history.on_popstate(Screen::Sheet), None);
+        assert_eq!(history.on_popstate(Screen::Sheet, None), None);
     }
 }
