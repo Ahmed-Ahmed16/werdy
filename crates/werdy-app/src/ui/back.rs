@@ -102,9 +102,12 @@ pub fn use_back_button() {
     let state = use_context::<Signal<AppState>>();
     let actions = use_actions();
     let mut history = use_signal(BackHistory::default);
+    let mut listener = use_hook(|| document::eval(LISTEN));
+    use_drop(move || {
+        let _ = listener.send(());
+    });
     use_hook(move || {
         spawn(async move {
-            let mut listener = document::eval(LISTEN);
             while let Ok(entry) = listener.recv::<serde_json::Value>().await {
                 let page = serde_json::from_value::<SettingsPage>(entry).ok();
                 let screen = state.peek().screen;
