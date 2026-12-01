@@ -3316,6 +3316,14 @@ body {
   padding-bottom: calc(var(--gap-m) + env(safe-area-inset-bottom, 0px));
 }
 
+/* Fixed sheets and modal dialogs sit outside the padded page. */
+.support-sheet,
+.cohort-sheet,
+.note-dialog {
+  padding-left: calc(var(--gap-l) + env(safe-area-inset-left, 0px));
+  padding-right: calc(var(--gap-l) + env(safe-area-inset-right, 0px));
+}
+
 .support-sheet {
   padding-bottom: calc(var(--gap-l) * 2 + env(safe-area-inset-bottom, 0px));
 }

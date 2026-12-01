@@ -127,7 +127,7 @@ jobs:
 
   pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: check
+    needs: [check, webkit]
     runs-on: ubuntu-latest
     # A cached run takes about two minutes; a cold one builds dioxus-cli first.
     timeout-minutes: 45

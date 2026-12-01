@@ -61,6 +61,23 @@ fn the_page_clears_the_notch_in_portrait_and_landscape() {
 }
 
 #[test]
+fn fixed_sheets_clear_the_sides_of_the_viewport() {
+    let css = section().unwrap_or_default();
+    for selector in [".support-sheet", ".cohort-sheet", ".note-dialog"] {
+        assert!(
+            css.split('}').any(|rule| {
+                rule.rsplit_once('{').is_some_and(|(selectors, body)| {
+                    selectors.split(',').any(|item| item.trim() == selector)
+                        && body.contains("safe-area-inset-left")
+                        && body.contains("safe-area-inset-right")
+                })
+            }),
+            "{selector}"
+        );
+    }
+}
+
+#[test]
 fn every_safe_area_rule_sits_in_its_section() {
     // One place to read and change them all.
     let outside = CSS
