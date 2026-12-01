@@ -84,6 +84,14 @@ pub fn incoming_text(request: &WatchRequest) -> Option<IncomingText> {
     }
 }
 
+/// True for an older email request asking for cohort Support. The person
+/// asked may still accept it as view only, as the old cards allowed.
+pub fn offers_consent_choice(request: &WatchRequest) -> bool {
+    request.role.is_none()
+        && request.direction == WatchDirection::WatchThem
+        && request.cohort_consent
+}
+
 /// The number on the Support item: requests waiting for my answer.
 pub fn waiting_count(incoming: &[WatchRequest]) -> usize {
     incoming
@@ -181,6 +189,14 @@ pub fn SupportScreen() -> Element {
     // may arrive after the tab opened.
     let mut picked = use_signal(|| None::<SupportTab>);
     let tab = picked().unwrap_or_else(|| default_tab(waiting));
+    // Once a request shows, stay on Following me: answering the last one must
+    // not flip the tab away from the follower just added.
+    use_effect(move || {
+        let waiting = waiting_count(&sharing.read().all_incoming);
+        if waiting > 0 && picked.peek().is_none() {
+            picked.set(Some(SupportTab::FollowingMe));
+        }
+    });
     // An accepted link may add a student or a co mentor: reload cohorts. The
     // effect runs again when cohort data changes, so a load skipped while
     // another was busy starts once it is free.
@@ -239,7 +255,13 @@ pub fn SupportScreen() -> Element {
             header { class: "settings-header",
                 h1 { class: "day-title", {i18n.t("nav-support")} }
                 button { class: "secondary-button", disabled: sharing.read().busy,
-                    onclick: move |_| run(sharing, refresh_store.clone(), Request::Lists),
+                    onclick: {
+                        let cohorts = cohorts.clone();
+                        move |_| {
+                            run(sharing, refresh_store.clone(), Request::Lists);
+                            super::cohort_live::run(cohorts.clone(), crate::cohort::live::Request::Load);
+                        }
+                    },
                     {i18n.t("sharing-refresh")}
                 }
             }
@@ -351,9 +373,11 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
             }
         }
         SentList { requests: sent }
+        if use_context::<Signal<AccountView>>().read().signed_in {
         button { class: "primary-button support-add", onclick: move |_| on_add.call(()),
             PlusIcon {}
             {i18n.t("support-add-follower")}
+        }
         }
     }
 }
@@ -408,8 +432,17 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
         }
         div { class: "settings-group",
             h2 { class: "settings-group-title", {i18n.t("support-people-i-read")} }
-            if read.is_none() {
+            if read.is_none() && cohorts.busy() {
                 p { class: "settings-help", role: "status", {i18n.t("sharing-loading")} }
+            } else if read.is_none() {
+                // The cohort load failed or has not started: ask again.
+                button { class: "secondary-button",
+                    onclick: {
+                        let cohorts = cohorts.clone();
+                        move |_| super::cohort_live::run(cohorts.clone(), crate::cohort::live::Request::Load)
+                    },
+                    {i18n.t("support-reload")}
+                }
             } else if read.as_ref().is_some_and(Vec::is_empty) {
                 p { class: "settings-help", {i18n.t("support-empty-i-follow")} }
             } else {
@@ -454,9 +487,11 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
             }
         }
         SentList { requests: sent }
+        if use_context::<Signal<AccountView>>().read().signed_in {
         button { class: "primary-button support-add", onclick: move |_| on_follow.call(()),
             PlusIcon {}
             {i18n.t("support-follow")}
+        }
         }
     }
 }
@@ -543,6 +578,9 @@ fn RequestCard(request: WatchRequest) -> Element {
     let accept_id = request.id.clone();
     let decline_id = request.id.clone();
     let choose = text.chooses && !cohorts.is_empty();
+    let consent_choice = offers_consent_choice(&request);
+    let view_store = handle.0.clone();
+    let view_id = request.id.clone();
 
     rsx! {
         div { class: "settings-card support-request",
@@ -581,6 +619,12 @@ fn RequestCard(request: WatchRequest) -> Element {
                         run(sharing, accept_store.clone(), Request::Answer(accept_id.clone(), role, cohort));
                     },
                     {i18n.t("support-accept")}
+                }
+                if consent_choice {
+                    button { class: "secondary-button", disabled: busy,
+                        onclick: move |_| run(sharing, view_store.clone(), Request::Accept(view_id.clone(), WatchAccess::ReadOnly)),
+                        {i18n.t("support-accept-view-only")}
+                    }
                 }
                 button { class: "secondary-button", disabled: busy,
                     onclick: move |_| run(sharing, decline_store.clone(), Request::Decline(decline_id.clone())),
@@ -930,6 +974,19 @@ mod tests {
         assert!(text(WatchThem, Some(Student), true).is_some_and(|t| !t.chooses));
         // A role this app does not know is left alone.
         assert_eq!(text(WatchThem, Some(Unknown), false), None);
+    }
+
+    #[test]
+    fn an_email_request_for_cohort_support_can_still_be_accepted_as_view_only() {
+        use WatchDirection::*;
+        assert!(offers_consent_choice(&incoming(WatchThem, None, true)));
+        assert!(!offers_consent_choice(&incoming(WatchThem, None, false)));
+        assert!(!offers_consent_choice(&incoming(
+            WatchThem,
+            Some(LinkRole::Student),
+            true
+        )));
+        assert!(!offers_consent_choice(&incoming(WatchMe, None, true)));
     }
 
     #[test]

@@ -69,10 +69,10 @@ pub fn nav_items(support: bool) -> Vec<NavItem> {
 /// The items, the open screen, and the requests waiting for an answer.
 fn use_nav() -> (Vec<NavItem>, Screen, usize) {
     let state = use_context::<Signal<AppState>>();
-    let support = use_context::<crate::account::runtime::AccountHandle>()
-        .0
-        .enabled
-        || use_context::<super::cohort::CohortHandle>().has_support();
+    // Both hooks run every time, so their order never depends on the account.
+    let account = use_context::<crate::account::runtime::AccountHandle>();
+    let cohorts = use_context::<super::cohort::CohortHandle>();
+    let support = account.0.enabled || cohorts.has_support();
     let waiting = super::support::waiting_count(
         &use_context::<Signal<super::sharing::Sharing>>()
             .read()

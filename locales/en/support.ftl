@@ -22,6 +22,7 @@ support-leave-cohort = Leave the cohort
 support-confirm-end = Yes, end it
 support-keep = Keep it
 support-accept = Accept
+support-accept-view-only = Accept as view only
 support-decline = Decline
 support-cancel-request = Cancel
 support-answer-as = Follow them as

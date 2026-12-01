@@ -22,6 +22,7 @@ support-leave-cohort = مغادرة الدفعة
 support-confirm-end = نعم، أنهِها
 support-keep = تراجع
 support-accept = قبول
+support-accept-view-only = قبول كمتابعة فقط
 support-decline = رفض
 support-cancel-request = إلغاء
 support-answer-as = تابعه بصفة

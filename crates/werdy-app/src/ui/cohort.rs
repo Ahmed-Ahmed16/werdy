@@ -137,6 +137,12 @@ impl CohortHandle {
         self.loaded().then(|| self.source.borrow().roster_ids())
     }
 
+    /// Whether a cohort request is running right now.
+    pub fn busy(&self) -> bool {
+        let _ = self.version.read();
+        self.live.as_ref().is_some_and(|live| live.borrow().busy)
+    }
+
     /// Whether cohort data has loaded, so labels that depend on it are real.
     pub fn loaded(&self) -> bool {
         let _ = self.version.read();
