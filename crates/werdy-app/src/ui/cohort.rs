@@ -646,7 +646,6 @@ pub fn SupportScreen() -> Element {
             }
             section { class: "cohort-manage", aria_labelledby: "support-manage-title",
                 h2 { id: "support-manage-title", class: "cohort-card-title", {i18n.t("support-manage")} }
-                super::cohort_live::InviteButton { cohort: cohort.id.clone() }
                 super::cohort_live::AssignStudent { key: "{cohort.id}", cohort: cohort.id.clone() }
             }
             button {
@@ -1131,54 +1130,6 @@ fn LockIcon() -> Element {
 
 /// The Support card in settings (student side): add Support by email with the
 /// existing watch request flow, and what a cohort means once accepted.
-#[component]
-pub fn SupportCard() -> Element {
-    let i18n = use_i18n();
-    let handle = use_context::<CohortHandle>();
-    let account = use_context::<crate::account::runtime::AccountHandle>();
-    let signed_in = use_context::<Signal<crate::account::runtime::AccountView>>()
-        .read()
-        .signed_in;
-    let cohort = handle.my_cohort();
-    rsx! {
-        section { class: "settings-card cohort-support-card", aria_labelledby: "support-card-title",
-            div { class: "cohort-support-head",
-                span { class: "cohort-support-badge", aria_hidden: "true", LineIcon { path: PERSON_ICON } }
-                div { class: "cohort-student-main",
-                    h2 { id: "support-card-title", class: "cohort-card-title", {i18n.t("support-card-title")} }
-                    span { class: "cohort-caption", {i18n.t("support-card-sub")} }
-                }
-            }
-            if account.0.enabled && signed_in {
-                super::sharing::WatchRequestForm { standalone: true, support: true }
-                p { class: "cohort-caption", {i18n.t("support-card-hint")} }
-            } else {
-                p { class: "cohort-caption", {i18n.t("support-card-hint")} }
-                p { class: "cohort-caption", {i18n.t("support-card-signin")} }
-            }
-        }
-        if let Some(name) = cohort {
-            section { class: "cohort-support-after", aria_labelledby: "support-card-after",
-                h2 { id: "support-card-after", class: "cohort-caption", {i18n.t("support-card-after")} }
-                div { class: "cohort-support-joined",
-                    div { class: "cohort-support-head",
-                        span { class: "cohort-support-badge", "data-solid": true, aria_hidden: "true", LineIcon { path: PEOPLE_ICON } }
-                        div { class: "cohort-student-main",
-                            strong { {i18n.cohort_name(&name)} }
-                            span { class: "cohort-caption", {i18n.t("support-card-cohort-sub")} }
-                        }
-                    }
-                    ul {
-                        li { {i18n.t("support-card-sees")} }
-                        li { {i18n.t("support-card-adds")} }
-                        li { {i18n.t("support-card-marks")} }
-                    }
-                }
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

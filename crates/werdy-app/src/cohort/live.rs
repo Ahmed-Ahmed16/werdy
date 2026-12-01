@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{DeedId, DeedNote, ExcuseCredit, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
-use werdy_sync::{Cohort, CohortFlagContext, MyCohort, Pending, SyncError, WatcherOps};
+use werdy_sync::{Cohort, CohortFlagContext, MyCohort, Pending, WatcherOps};
 
 use super::{CohortError, CohortInfo, CohortSource, DeedScope, NewDeed, StudentInfo};
 
@@ -22,8 +22,6 @@ pub enum Request {
         expected_cursor: u64,
         edit: bool,
     },
-    Invite(String),
-    Redeem(String),
     Assign {
         student: String,
         cohort: String,
@@ -192,8 +190,6 @@ fn merge_field<'a, T: PartialEq + ?Sized>(
 #[derive(Default)]
 pub struct LiveCohorts {
     pub generation: Option<u64>,
-    pub invite: Option<(String, werdy_sync::CohortInvite)>,
-    pub joined: bool,
     pub snapshot: Snapshot,
     /// A load answered for this generation, so the snapshot is real data and
     /// not the empty start.
@@ -213,15 +209,6 @@ pub fn locked_deeds(own: &OwnerData) -> BTreeSet<DeedId> {
         .filter(|deed| own.cohort_locked_deeds.contains(&deed.id))
         .map(|deed| deed.id)
         .collect()
-}
-
-pub fn error_key(error: &SyncError) -> &'static str {
-    match error {
-        SyncError::CohortFull => "support-invite-full",
-        SyncError::CohortInviteLimit => "support-invite-limit",
-        SyncError::Invalid(reason) if reason == "invite refused" => "support-invite-refused",
-        _ => "support-error",
-    }
 }
 
 impl LiveCohorts {
@@ -1220,19 +1207,5 @@ mod tests {
             &live.pending,
             Some(Request::EditStarter { student, expected_cursor: 42, .. }) if student == "s"
         ));
-    }
-
-    #[test]
-    fn refused_invites_explain_all_indistinguishable_causes() {
-        for (error, key) in [
-            (
-                SyncError::Invalid("invite refused".into()),
-                "support-invite-refused",
-            ),
-            (SyncError::CohortFull, "support-invite-full"),
-            (SyncError::Http(503), "support-error"),
-        ] {
-            assert_eq!(error_key(&error), key);
-        }
     }
 }

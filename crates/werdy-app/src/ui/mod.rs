@@ -230,7 +230,7 @@ mod tests {
     }
     #[test]
     #[allow(clippy::unwrap_used)]
-    fn settings_mounts_with_real_and_demo_cohort_contexts() {
+    fn notifications_page_mounts_with_real_and_demo_contexts() {
         use dioxus::prelude::*;
         #[component]
         fn ShellHarness(mode: DataMode) -> Element {
@@ -241,7 +241,7 @@ mod tests {
             let initial = use_hook(|| {
                 let mut state = start_app_state(mode, &account).unwrap();
                 state.screen =
-                    crate::state::Screen::SettingsPage(crate::state::SettingsPage::Sharing);
+                    crate::state::Screen::SettingsPage(crate::state::SettingsPage::Notifications);
                 state
             });
             let store: Rc<dyn werdy_store::Store> = account;
@@ -249,13 +249,13 @@ mod tests {
         }
         let expected = crate::i18n::Texts::load().get(
             crate::i18n::Language::Arabic,
-            "support-card-title",
+            "settings-notifications",
             &[],
         );
         for mode in [DataMode::Normal, DataMode::Demo] {
             let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
             let mutations = dom.rebuild_to_vec();
-            assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected)), "Support settings did not mount in {mode:?}");
+            assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected)), "the Notifications page did not mount in {mode:?}");
         }
     }
     #[test]
@@ -457,8 +457,6 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::Reports => "report-panes",
                 Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard => "page-content",
             },
-                // The Support tab shows every request itself.
-                if !matches!(state.read().screen, Screen::Support) { sharing::WatchRequestPrompt {} }
                 if mode == platform::DataMode::Demo {
                     div { class: "demo-banner", role: "note",
                         span { {demo_banner} }
