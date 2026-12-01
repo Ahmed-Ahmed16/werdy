@@ -18,9 +18,8 @@ mod email;
 mod fake;
 mod incoming;
 pub use cohort::{
-    Cohort, CohortFlagContext, CohortInvite, CohortInviteInfo, CohortPerson, CohortStudent,
-    JoinedCohort, MyCohort, WATCHER_INSTALL_PREFIX, WatcherOps, check_cohort_batch,
-    check_watcher_batch,
+    Cohort, CohortFlagContext, CohortPerson, CohortStudent, MyCohort, WATCHER_INSTALL_PREFIX,
+    WatcherOps, check_cohort_batch, check_watcher_batch,
 };
 pub use email::normalize_email;
 mod rows;
@@ -67,10 +66,6 @@ pub enum SyncError {
     WatchRequestLimit,
     /// The deed or rule was added by a cohort watcher and is locked for the student.
     Locked,
-    /// The cohort already has the most watchers its setting allows.
-    CohortFull,
-    /// Five unused and unexpired invitations already exist for this cohort.
-    CohortInviteLimit,
     OperationReused,
     Collision(Box<Collision>),
 }
@@ -86,8 +81,6 @@ impl std::fmt::Display for SyncError {
             }
             Self::Exhausted => formatter.write_str("sync counter exhausted"),
             Self::WatchRequestLimit => formatter.write_str("watch request limit reached"),
-            Self::CohortFull => formatter.write_str("cohort already has the most watchers"),
-            Self::CohortInviteLimit => formatter.write_str("active invite code limit reached"),
             Self::Locked => formatter.write_str("deed is locked by a cohort watcher"),
         }
     }

@@ -196,7 +196,7 @@ Guard test `every_settings_button_and_text_field_has_a_style_class`: scans the f
 ### `crates/werdy-sync`
 
 * `Sync` engine (`src/lib.rs:195`): `capture` local edits into an outbox, `sync` pushes and pulls through a `Backend`. `WatchView` (`src/watch.rs`) applies pulled pages without capturing. `WatcherOps` (`src/cohort.rs:83`) builds Support operations; `check_watcher_batch`, `check_cohort_batch` validate them.
-* `SupabaseBackend` (`src/supabase.rs:21`) posts to `/rest/v1/rpc/<name>` (`rpc` at `:205`). `check_rpc_status` (`:292`) maps server errors: `SyncError::Locked`, `WatchRequestLimit`, `CohortInviteLimit`, `CohortFull`, `OperationReused`. `WATCH_REQUEST_LIMIT = 5` (`supabase/sharing.rs:64`).
+* `SupabaseBackend` (`src/supabase.rs:21`) posts to `/rest/v1/rpc/<name>` (`rpc` at `:205`). `check_rpc_status` (`:292`) maps server errors: `SyncError::Locked`, `WatchRequestLimit`, `OperationReused`. `WATCH_REQUEST_LIMIT = 5` (`supabase/sharing.rs:64`).
 
 RPC wrappers and the SQL function each calls:
 
@@ -216,14 +216,10 @@ RPC wrappers and the SQL function each calls:
 | `accept_watch_request` / `accept_cohort_watch_request` | `:181`, `:188` | `werdy_request_accept` (without, with consent) |
 | `decline_watch_request` | `:201` | `werdy_request_decline` |
 | `create_share_code` | `:208` | `werdy_share_create` (checks 10 chars of the alphabet) |
-| `redeem_share_code` | `:222` | `werdy_share_redeem` |
 | `list_watchers` / `list_watched` | `:228`, `:232` | `werdy_share_watchers`, `werdy_share_watched` |
 | `revoke_watcher` / `leave_share` | `:236`, `:242` | `werdy_share_revoke`, `werdy_share_leave` |
 | `watch_pull` | `:245` | `werdy_watch_pull` |
 | `cohort_flag_context` | `supabase/cohort.rs:47` | `werdy_cohort_flag_context` |
-| `create_cohort_invite` | `:54` | `werdy_cohort_invite_create` |
-| `list_cohort_invites` | `:71` | `werdy_cohort_invite_list` (no app caller found) |
-| `redeem_cohort_invite` | `:83` | `werdy_cohort_invite_redeem` |
 | `my_cohorts` / `my_cohort` | `:103`, `:108` | `werdy_cohort_mine`, `werdy_my_cohort` |
 | `cohort_candidates` | `:113` | `werdy_cohort_candidates` |
 | `add_student_to_cohort` / `set_student_cohort` | `:123`, `:135` | `werdy_cohort_set_student` |
@@ -297,10 +293,10 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 * Share codes and cohort invite codes use the same generator: 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (base32 without I, O, 0, 1), 50 bits. Redeem uppercases, strips spaces and `-`, accepts at most 32 bytes of input, and checks `^[A-HJ-NP-Z2-9]{10}$`.
 * Both expire after 24 hours (86400000 ms) and are single use (`used = true` after a successful redeem).
-* At most 5 active share codes per owner (`active share code limit reached`, 22023); at most 5 unused invite codes per cohort (`active invite code limit reached`, 22023 → `SyncError::CohortInviteLimit`).
+* At most 5 active share codes per owner (`active share code limit reached`, 22023); at most 5 unused invite codes per cohort (`active invite code limit reached`, 22023).
 * Wrong tries: 10 failures per hour per person, for share codes and for invite codes separately. A failed try returns `{ok: false}` (not an exception) so the counter persists. Once over the limit every try returns `{ok: false}` until the hour window resets.
 * Watch requests: expire after 30 days (2592000000 ms); at most 5 waiting per sender (`watch request limit reached`, P0001 → `SyncError::WatchRequestLimit`); one per sender, email and direction.
-* Cohort watchers: at most `cohort_watcher_limit` (3) per cohort (`cohort watcher limit reached`, P0001 → `SyncError::CohortFull`).
+* Cohort watchers: at most `cohort_watcher_limit` (3) per cohort (`cohort watcher limit reached`, P0001).
 
 #### RPCs
 
@@ -338,7 +334,7 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 * Watch request `watch_me` from A to B: on accept, B watches A. `watch_them` from A to B: on accept, A watches B.
 * Cohort consent: a request sent with cohort Support and accepted as cohort gives `werdy_shares.cohort_consent = true`. Only then can the watcher put the student in a cohort.
 * Student: a person placed in a cohort by a watcher of that cohort (`werdy_cohort_set_student`). Every watcher of the cohort can then read and write their deeds and notes, never marks. The student cannot revoke a cohort watcher.
-* Co mentor: anyone who redeems a cohort invite code becomes a watcher of that cohort, up to the limit. The first mentor of each cohort is appointed by the owner with `cargo xtask cohort add-mentor`.
+* A mentor enters the other person’s personal code and chooses the co mentor role and cohort. Once the recipient accepts, they become a watcher of that cohort. Older releases can still redeem a cohort invite code. The first mentor of each cohort is appointed by the owner with `cargo xtask cohort add-mentor`.
 * Whether a student should see their cohort's watchers is `___` (flagged in decision 0053 point 6 and in the SQL comment above `werdy_my_cohort`). Today `werdy_my_cohort` returns them.
 
 ### SQL tests

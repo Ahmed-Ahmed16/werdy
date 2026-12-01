@@ -4,19 +4,12 @@
 
 use serde::Serialize;
 
-use crate::cohort::{
-    Cohort, CohortFlagContext, CohortInvite, CohortInviteInfo, JoinedCohort, MyCohort,
-    check_cohort_batch, check_watcher_batch,
-};
+use crate::cohort::{Cohort, CohortFlagContext, MyCohort, check_cohort_batch, check_watcher_batch};
 use crate::{Pending, SupabaseBackend, SyncError, invalid};
 
 #[derive(Serialize)]
 struct CohortOnly<'a> {
     cohort: &'a str,
-}
-#[derive(Serialize)]
-struct Redeem<'a> {
-    code: &'a str,
 }
 #[derive(Serialize)]
 struct SetStudent<'a> {
@@ -47,56 +40,6 @@ impl SupabaseBackend {
     pub async fn cohort_flag_context(&self) -> Result<CohortFlagContext, SyncError> {
         self.rpc("werdy_cohort_flag_context", &super::TimeRequest {})
             .await
-    }
-
-    /// A watcher makes a one time code (10 characters, 24 hours, at most 5 unused
-    /// per cohort) for another person to become a watcher of the cohort.
-    pub async fn create_cohort_invite(&self, cohort: &str) -> Result<CohortInvite, SyncError> {
-        id_ok(cohort)?;
-        let reply: CohortInvite = self
-            .rpc("werdy_cohort_invite_create", &CohortOnly { cohort })
-            .await?;
-        if reply.code.len() != 10
-            || !reply
-                .code
-                .bytes()
-                .all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(&b))
-        {
-            return Err(invalid("invalid invite reply"));
-        }
-        Ok(reply)
-    }
-
-    /// The unused invites of a cohort, without their codes. Watchers only.
-    pub async fn list_cohort_invites(
-        &self,
-        cohort: &str,
-    ) -> Result<Vec<CohortInviteInfo>, SyncError> {
-        id_ok(cohort)?;
-        self.rpc("werdy_cohort_invite_list", &CohortOnly { cohort })
-            .await
-    }
-
-    /// Any signed in person redeems a code and becomes a watcher of its cohort.
-    /// A wrong, used or expired code is an error. A full cohort is
-    /// `SyncError::CohortFull`.
-    pub async fn redeem_cohort_invite(&self, code: &str) -> Result<JoinedCohort, SyncError> {
-        if code.is_empty() || code.len() > 32 {
-            return Err(invalid("invite refused"));
-        }
-        #[derive(serde::Deserialize)]
-        struct Reply {
-            ok: bool,
-            id: Option<String>,
-            name: Option<String>,
-        }
-        let reply: Reply = self
-            .rpc("werdy_cohort_invite_redeem", &Redeem { code })
-            .await?;
-        match (reply.ok, reply.id, reply.name) {
-            (true, Some(id), Some(name)) => Ok(JoinedCohort { id, name }),
-            _ => Err(invalid("invite refused")),
-        }
     }
 
     /// The cohorts the signed in person watches, with watchers and students.
@@ -340,43 +283,6 @@ mod tests {
                 expected
             );
         }
-    }
-
-    #[test]
-    fn invite_wire_requests() {
-        let backend = backend();
-        for (name, body, expected) in [
-            (
-                "werdy_cohort_invite_create",
-                serde_json::to_value(CohortOnly { cohort: "c" }).unwrap(),
-                serde_json::json!({"cohort":"c"}),
-            ),
-            (
-                "werdy_cohort_invite_redeem",
-                serde_json::to_value(Redeem { code: "X" }).unwrap(),
-                serde_json::json!({"code":"X"}),
-            ),
-        ] {
-            let request = backend.request(name, &body).unwrap();
-            assert!(request.url().path().ends_with(name));
-            assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(
-                    request.body().unwrap().as_bytes().unwrap()
-                )
-                .unwrap(),
-                expected
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn bad_invite_input_is_refused_before_the_network() {
-        let backend =
-            SupabaseBackend::new("https://example.invalid", "sb_publishable_test", "jwt").unwrap();
-        assert!(backend.redeem_cohort_invite("").await.is_err());
-        assert!(backend.redeem_cohort_invite(&"A".repeat(33)).await.is_err());
-        assert!(backend.create_cohort_invite("").await.is_err());
-        assert!(backend.list_cohort_invites("").await.is_err());
     }
 
     #[test]
