@@ -130,6 +130,14 @@ impl CohortHandle {
         self.source.borrow().my_cohort()
     }
 
+    /// Every student of the cohorts I support, or None while cohort data is
+    /// not loaded yet (the list that depends on it should wait).
+    pub fn roster_ids(&self) -> Option<Vec<String>> {
+        let _ = self.version.read();
+        self.can_show_cohorts()
+            .then(|| self.source.borrow().roster_ids())
+    }
+
     /// The mentors of my cohort, to label who follows me as cohort Support.
     pub fn my_cohort_mentors(&self) -> Vec<String> {
         let _ = self.version.read();

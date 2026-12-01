@@ -609,6 +609,14 @@ impl CohortSource for LiveCohorts {
             .map(|cohort| cohort.name.clone())
     }
 
+    fn roster_ids(&self) -> Vec<String> {
+        self.snapshot
+            .cohorts
+            .iter()
+            .flat_map(|cohort| cohort.students.iter().map(|student| student.id.clone()))
+            .collect()
+    }
+
     fn my_cohort_mentors(&self) -> Vec<String> {
         self.snapshot.mine.as_ref().map_or_else(Vec::new, |cohort| {
             cohort

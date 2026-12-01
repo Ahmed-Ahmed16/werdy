@@ -107,6 +107,15 @@ pub trait CohortSource {
     fn my_cohort_mentors(&self) -> Vec<String> {
         Vec::new()
     }
+    /// The ids of every student in the cohorts I support, from the roster,
+    /// whether or not their records have loaded.
+    fn roster_ids(&self) -> Vec<String> {
+        self.cohorts()
+            .iter()
+            .flat_map(|cohort| self.students(&cohort.id))
+            .map(|student| student.id)
+            .collect()
+    }
 }
 
 /// How a prayer or a day looks in a block cell.

@@ -172,17 +172,31 @@ pub fn SupportScreen() -> Element {
     let status = use_context::<Signal<AccountView>>();
     let handle = use_context::<AccountHandle>();
     let sharing = use_context::<Signal<Sharing>>();
+    let cohorts = use_context::<super::cohort::CohortHandle>();
     let waiting = waiting_count(&sharing.read().all_incoming);
-    // A share link opens the Follow sheet with the code filled in (#90).
-    let mut sheet = use_signal(move || {
-        let fresh = shared_code().is_some() && !sharing.peek().share_link_used;
-        fresh.then_some(Sheet::Follow)
-    });
-    let mut tab = use_signal(|| default_tab(waiting));
+    // A share link opens the Follow sheet with the code filled in (#90). The
+    // code then leaves the address, so the sheet opens only this once.
+    let mut sheet = use_signal(|| shared_code().map(|_| Sheet::Follow));
+    use_effect(super::sharing::forget_shared_code);
+    // Following the waiting requests until the person picks a tab: the lists
+    // may arrive after the tab opened.
+    let mut picked = use_signal(|| None::<SupportTab>);
+    let tab = picked().unwrap_or_else(|| default_tab(waiting));
+    // An accepted link may add a student or a co mentor: reload cohorts.
+    let link_changes = sharing.read().link_changes;
+    let reload_cohorts = cohorts.clone();
+    use_effect(use_reactive!(|link_changes| {
+        if link_changes > 0 {
+            super::cohort_live::run(reload_cohorts.clone(), crate::cohort::live::Request::Load);
+        }
+    }));
     // The demo has cohorts but no account: it shows the tabs, not sign in.
-    let has_cohorts = use_context::<super::cohort::CohortHandle>().has_support();
-    let mut used = sharing;
-    use_hook(move || used.write().share_link_used = true);
+    let has_cohorts = cohorts.has_support();
+    let mut close_sheet = move || {
+        sheet.set(None);
+        let mut sharing = sharing;
+        sharing.write().error = None;
+    };
 
     if !status.read().signed_in && !has_cohorts {
         return rsx! {
@@ -207,28 +221,29 @@ pub fn SupportScreen() -> Element {
         section { class: "settings-screen",
             header { class: "settings-header", h1 { class: "day-title", {i18n.t("nav-support")} } }
             div { class: "support-tabs", role: "group", aria_label: i18n.t("nav-support"),
-                button { class: "support-tab", aria_pressed: tab() == SupportTab::FollowingMe,
-                    onclick: move |_| tab.set(SupportTab::FollowingMe),
+                button { class: "support-tab", aria_pressed: tab == SupportTab::FollowingMe,
+                    onclick: move |_| picked.set(Some(SupportTab::FollowingMe)),
                     {i18n.t("support-tab-following-me")}
                     if waiting > 0 { span { class: "support-count", {i18n.t_with("support-waiting-number", &[("count", FluentValue::from(waiting))])} } }
                 }
-                button { class: "support-tab", aria_pressed: tab() == SupportTab::IFollow,
-                    onclick: move |_| tab.set(SupportTab::IFollow),
+                button { class: "support-tab", aria_pressed: tab == SupportTab::IFollow,
+                    onclick: move |_| picked.set(Some(SupportTab::IFollow)),
                     {i18n.t("support-tab-i-follow")}
                 }
             }
-            if tab() == SupportTab::FollowingMe {
+            if tab == SupportTab::FollowingMe {
                 FollowingMe { on_add: move |_| sheet.set(Some(Sheet::Share)) }
             } else {
                 IFollow { on_follow: move |_| sheet.set(Some(Sheet::Follow)) }
             }
-            if let Some(error) = sharing.read().error {
+            // While a sheet is open, the sheet shows the error instead.
+            if let (Some(error), None) = (sharing.read().error, sheet()) {
                 p { class: "editor-error", role: "alert", {i18n.t_with(error, &[("limit", FluentValue::from(werdy_sync::WATCH_REQUEST_LIMIT))])} }
             }
         }
         match sheet() {
-            Some(Sheet::Share) => rsx! { ShareSheet { on_close: move |_| sheet.set(None) } },
-            Some(Sheet::Follow) => rsx! { FollowSheet { on_close: move |_| sheet.set(None) } },
+            Some(Sheet::Share) => rsx! { ShareSheet { on_close: move |_| close_sheet() } },
+            Some(Sheet::Follow) => rsx! { FollowSheet { on_close: move |_| close_sheet() } },
             None => rsx! {},
         }
     }
@@ -329,12 +344,12 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
     let mut confirm = use_signal(|| None::<String>);
     let data = sharing.read().clone();
     let runs = cohorts.cohorts();
-    let my_students: Vec<String> = runs
-        .iter()
-        .flat_map(|cohort| cohorts.students(&cohort.id))
-        .map(|student| student.id)
-        .collect();
-    let read = people_i_read(&data.watched, &my_students);
+    // None while cohort data loads: the list waits rather than showing my
+    // own students as people I merely read.
+    let my_students = cohorts.roster_ids();
+    let read = my_students
+        .as_ref()
+        .map(|students| people_i_read(&data.watched, students));
     let sent: Vec<_> = data
         .all_outgoing
         .iter()
@@ -367,11 +382,13 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
         }
         div { class: "settings-group",
             h2 { class: "settings-group-title", {i18n.t("support-people-i-read")} }
-            if read.is_empty() {
+            if read.is_none() {
+                p { class: "settings-help", role: "status", {i18n.t("sharing-loading")} }
+            } else if read.as_ref().is_some_and(Vec::is_empty) {
                 p { class: "settings-help", {i18n.t("support-empty-i-follow")} }
             } else {
                 div { class: "settings-list",
-                    for person in read {
+                    for person in read.clone().unwrap_or_default() {
                         {
                             let email = person.email.clone().unwrap_or_else(|| i18n.t("account-email-unknown"));
                             let asking = confirm() == Some(person.id.clone());
@@ -584,10 +601,12 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let handle = use_context::<AccountHandle>();
     let sharing = use_context::<Signal<Sharing>>();
-    let mut email = use_signal(String::new);
     let mut copied = use_signal(|| None::<bool>);
     let mut renewing = use_signal(|| false);
     let load_store = handle.0.clone();
+    // An older error from elsewhere must not stop the code from loading.
+    let mut opened = sharing;
+    use_hook(move || opened.write().error = None);
     // Ask for the code whenever it is missing and nothing else is running;
     // run() skips a request while another one is busy.
     use_effect(move || {
@@ -601,7 +620,6 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
     });
     let data = sharing.read().clone();
     let code = data.personal_code.clone().map(|code| code.code);
-    let send_store = handle.0.clone();
     let renew_store = handle.0.clone();
 
     rsx! {
@@ -623,25 +641,20 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
                     if let Some(copied) = copied() {
                         p { role: "status", class: "settings-help", {i18n.t(if copied { "sharing-copied" } else { "sharing-copy-failed" })} }
                     }
+                } else if data.error.is_some() && !data.busy {
+                    // Loading the code failed; the sheet shows why. Clearing
+                    // the error lets the loader above ask again.
+                    button { class: "secondary-button",
+                        onclick: move |_| { let mut sharing = sharing; sharing.write().error = None; },
+                        {i18n.t("support-reload")}
+                    }
                 } else {
                     p { role: "status", class: "settings-help", {i18n.t("sharing-loading")} }
                 }
             }
             p { class: "settings-help", {i18n.t("support-share-note")} }
             p { class: "support-or", {i18n.t("support-or-email")} }
-            label { class: "settings-help", r#for: "support-invite-email", {i18n.t("support-email-label")} }
-            div { class: "support-field-row",
-                input { id: "support-invite-email", class: "editor-input", r#type: "email", dir: "ltr",
-                    placeholder: "name@gmail.com", value: "{email}", oninput: move |event| email.set(event.value()) }
-                button { class: "primary-button", disabled: data.busy || email().trim().is_empty(),
-                    onclick: move |_| {
-                        let address = email().trim().to_owned();
-                        email.set(String::new());
-                        run(sharing, send_store.clone(), Request::SendWatchRequest(address, WatchDirection::WatchMe, WatchAccess::ReadOnly));
-                    },
-                    {i18n.t("support-send")}
-                }
-            }
+            EmailInvite { id: "support-invite-email", direction: WatchDirection::WatchMe }
             if renewing() {
                 p { class: "settings-help", {i18n.t("support-new-code-note")} }
                 div { class: "support-actions",
@@ -666,7 +679,6 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
     let mut sharing = use_context::<Signal<Sharing>>();
     let cohorts = use_context::<super::cohort::CohortHandle>().cohorts();
     let mut code = use_signal(|| shared_code().unwrap_or_default());
-    let mut email = use_signal(String::new);
     let mut role = use_signal(|| LinkRole::View);
     let first_cohort = cohorts.first().map(|cohort| cohort.id.clone());
     let mut cohort = use_signal(move || first_cohort);
@@ -674,7 +686,6 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
     let data = sharing.read().clone();
     let choices = follow_choices(!cohorts.is_empty());
     let code_store = handle.0.clone();
-    let email_store = handle.0.clone();
     let needs_cohort = role() != LinkRole::View;
     // The cohort list may arrive after the sheet opened.
     let fallback = cohorts.first().map(|cohort| cohort.id.clone());
@@ -717,21 +728,58 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
             // An email request carries no cohort, so it only offers view.
             if role() == LinkRole::View {
                 p { class: "support-or", {i18n.t("support-or-ask-email")} }
-                div { class: "support-field-row",
-                    input { id: "support-follow-email", class: "editor-input", r#type: "email", dir: "ltr",
-                        aria_label: i18n.t("support-email-label"), placeholder: "name@gmail.com",
-                        value: "{email}", oninput: move |event| email.set(event.value()) }
-                    button { class: "secondary-button", disabled: data.busy || email().trim().is_empty(),
-                        onclick: move |_| {
-                            let address = email().trim().to_owned();
-                            email.set(String::new());
-                            run(sharing, email_store.clone(), Request::SendWatchRequest(address, WatchDirection::WatchThem, WatchAccess::ReadOnly));
-                        },
-                        {i18n.t("support-send")}
-                    }
-                }
+                EmailInvite { id: "support-follow-email", direction: WatchDirection::WatchThem }
             }
         }
+    }
+}
+
+/// An email field and Send. The address is checked first, kept until the
+/// request succeeds, and a note says when it went out.
+#[component]
+fn EmailInvite(id: &'static str, direction: WatchDirection) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<AccountHandle>();
+    let mut sharing = use_context::<Signal<Sharing>>();
+    let mut email = use_signal(String::new);
+    let mut pending = use_signal(|| false);
+    use_effect(move || {
+        let (sent, failed, busy) = {
+            let data = sharing.read();
+            (data.request_sent, data.error.is_some(), data.busy)
+        };
+        if pending() && !busy {
+            if sent {
+                email.set(String::new());
+            }
+            if sent || failed {
+                pending.set(false);
+            }
+        }
+    });
+    let (busy, sent) = {
+        let data = sharing.read();
+        (data.busy, data.request_sent)
+    };
+    let store = handle.0.clone();
+
+    rsx! {
+        label { class: "settings-help", r#for: id, {i18n.t("support-email-label")} }
+        div { class: "support-field-row",
+            input { id, class: "editor-input", r#type: "email", dir: "ltr",
+                placeholder: "name@gmail.com", value: "{email}", oninput: move |event| email.set(event.value()) }
+            button { class: "secondary-button", disabled: busy || email().trim().is_empty(),
+                onclick: move |_| match werdy_sync::normalize_email(&email()) {
+                    Ok(address) => {
+                        pending.set(true);
+                        run(sharing, store.clone(), Request::SendWatchRequest(address, direction, WatchAccess::ReadOnly));
+                    }
+                    Err(_) => sharing.write().error = Some("sharing-email-invalid"),
+                },
+                {i18n.t("support-send")}
+            }
+        }
+        if sent && !pending() { p { role: "status", class: "settings-help", {i18n.t("sharing-request-sent")} } }
     }
 }
 

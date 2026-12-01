@@ -32,11 +32,12 @@ pub struct Sharing {
     pub all_incoming: Vec<WatchRequest>,
     pub all_outgoing: Vec<SentWatchRequest>,
     request_email: String,
-    request_sent: bool,
+    pub(super) request_sent: bool,
+    /// Counts accepted links. The Support tab reloads cohort data when it
+    /// changes, so a new student or co mentor shows at once.
+    pub link_changes: u32,
     /// A request by personal code went out; the Follow sheet says so.
     pub code_sent: bool,
-    /// The `?share=` code in the address already opened the Follow sheet.
-    pub share_link_used: bool,
     code: Option<ShareCode>,
     /// The caller's personal code, once loaded. Shown on the share sheet.
     pub personal_code: Option<werdy_sync::PersonalCode>,
@@ -55,11 +56,19 @@ impl Sharing {
         (self.failed_request.as_deref() == Some(request_id)).then_some("sharing-request-error")
     }
 
-    fn start_request(&mut self) {
+    fn start_request(&mut self, request: &Request) {
         self.busy = true;
         self.error = None;
         self.failed_request = None;
-        self.code_sent = false;
+        // A send clears its last note. The list reload that follows every
+        // successful send must not, or the note would vanish at once.
+        if matches!(
+            request,
+            Request::FollowByCode(..) | Request::SendWatchRequest(..)
+        ) {
+            self.code_sent = false;
+            self.request_sent = false;
+        }
     }
 
     fn prompt_visible(&self) -> bool {
@@ -135,6 +144,9 @@ impl Sharing {
                 }
                 if matches!(request, Request::FollowByCode(..)) {
                     self.code_sent = true;
+                }
+                if matches!(request, Request::Answer(..)) {
+                    self.link_changes += 1;
                 }
                 if matches!(request, Request::SendWatchRequest(..)) {
                     self.request_email.clear();
@@ -261,7 +273,7 @@ pub(super) fn run(
     if !sharing.peek().idle() {
         return;
     }
-    sharing.write().start_request();
+    sharing.write().start_request(&request);
     let generation = store.account.borrow().generation;
     // Settings unmounts when the watched screen opens. Keep its request alive
     // in the root scope; account generation still rejects replies after sign out.
@@ -700,6 +712,18 @@ pub fn shared_code() -> Option<String> {
     }
 }
 
+/// Removes the share code from the address once it opened the Follow sheet,
+/// so coming back to Support later does not open it again.
+pub fn forget_shared_code() {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window()
+        && let Ok(path) = window.location().pathname()
+        && let Ok(history) = window.history()
+    {
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
+    }
+}
+
 /// The share link as an SVG QR. Colours come from CSS through currentColor.
 pub fn share_qr(link: &str) -> Option<String> {
     use qrcode::render::svg;
@@ -905,13 +929,33 @@ mod tests {
     }
 
     #[test]
-    fn a_new_request_clears_the_last_code_sent_note() {
+    fn a_new_send_clears_the_last_sent_note_but_a_list_reload_does_not() {
         let mut sharing = Sharing {
             code_sent: true,
+            request_sent: true,
             ..Sharing::default()
         };
-        sharing.start_request();
-        assert!(!sharing.code_sent);
+        // Every successful send reloads the lists right after; the note stays.
+        sharing.start_request(&Request::Lists);
+        assert!(sharing.code_sent && sharing.request_sent);
+        sharing.start_request(&Request::FollowByCode(
+            "K7Q2M9XA3P".into(),
+            werdy_sync::LinkRole::View,
+            None,
+        ));
+        assert!(!sharing.code_sent && !sharing.request_sent);
+    }
+
+    #[test]
+    fn an_accepted_link_asks_for_fresh_cohort_data() {
+        let mut sharing = Sharing::default();
+        sharing.receive(
+            &Request::Answer("r1".into(), None, None),
+            Ok(Reply::Changed),
+        );
+        assert_eq!(sharing.link_changes, 1);
+        sharing.receive(&Request::Decline("r2".into()), Ok(Reply::Changed));
+        assert_eq!(sharing.link_changes, 1);
     }
 
     #[test]
@@ -1062,7 +1106,7 @@ mod tests {
             &Request::Decline("request".into()),
             Err(SyncError::Http(503)),
         );
-        sharing.start_request();
+        sharing.start_request(&Request::Lists);
         assert_eq!(sharing.card_error("request"), None);
         assert_eq!(sharing.error, None);
         assert!(!sharing.idle());
