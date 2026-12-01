@@ -3,7 +3,7 @@
 use crate::process::{self, Step};
 
 /// The gates in the order CI runs them. A test checks that each one still
-/// appears in `.github/workflows/ci.yml`, so the two cannot drift apart.
+/// appears in the routine or manual Android workflow.
 /// The headless Chrome tests are left out: they need chromedriver.
 pub fn steps(android: bool) -> Vec<Step> {
     let mut steps = vec![
@@ -75,12 +75,23 @@ mod tests {
 
     const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 
+    const ANDROID: &str = include_str!("../../../.github/workflows/android-debug.yml");
+
     #[test]
     fn every_gate_is_a_command_ci_runs() {
         for step in steps(true) {
             let command = step.to_string();
-            assert!(CI.contains(&command), "not in ci.yml: {command}");
+            assert!(
+                CI.contains(&command) || ANDROID.contains(&command),
+                "missing gate: {command}"
+            );
         }
+    }
+
+    #[test]
+    fn routine_ci_does_not_build_an_apk() {
+        assert!(!CI.contains("dx build --android"));
+        assert!(ANDROID.contains("\non:\n  workflow_dispatch:\n\njobs:"));
     }
 
     #[test]

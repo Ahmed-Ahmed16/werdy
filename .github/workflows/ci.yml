@@ -45,6 +45,10 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - name: Check iPhone safe areas before building the app
+        run: |
+          rustc +stable --edition 2024 --test crates/werdy-app/tests/safe_area.rs -o "$RUNNER_TEMP/safe-area"
+          "$RUNNER_TEMP/safe-area"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -54,7 +58,12 @@ jobs:
       - name: Install Dioxus CLI
         run: |
           if ! command -v dx >/dev/null || [[ "$(dx --version)" != "dioxus 0.7.10 ("* ]]; then
-            cargo install dioxus-cli --version 0.7.10 --locked --force
+            archive="$RUNNER_TEMP/dx.tar.gz"
+            curl --fail --silent --show-error --location --retry 3 \
+              https://github.com/DioxusLabs/dioxus/releases/download/v0.7.10/dx-x86_64-unknown-linux-gnu.tar.gz -o "$archive"
+            echo "4363e4ed2a3f1eb7f4d38d2d59aed59ce43271c44c16b425e92c89a64761fbe7  $archive" | sha256sum --check
+            tar -xzf "$archive" -C "$RUNNER_TEMP" dx
+            install -m 755 "$RUNNER_TEMP/dx" "$HOME/.cargo/bin/dx"
           fi
       - name: Build the web app
         run: dx build --platform web --release --base-path werdy
@@ -74,62 +83,23 @@ jobs:
           export NODE_PATH="$(npm root -g)"
           node scripts/tests/webkit-layout.cjs target/dx/werdy-app/release/web/public
 
-  android:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      NDK_VERSION: 27.3.13750724
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # Never deploy a build that cannot open, or save a mark, offline (#180).
+      - name: Offline smoke test in Chrome
+        # The script stops itself after five minutes; this is the backstop.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        timeout-minutes: 8
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: node scripts/tests/offline-smoke.mjs target/dx/werdy-app/release/web/public
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
-          components: clippy
-          targets: aarch64-linux-android, x86_64-linux-android
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          # The default list asks for the removed 'tools' package.
-          packages: platform-tools
-      - name: Install SDK 35 and NDK r27d LTS
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;$NDK_VERSION"
-      - name: Select pinned NDK tools
-        run: |
-          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
-          tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "CC_x86_64_linux_android=$tools/x86_64-linux-android24-clang" >> "$GITHUB_ENV"
-          echo "AR_x86_64_linux_android=$tools/llvm-ar" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: android-ndk-${{ env.NDK_VERSION }}-dx-0.7.10
-      - name: Install Dioxus CLI
-        run: |
-          if ! command -v dx >/dev/null || [[ "$(dx --version)" != "dioxus 0.7.10 ("* ]]; then
-            cargo install dioxus-cli --version 0.7.10 --locked --force
-          fi
-      - name: Check Android code
-        run: cargo clippy -p werdy-app --target x86_64-linux-android --no-default-features --features mobile -- -D warnings
-      # ARM64 covers current phones. No device or emulator is needed to build.
-      - name: Build debug APK for ARM64 phones
-        run: dx build --android --no-default-features --features mobile --target aarch64-linux-android
-        working-directory: crates/werdy-app
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: werdy-android-debug-arm64
-          path: target/dx/werdy-app/debug/android/app/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          path: target/dx/werdy-app/release/web/public
 
   pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [check, webkit]
     runs-on: ubuntu-latest
-    # A cached run takes about two minutes; a cold one builds dioxus-cli first.
     timeout-minutes: 45
     permissions:
       contents: read
@@ -142,27 +112,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/configure-pages@v5
-      - run: cargo install dioxus-cli --version 0.7.10 --locked
-      - run: dx build --platform web --release --base-path werdy
-        working-directory: crates/werdy-app
-      - name: Prepare Pages files
-        shell: pwsh
-        run: ./scripts/prepare-pages.ps1 -PublicDir target/dx/werdy-app/release/web/public
-      # Never deploy a build that cannot open, or save a mark, offline (#180).
-      - name: Offline smoke test in Chrome
-        # The script stops itself after five minutes; this is the backstop.
-        timeout-minutes: 8
-        env:
-          CHROME: /usr/bin/google-chrome
-        run: node scripts/tests/offline-smoke.mjs target/dx/werdy-app/release/web/public
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: target/dx/werdy-app/release/web/public
       - id: deployment
         uses: actions/deploy-pages@v4
