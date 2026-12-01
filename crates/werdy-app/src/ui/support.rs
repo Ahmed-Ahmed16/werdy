@@ -95,6 +95,27 @@ pub fn offers_consent_choice(request: &WatchRequest) -> bool {
         && request.cohort_consent
 }
 
+/// Whether Accept on a request card can be pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcceptGate {
+    Open,
+    /// Cohort data is loading; Accept waits for it.
+    Wait,
+    /// Cohort data did not load; Accept waits and the card offers Reload.
+    Reload,
+}
+
+/// An invite to follow someone lets a mentor pick one of their cohorts, so
+/// Accept waits until cohort data has loaded. Accepting without it would
+/// quietly make a view only link.
+pub fn accept_gate(chooses: bool, loaded: bool, busy: bool) -> AcceptGate {
+    match (chooses && !loaded, busy) {
+        (false, _) => AcceptGate::Open,
+        (true, true) => AcceptGate::Wait,
+        (true, false) => AcceptGate::Reload,
+    }
+}
+
 /// The number on the Support item: requests waiting for my answer.
 pub fn waiting_count(incoming: &[WatchRequest]) -> usize {
     incoming
@@ -226,7 +247,9 @@ pub fn SupportScreen() -> Element {
     // each time the tab opens, and offer Refresh.
     // Links made on someone else's device change cohort data too: reload it
     // when the tab opens, through the same retrying effect as above.
-    use_hook(move || {
+    // An effect, not a hook: a signal written during render re-renders
+    // every reader for nothing. It reads no signal, so it runs once.
+    use_effect(move || {
         let mut sharing = sharing;
         sharing.write().cohort_reload_due = true;
     });
@@ -434,10 +457,10 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
             div { class: "settings-group",
                 h2 { class: "settings-group-title", {i18n.t("support-cohorts-i-run")} }
                 div { class: "settings-list",
-                    for (index, cohort) in runs.into_iter().enumerate() {
+                    for cohort in runs {
                         button { class: "settings-link", key: "{cohort.id}",
                             onclick: move |_| {
-                                support_ui.write().open_cohort(index);
+                                support_ui.write().open_cohort(&cohort.id);
                                 actions.view(|state| state.show_screen(Screen::SupportDashboard));
                             },
                             span { class: "settings-link-icon", LineIcon { path: line::PEOPLE } }
@@ -601,8 +624,8 @@ fn RequestCard(request: WatchRequest) -> Element {
     let decline_id = request.id.clone();
     let choose = text.chooses && !cohorts.is_empty();
     let consent_choice = offers_consent_choice(&request);
-    // A mentor answering an invite chooses a cohort; wait for the list.
-    let waiting_for_cohorts = text.chooses && cohort_handle.busy() && !cohort_handle.loaded();
+    let gate = accept_gate(text.chooses, cohort_handle.loaded(), cohort_handle.busy());
+    let reload_cohorts = cohort_handle.clone();
     let view_store = handle.0.clone();
     let view_id = request.id.clone();
 
@@ -632,7 +655,7 @@ fn RequestCard(request: WatchRequest) -> Element {
                 }
             }
             div { class: "support-actions",
-                button { class: "primary-button", disabled: busy || waiting_for_cohorts,
+                button { class: "primary-button", disabled: busy || gate != AcceptGate::Open,
                     onclick: move |_| {
                         let cohort = student_of();
                         let role = match (choose, &cohort) {
@@ -653,6 +676,13 @@ fn RequestCard(request: WatchRequest) -> Element {
                 button { class: "secondary-button", disabled: busy,
                     onclick: move |_| run(sharing, decline_store.clone(), Request::Decline(decline_id.clone())),
                     {i18n.t("support-decline")}
+                }
+            }
+            if gate == AcceptGate::Reload {
+                p { class: "settings-help", {i18n.t("support-cohorts-unavailable")} }
+                button { class: "secondary-button",
+                    onclick: move |_| super::cohort_live::run(reload_cohorts.clone(), crate::cohort::live::Request::Load),
+                    {i18n.t("support-reload")}
                 }
             }
             if failed { p { class: "editor-error", role: "alert", {i18n.t("sharing-request-error")} } }
@@ -698,13 +728,11 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
     let mut copied = use_signal(|| None::<bool>);
     let mut renewing = use_signal(|| false);
     let load_store = handle.0.clone();
-    // An older error from elsewhere must not stop the code from loading.
+    // An older error must not show here, and a code that failed to load
+    // last time is asked for again. Declared before the loader, so it runs
+    // first; it reads no signal, so it runs once.
     let mut opened = sharing;
-    use_hook(move || {
-        let mut data = opened.write();
-        data.error = None;
-        data.request_sent = false;
-    });
+    use_effect(move || opened.write().sheet_opened());
     // Ask for the code whenever it is missing and nothing else is running;
     // run() skips a request while another one is busy.
     use_effect(move || {
@@ -740,8 +768,8 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
                         p { role: "status", class: "settings-help", {i18n.t(if copied { "sharing-copied" } else { "sharing-copy-failed" })} }
                     }
                 } else if data.code_failed && !data.busy {
-                    // Loading the code failed; the sheet shows why. Clearing
-                    // the error lets the loader above ask again.
+                    // Loading the code failed. Clearing the flag lets the
+                    // loader above ask again.
                     button { class: "secondary-button",
                         onclick: move |_| { let mut sharing = sharing; let mut data = sharing.write(); data.code_failed = false; data.error = None; },
                         {i18n.t("support-reload")}
@@ -757,7 +785,8 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
                 p { class: "settings-help", {i18n.t("support-new-code-note")} }
                 div { class: "support-actions",
                     button { class: "danger-button", disabled: data.busy,
-                        onclick: move |_| { renewing.set(false); run(sharing, renew_store.clone(), Request::RenewCode); },
+                        // The copied link stops working with the old code.
+                        onclick: move |_| { renewing.set(false); copied.set(None); run(sharing, renew_store.clone(), Request::RenewCode); },
                         {i18n.t("support-new-code")}
                     }
                     button { class: "secondary-button", onclick: move |_| renewing.set(false), {i18n.t("support-keep")} }
@@ -782,11 +811,7 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
     let mut role = use_signal(|| LinkRole::View);
     let first_cohort = cohorts.first().map(|cohort| cohort.id.clone());
     let mut cohort = use_signal(move || first_cohort);
-    use_hook(move || {
-        let mut data = sharing.write();
-        data.code_sent = false;
-        data.request_sent = false;
-    });
+    use_effect(move || sharing.write().sheet_opened());
     let data = sharing.read().clone();
     let choices = follow_choices(!cohorts.is_empty());
     let code_store = handle.0.clone();
@@ -926,6 +951,17 @@ pub fn DashboardScreen() -> Element {
 mod tests {
     use super::*;
     use werdy_sync::{LinkRole, SentWatchRequest, WatchDirection, WatchRequest};
+
+    /// Accepting an invite to follow someone must offer the mentor their
+    /// cohorts. Without loaded cohort data it would quietly become view only.
+    #[test]
+    fn an_invite_waits_for_cohorts_and_offers_reload_after_a_failed_load() {
+        assert_eq!(accept_gate(false, false, false), AcceptGate::Open);
+        assert_eq!(accept_gate(true, true, false), AcceptGate::Open);
+        assert_eq!(accept_gate(true, true, true), AcceptGate::Open);
+        assert_eq!(accept_gate(true, false, true), AcceptGate::Wait);
+        assert_eq!(accept_gate(true, false, false), AcceptGate::Reload);
+    }
 
     fn incoming(direction: WatchDirection, role: Option<LinkRole>, consent: bool) -> WatchRequest {
         WatchRequest {

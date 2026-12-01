@@ -21,7 +21,6 @@ pub enum Request {
     Accept(String, WatchAccess),
     Decline(String),
     Cancel(String),
-    Redeem(String),
     /// The caller's personal code, made on first use.
     MyCode,
     /// A new personal code; the old one stops working.
@@ -130,10 +129,6 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
         }
         Request::Answer(id, role, cohort) => {
             backend.answer_request(id, *role, cohort.as_deref()).await?;
-            Ok(Reply::Changed)
-        }
-        Request::Redeem(code) => {
-            backend.redeem_share_code(code).await?;
             Ok(Reply::Changed)
         }
         Request::Revoke(id) => {

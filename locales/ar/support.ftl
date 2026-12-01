@@ -73,3 +73,4 @@ support-close = إغلاق
 support-sign-in = الدخول بحساب Google
 support-signed-out-title = لا تمشِ وحدك
 support-signed-out-text = شارك سجلك مع صديق أو أحد والديك ليتابعك، أو تابع من تحب. وإن كنت في حلقة أو أكاديمية، يدعمك مشرفك من هنا.
+support-cohorts-unavailable = لم تُحمَّل دفعاتك. أعد تحميلها لتختار منها.

@@ -73,3 +73,4 @@ support-close = Close
 support-sign-in = Sign in with Google
 support-signed-out-title = Do not walk alone
 support-signed-out-text = Share your records with a friend or a parent so they follow you, or follow someone you care for. In a circle or an academy, your mentor supports you from here.
+support-cohorts-unavailable = Your cohorts did not load. Reload them to choose one.

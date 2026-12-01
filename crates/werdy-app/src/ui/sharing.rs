@@ -86,6 +86,15 @@ impl Sharing {
         self.prompt_dismissed = true;
     }
 
+    /// A Support sheet opened: drop notes and errors from before, and let a
+    /// code that failed to load be asked for again.
+    pub fn sheet_opened(&mut self) {
+        self.error = None;
+        self.request_sent = false;
+        self.code_sent = false;
+        self.code_failed = false;
+    }
+
     pub fn reset_account(&mut self, generation: Option<u64>) {
         // A new sign in shows waiting requests again, so Later is forgotten here.
         *self = Self {
@@ -592,8 +601,6 @@ pub fn SharingSection() -> Element {
     let status = use_context::<Signal<AccountView>>();
     let handle = use_context::<AccountHandle>();
     let mut sharing = use_context::<Signal<Sharing>>();
-    // A share link fills the field; the watcher still taps Use code (#90).
-    let mut input = use_signal(|| shared_code().unwrap_or_default());
     let mut confirm = use_signal(|| None::<String>);
     if !handle.0.enabled {
         return rsx! {};
@@ -619,11 +626,7 @@ pub fn SharingSection() -> Element {
                         } else { button {class:"secondary-button",disabled:data.busy,onclick:move |_| confirm.set(Some(person.id.clone())),{i18n.t("sharing-revoke")} } }
                     }
                 }
-                label {r#for:"share-code",{i18n.t("sharing-enter")}}
-                input {id:"share-code",class:"editor-input",dir:"ltr",value:"{input}",maxlength:"32",oninput:move |event|input.set(event.value())}
-                button {class:"primary-button",disabled:data.busy,onclick:{let store=store.clone(); move |_| {
-                    let code=input();input.set(String::new());run(sharing,store.clone(),Request::Redeem(code));
-                }},{i18n.t("sharing-redeem")}}
+                // Codes now go through the Follow sheet on the Support tab.
                 WatchRequestForm { watch_them: true }
                 if !data.outgoing.is_empty() {
                     h3 {{i18n.t("sharing-waiting")}}
@@ -1016,6 +1019,24 @@ mod tests {
         );
         assert_eq!(sharing.failed_request.as_deref(), Some("r1"));
         assert_eq!(sharing.error, Some("sharing-request-error"));
+    }
+
+    /// A sheet opens clean: an old error or note from elsewhere does not show
+    /// in it, and a code that failed to load is asked for again.
+    #[test]
+    fn opening_a_sheet_clears_old_notes_and_retries_the_code() {
+        let mut sharing = Sharing {
+            error: Some("sharing-error"),
+            request_sent: true,
+            code_sent: true,
+            code_failed: true,
+            ..Sharing::default()
+        };
+        sharing.sheet_opened();
+        assert_eq!(sharing.error, None);
+        assert!(!sharing.request_sent);
+        assert!(!sharing.code_sent);
+        assert!(!sharing.code_failed);
     }
 
     #[test]
