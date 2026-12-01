@@ -103,6 +103,23 @@ pub trait CohortSource {
     fn locked_deeds(&self, own: &OwnerData) -> BTreeSet<DeedId>;
     /// The signed in person's own cohort, if a Support person follows them.
     fn my_cohort(&self) -> Option<String>;
+    /// The ids of the mentors of that cohort. Empty when there is none.
+    fn my_cohort_mentors(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Whether cohort data has loaded. A demo source is always loaded.
+    fn loaded(&self) -> bool {
+        true
+    }
+    /// The ids of every student in the cohorts I support, from the roster,
+    /// whether or not their records have loaded.
+    fn roster_ids(&self) -> Vec<String> {
+        self.cohorts()
+            .iter()
+            .flat_map(|cohort| self.students(&cohort.id))
+            .map(|student| student.id)
+            .collect()
+    }
 }
 
 /// How a prayer or a day looks in a block cell.

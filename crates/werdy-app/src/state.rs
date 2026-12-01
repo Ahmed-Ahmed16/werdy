@@ -166,8 +166,11 @@ pub enum Screen {
     Reports,
     /// Deed list.
     Deeds,
-    /// Support: the cohort dashboard and its students (decision 0053).
+    /// Support: who follows me and whom I follow.
     Support,
+    /// One cohort's dashboard and its students (decision 0053), opened from
+    /// I follow on the Support tab.
+    SupportDashboard,
     /// Device settings: the list of pages.
     Settings,
     /// One page of Settings.

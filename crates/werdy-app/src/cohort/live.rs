@@ -195,6 +195,9 @@ pub struct LiveCohorts {
     pub invite: Option<(String, werdy_sync::CohortInvite)>,
     pub joined: bool,
     pub snapshot: Snapshot,
+    /// A load answered for this generation, so the snapshot is real data and
+    /// not the empty start.
+    pub loaded: bool,
     pub ops: Option<WatcherOps>,
     pub pending: Option<Request>,
     pub busy: bool,
@@ -607,6 +610,28 @@ impl CohortSource for LiveCohorts {
             .mine
             .as_ref()
             .map(|cohort| cohort.name.clone())
+    }
+
+    fn loaded(&self) -> bool {
+        self.loaded
+    }
+
+    fn roster_ids(&self) -> Vec<String> {
+        self.snapshot
+            .cohorts
+            .iter()
+            .flat_map(|cohort| cohort.students.iter().map(|student| student.id.clone()))
+            .collect()
+    }
+
+    fn my_cohort_mentors(&self) -> Vec<String> {
+        self.snapshot.mine.as_ref().map_or_else(Vec::new, |cohort| {
+            cohort
+                .watchers
+                .iter()
+                .map(|person| person.id.clone())
+                .collect()
+        })
     }
 }
 

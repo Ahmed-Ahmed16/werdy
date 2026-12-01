@@ -326,6 +326,11 @@ fn only_send_limit_errors_get_a_specific_error() {
         check_rpc_status("werdy_request_send", StatusCode::BAD_REQUEST, limit),
         Err(SyncError::WatchRequestLimit)
     );
+    // A request by personal code counts against the same limit.
+    assert_eq!(
+        check_rpc_status("werdy_code_request", StatusCode::BAD_REQUEST, limit),
+        Err(SyncError::WatchRequestLimit)
+    );
     for (function, status, body) in [
         (
             "werdy_request_send",

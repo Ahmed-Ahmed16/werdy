@@ -341,7 +341,8 @@ fn LocationSettings() -> Element {
 #[cfg(test)]
 mod tests {
     /// Source of every section the settings screen shows.
-    const SECTIONS: [(&str, &str); 7] = [
+    const SECTIONS: [(&str, &str); 8] = [
+        ("support.rs", include_str!("support.rs")),
         ("settings.rs", include_str!("settings.rs")),
         ("account.rs", include_str!("account.rs")),
         ("reminders.rs", include_str!("reminders.rs")),

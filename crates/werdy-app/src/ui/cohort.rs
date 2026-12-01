@@ -130,6 +130,34 @@ impl CohortHandle {
         self.source.borrow().my_cohort()
     }
 
+    /// Every student of the cohorts I support, or None while cohort data is
+    /// not loaded yet (the list that depends on it should wait).
+    pub fn roster_ids(&self) -> Option<Vec<String>> {
+        let _ = self.version.read();
+        self.loaded().then(|| self.source.borrow().roster_ids())
+    }
+
+    /// Whether a cohort request is running right now.
+    pub fn busy(&self) -> bool {
+        let _ = self.version.read();
+        self.live.as_ref().is_some_and(|live| live.borrow().busy)
+    }
+
+    /// Whether cohort data has loaded, so labels that depend on it are real.
+    pub fn loaded(&self) -> bool {
+        let _ = self.version.read();
+        self.can_show_cohorts() && self.source.borrow().loaded()
+    }
+
+    /// The mentors of my cohort, to label who follows me as cohort Support.
+    pub fn my_cohort_mentors(&self) -> Vec<String> {
+        let _ = self.version.read();
+        if !self.can_show_cohorts() {
+            return Vec::new();
+        }
+        self.source.borrow().my_cohort_mentors()
+    }
+
     fn change<T>(
         &self,
         change: impl FnOnce(&mut dyn CohortSource) -> Result<T, crate::cohort::CohortError>,
@@ -171,16 +199,34 @@ fn settle_error(
 /// Which Support screen and sheet are open.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SupportUi {
-    cohort: usize,
+    /// The chosen cohort's id. An id, not a place in the list: a reload may
+    /// add or remove cohorts.
+    cohort: Option<String>,
     period: PrayerPeriod,
     student: Option<String>,
     adding: Option<DeedScope>,
 }
 
+impl SupportUi {
+    /// Opens the dashboard on this cohort.
+    pub fn open_cohort(&mut self, id: &str) {
+        *self = Self::default();
+        self.cohort = Some(id.to_owned());
+    }
+
+    /// The chosen cohort, or the first one when it is gone or none was chosen.
+    pub fn chosen<'a>(&self, cohorts: &'a [CohortInfo]) -> Option<&'a CohortInfo> {
+        cohorts
+            .iter()
+            .find(|cohort| Some(&cohort.id) == self.cohort.as_ref())
+            .or(cohorts.first())
+    }
+}
+
 impl Default for SupportUi {
     fn default() -> Self {
         Self {
-            cohort: 0,
+            cohort: None,
             period: PrayerPeriod::Yesterday,
             student: None,
             adding: None,
@@ -500,7 +546,7 @@ pub fn SupportScreen() -> Element {
     if let Some(id) = ui.read().student.clone() {
         return rsx! { StudentScreen { id } };
     }
-    let Some(cohort) = cohorts.get(ui.read().cohort).or(cohorts.first()).cloned() else {
+    let Some(cohort) = ui.read().chosen(&cohorts).cloned() else {
         return rsx! { super::cohort_live::LiveStatus {} };
     };
     let students = handle.students(&cohort.id);
@@ -521,10 +567,6 @@ pub fn SupportScreen() -> Element {
     } else {
         None
     };
-    let selected = cohorts
-        .iter()
-        .position(|candidate| candidate.id == cohort.id)
-        .unwrap_or(0);
     let (flagged, others): (Vec<_>, Vec<_>) = rows
         .into_iter()
         .partition(|row| row.flag == FlagState::Flagged);
@@ -548,12 +590,12 @@ pub fn SupportScreen() -> Element {
                     {i18n.t("support-title")}
                 }
                 div { class: "cohort-switch", role: "tablist", aria_label: i18n.t("support-cohorts-label"),
-                    for (index, option) in cohorts.iter().enumerate() {
+                    for option in cohorts.iter().cloned() {
                         button {
                             key: "{option.id}",
                             role: "tab",
-                            aria_selected: index == selected,
-                            onclick: move |_| ui.write().cohort = index,
+                            aria_selected: option.id == cohort.id,
+                            onclick: move |_| ui.write().cohort = Some(option.id.clone()),
                             {i18n.t_with("support-cohort-tab", &[
                                 ("name", FluentValue::from(i18n.cohort_name(&option.name))),
                                 ("count", FluentValue::from(i18n.num(handle.roster_size(&option.id)))),
@@ -905,7 +947,7 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
     let mut ui = use_context::<Signal<SupportUi>>();
     let app = use_context::<Signal<AppState>>();
     let cohorts = handle.cohorts();
-    let cohort = cohorts.get(ui.read().cohort).or(cohorts.first()).cloned();
+    let cohort = ui.read().chosen(&cohorts).cloned();
     let count = cohort
         .as_ref()
         .map_or(students.len(), |cohort| handle.roster_size(&cohort.id));
@@ -953,8 +995,9 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
             }
         }
     };
-    let cohort_name = cohorts
-        .get(ui.read().cohort)
+    let cohort_name = ui
+        .read()
+        .chosen(&cohorts)
         .map(|cohort| i18n.cohort_name(&cohort.name))
         .unwrap_or_default();
     let note = if whole() || !one_student && picked().is_empty() {
@@ -1141,6 +1184,29 @@ mod tests {
     use super::*;
     use dioxus::dioxus_core::Mutation;
     use werdy_store::MemoryStore;
+
+    /// A reload can add or remove cohorts while the dashboard opens; the one
+    /// tapped must still be the one shown.
+    #[test]
+    fn the_cohort_opened_stays_chosen_when_the_list_changes() {
+        let info = |id: &str| CohortInfo {
+            id: id.into(),
+            name: id.into(),
+        };
+        let mut ui = SupportUi::default();
+        ui.open_cohort("c");
+        let after_reload = [info("a"), info("b"), info("c")];
+        assert_eq!(ui.chosen(&after_reload).map(|c| c.id.as_str()), Some("c"));
+        let without_it = [info("a"), info("b")];
+        assert_eq!(ui.chosen(&without_it).map(|c| c.id.as_str()), Some("a"));
+        assert_eq!(
+            SupportUi::default()
+                .chosen(&after_reload)
+                .map(|c| c.id.as_str()),
+            Some("a")
+        );
+        assert!(ui.chosen(&[]).is_none());
+    }
 
     #[test]
     #[allow(clippy::unwrap_used)]

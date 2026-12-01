@@ -9,8 +9,8 @@ use dioxus::prelude::*;
 use std::{rc::Rc, time::Duration};
 use werdy_store::{MemoryStore, Store};
 use werdy_sync::{
-    SentWatchRequest, ShareCode, SharePerson, SyncError, WATCH_REQUEST_LIMIT, WatchDirection,
-    WatchRequest, WatchView, normalize_email,
+    SentWatchRequest, SharePerson, SyncError, WATCH_REQUEST_LIMIT, WatchDirection, WatchRequest,
+    WatchView, normalize_email,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -21,33 +21,75 @@ pub fn read_only() -> bool {
 
 #[derive(Clone, Default)]
 pub struct Sharing {
-    watchers: Vec<SharePerson>,
-    watched: Vec<SharePerson>,
+    pub(super) watchers: Vec<SharePerson>,
+    pub(super) watched: Vec<SharePerson>,
+    /// Email requests only: the old request cards and prompt read these.
     incoming: Vec<WatchRequest>,
     prompt_dismissed: bool,
     outgoing: Vec<SentWatchRequest>,
+    /// Every request, including those made with a personal code. The
+    /// Support tab reads these.
+    pub all_incoming: Vec<WatchRequest>,
+    pub all_outgoing: Vec<SentWatchRequest>,
     request_email: String,
-    request_sent: bool,
-    code: Option<ShareCode>,
+    pub(super) request_sent: bool,
+    /// An accepted link may add a student or a co mentor. The Support tab
+    /// reloads cohort data and clears this once that load has started.
+    pub cohort_reload_due: bool,
+    /// A request by personal code went out; the Follow sheet says so.
+    pub code_sent: bool,
+    /// Loading or renewing the personal code failed; the sheet offers Retry.
+    pub code_failed: bool,
+    /// The caller's personal code, once loaded. Shown on the share sheet.
+    pub personal_code: Option<werdy_sync::PersonalCode>,
+    /// The code was loaded since the share sheet last opened. It may have
+    /// been renewed on another device, so each opening asks again.
+    code_fresh: bool,
     pub selected: Option<SharePerson>,
     view: Option<WatchView>,
-    busy: bool,
-    error: Option<&'static str>,
-    failed_request: Option<String>,
+    pub(super) busy: bool,
+    pub(super) error: Option<&'static str>,
+    /// The request whose answer failed, with its own message. Kept apart
+    /// from `error`, which sheets and other requests change.
+    pub(super) failed_request: Option<(String, &'static str)>,
     generation: Option<u64>,
     pub deleting: bool,
     pub delete_error: Option<&'static str>,
 }
 
 impl Sharing {
-    fn card_error(&self, request_id: &str) -> Option<&'static str> {
-        (self.failed_request.as_deref() == Some(request_id)).then_some("sharing-request-error")
+    pub(super) fn card_error(&self, request_id: &str) -> Option<&'static str> {
+        self.failed_request
+            .as_ref()
+            .filter(|(id, _)| id == request_id)
+            .map(|(_, key)| *key)
     }
 
-    fn start_request(&mut self) {
+    /// The error for the page. A failed answer already shows on its card,
+    /// so the same message is not repeated; any other error still shows.
+    pub(super) fn page_error(&self) -> Option<&'static str> {
+        self.error
+            .filter(|error| !matches!(self.failed_request, Some((_, key)) if key == *error))
+    }
+
+    fn start_request(&mut self, request: &Request) {
         self.busy = true;
         self.error = None;
-        self.failed_request = None;
+        // A request that is gone keeps its note through the list reload
+        // that follows, so the note shows and stays if the reload fails.
+        let gone = matches!(&self.failed_request, Some((_, "support-request-gone")));
+        if !(gone && matches!(request, Request::Lists)) {
+            self.failed_request = None;
+        }
+        // A send clears its last note. The list reload that follows every
+        // successful send must not, or the note would vanish at once.
+        if matches!(
+            request,
+            Request::FollowByCode(..) | Request::SendWatchRequest(..)
+        ) {
+            self.code_sent = false;
+            self.request_sent = false;
+        }
     }
 
     fn prompt_visible(&self) -> bool {
@@ -62,6 +104,21 @@ impl Sharing {
 
     fn dismiss_prompt(&mut self) {
         self.prompt_dismissed = true;
+    }
+
+    /// A Support sheet opened: drop notes and errors from before, and let a
+    /// code that failed to load be asked for again.
+    pub fn sheet_opened(&mut self) {
+        self.error = None;
+        self.request_sent = false;
+        self.code_sent = false;
+        self.code_failed = false;
+        self.code_fresh = false;
+    }
+
+    /// Whether the share sheet should ask for the personal code now.
+    pub fn code_wanted(&self) -> bool {
+        !self.code_fresh && !self.busy && !self.code_failed
     }
 
     pub fn reset_account(&mut self, generation: Option<u64>) {
@@ -98,14 +155,47 @@ impl Sharing {
             Ok(Reply::Lists(watchers, watched, incoming, outgoing)) => {
                 self.watchers = watchers;
                 self.watched = watched;
-                self.incoming = incoming;
-                self.outgoing = outgoing;
+                self.incoming = incoming
+                    .iter()
+                    .filter(|request| request.role.is_none())
+                    .cloned()
+                    .collect();
+                self.outgoing = outgoing
+                    .iter()
+                    .filter(|request| request.role.is_none())
+                    .cloned()
+                    .collect();
+                // A card's note goes when its request is no longer listed.
+                if let Some((id, _)) = &self.failed_request
+                    && !incoming.iter().any(|request| &request.id == id)
+                {
+                    self.failed_request = None;
+                }
+                self.all_incoming = incoming;
+                self.all_outgoing = outgoing;
             }
-            Ok(Reply::Code(code)) => self.code = Some(code),
+            Ok(Reply::MyCode(code)) => {
+                self.personal_code = Some(code);
+                self.code_fresh = true;
+                self.code_failed = false;
+            }
             Ok(Reply::View(view)) => self.view = Some(*view),
             Ok(Reply::Changed) => {
-                if matches!(request, Request::Accept(..) | Request::Decline(_)) {
+                if matches!(
+                    request,
+                    Request::Accept(..) | Request::Answer(..) | Request::Decline(_)
+                ) {
                     self.failed_request = None;
+                }
+                if matches!(request, Request::FollowByCode(..)) {
+                    self.code_sent = true;
+                }
+                // A new student, co mentor or cohort Support candidate.
+                if matches!(
+                    request,
+                    Request::Answer(..) | Request::Accept(_, WatchAccess::Cohort)
+                ) {
+                    self.cohort_reload_due = true;
                 }
                 if matches!(request, Request::SendWatchRequest(..)) {
                     self.request_email.clear();
@@ -128,25 +218,69 @@ impl Sharing {
                 self.error = Some("sharing-revoked");
             }
             Err(SyncError::WatchRequestLimit)
-                if matches!(request, Request::SendWatchRequest(..)) =>
+                if matches!(
+                    request,
+                    Request::SendWatchRequest(..) | Request::FollowByCode(..)
+                ) =>
             {
                 self.error = Some("sharing-request-limit");
+            }
+            // The server refused: a wrong code, a request already waiting, or
+            // too many wrong tries. Network and session errors fall through.
+            Err(SyncError::Invalid(_) | SyncError::Http(400))
+                if matches!(request, Request::FollowByCode(..)) =>
+            {
+                self.error = Some("support-code-error");
+            }
+            // The request was cancelled, expired or answered elsewhere. Reload
+            // the lists so its card leaves.
+            Err(SyncError::Invalid(reason))
+                if reason == "share request refused"
+                    && matches!(
+                        request,
+                        Request::Accept(..) | Request::Answer(..) | Request::Decline(_)
+                    ) =>
+            {
+                if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
+                    request
+                {
+                    self.failed_request = Some((id.clone(), "support-request-gone"));
+                }
+                return true;
+            }
+            // The server can not apply this answer, for example a student
+            // already in a cohort. Retrying will not help.
+            Err(SyncError::Invalid(_) | SyncError::Http(400))
+                if matches!(request, Request::Answer(..)) =>
+            {
+                if let Request::Answer(id, ..) = request {
+                    self.failed_request = Some((id.clone(), "support-answer-refused"));
+                }
+                self.error = Some("support-answer-refused");
             }
             Err(_)
                 if matches!(
                     request,
                     Request::SendWatchRequest(..)
                         | Request::Accept(..)
+                        | Request::Answer(..)
                         | Request::Decline(_)
                         | Request::Cancel(_)
                 ) =>
             {
-                if let Request::Accept(id, _) | Request::Decline(id) = request {
-                    self.failed_request = Some(id.clone());
+                if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
+                    request
+                {
+                    self.failed_request = Some((id.clone(), "sharing-request-error"));
                 }
                 self.error = Some("sharing-request-error");
             }
-            Err(_) => self.error = Some("sharing-error"),
+            Err(_) => {
+                if matches!(request, Request::MyCode | Request::RenewCode) {
+                    self.code_failed = true;
+                }
+                self.error = Some("sharing-error");
+            }
         }
         false
     }
@@ -211,11 +345,15 @@ impl Drop for Flight {
     }
 }
 
-fn run(mut sharing: Signal<Sharing>, store: Rc<crate::account::AccountStore>, request: Request) {
+pub(super) fn run(
+    mut sharing: Signal<Sharing>,
+    store: Rc<crate::account::AccountStore>,
+    request: Request,
+) {
     if !sharing.peek().idle() {
         return;
     }
-    sharing.write().start_request();
+    sharing.write().start_request(&request);
     let generation = store.account.borrow().generation;
     // Settings unmounts when the watched screen opens. Keep its request alive
     // in the root scope; account generation still rejects replies after sign out.
@@ -526,10 +664,7 @@ pub fn SharingSection() -> Element {
     let status = use_context::<Signal<AccountView>>();
     let handle = use_context::<AccountHandle>();
     let mut sharing = use_context::<Signal<Sharing>>();
-    // A share link fills the field; the watcher still taps Use code (#90).
-    let mut input = use_signal(|| shared_code().unwrap_or_default());
     let mut confirm = use_signal(|| None::<String>);
-    let mut copied = use_signal(|| None::<bool>);
     if !handle.0.enabled {
         return rsx! {};
     }
@@ -541,19 +676,8 @@ pub fn SharingSection() -> Element {
             if !status.read().signed_in { p { {i18n.t("sharing-signin")} } }
             else {
                 p { {i18n.t("sharing-purpose")} }
-                button { class:"secondary-button",disabled:data.busy,onclick:{let store=store.clone(); move |_| run(sharing,store.clone(),Request::Create)}, {i18n.t("sharing-create")} }
-                if let Some(code) = data.code {
-                    p { class:"share-code",dir:"ltr", "{code.code}" }
-                    if let Some(svg) = share_qr(&share_link(&code.code)) {
-                        div { class:"share-qr",role:"img",aria_label:i18n.t("sharing-qr"),dangerous_inner_html:svg }
-                        p { {i18n.t("sharing-qr-help")} }
-                    }
-                    p { {i18n.t("sharing-expires")} " " {crate::account::runtime::display_time(code.expires_at).unwrap_or_default()} }
-                    button { class:"secondary-button",onclick: move |_| {
-                        let code=code.code.clone(); spawn(async move { copied.set(Some(copy_code(code).await)); });
-                    }, {i18n.t("sharing-copy")} }
-                    if let Some(copied)=copied() { p {role:"status",{i18n.t(if copied {"sharing-copied"} else {"sharing-copy-failed"})} } }
-                }
+                // Personal codes replaced share codes: yours is on the
+                // Support tab, whose links the Follow sheet understands.
                 h3 { {i18n.t("sharing-watchers")} }
                 for person in data.watchers {
                     div {key:"{person.id}",
@@ -565,11 +689,7 @@ pub fn SharingSection() -> Element {
                         } else { button {class:"secondary-button",disabled:data.busy,onclick:move |_| confirm.set(Some(person.id.clone())),{i18n.t("sharing-revoke")} } }
                     }
                 }
-                label {r#for:"share-code",{i18n.t("sharing-enter")}}
-                input {id:"share-code",class:"editor-input",dir:"ltr",value:"{input}",maxlength:"32",oninput:move |event|input.set(event.value())}
-                button {class:"primary-button",disabled:data.busy,onclick:{let store=store.clone(); move |_| {
-                    let code=input();input.set(String::new());run(sharing,store.clone(),Request::Redeem(code));
-                }},{i18n.t("sharing-redeem")}}
+                // Codes now go through the Follow sheet on the Support tab.
                 WatchRequestForm { watch_them: true }
                 if !data.outgoing.is_empty() {
                     h3 {{i18n.t("sharing-waiting")}}
@@ -606,6 +726,22 @@ pub fn SharingSection() -> Element {
     }
 }
 
+/// Opens a followed person's records full screen (`WatchedScreen`).
+pub(super) fn open_record(
+    mut sharing: Signal<Sharing>,
+    store: Rc<crate::account::AccountStore>,
+    person: SharePerson,
+) {
+    match WatchView::new() {
+        Ok(view) => {
+            sharing.write().selected = Some(person.clone());
+            sharing.write().view = None;
+            run(sharing, store, Request::Read(person.id, Box::new(view)));
+        }
+        Err(_) => sharing.write().error = Some("sharing-error"),
+    }
+}
+
 /// Link a watcher opens to get the code filled in (#90).
 pub fn share_link(code: &str) -> String {
     format!("{}?share={code}", crate::account::config::APP_URL)
@@ -635,6 +771,38 @@ pub fn shared_code() -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         None
+    }
+}
+
+/// The address query without its `share` part, keeping every other part.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn query_without_share(query: &str) -> String {
+    let kept: Vec<&str> = query
+        .trim_start_matches('?')
+        .split('&')
+        .filter(|part| !part.is_empty() && !part.starts_with("share="))
+        .collect();
+    if kept.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", kept.join("&"))
+    }
+}
+
+/// Removes the share code from the address once the Follow sheet used it,
+/// so coming back to Support later does not open it again. Other query
+/// parts and the hash stay.
+pub fn forget_shared_code() {
+    #[cfg(target_arch = "wasm32")]
+    if shared_code().is_some()
+        && let Some(window) = web_sys::window()
+        && let Ok(path) = window.location().pathname()
+        && let Ok(query) = window.location().search()
+        && let Ok(hash) = window.location().hash()
+        && let Ok(history) = window.history()
+    {
+        let address = format!("{path}{}{hash}", query_without_share(&query));
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&address));
     }
 }
 
@@ -779,6 +947,304 @@ pub(super) fn ReadOnlyRecords(
 mod tests {
     use super::*;
 
+    /// The old cards only know email requests; a request made with a
+    /// personal code carries a role and would read as a plain "wants to watch
+    /// you" there. The Support tab reads every request.
+    #[test]
+    fn lists_keep_role_requests_for_the_support_tab_only() {
+        let request = |id: &str, role| WatchRequest {
+            id: id.into(),
+            email: None,
+            direction: WatchDirection::WatchThem,
+            created_at: 1,
+            cohort_consent: false,
+            role,
+            cohort_id: None,
+            cohort_name: None,
+        };
+        let sent = |id: &str, role| werdy_sync::SentWatchRequest {
+            id: id.into(),
+            email: "a@b.test".into(),
+            direction: WatchDirection::WatchThem,
+            created_at: 1,
+            expires_at: 2,
+            role,
+            cohort_id: None,
+            cohort_name: None,
+        };
+        let mut sharing = Sharing::default();
+        sharing.receive(
+            &Request::Lists,
+            Ok(Reply::Lists(
+                Vec::new(),
+                Vec::new(),
+                vec![
+                    request("email", None),
+                    request("code", Some(werdy_sync::LinkRole::Student)),
+                ],
+                vec![
+                    sent("email", None),
+                    sent("code", Some(werdy_sync::LinkRole::Unknown)),
+                ],
+            )),
+        );
+        let ids = |list: &[WatchRequest]| list.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&sharing.incoming), ["email"]);
+        assert_eq!(ids(&sharing.all_incoming), ["email", "code"]);
+        assert_eq!(sharing.outgoing.len(), 1);
+        assert_eq!(sharing.all_outgoing.len(), 2);
+    }
+
+    #[test]
+    fn only_a_refused_code_says_check_the_code() {
+        let code_request =
+            Request::FollowByCode("K7Q2M9XA3P".into(), werdy_sync::LinkRole::View, None);
+        let mut sharing = Sharing::default();
+        sharing.receive(&code_request, Err(SyncError::Http(503)));
+        assert_eq!(sharing.error, Some("sharing-error"));
+        let mut sharing = Sharing::default();
+        sharing.receive(
+            &code_request,
+            Err(SyncError::Invalid("share request refused".into())),
+        );
+        assert_eq!(sharing.error, Some("support-code-error"));
+    }
+
+    #[test]
+    fn a_new_send_clears_the_last_sent_note_but_a_list_reload_does_not() {
+        let mut sharing = Sharing {
+            code_sent: true,
+            request_sent: true,
+            ..Sharing::default()
+        };
+        // Every successful send reloads the lists right after; the note stays.
+        sharing.start_request(&Request::Lists);
+        assert!(sharing.code_sent && sharing.request_sent);
+        sharing.start_request(&Request::FollowByCode(
+            "K7Q2M9XA3P".into(),
+            werdy_sync::LinkRole::View,
+            None,
+        ));
+        assert!(!sharing.code_sent && !sharing.request_sent);
+    }
+
+    #[test]
+    fn forgetting_the_share_code_keeps_the_rest_of_the_address() {
+        assert_eq!(query_without_share("?share=K7Q2M9XA3P"), "");
+        assert_eq!(query_without_share("?demo&share=K7Q2M9XA3P"), "?demo");
+        assert_eq!(
+            query_without_share("?share=K7Q2M9XA3P&lang=ar&demo"),
+            "?lang=ar&demo"
+        );
+        assert_eq!(query_without_share(""), "");
+    }
+
+    #[test]
+    fn an_accepted_link_asks_for_fresh_cohort_data() {
+        let mut sharing = Sharing::default();
+        sharing.receive(&Request::Decline("r2".into()), Ok(Reply::Changed));
+        assert!(!sharing.cohort_reload_due);
+        sharing.receive(
+            &Request::Answer("r1".into(), None, None),
+            Ok(Reply::Changed),
+        );
+        assert!(sharing.cohort_reload_due);
+        // Accepting a request for cohort Support makes a new candidate.
+        let mut accepted = Sharing::default();
+        accepted.receive(
+            &Request::Accept("r3".into(), WatchAccess::Cohort),
+            Ok(Reply::Changed),
+        );
+        assert!(accepted.cohort_reload_due);
+        // A list reload does not clear it: only a started cohort load does.
+        sharing.receive(
+            &Request::Lists,
+            Ok(Reply::Lists(Vec::new(), Vec::new(), Vec::new(), Vec::new())),
+        );
+        assert!(sharing.cohort_reload_due);
+    }
+
+    #[test]
+    fn code_requests_and_answers_report_their_outcome() {
+        let code_request =
+            Request::FollowByCode("K7Q2M9XA3P".into(), werdy_sync::LinkRole::View, None);
+        let mut sharing = Sharing::default();
+        assert!(sharing.receive(&code_request, Ok(Reply::Changed)));
+        assert!(sharing.code_sent);
+        assert_eq!(sharing.error, None);
+
+        let mut sharing = Sharing::default();
+        sharing.receive(&code_request, Err(SyncError::Http(400)));
+        assert_eq!(sharing.error, Some("support-code-error"));
+        assert!(!sharing.code_sent);
+
+        let mut sharing = Sharing::default();
+        sharing.receive(&code_request, Err(SyncError::WatchRequestLimit));
+        assert_eq!(sharing.error, Some("sharing-request-limit"));
+
+        let mut sharing = Sharing::default();
+        sharing.receive(
+            &Request::Answer("r1".into(), None, None),
+            Err(SyncError::Http(503)),
+        );
+        assert_eq!(sharing.card_error("r1"), Some("sharing-request-error"));
+        assert_eq!(sharing.error, Some("sharing-request-error"));
+    }
+
+    /// A sheet opens clean: an old error or note from elsewhere does not show
+    /// in it, and a code that failed to load is asked for again.
+    #[test]
+    fn opening_a_sheet_clears_old_notes_and_retries_the_code() {
+        let mut sharing = Sharing {
+            error: Some("sharing-error"),
+            request_sent: true,
+            code_sent: true,
+            code_failed: true,
+            ..Sharing::default()
+        };
+        sharing.sheet_opened();
+        assert!(sharing.code_wanted());
+        assert_eq!(sharing.error, None);
+        assert!(!sharing.request_sent);
+        assert!(!sharing.code_sent);
+        assert!(!sharing.code_failed);
+    }
+
+    /// The server refuses an answer it can not apply (for example a student
+    /// already in a cohort); retrying will not help, so the card says so.
+    #[test]
+    fn a_refused_answer_has_its_own_message_on_its_card() {
+        let mut sharing = Sharing::default();
+        let answer = Request::Answer(
+            "r1".into(),
+            Some(werdy_sync::LinkRole::Student),
+            Some("c".into()),
+        );
+        sharing.receive(&answer, Err(SyncError::Http(400)));
+        assert_eq!(sharing.card_error("r1"), Some("support-answer-refused"));
+        assert_eq!(sharing.card_error("r2"), None);
+        sharing.receive(&answer, Err(SyncError::Http(503)));
+        assert_eq!(sharing.card_error("r1"), Some("sharing-request-error"));
+    }
+
+    /// Other notes and errors (a sheet opening, a bad email) do not change
+    /// what a card says about its own failed answer.
+    #[test]
+    fn a_card_keeps_its_own_message() {
+        let mut sharing = Sharing::default();
+        let answer = Request::Answer("r1".into(), None, None);
+        sharing.receive(&answer, Err(SyncError::Http(400)));
+        sharing.sheet_opened();
+        sharing.error = Some("sharing-email-invalid");
+        assert_eq!(sharing.card_error("r1"), Some("support-answer-refused"));
+    }
+
+    /// A request cancelled, expired or answered elsewhere is gone: the card
+    /// says so and the lists reload, so it leaves.
+    #[test]
+    fn a_request_that_is_gone_says_so_and_reloads() {
+        let mut sharing = Sharing::default();
+        let answer = Request::Answer("r1".into(), None, None);
+        let reload = sharing.receive(
+            &answer,
+            Err(SyncError::Invalid("share request refused".into())),
+        );
+        assert!(reload);
+        assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
+        // The reload that follows keeps the note, so it shows while the
+        // lists load and stays if the reload fails.
+        sharing.start_request(&Request::Lists);
+        assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
+        sharing.receive(&Request::Lists, Err(SyncError::Http(503)));
+        assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
+    }
+
+    #[test]
+    fn a_gone_note_leaves_with_its_card() {
+        let gone = || {
+            let mut sharing = Sharing::default();
+            sharing.receive(
+                &Request::Accept("request".into(), WatchAccess::ReadOnly),
+                Err(SyncError::Invalid("share request refused".into())),
+            );
+            sharing.start_request(&Request::Lists);
+            sharing
+        };
+        // The card is still listed: the note stays with it.
+        let mut listed = gone();
+        listed.receive(
+            &Request::Lists,
+            Ok(Reply::Lists(
+                vec![],
+                vec![],
+                vec![waiting_request()],
+                vec![],
+            )),
+        );
+        assert_eq!(listed.card_error("request"), Some("support-request-gone"));
+        // A failed reload says so on the page, beside the card's own note.
+        listed.start_request(&Request::Lists);
+        listed.receive(&Request::Lists, Err(SyncError::Http(503)));
+        assert_eq!(listed.page_error(), Some("sharing-error"));
+        // The card left: the note goes too, so later errors show again.
+        let mut left = gone();
+        left.receive(
+            &Request::Lists,
+            Ok(Reply::Lists(vec![], vec![], vec![], vec![])),
+        );
+        assert_eq!(left.failed_request, None);
+        left.start_request(&Request::Lists);
+        left.receive(&Request::Lists, Err(SyncError::Http(503)));
+        assert_eq!(left.failed_request, None);
+        assert_eq!(left.page_error(), Some("sharing-error"));
+    }
+
+    #[test]
+    fn a_failed_answer_shows_once_on_its_card() {
+        let mut sharing = Sharing::default();
+        sharing.receive(
+            &Request::Decline("request".into()),
+            Err(SyncError::Http(503)),
+        );
+        assert_eq!(sharing.card_error("request"), Some("sharing-request-error"));
+        assert_eq!(sharing.page_error(), None);
+    }
+
+    #[test]
+    fn only_a_failed_code_load_marks_the_code_failed() {
+        let mut sharing = Sharing::default();
+        sharing.receive(&Request::Lists, Err(SyncError::Http(503)));
+        assert!(!sharing.code_failed);
+        sharing.receive(&Request::MyCode, Err(SyncError::Http(503)));
+        assert!(sharing.code_failed);
+        let code = werdy_sync::PersonalCode {
+            code: "K7Q2M9XA3P".into(),
+        };
+        sharing.receive(&Request::MyCode, Ok(Reply::MyCode(code)));
+        assert!(!sharing.code_failed);
+    }
+
+    #[test]
+    fn a_personal_code_reply_is_kept_for_the_share_sheet() {
+        let mut sharing = Sharing::default();
+        let code = werdy_sync::PersonalCode {
+            code: "K7Q2M9XA3P".into(),
+        };
+        sharing.receive(&Request::MyCode, Ok(Reply::MyCode(code.clone())));
+        assert!(sharing.personal_code == Some(code));
+        let renewed = werdy_sync::PersonalCode {
+            code: "H4TW2R8NZE".into(),
+        };
+        sharing.receive(&Request::RenewCode, Ok(Reply::MyCode(renewed.clone())));
+        assert!(sharing.personal_code == Some(renewed.clone()));
+        assert!(!sharing.code_wanted());
+        // The code may have been renewed on another device: opening the sheet
+        // asks again and keeps showing the last code meanwhile.
+        sharing.sheet_opened();
+        assert!(sharing.code_wanted());
+        assert!(sharing.personal_code == Some(renewed));
+    }
+
     fn waiting_request() -> WatchRequest {
         WatchRequest {
             id: "request".into(),
@@ -885,7 +1351,7 @@ mod tests {
             &Request::Decline("request".into()),
             Err(SyncError::Http(503)),
         );
-        sharing.start_request();
+        sharing.start_request(&Request::Lists);
         assert_eq!(sharing.card_error("request"), None);
         assert_eq!(sharing.error, None);
         assert!(!sharing.idle());
