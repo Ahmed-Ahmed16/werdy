@@ -13,7 +13,6 @@ whats-new-0-5-0-reports = Reports now open with the five prayers, then the sunna
 whats-new-0-5-0-first-week = Days before your first mark show in a calm grey as "Not marked yet" and do not count as missed. The rest of your deeds get tiles for done, partial and missed.
 whats-new-0-5-0-support = The Support screens have a new look: students who need follow up come first, each student has tabs for the sheet, reports and notes, ready deeds add with one tap, and cohort names follow the app language.
 whats-new-0-5-0-warnings = When recent days are missing marks, werdy shows a warning to the student and to their Support. On Android it arrives as a notification even when werdy is closed, with no need for Google services. Turn it on or off in Settings, under Flag warnings.
-whats-new-0-5-0-saving = Saving is now safer with werdy open in more than one tab: in current browsers each change saves in turn, and "Saving…" shows if a save takes a moment.
 
 ## 0.4.0
 
