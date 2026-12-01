@@ -36,6 +36,42 @@ jobs:
           test -n "$CHROMEDRIVER"
           cargo test --locked -p werdy-app --bin werdy-app --target wasm32-unknown-unknown
 
+  # Safari on iPhone draws some layouts differently from Chrome (#305, #307).
+  # Playwright's WebKit runs on Linux and catches most of those differences.
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web-dx-0.7.10
+      - name: Install Dioxus CLI
+        run: |
+          if ! command -v dx >/dev/null || [[ "$(dx --version)" != "dioxus 0.7.10 ("* ]]; then
+            cargo install dioxus-cli --version 0.7.10 --locked --force
+          fi
+      # A debug build skips wasm-opt; layout is the same as in release.
+      - name: Build the web app
+        run: dx build --platform web
+        working-directory: crates/werdy-app
+      - name: Install Playwright with WebKit and Chromium
+        run: |
+          npm install -g playwright@1.63.0
+          npx playwright@1.63.0 install --with-deps webkit chromium
+      - name: Reports layout in WebKit, with Chromium as the control
+        timeout-minutes: 6
+        env:
+          ENGINES: webkit,chromium
+        run: |
+          export NODE_PATH="$(npm root -g)"
+          node scripts/tests/webkit-layout.cjs target/dx/werdy-app/debug/web/public
+
   android:
     runs-on: ubuntu-latest
     permissions:
