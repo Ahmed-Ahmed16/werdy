@@ -50,13 +50,15 @@ pub struct WatchRequest {
     pub created_at: u64,
     #[serde(default)]
     pub cohort_consent: bool,
-    /// Set when the sender chose what the link is (a personal code request):
-    /// "view", "student" or "co_mentor". None for an email request.
+    /// Set when the sender chose what the link is (a personal code request).
+    /// None for an email request, where the follower chooses on accept.
     #[serde(default)]
-    pub role: Option<String>,
+    pub role: Option<LinkRole>,
     /// The cohort a student or co mentor request is for.
     #[serde(default)]
     pub cohort_id: Option<String>,
+    /// That cohort's name. None when there is no cohort, or when the cohort
+    /// was deleted while the request waited (the server joins it loosely).
     #[serde(default)]
     pub cohort_name: Option<String>,
 }
@@ -67,6 +69,18 @@ struct SendWatch<'a> {
     direction: WatchDirection,
     #[serde(skip_serializing_if = "Option::is_none")]
     cohort_consent: Option<bool>,
+}
+
+/// What a link between two people is. The person who follows chooses it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkRole {
+    /// Reads the records, changes nothing.
+    View,
+    /// Student of a cohort the follower runs.
+    Student,
+    /// Co mentor of a cohort the follower runs.
+    CoMentor,
 }
 
 /// Mirrors the waiting sent request limit in werdy_request_send on the server.
@@ -80,13 +94,15 @@ pub struct SentWatchRequest {
     pub direction: WatchDirection,
     pub created_at: u64,
     pub expires_at: u64,
-    /// Set when the sender chose what the link is (a personal code request):
-    /// "view", "student" or "co_mentor". None for an email request.
+    /// Set when the sender chose what the link is (a personal code request).
+    /// None for an email request, where the follower chooses on accept.
     #[serde(default)]
-    pub role: Option<String>,
+    pub role: Option<LinkRole>,
     /// The cohort a student or co mentor request is for.
     #[serde(default)]
     pub cohort_id: Option<String>,
+    /// That cohort's name. None when there is no cohort, or when the cohort
+    /// was deleted while the request waited (the server joins it loosely).
     #[serde(default)]
     pub cohort_name: Option<String>,
 }
@@ -290,6 +306,45 @@ impl SupabaseBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The server added role, cohort_id and cohort_name to both request lists
+    /// (20261203000000_personal_codes.sql). Both shapes must parse, every
+    /// field must land, and any other unknown field is still refused.
+    #[test]
+    fn request_lists_read_the_personal_code_fields() {
+        let incoming: Vec<WatchRequest> = serde_json::from_str(
+            r#"[{"id":"r1","email":"a@b.test","direction":"watch_them","created_at":1,
+            "cohort_consent":true,"role":"student","cohort_id":"c1","cohort_name":"Fajr"}]"#,
+        )
+        .unwrap();
+        assert_eq!(incoming[0].role, Some(LinkRole::Student));
+        assert_eq!(incoming[0].cohort_id.as_deref(), Some("c1"));
+        assert_eq!(incoming[0].cohort_name.as_deref(), Some("Fajr"));
+        let outgoing: Vec<SentWatchRequest> = serde_json::from_str(
+            r#"[{"id":"r2","email":"a@b.test","direction":"watch_me","created_at":1,
+            "expires_at":2,"role":null,"cohort_id":null,"cohort_name":null}]"#,
+        )
+        .unwrap();
+        assert_eq!(outgoing[0].role, None);
+        assert_eq!(outgoing[0].cohort_name, None);
+        let older: Vec<WatchRequest> = serde_json::from_str(
+            r#"[{"id":"r3","email":null,"direction":"watch_me","created_at":1}]"#,
+        )
+        .unwrap();
+        assert_eq!(older[0].role, None);
+        assert!(
+            serde_json::from_str::<WatchRequest>(
+                r#"{"id":"r","email":null,"direction":"watch_them","created_at":1,"role":"boss"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<WatchRequest>(
+                r#"{"id":"r","email":null,"direction":"watch_them","created_at":1,"kind":"view"}"#
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn sent_requests_require_email_and_expiry_and_reject_extra_fields() {
