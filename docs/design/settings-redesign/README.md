@@ -12,10 +12,10 @@ Settings is one long scroll reached only through My deeds. The Support part show
 
 | File | Screen | What it does |
 | --- | --- | --- |
-| `Main.dc.html` | Bottom bar | Five items, each an icon with a short word under it: Today (sheet with a pen), Reports (bar chart), My deeds (checklist), Support (people, only when the user has Support), Settings (gear). Settings leaves My deeds. The rail on wide screens gets the same icons |
-| `Settings.dc.html` | Settings home | A short list of rows grouped under People, App and Account. Each row has an icon, a title, a one line summary of the current value, and a chevron, and opens its own page. The Support row shows a count badge when a request waits for an answer |
+| `Main.dc.html` | Bottom bar | Five items, each an icon with a short word under it: Today (sheet with a pen), Reports (bar chart), My deeds (checklist), Support (people, for every signed in user), Settings (gear). Settings leaves My deeds. The rail on wide screens gets the same icons. The Support item shows a count badge when a request waits for an answer |
+| `Settings.dc.html` | Settings home | A short list of rows grouped under App and Account. Each row has an icon, a title, a one line summary of the current value, and a chevron, and opens its own page. There is no Support row: Support lives only in the bottom bar |
 | `SupportMe.dc.html` | Support: Following me | Two tabs at the top: Following me, I follow. Requests waiting for my answer sit on top with Accept and Decline. Then the people who follow me, each with a label (view only, or cohort Support with the cohort name). Then requests I sent that wait, with Cancel. One primary button: Add someone to follow me. Tapping a person opens what they can do and how to end it |
-| `SupportThem.dc.html` | Support: I follow | Cohorts I support (opens the Support dashboard) and people whose records I read (opens the read only view). One primary button: Follow someone or join a cohort |
+| `SupportThem.dc.html` | Support: I follow | Cohorts I support (each opens its Support dashboard) and people whose records I read (opens the read only view). One primary button: Follow someone or join a cohort |
 | `AddSheet.dc.html` | Add someone (sheet) | Step 1: what can they do, view only or cohort Support, each with a one line explanation. Step 2: how to invite, by Google email, or show my share code and QR |
 | `JoinSheet.dc.html` | Follow or join (sheet) | One code field for a share code or a cohort invite code, then "or ask by email" with a choice of view their records or be their cohort Support |
 | `Notifications.dc.html` | Notifications | This device's reminder switch, one row per prayer with its delay and switch, and the flag warnings switch (moved out of Support). A single deed's reminder stays in the deed editor |
@@ -32,11 +32,11 @@ Settings is one long scroll reached only through My deeds. The Support part show
 * The flag warnings switch moves to Notifications.
 * No behaviour changes on the server. This is a UI rework over the existing requests in `crate::account::sharing` and `crate::account::cohort`.
 
-## Open points to settle with the owner before building them
+## Settled with the owner (2026-12-01)
 
-* **One code field.** Share codes and cohort invite codes are both ten base32 characters, so the app cannot tell them apart by shape. Default proposal: try the code as a share code first, then as an invite code, with no server change. The other option is a prefix on new invite codes, which needs a migration. Ask the owner.
-* **Sync now.** The Account mockup shows a "Sync now" row. No manual sync action was found in `crates/werdy-app/src/account`. Drop the row unless one exists.
-* **Where Support lives for a student with no Support.** Today the Support tab only shows for someone with a cohort. Check with the owner whether Following me and I follow stay inside Settings for everyone, with the Support tab only for cohort mentors.
+* **One code field.** Share codes and cohort invite codes are both ten base32 characters, so the app cannot tell them apart by shape. The field tries the code as a share code first, then as a cohort invite code. No server change, no migration.
+* **Sync now.** The Account page has no Sync now row, since the app has no manual sync action. Issue #291 tracks adding one.
+* **Support is for everyone.** Plain Support is a friend or family member who follows your records (read only sharing); a cohort is the formal version for an academy. The Support tab shows for every signed in user and holds the two tabs, Following me and I follow. Cohorts a user supports appear inside I follow and open the dashboard. The Settings home has no Support row.
 
 ## Suggested tickets, in order
 
@@ -44,7 +44,7 @@ Settings is one long scroll reached only through My deeds. The Support part show
 2. Settings home as a list of rows, with one sub screen per row (new `Screen` variants or a settings sub route). Move the existing sections into their pages unchanged first.
 3. Language and theme, Location and date, Account, Install pages in the new layout.
 4. Notifications page, with the flag warnings switch moved in.
-5. Support page with the two tabs, built from the existing sharing and cohort data.
+5. Support page with the two tabs, built from the existing sharing and cohort data; the Support item shows for every signed in user, with the request badge.
 6. Add someone sheet and Follow or join sheet, replacing `SupportCard`, `RedeemCard` and the request fieldsets.
 7. Remove the old sections once nothing uses them, and their unused strings in both `locales/ar` and `locales/en`.
 
