@@ -67,7 +67,10 @@ pub fn AccountSection() -> Element {
     }
     rsx! {
         section { class: "settings-card account-profile", aria_label: i18n.t("account-title"),
-            span { class: "account-avatar", aria_hidden: "true", {super::support::initial(&email)} }
+            // A letter only from a real email, not from the fallback text.
+            span { class: "account-avatar", aria_hidden: "true",
+                if let Some(address) = account.email.as_deref() { {super::support::initial(address)} }
+            }
             strong { dir: "auto", "{email}" }
             if let Some(error) = account.error {
                 p { role: "status", class: "settings-help", {i18n.t(error)} }

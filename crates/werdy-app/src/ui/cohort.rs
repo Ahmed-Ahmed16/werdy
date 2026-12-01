@@ -1,5 +1,5 @@
-//! Support screens (decision 0053): the cohort dashboard, one student, the
-//! add deed sheet, and the Support card in settings. They show what
+//! Support screens (decision 0053): the cohort dashboard, one student and
+//! the add deed sheet. They show what
 //! `crate::cohort` returns and send taps back to the `CohortSource`; they
 //! hold no scoring.
 
@@ -1128,8 +1128,6 @@ fn LockIcon() -> Element {
     }
 }
 
-/// The Support card in settings (student side): add Support by email with the
-/// existing watch request flow, and what a cohort means once accepted.
 #[cfg(test)]
 mod tests {
     use super::*;
