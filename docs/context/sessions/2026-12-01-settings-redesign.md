@@ -28,3 +28,9 @@ Ten phone screens: icon bottom bar with five items (Today, Reports, My deeds, Su
 * Owner feedback on the mockups, then a spec and tickets, then build test first.
 * Decide how one code field tells a share code from an invite code: try both, or prefix new invite codes.
 * The Account mockup shows a "Sync now" row. Check that a manual sync exists before building it.
+
+## Handoff (later the same day)
+
+* The owner asked for an install page too. Two more screens were added: desktop and Android with one Install button, and iPhone with three Safari steps.
+* The twelve mockups and an implementation brief are now in `docs/design/settings-redesign/`. A new session was started to turn the brief into tickets and build them, so the work starts with a fresh context.
+* No manual sync action was found, so the brief says to drop "Sync now" unless one exists.

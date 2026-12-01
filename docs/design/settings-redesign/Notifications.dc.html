@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Notifications</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1411}
+a{color:#7FD3A8}a:hover{color:#A8E6C6}
+.ph{width:390px;height:844px;box-sizing:border-box;background:#0E1411;color:#E7EDE9;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden}
+.ib{width:44px;height:44px;border-radius:22px;border:1px solid #26312B;background:#17201B;color:#E7EDE9;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.card{background:#17201B;border:1px solid #26312B;border-radius:16px;margin:0 16px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:60px;box-sizing:border-box}
+.row+.row{border-top:1px solid #26312B}
+.ico{width:36px;height:36px;border-radius:10px;background:#222C27;display:flex;align-items:center;justify-content:center;color:#7FD3A8;flex:none}
+.tx{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tx strong{font-size:15px;font-weight:600}
+.tx span{font-size:13px;color:#A2AFA7}
+.sec{font-size:13px;color:#A2AFA7;margin:20px 28px 8px;font-weight:600}
+.sw{width:50px;height:30px;border-radius:15px;background:#2C3832;position:relative;flex:none;border:0;padding:0}
+.sw::after{content:"";position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:12px;background:#A2AFA7}
+.sw[aria-checked="true"]{background:#7FD3A8}
+.sw[aria-checked="true"]::after{right:23px;background:#08140D}
+.time{font-size:13px;color:#7FD3A8;font-weight:600;white-space:nowrap}
+</style>
+</helmet>
+<div class="ph">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 20px 16px 4px">
+    <button class="ib" aria-label="رجوع"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <h1 style="margin: 0; font-size: 22px; font-weight: 700; flex: 1">التنبيهات</h1>
+  </div>
+
+  <div class="sec">هذا الجهاز</div>
+  <div class="card">
+    <div class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></span>
+      <span class="tx"><strong>التذكيرات على هذا الجهاز</strong><span>مفعّلة</span></span>
+      <button class="sw" role="switch" aria-checked="true" aria-label="التذكيرات على هذا الجهاز"></button>
+    </div>
+  </div>
+
+  <div class="sec">تذكير بعد الصلاة</div>
+  <div class="card">
+    <div class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18M6 18a6 6 0 0 1 12 0M12 6v3M5 10l2 2M19 10l-2 2"/></svg></span>
+      <span class="tx"><strong>الفجر</strong></span>
+      <span class="time">بعد ٣٠ د</span>
+      <button class="sw" role="switch" aria-checked="true" aria-label="الفجر"></button>
+    </div>
+    <div class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg></span>
+      <span class="tx"><strong>الظهر</strong></span>
+      <span class="time">بعد ١٥ د</span>
+      <button class="sw" role="switch" aria-checked="true" aria-label="الظهر"></button>
+    </div>
+    <div class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="4"/><path d="M12 4v3M4 14H2M22 14h-2M6 8l1.5 1.5M18 8l-1.5 1.5M3 20h18"/></svg></span>
+      <span class="tx"><strong>العصر</strong></span>
+      <span class="time" style="color: #7C8983">متوقف</span>
+      <button class="sw" role="switch" aria-checked="false" aria-label="العصر"></button>
+    </div>
+    <div class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17h18M7 17a5 5 0 0 1 10 0M12 7v3M8 21h8"/></svg></span>
+      <span class="tx"><strong>المغرب</strong></span>
+      <span class="time">بعد ١٠ د</span>
+      <button class="sw" role="switch" aria-checked="true" aria-label="المغرب"></button>
+    </div>
+    <div class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></span>
+      <span class="tx"><strong>العشاء</strong></span>
+      <span class="time">بعد ٢٠ د</span>
+      <button class="sw" role="switch" aria-checked="true" aria-label="العشاء"></button>
+    </div>
+  </div>
+
+  <div class="sec">المتابعة</div>
+  <div class="card">
+    <div class="row">
+      <span class="ico" style="color: #F0B64D; background: #2A2210"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg></span>
+      <span class="tx"><strong>تنبيهات نقص التسجيل</strong><span>لي، ولمن أتابعهم</span></span>
+      <button class="sw" role="switch" aria-checked="true" aria-label="تنبيهات نقص التسجيل"></button>
+    </div>
+  </div>
+  <p style="margin: 14px 28px 0; font-size: 12px; line-height: 1.7; color: #A2AFA7">تذكير عمل بعينه يُضبط من صفحة ذلك العمل.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

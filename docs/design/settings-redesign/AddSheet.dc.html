@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Add a supporter</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1411}
+a{color:#7FD3A8}a:hover{color:#A8E6C6}
+.ph{width:390px;height:844px;box-sizing:border-box;background:#050806;color:#E7EDE9;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;direction:rtl;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+.sheet{background:#17201B;border-radius:24px 24px 0 0;border-top:1px solid #2C3832;padding:10px 16px 28px;display:flex;flex-direction:column;gap:14px}
+.step{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;margin-top:6px}
+.num{width:24px;height:24px;border-radius:12px;background:#15281D;color:#7FD3A8;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
+.opt{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:14px;border:1.5px solid #2C3832;background:#0E1411;cursor:pointer}
+.opt[data-on]{border-color:#7FD3A8;background:#15281D}
+.radio{width:20px;height:20px;border-radius:10px;border:2px solid #7C8983;flex:none;margin-top:2px;box-sizing:border-box}
+.opt[data-on] .radio{border:6px solid #7FD3A8}
+.tx{flex:1;display:flex;flex-direction:column;gap:4px}
+.tx strong{font-size:15px;font-weight:600}
+.tx span{font-size:13px;line-height:1.6;color:#A2AFA7}
+.field{min-height:48px;border-radius:12px;border:1px solid #2C3832;background:#0E1411;color:#E7EDE9;font:inherit;font-size:15px;padding:0 14px;box-sizing:border-box;width:100%}
+.btn{min-height:48px;border-radius:14px;font:inherit;font-weight:600;font-size:15px;border:0;padding:0 18px;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn.p{background:#7FD3A8;color:#08140D}
+.btn.s{background:#222C27;color:#E7EDE9;border:1px solid #2C3832}
+</style>
+</helmet>
+<div class="ph">
+  <div class="sheet" role="dialog" aria-labelledby="add-title">
+    <span style="align-self: center; width: 40px; height: 4px; border-radius: 2px; background: #2C3832"></span>
+    <div style="display: flex; align-items: center; gap: 12px">
+      <h2 id="add-title" style="margin: 0; font-size: 19px; font-weight: 700; flex: 1">أضف من يتابعك</h2>
+      <button aria-label="إغلاق" style="width: 44px; height: 44px; border-radius: 22px; border: 0; background: #222C27; color: #E7EDE9; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <div class="step"><span class="num">١</span>ماذا يستطيع أن يفعل؟</div>
+    <label class="opt" data-on="true">
+      <span class="radio" aria-hidden="true"></span>
+      <span class="tx">
+        <strong>متابعة فقط</strong>
+        <span>يرى ورقتك وتقاريرك ونص ملاحظاتك. لا يغيّر شيئًا. مناسب لصديق أو أحد الوالدين.</span>
+      </span>
+    </label>
+    <label class="opt">
+      <span class="radio" aria-hidden="true"></span>
+      <span class="tx">
+        <strong>دعم الدفعة</strong>
+        <span>يضمّك إلى دفعة يدعمها مع فريقه. يضيف أورادًا تظهر عندك مقفلة. لا يضع علامات بدلًا منك.</span>
+      </span>
+    </label>
+
+    <div class="step"><span class="num">٢</span>كيف تدعوه؟</div>
+    <label for="add-email" style="font-size: 13px; color: #A2AFA7">بريده في Google</label>
+    <div style="display: flex; gap: 8px">
+      <input id="add-email" class="field" type="email" dir="ltr" placeholder="name@gmail.com">
+      <button class="btn p" style="flex: none">إرسال</button>
+    </div>
+    <button class="btn s" style="width: 100%">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2"/></svg>
+      أو اعرض رمزي ورمز QR
+    </button>
+    <p style="margin: 0; font-size: 12px; line-height: 1.7; color: #A2AFA7">تبدأ المتابعة بعد أن يقبل. يمكنك إنهاؤها في أي وقت.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
