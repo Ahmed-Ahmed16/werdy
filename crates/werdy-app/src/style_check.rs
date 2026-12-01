@@ -438,3 +438,13 @@ fn compact_week_keeps_note_signs_and_short_today_label() {
     );
     assert!(include_str!("ui/reports.rs").contains("reports-today-short"));
 }
+
+#[test]
+fn account_profile_keeps_one_column_on_wide_screens() {
+    let profile = rule_body(APP_CSS, ".settings-card.account-profile").unwrap_or_default();
+    assert!(has_declaration(
+        profile,
+        "grid-template-columns",
+        "minmax(0, 1fr)"
+    ));
+}

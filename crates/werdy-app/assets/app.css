@@ -2460,8 +2460,9 @@ textarea:focus-visible {
 }
 
 /* Account page: who is signed in, then the session and danger groups. */
-.account-profile {
+.settings-card.account-profile {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--gap-s);
   text-align: center;
