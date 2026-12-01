@@ -60,3 +60,30 @@ Done:
 Found: the container cannot pull the Supabase image (network rule), so SQL checks ran on local Postgres 16 with a small `auth` stand in, and CI ran the real image. The debate review cannot run here (no delegate skills or Codex); it needs the owner's machine. `rm` is the owner's: `supabase/config.toml` and `supabase/.gitignore` are untracked leftovers from `supabase init` in this checkout.
 
 Pending for the owner: read and merge #295 (it deploys live), with its three open points (deploy timing, a student already in a cohort, no crossing requests); debate reviews of #292 and #296; then steps 3 and 4, the phone Back button, and the Support steps after #295.
+
+## Implementation session, afternoon: Support overhaul and handoff (2026-12-01)
+
+Asked: build the Support overhaul; no merge before a review (debate review, or `/code-review` from the Claude CLI when it cannot run). Rule added to `CLAUDE.md` in #297.
+
+Merged today: #289, #292, #293, #294, #295 (personal codes server, live), #296, #297, #298 (hotfix: the request lists failed to parse after #295 added fields; three review rounds).
+
+Open: **#299, Support tab for everyone** (branch `support-plumbing`). Contents:
+* `ui/support.rs`: the tab, the two sheets, and the pure logic with tests.
+* App plumbing for the code functions.
+* `LiveCohorts.loaded`.
+* `cohort_live::try_run`.
+* Migration `20261203010000_request_send_role.sql` with `supabase/tests/request_crossing_role_checks.sql`.
+
+Six `/code-review high` rounds ran; every finding was fixed or explained in the commits. Round 6 had one important finding, fixed in commit `52d8e76`. Round 7, which checks that fix, did not run: the CLI hit its 5 hour limit (resets 15:00 UTC). Next step: run round 7, fix anything important, merge only with no P0 or P1, then remove the review worktree.
+
+How reviews ran here: a detached worktree per PR under the scratchpad, then `claude -p "/code-review high origin/main...HEAD. Context: ..." --permission-mode plan`, findings read from the JSON. The SQL checks ran on a local Postgres 16 (`/var/lib/pgtest`, port 54329) with a small `auth` stand in, because the container cannot pull the Supabase image. CI runs the real image.
+
+Pending after #299, in order:
+1. Cleanup: remove `SupportCard`, `RedeemCard`, `SharingSection` and the temporary Settings "Sharing and Support" row and page, the old request cards and prompt for role requests, and their unused strings in both locales (`sharing-create` and the rest).
+2. Issue #300: a server function for a student to leave a cohort, then a "Leave the cohort" button.
+3. Step 3: the Language, Location, Account and Install pages in the new layout. Account shows Sync now (manual sync merged in #294): wire it to `sync_now`, disable it while busy, show the last sync time, signed in only, and drop #294's temporary button.
+4. Step 4: the Notifications page, with the flag warnings switch moved in and shown only to people in a cohort.
+5. The phone and browser Back button.
+6. The What's new redesign, release 0.6.0. It keeps the 0.5.0 notes, drops the saving note, and adds the settings redesign and manual sync. Mockup: `WhatsNew.dc.html`.
+
+Remote merged branches still to delete on the owner's machine (`cargo xtask clean merged --yes`): `settings-nav-bar`, `settings-brief-answers`, `personal-codes`, `settings-pages`, `hotfix-request-fields`, `review-fallback-rule`, `ccr-d6f3a6c8-twthd4`, `ccr-378113ac-doegub`.
