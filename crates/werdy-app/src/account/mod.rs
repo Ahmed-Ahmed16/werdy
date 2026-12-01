@@ -33,6 +33,9 @@ pub struct Schedule {
     periodic: Option<u64>,
     running: bool,
     dirty: bool,
+    /// Sync now was tapped. Kept apart from `due`, so a save's debounce
+    /// cannot push it back.
+    requested: bool,
 }
 
 impl Schedule {
@@ -44,11 +47,18 @@ impl Schedule {
         self.dirty = true;
     }
     pub fn start(&mut self, now: u64) -> bool {
-        let due = self.due.into_iter().chain(self.periodic).min();
+        let requested = self.requested.then_some(0);
+        let due = self
+            .due
+            .into_iter()
+            .chain(self.periodic)
+            .chain(requested)
+            .min();
         if self.running || due.is_none_or(|due| now < due) {
             return false;
         }
         self.running = true;
+        self.requested = false;
         self.dirty = false;
         true
     }
@@ -61,6 +71,11 @@ impl Schedule {
     }
     pub fn immediate(&mut self) {
         self.periodic = Some(0);
+    }
+    /// The person asked to sync now. A run already going finishes first,
+    /// then one more starts, so changes made during it are sent too.
+    pub fn sync_now(&mut self) {
+        self.requested = true;
     }
 }
 
@@ -192,6 +207,15 @@ impl AccountStore {
 
     /// Gives the sync lease back so another copy can sync. A copy that
     /// closes mid run never calls this; its lease runs out after `LEASE_MS`.
+    /// Starts a sync at the background loop's next check, within about a
+    /// second. Does nothing while signed out.
+    pub fn sync_now(&self) {
+        let mut account = self.account.borrow_mut();
+        if account.session.is_some() {
+            account.schedule.sync_now();
+        }
+    }
+
     pub fn release_flight(&self) {
         let ours = self
             .vault
