@@ -1170,12 +1170,20 @@ mod tests {
         let mut listed = gone();
         listed.receive(
             &Request::Lists,
-            Ok(Reply::Lists(vec![], vec![], vec![waiting_request()], vec![])),
+            Ok(Reply::Lists(
+                vec![],
+                vec![],
+                vec![waiting_request()],
+                vec![],
+            )),
         );
         assert_eq!(listed.card_error("request"), Some("support-request-gone"));
         // The card left: the note goes too, so later errors show again.
         let mut left = gone();
-        left.receive(&Request::Lists, Ok(Reply::Lists(vec![], vec![], vec![], vec![])));
+        left.receive(
+            &Request::Lists,
+            Ok(Reply::Lists(vec![], vec![], vec![], vec![])),
+        );
         assert_eq!(left.failed_request, None);
         left.start_request(&Request::Lists);
         left.receive(&Request::Lists, Err(SyncError::Http(503)));
