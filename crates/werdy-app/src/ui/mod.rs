@@ -60,12 +60,13 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
             })
             .is_err();
     let mut state = AppState::start(store, today, starter::slot_order());
-    // A share link opens the sharing page, where the code waits in the field (#90).
+    // A share link opens the Support tab, where the Follow sheet waits with
+    // the code filled in (#90).
     if mode == platform::DataMode::Normal
         && state.screen == Screen::Sheet
         && sharing::shared_code().is_some()
     {
-        state.show_screen(Screen::SettingsPage(crate::state::SettingsPage::Sharing));
+        state.show_screen(Screen::Support);
     }
     if let Ok(day) = platform::today_with_settings(&state.data.settings) {
         state.update_today(day);

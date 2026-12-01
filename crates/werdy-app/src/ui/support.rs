@@ -127,6 +127,25 @@ pub fn follower_label(
     }
 }
 
+/// Locale key of the button that ends a follower's link, or None when I may
+/// not end it: a cohort mentor stays until the mentor or the cohort ends it.
+pub fn follower_end_key(label: &str) -> Option<&'static str> {
+    (label == "support-label-view").then_some("support-remove")
+}
+
+/// People whose records I read, without students of my cohorts: those are
+/// on the cohort dashboard, and leaving their share would break the cohort.
+pub fn people_i_read(
+    watched: &[werdy_sync::SharePerson],
+    my_students: &[String],
+) -> Vec<werdy_sync::SharePerson> {
+    watched
+        .iter()
+        .filter(|person| !my_students.contains(&person.id))
+        .cloned()
+        .collect()
+}
+
 /// What the Follow someone sheet offers. The cohort choices need a cohort.
 pub fn follow_choices(runs_cohorts: bool) -> Vec<LinkRole> {
     if runs_cohorts {
@@ -155,10 +174,15 @@ pub fn SupportScreen() -> Element {
     let sharing = use_context::<Signal<Sharing>>();
     let waiting = waiting_count(&sharing.read().all_incoming);
     // A share link opens the Follow sheet with the code filled in (#90).
-    let mut sheet = use_signal(|| shared_code().map(|_| Sheet::Follow));
+    let mut sheet = use_signal(move || {
+        let fresh = shared_code().is_some() && !sharing.peek().share_link_used;
+        fresh.then_some(Sheet::Follow)
+    });
     let mut tab = use_signal(|| default_tab(waiting));
     // The demo has cohorts but no account: it shows the tabs, not sign in.
     let has_cohorts = use_context::<super::cohort::CohortHandle>().has_support();
+    let mut used = sharing;
+    use_hook(move || used.write().share_link_used = true);
 
     if !status.read().signed_in && !has_cohorts {
         return rsx! {
@@ -255,7 +279,7 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
                             let id = person.id.clone();
                             let ask_id = person.id.clone();
                             let asking = confirm() == Some(person.id.clone());
-                            let end = if cohort.is_some() { "support-leave-cohort" } else { "support-remove" };
+                            let end = follower_end_key(label);
                             let pill = if cohort.is_some() { "support-pill support-pill-cohort" } else { "support-pill" };
                             let label_text = i18n.t_with(label, &[("cohort", FluentValue::from(cohort.clone().unwrap_or_default()))]);
                             let store = store.clone();
@@ -272,7 +296,7 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
                                             {i18n.t("support-confirm-end")}
                                         }
                                         button { class: "secondary-button", onclick: move |_| confirm.set(None), {i18n.t("support-keep")} }
-                                    } else {
+                                    } else if let Some(end) = end {
                                         button { class: "secondary-button", disabled: data.busy,
                                             onclick: move |_| confirm.set(Some(ask_id.clone())),
                                             {i18n.t(end)}
@@ -305,6 +329,12 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
     let mut confirm = use_signal(|| None::<String>);
     let data = sharing.read().clone();
     let runs = cohorts.cohorts();
+    let my_students: Vec<String> = runs
+        .iter()
+        .flat_map(|cohort| cohorts.students(&cohort.id))
+        .map(|student| student.id)
+        .collect();
+    let read = people_i_read(&data.watched, &my_students);
     let sent: Vec<_> = data
         .all_outgoing
         .iter()
@@ -337,11 +367,11 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
         }
         div { class: "settings-group",
             h2 { class: "settings-group-title", {i18n.t("support-people-i-read")} }
-            if data.watched.is_empty() {
+            if read.is_empty() {
                 p { class: "settings-help", {i18n.t("support-empty-i-follow")} }
             } else {
                 div { class: "settings-list",
-                    for person in data.watched.clone() {
+                    for person in read {
                         {
                             let email = person.email.clone().unwrap_or_else(|| i18n.t("account-email-unknown"));
                             let asking = confirm() == Some(person.id.clone());
@@ -415,7 +445,7 @@ fn SentList(requests: Vec<SentWatchRequest>) -> Element {
                                 span { class: "settings-link-copy", strong { "{line_text}" } }
                                 button { class: "secondary-button", disabled: busy,
                                     onclick: move |_| run(sharing, store.clone(), Request::Cancel(id.clone())),
-                                    {i18n.t("support-cancel")}
+                                    {i18n.t("support-cancel-request")}
                                 }
                             }
                         }
@@ -541,6 +571,9 @@ fn SheetFrame(title: String, on_close: EventHandler<()>, children: Element) -> E
                 }
             }
             {children}
+            if let Some(error) = use_context::<Signal<Sharing>>().read().error {
+                p { class: "editor-error", role: "alert", {i18n.t_with(error, &[("limit", FluentValue::from(werdy_sync::WATCH_REQUEST_LIMIT))])} }
+            }
         }
     }
 }
@@ -555,9 +588,15 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
     let mut copied = use_signal(|| None::<bool>);
     let mut renewing = use_signal(|| false);
     let load_store = handle.0.clone();
-    use_hook(move || {
-        if sharing.peek().personal_code.is_none() {
-            run(sharing, load_store, Request::MyCode);
+    // Ask for the code whenever it is missing and nothing else is running;
+    // run() skips a request while another one is busy.
+    use_effect(move || {
+        let wanted = {
+            let data = sharing.read();
+            data.personal_code.is_none() && !data.busy && data.error.is_none()
+        };
+        if wanted {
+            run(sharing, load_store.clone(), Request::MyCode);
         }
     });
     let data = sharing.read().clone();
@@ -637,6 +676,8 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
     let code_store = handle.0.clone();
     let email_store = handle.0.clone();
     let needs_cohort = role() != LinkRole::View;
+    // The cohort list may arrive after the sheet opened.
+    let fallback = cohorts.first().map(|cohort| cohort.id.clone());
 
     rsx! {
         SheetFrame { title: i18n.t("support-follow-title"), on_close,
@@ -667,13 +708,14 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
             button { class: "primary-button", disabled: data.busy || code().trim().is_empty(),
                 onclick: move |_| {
                     let chosen = role();
-                    let target = if chosen == LinkRole::View { None } else { cohort() };
+                    let target = if chosen == LinkRole::View { None } else { cohort().or_else(|| fallback.clone()) };
                     run(sharing, code_store.clone(), Request::FollowByCode(code().trim().to_owned(), chosen, target));
                 },
                 {i18n.t("support-send-request")}
             }
             if data.code_sent { p { role: "status", class: "settings-help", {i18n.t("support-request-sent")} } }
-            if role() != LinkRole::CoMentor {
+            // An email request carries no cohort, so it only offers view.
+            if role() == LinkRole::View {
                 p { class: "support-or", {i18n.t("support-or-ask-email")} }
                 div { class: "support-field-row",
                     input { id: "support-follow-email", class: "editor-input", r#type: "email", dir: "ltr",
@@ -683,8 +725,7 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
                         onclick: move |_| {
                             let address = email().trim().to_owned();
                             email.set(String::new());
-                            let access = if role() == LinkRole::Student { WatchAccess::Cohort } else { WatchAccess::ReadOnly };
-                            run(sharing, email_store.clone(), Request::SendWatchRequest(address, WatchDirection::WatchThem, access));
+                            run(sharing, email_store.clone(), Request::SendWatchRequest(address, WatchDirection::WatchThem, WatchAccess::ReadOnly));
                         },
                         {i18n.t("support-send")}
                     }
@@ -719,7 +760,7 @@ pub fn DashboardScreen() -> Element {
     let actions = use_actions();
     rsx! {
         header { class: "settings-page-header",
-            button { class: "icon-button", aria_label: i18n.t("support-back"),
+            button { class: "icon-button", aria_label: i18n.t("support-back-to-tab"),
                 onclick: move |_| actions.view(|state| state.show_screen(Screen::Support)),
                 ChevronBack {}
             }
@@ -844,6 +885,32 @@ mod tests {
             follower_label("m1", &mentors, None),
             ("support-label-view", None)
         );
+    }
+
+    #[test]
+    fn i_follow_lists_people_but_not_my_cohort_students() {
+        let person = |id: &str| werdy_sync::SharePerson {
+            id: id.into(),
+            email: None,
+            created_at: 1,
+        };
+        let kept = people_i_read(
+            &[person("friend"), person("student")],
+            &["student".to_owned()],
+        );
+        assert_eq!(
+            kept.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["friend"]
+        );
+    }
+
+    #[test]
+    fn a_view_follower_can_be_removed_but_a_cohort_mentor_cannot() {
+        assert_eq!(
+            follower_end_key("support-label-view"),
+            Some("support-remove")
+        );
+        assert_eq!(follower_end_key("support-label-cohort"), None);
     }
 
     #[test]

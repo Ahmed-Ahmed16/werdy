@@ -35,6 +35,8 @@ pub struct Sharing {
     request_sent: bool,
     /// A request by personal code went out; the Follow sheet says so.
     pub code_sent: bool,
+    /// The `?share=` code in the address already opened the Follow sheet.
+    pub share_link_used: bool,
     code: Option<ShareCode>,
     /// The caller's personal code, once loaded. Shown on the share sheet.
     pub personal_code: Option<werdy_sync::PersonalCode>,
@@ -57,6 +59,7 @@ impl Sharing {
         self.busy = true;
         self.error = None;
         self.failed_request = None;
+        self.code_sent = false;
     }
 
     fn prompt_visible(&self) -> bool {
@@ -161,8 +164,11 @@ impl Sharing {
             {
                 self.error = Some("sharing-request-limit");
             }
-            // A wrong code, a request already waiting, or too many wrong tries.
-            Err(_) if matches!(request, Request::FollowByCode(..)) => {
+            // The server refused: a wrong code, a request already waiting, or
+            // too many wrong tries. Network and session errors fall through.
+            Err(SyncError::Invalid(_) | SyncError::Http(400))
+                if matches!(request, Request::FollowByCode(..)) =>
+            {
                 self.error = Some("support-code-error");
             }
             Err(_)
@@ -881,6 +887,31 @@ mod tests {
         assert_eq!(ids(&sharing.all_incoming), ["email", "code"]);
         assert_eq!(sharing.outgoing.len(), 1);
         assert_eq!(sharing.all_outgoing.len(), 2);
+    }
+
+    #[test]
+    fn only_a_refused_code_says_check_the_code() {
+        let code_request =
+            Request::FollowByCode("K7Q2M9XA3P".into(), werdy_sync::LinkRole::View, None);
+        let mut sharing = Sharing::default();
+        sharing.receive(&code_request, Err(SyncError::Http(503)));
+        assert_eq!(sharing.error, Some("sharing-error"));
+        let mut sharing = Sharing::default();
+        sharing.receive(
+            &code_request,
+            Err(SyncError::Invalid("share request refused".into())),
+        );
+        assert_eq!(sharing.error, Some("support-code-error"));
+    }
+
+    #[test]
+    fn a_new_request_clears_the_last_code_sent_note() {
+        let mut sharing = Sharing {
+            code_sent: true,
+            ..Sharing::default()
+        };
+        sharing.start_request();
+        assert!(!sharing.code_sent);
     }
 
     #[test]

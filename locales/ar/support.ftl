@@ -1,5 +1,5 @@
 # تبويب الدعم: من يتابعني ومن أتابعه.
-support-back = العودة إلى الدعم
+support-back-to-tab = العودة إلى الدعم
 support-waiting-label = { $count ->
     [one] طلب واحد ينتظر ردك
    *[other] { $count } طلبات تنتظر ردك
@@ -23,7 +23,7 @@ support-confirm-end = نعم، أنهِها
 support-keep = تراجع
 support-accept = قبول
 support-decline = رفض
-support-cancel = إلغاء
+support-cancel-request = إلغاء
 support-answer-as = تابعه بصفة
 support-req-view = { $email } يطلب أن يتابع سجلك
 support-req-student = { $email } يطلب أن يدعمك في { $cohort }

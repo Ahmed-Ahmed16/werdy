@@ -1,5 +1,5 @@
 # The Support tab: who follows me and whom I follow (settings redesign).
-support-back = Back to Support
+support-back-to-tab = Back to Support
 support-waiting-label = { $count ->
     [one] One request waits for your answer
    *[other] { $count } requests wait for your answer
@@ -23,7 +23,7 @@ support-confirm-end = Yes, end it
 support-keep = Keep it
 support-accept = Accept
 support-decline = Decline
-support-cancel = Cancel
+support-cancel-request = Cancel
 support-answer-as = Follow them as
 support-req-view = { $email } asks to follow your records
 support-req-student = { $email } asks to support you in { $cohort }
