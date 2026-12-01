@@ -65,8 +65,13 @@ pub fn reschedule_reminders(owner: &werdy_store::OwnerData) {
 }
 
 #[cfg(target_os = "android")]
-pub fn reminder_permission() -> Result<bool, String> {
-    android_reminders::permission()
+pub fn reminder_device_status() -> Result<(bool, bool), String> {
+    android_reminders::device_status()
+}
+
+#[cfg(target_os = "android")]
+pub fn set_reminders_enabled(enabled: bool) -> Result<(), String> {
+    android_reminders::set_enabled(enabled)
 }
 
 #[cfg(target_os = "android")]

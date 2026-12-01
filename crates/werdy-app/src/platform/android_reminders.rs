@@ -71,8 +71,18 @@ fn replace(owner: &OwnerData, texts: &Texts) -> Result<(), String> {
     reminders::ok_reply(&jni_reply(bridge::schedule(&new_plugin()?, json))?)
 }
 
-pub(super) fn permission() -> Result<bool, String> {
-    reminders::permission_reply(&jni_reply(bridge::permission(&new_plugin()?))?)
+pub(super) fn device_status() -> Result<(bool, bool), String> {
+    reminders::device_status_reply(&jni_reply(bridge::permission(&new_plugin()?))?)
+}
+
+pub(super) fn set_enabled(enabled: bool) -> Result<(), String> {
+    let plugin = new_plugin()?;
+    let result = if enabled {
+        bridge::enable(&plugin)
+    } else {
+        bridge::disable(&plugin)
+    };
+    reminders::ok_reply(&jni_reply(result)?)
 }
 
 pub(super) fn request_permission() -> Result<(), String> {

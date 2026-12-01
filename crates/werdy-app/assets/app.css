@@ -2768,6 +2768,36 @@ textarea:focus-visible {
   font-size: var(--size-caption);
 }
 
+.notification-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-s);
+  padding-block: var(--gap-xs);
+}
+
+.notification-row + .notification-row {
+  border-block-start: var(--stroke-thin) solid var(--border);
+}
+
+.notification-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.notification-toggle {
+  width: var(--touch-min);
+}
+
+.notification-toggle span {
+  padding: 0;
+}
+
+.notification-row .editor-input {
+  width: auto;
+  max-width: 100%;
+}
+
 .reminder-switch {
   position: relative;
   display: flex;

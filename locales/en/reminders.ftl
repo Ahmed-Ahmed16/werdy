@@ -21,4 +21,9 @@ reminders-push-switch = Reminders on this device
 reminders-push-title = werdy
 reminders-push-body = { $prayer } deeds are waiting.
 reminders-push-last = { $prayer } deeds are waiting. Open werdy to keep getting reminders.
-
+reminders-device = This device
+reminders-prayer-group = Prayer reminders
+reminders-clock-group = Timed reminders
+reminders-deed-help = Set a reminder for a single deed in its editor.
+reminders-device-error = Could not change reminders on this device. Try again.
+reminders-off = Off

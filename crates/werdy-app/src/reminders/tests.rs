@@ -138,11 +138,19 @@ fn empty_plan_still_sends_replacement_list_and_long_unicode_names_are_shortened(
 #[test]
 fn android_replies_report_errors_and_clock_inputs_validate_before_saving() -> TestResult {
     ok_reply(r#"{"ok":true}"#)?;
-    assert!(permission_reply(r#"{"allowed":true}"#)?);
-    assert!(!permission_reply(r#"{"allowed":false}"#)?);
+    for enabled in [false, true] {
+        for allowed in [false, true] {
+            let status = serde_json::json!({ "enabled": enabled, "allowed": allowed });
+            assert_eq!(
+                device_status_reply(&status.to_string())?,
+                (enabled, allowed)
+            );
+        }
+    }
+    assert!(device_status_reply(r#"{"allowed":true}"#).is_err());
     for bad in ["not json", "{}", r#"{"error":"blocked"}"#] {
         assert!(ok_reply(bad).is_err());
-        assert!(permission_reply(bad).is_err());
+        assert!(device_status_reply(bad).is_err());
     }
     assert!(ok_reply(r#"{"ok":false}"#).is_err());
     assert_eq!(
