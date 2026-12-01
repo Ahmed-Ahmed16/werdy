@@ -59,12 +59,12 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
             })
             .is_err();
     let mut state = AppState::start(store, today, starter::slot_order());
-    // A share link opens Settings, where the code waits in the field (#90).
+    // A share link opens the sharing page, where the code waits in the field (#90).
     if mode == platform::DataMode::Normal
         && state.screen == Screen::Sheet
         && sharing::shared_code().is_some()
     {
-        state.show_screen(Screen::Settings);
+        state.show_screen(Screen::SettingsPage(crate::state::SettingsPage::Sharing));
     }
     if let Ok(day) = platform::today_with_settings(&state.data.settings) {
         state.update_today(day);
@@ -238,7 +238,8 @@ mod tests {
             use_context_provider(|| crate::account::runtime::AccountHandle(account.clone()));
             let initial = use_hook(|| {
                 let mut state = start_app_state(mode, &account).unwrap();
-                state.screen = crate::state::Screen::Settings;
+                state.screen =
+                    crate::state::Screen::SettingsPage(crate::state::SettingsPage::Sharing);
                 state
             });
             let store: Rc<dyn werdy_store::Store> = account;
@@ -438,7 +439,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::FirstRunLevel | Screen::FirstRunExtras | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
-                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::Support => "page-content",
+                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support => "page-content",
             },
                 sharing::WatchRequestPrompt {}
                 if mode == platform::DataMode::Demo {
@@ -482,6 +483,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::Reports => rsx! { reports::ReportsScreen {} },
                     Screen::Deeds => rsx! { deeds::MyDeeds {} },
                     Screen::Settings => rsx! { settings::SettingsScreen {} },
+                    Screen::SettingsPage(page) => rsx! { settings::SettingsPageScreen { page } },
                     Screen::Support => rsx! { cohort::SupportScreen {} },
                     Screen::Editor(id) => rsx! { deeds::DeedEditor { key: "{id:?}", id } },
                 }

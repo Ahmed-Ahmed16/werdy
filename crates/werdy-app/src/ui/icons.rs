@@ -168,10 +168,8 @@ pub mod line {
     pub const PEOPLE: &str = "M3 19c0-3 3-5 6-5s6 2 6 5M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6M17 11a2.5 2.5 0 1 0 0-5M15 15c3 0 6 1.5 6 4";
     pub const PERSON: &str =
         "M12 11.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7M5 20c0-3.5 3-6 7-6s7 2.5 7 6";
-    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
     pub const BELL: &str = "M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
     pub const FLAG: &str = "M5 21V4M5 4h11l-2 4 2 4H5";
-    #[cfg(target_arch = "wasm32")]
     pub const DOWNLOAD: &str = "M12 4v11M7 10l5 5 5-5M5 20h14";
     pub const SHARE: &str = "M18 8a3 3 0 1 0 0-6a3 3 0 0 0 0 6M6 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6M18 22a3 3 0 1 0 0-6a3 3 0 0 0 0 6M8.6 13.5l6.8 4M15.4 6.5l-6.8 4";
     pub const GLOBE: &str = "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18";

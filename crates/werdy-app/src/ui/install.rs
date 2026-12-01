@@ -90,7 +90,7 @@ impl Install {
         install_hint((self.browser)())
     }
 
-    fn visible(&self) -> bool {
+    pub(super) fn visible(&self) -> bool {
         has_something_to_show(self.hint(), (self.failed)())
     }
 
@@ -102,7 +102,7 @@ impl Install {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn use_install() -> Install {
+pub(super) fn use_install() -> Install {
     let mut browser = use_signal(BrowserInstall::default);
     let failed = use_signal(|| false);
     use_future(move || async move {
