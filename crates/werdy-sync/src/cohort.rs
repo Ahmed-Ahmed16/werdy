@@ -56,27 +56,6 @@ pub struct MyCohort {
     pub watchers: Vec<CohortPerson>,
 }
 
-/// A one time mentor invite code. A bearer secret: no Debug, no Serialize.
-#[derive(Clone, PartialEq, Deserialize)]
-pub struct CohortInvite {
-    pub code: String,
-    pub expires_at: u64,
-}
-
-/// An unused invite as a watcher sees it. The code itself is never listed.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct CohortInviteInfo {
-    pub expires_at: u64,
-    pub created_by: Option<String>,
-}
-
-/// What a redeemed code joined.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct JoinedCohort {
-    pub id: String,
-    pub name: String,
-}
-
 /// A fresh namespace for one watcher session. Keep the original operations
 /// when retrying a request so the server can recognize the retry.
 #[derive(Debug)]
@@ -425,19 +404,6 @@ mod tests {
         assert!(check_watcher_batch(std::slice::from_ref(&note)).is_ok());
         assert!(check_cohort_batch(std::slice::from_ref(&note)).is_err());
         assert!(check_watcher_batch(&vec![note; 257]).is_err());
-    }
-
-    #[test]
-    fn invite_replies_parse() {
-        let invite: CohortInvite =
-            serde_json::from_str(r#"{"code":"ABCDEFGHJK","expires_at":9}"#).unwrap();
-        assert_eq!(invite.expires_at, 9);
-        let list: Vec<CohortInviteInfo> =
-            serde_json::from_str(r#"[{"expires_at":9,"created_by":null}]"#).unwrap();
-        assert_eq!(list[0].created_by, None);
-        let joined: JoinedCohort =
-            serde_json::from_str(r#"{"ok":true,"id":"c","name":"Cohort 1"}"#).unwrap();
-        assert_eq!(joined.name, "Cohort 1");
     }
 
     #[test]

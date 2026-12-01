@@ -415,26 +415,3 @@ fn a_locked_deed_gets_its_own_error() {
         Err(SyncError::Http(403))
     );
 }
-#[test]
-fn a_full_cohort_gets_its_own_error() {
-    let full =
-        br#"{"code":"P0001","message":"cohort watcher limit reached","details":null,"hint":null}"#;
-    assert_eq!(
-        check_rpc_status("werdy_cohort_invite_redeem", StatusCode::BAD_REQUEST, full),
-        Err(SyncError::CohortFull)
-    );
-}
-
-#[test]
-fn an_active_invite_limit_has_its_own_error_for_invite_creation() {
-    let body = br#"{"code":"22023","message":"active invite code limit reached"}"#;
-    for (function, expected) in [
-        ("werdy_cohort_invite_create", SyncError::CohortInviteLimit),
-        ("werdy_cohort_invite_redeem", SyncError::Http(400)),
-    ] {
-        assert_eq!(
-            check_rpc_status(function, StatusCode::BAD_REQUEST, body),
-            Err(expected)
-        );
-    }
-}

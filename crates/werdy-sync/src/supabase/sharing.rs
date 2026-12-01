@@ -171,10 +171,6 @@ struct AcceptWithConsent<'a> {
 }
 
 #[derive(Serialize)]
-struct Redeem<'a> {
-    code: &'a str,
-}
-#[derive(Serialize)]
 struct Revoke<'a> {
     watcher_id: &'a str,
 }
@@ -355,12 +351,6 @@ impl SupabaseBackend {
         }
         Ok(reply)
     }
-    pub async fn redeem_share_code(&self, code: &str) -> Result<(), SyncError> {
-        if code.len() > 32 {
-            return Err(invalid("share request refused"));
-        }
-        outcome(self.rpc("werdy_share_redeem", &Redeem { code }).await?)
-    }
     pub async fn list_watchers(&self) -> Result<Vec<SharePerson>, SyncError> {
         self.rpc("werdy_share_watchers", &super::TimeRequest {})
             .await
@@ -458,6 +448,15 @@ mod tests {
             })
             .unwrap(),
             serde_json::json!({"code":"K7Q2M9XA3P","role":"student","cohort":"c1"})
+        );
+        assert_eq!(
+            serde_json::to_value(CodeRequest {
+                code: "K7Q2M9XA3P",
+                role: LinkRole::CoMentor.wire().unwrap(),
+                cohort: Some("c1"),
+            })
+            .unwrap(),
+            serde_json::json!({"code":"K7Q2M9XA3P","role":"co_mentor","cohort":"c1"})
         );
         // PostgREST picks the function by its argument names, so a missing
         // cohort is sent as null, never left out.
@@ -652,11 +651,6 @@ mod tests {
                 "werdy_share_create",
                 serde_json::json!({}),
                 serde_json::json!({}),
-            ),
-            (
-                "werdy_share_redeem",
-                serde_json::to_value(Redeem { code: "SECRET" }).unwrap(),
-                serde_json::json!({"code":"SECRET"}),
             ),
             (
                 "werdy_share_watchers",
