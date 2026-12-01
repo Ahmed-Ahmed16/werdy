@@ -21,19 +21,28 @@ pub fn read_only() -> bool {
 
 #[derive(Clone, Default)]
 pub struct Sharing {
-    watchers: Vec<SharePerson>,
-    watched: Vec<SharePerson>,
+    pub(super) watchers: Vec<SharePerson>,
+    pub(super) watched: Vec<SharePerson>,
+    /// Email requests only: the old request cards and prompt read these.
     incoming: Vec<WatchRequest>,
     prompt_dismissed: bool,
     outgoing: Vec<SentWatchRequest>,
+    /// Every request, including those made with a personal code. The
+    /// Support tab reads these.
+    pub all_incoming: Vec<WatchRequest>,
+    pub all_outgoing: Vec<SentWatchRequest>,
     request_email: String,
     request_sent: bool,
+    /// A request by personal code went out; the Follow sheet says so.
+    pub code_sent: bool,
     code: Option<ShareCode>,
+    /// The caller's personal code, once loaded. Shown on the share sheet.
+    pub personal_code: Option<werdy_sync::PersonalCode>,
     pub selected: Option<SharePerson>,
     view: Option<WatchView>,
-    busy: bool,
-    error: Option<&'static str>,
-    failed_request: Option<String>,
+    pub(super) busy: bool,
+    pub(super) error: Option<&'static str>,
+    pub(super) failed_request: Option<String>,
     generation: Option<u64>,
     pub deleting: bool,
     pub delete_error: Option<&'static str>,
@@ -98,14 +107,31 @@ impl Sharing {
             Ok(Reply::Lists(watchers, watched, incoming, outgoing)) => {
                 self.watchers = watchers;
                 self.watched = watched;
-                self.incoming = incoming;
-                self.outgoing = outgoing;
+                self.incoming = incoming
+                    .iter()
+                    .filter(|request| request.role.is_none())
+                    .cloned()
+                    .collect();
+                self.outgoing = outgoing
+                    .iter()
+                    .filter(|request| request.role.is_none())
+                    .cloned()
+                    .collect();
+                self.all_incoming = incoming;
+                self.all_outgoing = outgoing;
             }
             Ok(Reply::Code(code)) => self.code = Some(code),
+            Ok(Reply::MyCode(code)) => self.personal_code = Some(code),
             Ok(Reply::View(view)) => self.view = Some(*view),
             Ok(Reply::Changed) => {
-                if matches!(request, Request::Accept(..) | Request::Decline(_)) {
+                if matches!(
+                    request,
+                    Request::Accept(..) | Request::Answer(..) | Request::Decline(_)
+                ) {
                     self.failed_request = None;
+                }
+                if matches!(request, Request::FollowByCode(..)) {
+                    self.code_sent = true;
                 }
                 if matches!(request, Request::SendWatchRequest(..)) {
                     self.request_email.clear();
@@ -128,20 +154,30 @@ impl Sharing {
                 self.error = Some("sharing-revoked");
             }
             Err(SyncError::WatchRequestLimit)
-                if matches!(request, Request::SendWatchRequest(..)) =>
+                if matches!(
+                    request,
+                    Request::SendWatchRequest(..) | Request::FollowByCode(..)
+                ) =>
             {
                 self.error = Some("sharing-request-limit");
+            }
+            // A wrong code, a request already waiting, or too many wrong tries.
+            Err(_) if matches!(request, Request::FollowByCode(..)) => {
+                self.error = Some("support-code-error");
             }
             Err(_)
                 if matches!(
                     request,
                     Request::SendWatchRequest(..)
                         | Request::Accept(..)
+                        | Request::Answer(..)
                         | Request::Decline(_)
                         | Request::Cancel(_)
                 ) =>
             {
-                if let Request::Accept(id, _) | Request::Decline(id) = request {
+                if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
+                    request
+                {
                     self.failed_request = Some(id.clone());
                 }
                 self.error = Some("sharing-request-error");
@@ -211,7 +247,11 @@ impl Drop for Flight {
     }
 }
 
-fn run(mut sharing: Signal<Sharing>, store: Rc<crate::account::AccountStore>, request: Request) {
+pub(super) fn run(
+    mut sharing: Signal<Sharing>,
+    store: Rc<crate::account::AccountStore>,
+    request: Request,
+) {
     if !sharing.peek().idle() {
         return;
     }
@@ -606,6 +646,22 @@ pub fn SharingSection() -> Element {
     }
 }
 
+/// Opens a followed person's records full screen (`WatchedScreen`).
+pub(super) fn open_record(
+    mut sharing: Signal<Sharing>,
+    store: Rc<crate::account::AccountStore>,
+    person: SharePerson,
+) {
+    match WatchView::new() {
+        Ok(view) => {
+            sharing.write().selected = Some(person.clone());
+            sharing.write().view = None;
+            run(sharing, store, Request::Read(person.id, Box::new(view)));
+        }
+        Err(_) => sharing.write().error = Some("sharing-error"),
+    }
+}
+
 /// Link a watcher opens to get the code filled in (#90).
 pub fn share_link(code: &str) -> String {
     format!("{}?share={code}", crate::account::config::APP_URL)
@@ -778,6 +834,96 @@ pub(super) fn ReadOnlyRecords(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The old cards only know email requests; a request made with a
+    /// personal code carries a role and would read as a plain "wants to watch
+    /// you" there. The Support tab reads every request.
+    #[test]
+    fn lists_keep_role_requests_for_the_support_tab_only() {
+        let request = |id: &str, role| WatchRequest {
+            id: id.into(),
+            email: None,
+            direction: WatchDirection::WatchThem,
+            created_at: 1,
+            cohort_consent: false,
+            role,
+            cohort_id: None,
+            cohort_name: None,
+        };
+        let sent = |id: &str, role| werdy_sync::SentWatchRequest {
+            id: id.into(),
+            email: "a@b.test".into(),
+            direction: WatchDirection::WatchThem,
+            created_at: 1,
+            expires_at: 2,
+            role,
+            cohort_id: None,
+            cohort_name: None,
+        };
+        let mut sharing = Sharing::default();
+        sharing.receive(
+            &Request::Lists,
+            Ok(Reply::Lists(
+                Vec::new(),
+                Vec::new(),
+                vec![
+                    request("email", None),
+                    request("code", Some(werdy_sync::LinkRole::Student)),
+                ],
+                vec![
+                    sent("email", None),
+                    sent("code", Some(werdy_sync::LinkRole::Unknown)),
+                ],
+            )),
+        );
+        let ids = |list: &[WatchRequest]| list.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&sharing.incoming), ["email"]);
+        assert_eq!(ids(&sharing.all_incoming), ["email", "code"]);
+        assert_eq!(sharing.outgoing.len(), 1);
+        assert_eq!(sharing.all_outgoing.len(), 2);
+    }
+
+    #[test]
+    fn code_requests_and_answers_report_their_outcome() {
+        let code_request =
+            Request::FollowByCode("K7Q2M9XA3P".into(), werdy_sync::LinkRole::View, None);
+        let mut sharing = Sharing::default();
+        assert!(sharing.receive(&code_request, Ok(Reply::Changed)));
+        assert!(sharing.code_sent);
+        assert_eq!(sharing.error, None);
+
+        let mut sharing = Sharing::default();
+        sharing.receive(&code_request, Err(SyncError::Http(400)));
+        assert_eq!(sharing.error, Some("support-code-error"));
+        assert!(!sharing.code_sent);
+
+        let mut sharing = Sharing::default();
+        sharing.receive(&code_request, Err(SyncError::WatchRequestLimit));
+        assert_eq!(sharing.error, Some("sharing-request-limit"));
+
+        let mut sharing = Sharing::default();
+        sharing.receive(
+            &Request::Answer("r1".into(), None, None),
+            Err(SyncError::Http(400)),
+        );
+        assert_eq!(sharing.failed_request.as_deref(), Some("r1"));
+        assert_eq!(sharing.error, Some("sharing-request-error"));
+    }
+
+    #[test]
+    fn a_personal_code_reply_is_kept_for_the_share_sheet() {
+        let mut sharing = Sharing::default();
+        let code = werdy_sync::PersonalCode {
+            code: "K7Q2M9XA3P".into(),
+        };
+        sharing.receive(&Request::MyCode, Ok(Reply::MyCode(code.clone())));
+        assert!(sharing.personal_code == Some(code));
+        let renewed = werdy_sync::PersonalCode {
+            code: "H4TW2R8NZE".into(),
+        };
+        sharing.receive(&Request::RenewCode, Ok(Reply::MyCode(renewed.clone())));
+        assert!(sharing.personal_code == Some(renewed));
+    }
 
     fn waiting_request() -> WatchRequest {
         WatchRequest {

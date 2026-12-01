@@ -130,6 +130,15 @@ impl CohortHandle {
         self.source.borrow().my_cohort()
     }
 
+    /// The mentors of my cohort, to label who follows me as cohort Support.
+    pub fn my_cohort_mentors(&self) -> Vec<String> {
+        let _ = self.version.read();
+        if !self.can_show_cohorts() {
+            return Vec::new();
+        }
+        self.source.borrow().my_cohort_mentors()
+    }
+
     fn change<T>(
         &self,
         change: impl FnOnce(&mut dyn CohortSource) -> Result<T, crate::cohort::CohortError>,
@@ -175,6 +184,14 @@ pub struct SupportUi {
     period: PrayerPeriod,
     student: Option<String>,
     adding: Option<DeedScope>,
+}
+
+impl SupportUi {
+    /// Opens the dashboard on the cohort at this place in the cohort list.
+    pub fn open_cohort(&mut self, index: usize) {
+        *self = Self::default();
+        self.cohort = index;
+    }
 }
 
 impl Default for SupportUi {

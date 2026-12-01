@@ -103,6 +103,10 @@ pub trait CohortSource {
     fn locked_deeds(&self, own: &OwnerData) -> BTreeSet<DeedId>;
     /// The signed in person's own cohort, if a Support person follows them.
     fn my_cohort(&self) -> Option<String>;
+    /// The ids of the mentors of that cohort. Empty when there is none.
+    fn my_cohort_mentors(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// How a prayer or a day looks in a block cell.

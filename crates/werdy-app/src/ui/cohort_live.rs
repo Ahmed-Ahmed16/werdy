@@ -33,7 +33,7 @@ pub fn use_live_cohorts() {
             return;
         }
         support_ui.set(super::cohort::SupportUi::default());
-        let on_support = state.peek().screen == crate::state::Screen::Support;
+        let on_support = state.peek().screen == crate::state::Screen::SupportDashboard;
         if on_support {
             state.write().show_screen(crate::state::Screen::Sheet);
         }

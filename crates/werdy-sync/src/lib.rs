@@ -43,8 +43,8 @@ pub use supabase::SupabaseBackend;
 pub use supabase::auth::{Session, SupabaseAuth};
 #[cfg(feature = "supabase")]
 pub use supabase::sharing::{
-    LinkRole, SentWatchRequest, ShareCode, SharePerson, WATCH_REQUEST_LIMIT, WatchDirection,
-    WatchPage, WatchRequest,
+    LinkRole, PersonalCode, SentWatchRequest, ShareCode, SharePerson, WATCH_REQUEST_LIMIT,
+    WatchDirection, WatchPage, WatchRequest,
 };
 #[cfg(feature = "supabase")]
 pub use supabase::warnings::{FlagWarning, FlagWarnings};

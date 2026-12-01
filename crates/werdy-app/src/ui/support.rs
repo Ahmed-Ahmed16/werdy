@@ -1,0 +1,1006 @@
+//! The Support tab: who follows me and whom I follow, one personal code, and
+//! the requests in between (settings redesign, `docs/design/settings-redesign`).
+
+use dioxus::prelude::*;
+use fluent_bundle::FluentValue;
+use werdy_sync::{LinkRole, SentWatchRequest, WatchDirection, WatchRequest};
+
+use super::context::{use_actions, use_i18n};
+use super::icons::{ChevronBack, ChevronForward, CrossIcon, LineIcon, PlusIcon, line};
+use super::sharing::{Sharing, copy_code, open_record, run, share_link, share_qr, shared_code};
+use crate::account::runtime::{AccountHandle, AccountView};
+use crate::account::sharing::{Request, WatchAccess};
+use crate::state::{Screen, SettingsPage};
+
+/// The two halves of the Support tab, split by direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SupportTab {
+    /// People who follow me, and requests waiting for my answer.
+    FollowingMe,
+    /// Cohorts I support and people whose records I read.
+    IFollow,
+}
+
+/// Following me opens first while a request waits for my answer.
+pub fn default_tab(waiting: usize) -> SupportTab {
+    if waiting > 0 {
+        SupportTab::FollowingMe
+    } else {
+        SupportTab::IFollow
+    }
+}
+
+/// How one incoming request reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IncomingText {
+    /// Locale key of the sentence, with `$email` and maybe `$cohort`.
+    pub title: &'static str,
+    /// Locale key of the label: what the person can do once accepted.
+    pub label: &'static str,
+    pub cohort: Option<String>,
+    /// True when accepting asks the reader to choose: an invite to follow
+    /// someone, where the follower decides view or student.
+    pub chooses: bool,
+}
+
+/// What an incoming request means, or None for a role this app does not know.
+pub fn incoming_text(request: &WatchRequest) -> Option<IncomingText> {
+    let text = |title, label, cohort: Option<String>, chooses| IncomingText {
+        title,
+        label,
+        cohort,
+        chooses,
+    };
+    let cohort = request.cohort_name.clone();
+    match (request.role, request.direction) {
+        (Some(LinkRole::View), _) => {
+            Some(text("support-req-view", "support-label-view", None, false))
+        }
+        (Some(LinkRole::Student), _) => Some(text(
+            "support-req-student",
+            "support-label-cohort",
+            cohort,
+            false,
+        )),
+        (Some(LinkRole::CoMentor), _) => Some(text(
+            "support-req-co-mentor",
+            "support-label-co-mentor",
+            cohort,
+            false,
+        )),
+        (Some(LinkRole::Unknown), _) => None,
+        (None, WatchDirection::WatchMe) => {
+            Some(text("support-req-invite", "support-label-view", None, true))
+        }
+        (None, WatchDirection::WatchThem) if request.cohort_consent => Some(text(
+            "support-req-cohort-email",
+            "support-label-cohort-email",
+            None,
+            false,
+        )),
+        (None, WatchDirection::WatchThem) => {
+            Some(text("support-req-view", "support-label-view", None, false))
+        }
+    }
+}
+
+/// The number on the Support item: requests waiting for my answer.
+pub fn waiting_count(incoming: &[WatchRequest]) -> usize {
+    incoming
+        .iter()
+        .filter(|request| incoming_text(request).is_some())
+        .count()
+}
+
+/// The tab where a request I sent waits: an invite to follow me under
+/// Following me, a request to follow someone under I follow.
+pub fn sent_tab(request: &SentWatchRequest) -> Option<SupportTab> {
+    match (request.role, request.direction) {
+        (Some(LinkRole::Unknown), _) => None,
+        (None, WatchDirection::WatchMe) => Some(SupportTab::FollowingMe),
+        _ => Some(SupportTab::IFollow),
+    }
+}
+
+/// Locale key of the sentence for a request I sent.
+pub fn sent_text(request: &SentWatchRequest) -> &'static str {
+    match (request.role, request.direction) {
+        (Some(LinkRole::Student), _) => "support-sent-student",
+        (Some(LinkRole::CoMentor), _) => "support-sent-co-mentor",
+        (None, WatchDirection::WatchMe) => "support-sent-invite",
+        _ => "support-sent-view",
+    }
+}
+
+/// The label under a person who follows me: cohort Support when they mentor
+/// the cohort I am in, otherwise view only.
+pub fn follower_label(
+    id: &str,
+    mentors: &[String],
+    cohort: Option<&str>,
+) -> (&'static str, Option<String>) {
+    match cohort {
+        Some(name) if mentors.iter().any(|mentor| mentor == id) => {
+            ("support-label-cohort", Some(name.to_owned()))
+        }
+        _ => ("support-label-view", None),
+    }
+}
+
+/// What the Follow someone sheet offers. The cohort choices need a cohort.
+pub fn follow_choices(runs_cohorts: bool) -> Vec<LinkRole> {
+    if runs_cohorts {
+        vec![LinkRole::View, LinkRole::Student, LinkRole::CoMentor]
+    } else {
+        vec![LinkRole::View]
+    }
+}
+
+/// Which sheet is open over the Support tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sheet {
+    /// Share my code, or invite by email, so someone follows me.
+    Share,
+    /// Enter someone's code, or ask by email, to follow them.
+    Follow,
+}
+
+/// The Support tab.
+#[component]
+pub fn SupportScreen() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let status = use_context::<Signal<AccountView>>();
+    let handle = use_context::<AccountHandle>();
+    let sharing = use_context::<Signal<Sharing>>();
+    let waiting = waiting_count(&sharing.read().all_incoming);
+    // A share link opens the Follow sheet with the code filled in (#90).
+    let mut sheet = use_signal(|| shared_code().map(|_| Sheet::Follow));
+    let mut tab = use_signal(|| default_tab(waiting));
+    // The demo has cohorts but no account: it shows the tabs, not sign in.
+    let has_cohorts = use_context::<super::cohort::CohortHandle>().has_support();
+
+    if !status.read().signed_in && !has_cohorts {
+        return rsx! {
+            section { class: "settings-screen",
+                header { class: "settings-header", h1 { class: "day-title", {i18n.t("nav-support")} } }
+                div { class: "settings-card support-signed-out",
+                    span { class: "support-hero-icon", LineIcon { path: line::PEOPLE } }
+                    h2 { class: "card-title", {i18n.t("support-signed-out-title")} }
+                    p { class: "settings-help", {i18n.t("support-signed-out-text")} }
+                    if handle.0.enabled {
+                        button { class: "primary-button",
+                            onclick: move |_| actions.view(|state| state.show_screen(Screen::SettingsPage(SettingsPage::Account))),
+                            {i18n.t("support-sign-in")}
+                        }
+                    }
+                }
+            }
+        };
+    }
+
+    rsx! {
+        section { class: "settings-screen",
+            header { class: "settings-header", h1 { class: "day-title", {i18n.t("nav-support")} } }
+            div { class: "support-tabs", role: "group", aria_label: i18n.t("nav-support"),
+                button { class: "support-tab", aria_pressed: tab() == SupportTab::FollowingMe,
+                    onclick: move |_| tab.set(SupportTab::FollowingMe),
+                    {i18n.t("support-tab-following-me")}
+                    if waiting > 0 { span { class: "support-count", {i18n.t_with("support-waiting-number", &[("count", FluentValue::from(waiting))])} } }
+                }
+                button { class: "support-tab", aria_pressed: tab() == SupportTab::IFollow,
+                    onclick: move |_| tab.set(SupportTab::IFollow),
+                    {i18n.t("support-tab-i-follow")}
+                }
+            }
+            if tab() == SupportTab::FollowingMe {
+                FollowingMe { on_add: move |_| sheet.set(Some(Sheet::Share)) }
+            } else {
+                IFollow { on_follow: move |_| sheet.set(Some(Sheet::Follow)) }
+            }
+            if let Some(error) = sharing.read().error {
+                p { class: "editor-error", role: "alert", {i18n.t_with(error, &[("limit", FluentValue::from(werdy_sync::WATCH_REQUEST_LIMIT))])} }
+            }
+        }
+        match sheet() {
+            Some(Sheet::Share) => rsx! { ShareSheet { on_close: move |_| sheet.set(None) } },
+            Some(Sheet::Follow) => rsx! { FollowSheet { on_close: move |_| sheet.set(None) } },
+            None => rsx! {},
+        }
+    }
+}
+
+/// People who follow me, requests waiting for my answer, invites I sent.
+#[component]
+fn FollowingMe(on_add: EventHandler<()>) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<AccountHandle>();
+    let sharing = use_context::<Signal<Sharing>>();
+    let cohorts = use_context::<super::cohort::CohortHandle>();
+    let mut confirm = use_signal(|| None::<String>);
+    let data = sharing.read().clone();
+    let my_cohort = cohorts.my_cohort();
+    let mentors = cohorts.my_cohort_mentors();
+    let waiting: Vec<_> = data
+        .all_incoming
+        .iter()
+        .filter(|request| incoming_text(request).is_some())
+        .cloned()
+        .collect();
+    let sent: Vec<_> = data
+        .all_outgoing
+        .iter()
+        .filter(|request| sent_tab(request) == Some(SupportTab::FollowingMe))
+        .cloned()
+        .collect();
+    let store = handle.0.clone();
+
+    rsx! {
+        if !waiting.is_empty() {
+            div { class: "settings-group",
+                h2 { class: "settings-group-title", {i18n.t("support-waiting")} }
+                for request in waiting { RequestCard { key: "{request.id}", request } }
+            }
+        }
+        div { class: "settings-group",
+            h2 { class: "settings-group-title", {i18n.t("support-followers")} }
+            if data.watchers.is_empty() {
+                p { class: "settings-help", {i18n.t("support-empty-following-me")} }
+            } else {
+                div { class: "settings-list",
+                    for person in data.watchers.clone() {
+                        {
+                            let (label, cohort) = follower_label(&person.id, &mentors, my_cohort.as_deref());
+                            let email = person.email.clone().unwrap_or_else(|| i18n.t("account-email-unknown"));
+                            let id = person.id.clone();
+                            let ask_id = person.id.clone();
+                            let asking = confirm() == Some(person.id.clone());
+                            let end = if cohort.is_some() { "support-leave-cohort" } else { "support-remove" };
+                            let pill = if cohort.is_some() { "support-pill support-pill-cohort" } else { "support-pill" };
+                            let label_text = i18n.t_with(label, &[("cohort", FluentValue::from(cohort.clone().unwrap_or_default()))]);
+                            let store = store.clone();
+                            rsx! {
+                                div { class: "support-person", key: "{person.id}",
+                                    span { class: "support-avatar", aria_hidden: "true", {initial(&email)} }
+                                    span { class: "settings-link-copy",
+                                        strong { dir: "auto", "{email}" }
+                                        span { class: pill, "{label_text}" }
+                                    }
+                                    if asking {
+                                        button { class: "danger-button", disabled: data.busy,
+                                            onclick: move |_| { confirm.set(None); run(sharing, store.clone(), Request::Revoke(id.clone())); },
+                                            {i18n.t("support-confirm-end")}
+                                        }
+                                        button { class: "secondary-button", onclick: move |_| confirm.set(None), {i18n.t("support-keep")} }
+                                    } else {
+                                        button { class: "secondary-button", disabled: data.busy,
+                                            onclick: move |_| confirm.set(Some(ask_id.clone())),
+                                            {i18n.t(end)}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SentList { requests: sent }
+        button { class: "primary-button support-add", onclick: move |_| on_add.call(()),
+            PlusIcon {}
+            {i18n.t("support-add-follower")}
+        }
+    }
+}
+
+/// Cohorts I support and people whose records I read.
+#[component]
+fn IFollow(on_follow: EventHandler<()>) -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let handle = use_context::<AccountHandle>();
+    let sharing = use_context::<Signal<Sharing>>();
+    let cohorts = use_context::<super::cohort::CohortHandle>();
+    let mut support_ui = use_context::<Signal<super::cohort::SupportUi>>();
+    let mut confirm = use_signal(|| None::<String>);
+    let data = sharing.read().clone();
+    let runs = cohorts.cohorts();
+    let sent: Vec<_> = data
+        .all_outgoing
+        .iter()
+        .filter(|request| sent_tab(request) == Some(SupportTab::IFollow))
+        .cloned()
+        .collect();
+    let store = handle.0.clone();
+
+    rsx! {
+        if !runs.is_empty() {
+            div { class: "settings-group",
+                h2 { class: "settings-group-title", {i18n.t("support-cohorts-i-run")} }
+                div { class: "settings-list",
+                    for (index, cohort) in runs.into_iter().enumerate() {
+                        button { class: "settings-link", key: "{cohort.id}",
+                            onclick: move |_| {
+                                support_ui.write().open_cohort(index);
+                                actions.view(|state| state.show_screen(Screen::SupportDashboard));
+                            },
+                            span { class: "settings-link-icon", LineIcon { path: line::PEOPLE } }
+                            span { class: "settings-link-copy",
+                                strong { "{cohort.name}" }
+                                span { class: "settings-help", {i18n.t("support-open-dashboard")} }
+                            }
+                            ChevronForward {}
+                        }
+                    }
+                }
+            }
+        }
+        div { class: "settings-group",
+            h2 { class: "settings-group-title", {i18n.t("support-people-i-read")} }
+            if data.watched.is_empty() {
+                p { class: "settings-help", {i18n.t("support-empty-i-follow")} }
+            } else {
+                div { class: "settings-list",
+                    for person in data.watched.clone() {
+                        {
+                            let email = person.email.clone().unwrap_or_else(|| i18n.t("account-email-unknown"));
+                            let asking = confirm() == Some(person.id.clone());
+                            let id = person.id.clone();
+                            let ask_id = person.id.clone();
+                            let open_store = store.clone();
+                            let leave_store = store.clone();
+                            let open_person = person.clone();
+                            rsx! {
+                                div { class: "support-person", key: "{person.id}",
+                                    span { class: "support-avatar", aria_hidden: "true", {initial(&email)} }
+                                    span { class: "settings-link-copy",
+                                        strong { dir: "auto", "{email}" }
+                                        span { class: "support-pill", {i18n.t("support-label-view")} }
+                                    }
+                                    if asking {
+                                        button { class: "danger-button", disabled: data.busy,
+                                            onclick: move |_| { confirm.set(None); run(sharing, leave_store.clone(), Request::Leave(id.clone())); },
+                                            {i18n.t("support-confirm-end")}
+                                        }
+                                        button { class: "secondary-button", onclick: move |_| confirm.set(None), {i18n.t("support-keep")} }
+                                    } else {
+                                        button { class: "secondary-button", disabled: data.busy,
+                                            onclick: move |_| open_record(sharing, open_store.clone(), open_person.clone()),
+                                            {i18n.t("support-view-records")}
+                                        }
+                                        button { class: "secondary-button", disabled: data.busy,
+                                            onclick: move |_| confirm.set(Some(ask_id.clone())),
+                                            {i18n.t("support-stop-following")}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SentList { requests: sent }
+        button { class: "primary-button support-add", onclick: move |_| on_follow.call(()),
+            PlusIcon {}
+            {i18n.t("support-follow")}
+        }
+    }
+}
+
+/// Requests I sent that wait for an answer, each with Cancel.
+#[component]
+fn SentList(requests: Vec<SentWatchRequest>) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<AccountHandle>();
+    let sharing = use_context::<Signal<Sharing>>();
+    let busy = sharing.read().busy;
+    if requests.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "settings-group",
+            h2 { class: "settings-group-title", {i18n.t("support-sent")} }
+            div { class: "settings-list",
+                for request in requests {
+                    {
+                        let store = handle.0.clone();
+                        let id = request.id.clone();
+                        let line_text = i18n.t_with(sent_text(&request), &[
+                            ("email", FluentValue::from(request.email.clone())),
+                            ("cohort", FluentValue::from(request.cohort_name.clone().unwrap_or_default())),
+                        ]);
+                        rsx! {
+                            div { class: "support-person", key: "{request.id}",
+                                span { class: "settings-link-copy", strong { "{line_text}" } }
+                                button { class: "secondary-button", disabled: busy,
+                                    onclick: move |_| run(sharing, store.clone(), Request::Cancel(id.clone())),
+                                    {i18n.t("support-cancel")}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One request waiting for my answer, with Accept and Decline.
+#[component]
+fn RequestCard(request: WatchRequest) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<AccountHandle>();
+    let sharing = use_context::<Signal<Sharing>>();
+    let cohorts = use_context::<super::cohort::CohortHandle>().cohorts();
+    // For an invite to follow someone: None is view only, Some(id) makes
+    // them a student of that cohort.
+    let mut student_of = use_signal(|| None::<String>);
+    let Some(text) = incoming_text(&request) else {
+        return rsx! {};
+    };
+    let (failed, busy) = {
+        let data = sharing.read();
+        (
+            data.failed_request.as_deref() == Some(request.id.as_str()),
+            data.busy,
+        )
+    };
+    let email = request
+        .email
+        .clone()
+        .unwrap_or_else(|| i18n.t("account-email-unknown"));
+    let args = [
+        ("email", FluentValue::from(email.clone())),
+        (
+            "cohort",
+            FluentValue::from(text.cohort.clone().unwrap_or_default()),
+        ),
+    ];
+    let title = i18n.t_with(text.title, &args);
+    let label = i18n.t_with(text.label, &args);
+    let help = i18n.t(&format!("{}-help", text.label));
+    let pill = if text.cohort.is_some() {
+        "support-pill support-pill-cohort"
+    } else {
+        "support-pill"
+    };
+    let accept_store = handle.0.clone();
+    let decline_store = handle.0.clone();
+    let accept_id = request.id.clone();
+    let decline_id = request.id.clone();
+    let choose = text.chooses && !cohorts.is_empty();
+
+    rsx! {
+        div { class: "settings-card support-request",
+            div { class: "support-request-head",
+                span { class: "support-avatar", aria_hidden: "true", {initial(&email)} }
+                span { class: "settings-link-copy",
+                    strong { "{title}" }
+                    span { class: pill, "{label}" }
+                    span { class: "settings-help", "{help}" }
+                }
+            }
+            if choose {
+                label { class: "settings-help", r#for: "answer-{request.id}", {i18n.t("support-answer-as")} }
+                select { id: "answer-{request.id}", class: "editor-input",
+                    onchange: move |event| {
+                        let value = event.value();
+                        student_of.set((!value.is_empty()).then_some(value));
+                    },
+                    option { value: "", {i18n.t("support-label-view")} }
+                    for cohort in cohorts {
+                        option { key: "{cohort.id}", value: "{cohort.id}",
+                            {i18n.t_with("support-label-cohort", &[("cohort", FluentValue::from(cohort.name.clone()))])}
+                        }
+                    }
+                }
+            }
+            div { class: "support-actions",
+                button { class: "primary-button", disabled: busy,
+                    onclick: move |_| {
+                        let cohort = student_of();
+                        let role = match (choose, &cohort) {
+                            (true, Some(_)) => Some(LinkRole::Student),
+                            (true, None) => Some(LinkRole::View),
+                            _ => None,
+                        };
+                        run(sharing, accept_store.clone(), Request::Answer(accept_id.clone(), role, cohort));
+                    },
+                    {i18n.t("support-accept")}
+                }
+                button { class: "secondary-button", disabled: busy,
+                    onclick: move |_| run(sharing, decline_store.clone(), Request::Decline(decline_id.clone())),
+                    {i18n.t("support-decline")}
+                }
+            }
+            if failed { p { class: "editor-error", role: "alert", {i18n.t("sharing-request-error")} } }
+        }
+    }
+}
+
+/// The first letter of a name or email, for the round avatar.
+fn initial(name: &str) -> String {
+    name.chars()
+        .next()
+        .map(|letter| letter.to_uppercase().collect())
+        .unwrap_or_default()
+}
+
+/// A sheet over the Support tab: a title, a close button, then its content.
+#[component]
+fn SheetFrame(title: String, on_close: EventHandler<()>, children: Element) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        div { class: "support-backdrop", onclick: move |_| on_close.call(()) }
+        div { class: "support-sheet", role: "dialog", aria_modal: "true", aria_label: "{title}",
+            div { class: "support-sheet-head",
+                h2 { class: "card-title", "{title}" }
+                button { class: "icon-button", aria_label: i18n.t("support-close"), onclick: move |_| on_close.call(()),
+                    CrossIcon {}
+                }
+            }
+            {children}
+        }
+    }
+}
+
+/// My personal code with its QR, an email invite, and a way to renew the code.
+#[component]
+fn ShareSheet(on_close: EventHandler<()>) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<AccountHandle>();
+    let sharing = use_context::<Signal<Sharing>>();
+    let mut email = use_signal(String::new);
+    let mut copied = use_signal(|| None::<bool>);
+    let mut renewing = use_signal(|| false);
+    let load_store = handle.0.clone();
+    use_hook(move || {
+        if sharing.peek().personal_code.is_none() {
+            run(sharing, load_store, Request::MyCode);
+        }
+    });
+    let data = sharing.read().clone();
+    let code = data.personal_code.clone().map(|code| code.code);
+    let send_store = handle.0.clone();
+    let renew_store = handle.0.clone();
+
+    rsx! {
+        SheetFrame { title: i18n.t("support-add-follower"), on_close,
+            div { class: "support-code-card",
+                span { class: "settings-help", {i18n.t("support-my-code")} }
+                if let Some(code) = code.clone() {
+                    p { class: "share-code", dir: "ltr", {grouped(&code)} }
+                    if let Some(svg) = share_qr(&share_link(&code)) {
+                        div { class: "share-qr", role: "img", aria_label: i18n.t("sharing-qr"), dangerous_inner_html: svg }
+                    }
+                    button { class: "secondary-button",
+                        onclick: move |_| {
+                            let link = share_link(&code);
+                            spawn(async move { copied.set(Some(copy_code(link).await)); });
+                        },
+                        {i18n.t("support-copy-link")}
+                    }
+                    if let Some(copied) = copied() {
+                        p { role: "status", class: "settings-help", {i18n.t(if copied { "sharing-copied" } else { "sharing-copy-failed" })} }
+                    }
+                } else {
+                    p { role: "status", class: "settings-help", {i18n.t("sharing-loading")} }
+                }
+            }
+            p { class: "settings-help", {i18n.t("support-share-note")} }
+            p { class: "support-or", {i18n.t("support-or-email")} }
+            label { class: "settings-help", r#for: "support-invite-email", {i18n.t("support-email-label")} }
+            div { class: "support-field-row",
+                input { id: "support-invite-email", class: "editor-input", r#type: "email", dir: "ltr",
+                    placeholder: "name@gmail.com", value: "{email}", oninput: move |event| email.set(event.value()) }
+                button { class: "primary-button", disabled: data.busy || email().trim().is_empty(),
+                    onclick: move |_| {
+                        let address = email().trim().to_owned();
+                        email.set(String::new());
+                        run(sharing, send_store.clone(), Request::SendWatchRequest(address, WatchDirection::WatchMe, WatchAccess::ReadOnly));
+                    },
+                    {i18n.t("support-send")}
+                }
+            }
+            if renewing() {
+                p { class: "settings-help", {i18n.t("support-new-code-note")} }
+                div { class: "support-actions",
+                    button { class: "danger-button", disabled: data.busy,
+                        onclick: move |_| { renewing.set(false); run(sharing, renew_store.clone(), Request::RenewCode); },
+                        {i18n.t("support-new-code")}
+                    }
+                    button { class: "secondary-button", onclick: move |_| renewing.set(false), {i18n.t("support-keep")} }
+                }
+            } else {
+                button { class: "secondary-button", onclick: move |_| renewing.set(true), {i18n.t("support-new-code")} }
+            }
+        }
+    }
+}
+
+/// Enter someone's code and choose what to be for them, or ask by email.
+#[component]
+fn FollowSheet(on_close: EventHandler<()>) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<AccountHandle>();
+    let mut sharing = use_context::<Signal<Sharing>>();
+    let cohorts = use_context::<super::cohort::CohortHandle>().cohorts();
+    let mut code = use_signal(|| shared_code().unwrap_or_default());
+    let mut email = use_signal(String::new);
+    let mut role = use_signal(|| LinkRole::View);
+    let first_cohort = cohorts.first().map(|cohort| cohort.id.clone());
+    let mut cohort = use_signal(move || first_cohort);
+    use_hook(move || sharing.write().code_sent = false);
+    let data = sharing.read().clone();
+    let choices = follow_choices(!cohorts.is_empty());
+    let code_store = handle.0.clone();
+    let email_store = handle.0.clone();
+    let needs_cohort = role() != LinkRole::View;
+
+    rsx! {
+        SheetFrame { title: i18n.t("support-follow-title"), on_close,
+            label { class: "settings-help", r#for: "support-code", {i18n.t("support-code-label")} }
+            input { id: "support-code", class: "editor-input", dir: "ltr", autocomplete: "off",
+                value: "{code}", oninput: move |event| code.set(event.value()) }
+            fieldset { class: "settings-row",
+                legend { {i18n.t("support-what")} }
+                for choice in choices {
+                    label { class: "support-choice", key: "{choice:?}",
+                        input { r#type: "radio", name: "support-role", checked: role() == choice, onchange: move |_| role.set(choice) }
+                        span { class: "settings-link-copy",
+                            strong { {i18n.t(choice_key(choice))} }
+                            span { class: "settings-help", {i18n.t(&format!("{}-help", choice_key(choice)))} }
+                        }
+                    }
+                }
+            }
+            if needs_cohort {
+                label { class: "settings-help", r#for: "support-cohort", {i18n.t("support-which-cohort")} }
+                select { id: "support-cohort", class: "editor-input",
+                    onchange: move |event| cohort.set(Some(event.value())),
+                    for option_cohort in cohorts.clone() {
+                        option { key: "{option_cohort.id}", value: "{option_cohort.id}", selected: cohort() == Some(option_cohort.id.clone()), "{option_cohort.name}" }
+                    }
+                }
+            }
+            button { class: "primary-button", disabled: data.busy || code().trim().is_empty(),
+                onclick: move |_| {
+                    let chosen = role();
+                    let target = if chosen == LinkRole::View { None } else { cohort() };
+                    run(sharing, code_store.clone(), Request::FollowByCode(code().trim().to_owned(), chosen, target));
+                },
+                {i18n.t("support-send-request")}
+            }
+            if data.code_sent { p { role: "status", class: "settings-help", {i18n.t("support-request-sent")} } }
+            if role() != LinkRole::CoMentor {
+                p { class: "support-or", {i18n.t("support-or-ask-email")} }
+                div { class: "support-field-row",
+                    input { id: "support-follow-email", class: "editor-input", r#type: "email", dir: "ltr",
+                        aria_label: i18n.t("support-email-label"), placeholder: "name@gmail.com",
+                        value: "{email}", oninput: move |event| email.set(event.value()) }
+                    button { class: "secondary-button", disabled: data.busy || email().trim().is_empty(),
+                        onclick: move |_| {
+                            let address = email().trim().to_owned();
+                            email.set(String::new());
+                            let access = if role() == LinkRole::Student { WatchAccess::Cohort } else { WatchAccess::ReadOnly };
+                            run(sharing, email_store.clone(), Request::SendWatchRequest(address, WatchDirection::WatchThem, access));
+                        },
+                        {i18n.t("support-send")}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Locale key of one choice in the Follow sheet.
+fn choice_key(role: LinkRole) -> &'static str {
+    match role {
+        LinkRole::Student => "support-choice-student",
+        LinkRole::CoMentor => "support-choice-co-mentor",
+        _ => "support-choice-view",
+    }
+}
+
+/// A ten letter code in two groups of five, easier to read aloud.
+fn grouped(code: &str) -> String {
+    if code.len() == 10 && code.is_ascii() {
+        format!("{} {}", &code[..5], &code[5..])
+    } else {
+        code.to_owned()
+    }
+}
+
+/// One cohort's dashboard, with a way back to the Support tab.
+#[component]
+pub fn DashboardScreen() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    rsx! {
+        header { class: "settings-page-header",
+            button { class: "icon-button", aria_label: i18n.t("support-back"),
+                onclick: move |_| actions.view(|state| state.show_screen(Screen::Support)),
+                ChevronBack {}
+            }
+            h1 { class: "day-title", {i18n.t("nav-support")} }
+        }
+        super::cohort::SupportScreen {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use werdy_sync::{LinkRole, SentWatchRequest, WatchDirection, WatchRequest};
+
+    fn incoming(direction: WatchDirection, role: Option<LinkRole>, consent: bool) -> WatchRequest {
+        WatchRequest {
+            id: "r".into(),
+            email: Some("a@b.test".into()),
+            direction,
+            created_at: 1,
+            cohort_consent: consent,
+            role,
+            cohort_id: role
+                .filter(|role| *role != LinkRole::View)
+                .map(|_| "c1".into()),
+            cohort_name: role
+                .filter(|role| *role != LinkRole::View)
+                .map(|_| "Fajr".into()),
+        }
+    }
+
+    fn sent(direction: WatchDirection, role: Option<LinkRole>) -> SentWatchRequest {
+        SentWatchRequest {
+            id: "s".into(),
+            email: "a@b.test".into(),
+            direction,
+            created_at: 1,
+            expires_at: 2,
+            role,
+            cohort_id: None,
+            cohort_name: None,
+        }
+    }
+
+    #[test]
+    fn the_tab_with_a_waiting_request_opens_first() {
+        assert_eq!(default_tab(0), SupportTab::IFollow);
+        assert_eq!(default_tab(1), SupportTab::FollowingMe);
+    }
+
+    #[test]
+    fn each_request_reads_as_what_accepting_it_does() {
+        use LinkRole::*;
+        use WatchDirection::*;
+        let text = |direction, role, consent| incoming_text(&incoming(direction, role, consent));
+        assert_eq!(
+            text(WatchThem, Some(View), false).map(|t| t.title),
+            Some("support-req-view")
+        );
+        let student = text(WatchThem, Some(Student), true);
+        assert_eq!(
+            student.as_ref().map(|t| t.title),
+            Some("support-req-student")
+        );
+        assert_eq!(student.and_then(|t| t.cohort), Some("Fajr".into()));
+        assert_eq!(
+            text(WatchThem, Some(CoMentor), false).map(|t| t.title),
+            Some("support-req-co-mentor")
+        );
+        // Email requests keep their old meaning.
+        assert_eq!(
+            text(WatchThem, None, false).map(|t| t.title),
+            Some("support-req-view")
+        );
+        assert_eq!(
+            text(WatchThem, None, true).map(|t| t.title),
+            Some("support-req-cohort-email")
+        );
+        // An invite to follow them: the follower, here the reader, chooses.
+        let invite = text(WatchMe, None, false);
+        assert_eq!(invite.as_ref().map(|t| t.title), Some("support-req-invite"));
+        assert!(invite.is_some_and(|t| t.chooses));
+        assert!(text(WatchThem, Some(Student), true).is_some_and(|t| !t.chooses));
+        // A role this app does not know is left alone.
+        assert_eq!(text(WatchThem, Some(Unknown), false), None);
+    }
+
+    #[test]
+    fn the_badge_counts_only_requests_i_can_answer() {
+        let requests = [
+            incoming(WatchDirection::WatchThem, Some(LinkRole::View), false),
+            incoming(WatchDirection::WatchMe, None, false),
+            incoming(WatchDirection::WatchThem, Some(LinkRole::Unknown), false),
+        ];
+        assert_eq!(waiting_count(&requests), 2);
+    }
+
+    #[test]
+    fn a_sent_request_shows_under_the_tab_it_belongs_to() {
+        use LinkRole::*;
+        use WatchDirection::*;
+        let tab = |direction, role| sent_tab(&sent(direction, role));
+        assert_eq!(tab(WatchMe, None), Some(SupportTab::FollowingMe));
+        assert_eq!(tab(WatchThem, None), Some(SupportTab::IFollow));
+        assert_eq!(tab(WatchThem, Some(Student)), Some(SupportTab::IFollow));
+        assert_eq!(tab(WatchThem, Some(CoMentor)), Some(SupportTab::IFollow));
+        assert_eq!(tab(WatchThem, Some(Unknown)), None);
+    }
+
+    #[test]
+    fn a_follower_is_labelled_cohort_support_only_when_they_mentor_my_cohort() {
+        let mentors = ["m1".to_owned()];
+        assert_eq!(
+            follower_label("m1", &mentors, Some("Fajr")),
+            ("support-label-cohort", Some("Fajr".into()))
+        );
+        assert_eq!(
+            follower_label("f1", &mentors, Some("Fajr")),
+            ("support-label-view", None)
+        );
+        assert_eq!(
+            follower_label("m1", &mentors, None),
+            ("support-label-view", None)
+        );
+    }
+
+    #[test]
+    fn only_someone_who_runs_a_cohort_sees_the_cohort_choices() {
+        assert_eq!(follow_choices(false), [LinkRole::View]);
+        assert_eq!(
+            follow_choices(true),
+            [LinkRole::View, LinkRole::Student, LinkRole::CoMentor]
+        );
+    }
+
+    /// Every text key the Support tab uses exists in both languages,
+    /// including the `-help` lines built from a label or choice key.
+    #[test]
+    fn every_support_key_has_arabic_and_english_text() {
+        use crate::i18n::{Language, Texts};
+        let texts = Texts::load();
+        let source = include_str!("support.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        // Literals passed to i18n.t or i18n.t_with.
+        let mut keys: Vec<String> = ["t(\"", "t_with(\""]
+            .iter()
+            .flat_map(|call| code.split(call).skip(1))
+            .filter_map(|rest| rest.split('"').next())
+            .filter(|key| key.starts_with("support-"))
+            .map(str::to_owned)
+            .collect();
+        // Keys the logic hands to the screen, and the help line under each.
+        let returned = [
+            "support-req-view",
+            "support-req-student",
+            "support-req-co-mentor",
+            "support-req-invite",
+            "support-req-cohort-email",
+            "support-sent-view",
+            "support-sent-student",
+            "support-sent-co-mentor",
+            "support-sent-invite",
+        ];
+        keys.extend(returned.map(str::to_owned));
+        for helped in [
+            "support-label-view",
+            "support-label-cohort",
+            "support-label-co-mentor",
+            "support-label-cohort-email",
+            choice_key(LinkRole::View),
+            choice_key(LinkRole::Student),
+            choice_key(LinkRole::CoMentor),
+        ] {
+            keys.push(helped.to_owned());
+            keys.push(format!("{helped}-help"));
+        }
+        keys.sort();
+        keys.dedup();
+        assert!(keys.len() > 40, "the scan found too few keys: {keys:?}");
+        let mut missing = Vec::new();
+        for key in &keys {
+            for language in [Language::Arabic, Language::English] {
+                if texts.get(language, key, &[]) == *key {
+                    missing.push(format!("{key} ({language:?})"));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "missing text:\n{}", missing.join("\n"));
+    }
+
+    /// Renders the Support tab with a waiting request and two followers, for a
+    /// visual check. Run on demand:
+    /// `cargo test -p werdy-app render_support_for_review -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    #[allow(clippy::unwrap_used)]
+    fn render_support_for_review() {
+        use std::rc::Rc;
+        use werdy_core::WerdyDay;
+        use werdy_store::{MemoryStore, Store};
+        for language in ["ar", "en"] {
+            #[component]
+            fn Harness(language: String) -> Element {
+                use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+                let memory = Rc::new(MemoryStore::default());
+                let state = use_signal(|| {
+                    let mut app = crate::state::AppState::start(
+                        memory.as_ref(),
+                        WerdyDay::new(2026, 12, 1).unwrap(),
+                        vec![],
+                    );
+                    app.data.settings.language = language.clone();
+                    app
+                });
+                use_context_provider(|| state);
+                let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
+                use_context_provider(|| super::super::context::Actions::new(state, store));
+                let account = Rc::new(crate::account::AccountStore::open(
+                    Rc::new(MemoryStore::default()),
+                    Rc::new(crate::account::storage::MemoryVault::default()),
+                    false,
+                ));
+                use_context_provider(|| AccountHandle(account));
+                use_context_provider(|| {
+                    Signal::new(AccountView {
+                        signed_in: true,
+                        ..AccountView::default()
+                    })
+                });
+                let version = use_signal(|| 0_u32);
+                use_context_provider(|| {
+                    super::super::cohort::CohortHandle::new(
+                        crate::cohort::FakeCohorts::empty(),
+                        version,
+                    )
+                });
+                use_context_provider(|| Signal::new(super::super::cohort::SupportUi::default()));
+                let mut sharing = Sharing::default();
+                sharing.all_incoming = vec![WatchRequest {
+                    id: "r1".into(),
+                    email: Some("yusuf@example.com".into()),
+                    direction: WatchDirection::WatchThem,
+                    created_at: 1,
+                    cohort_consent: true,
+                    role: Some(LinkRole::Student),
+                    cohort_id: Some("c1".into()),
+                    cohort_name: Some("Fajr".into()),
+                }];
+                let person = |id: &str, email: &str| werdy_sync::SharePerson {
+                    id: id.into(),
+                    email: Some(email.into()),
+                    created_at: 1,
+                };
+                sharing.watchers = vec![
+                    person("p1", "mohamed@example.com"),
+                    person("p2", "omar@example.com"),
+                ];
+                sharing.all_outgoing = vec![SentWatchRequest {
+                    id: "s1".into(),
+                    email: "sara@example.com".into(),
+                    direction: WatchDirection::WatchMe,
+                    created_at: 1,
+                    expires_at: 2,
+                    role: None,
+                    cohort_id: None,
+                    cohort_name: None,
+                }];
+                use_context_provider(|| Signal::new(sharing));
+                rsx! { SupportScreen {} }
+            }
+            let mut dom = dioxus::prelude::VirtualDom::new_with_props(
+                Harness,
+                HarnessProps {
+                    language: language.to_owned(),
+                },
+            );
+            dom.rebuild_in_place();
+            println!(
+                "=====SUPPORT {language}=====\n{}\n=====END=====",
+                dioxus_ssr::render(&dom)
+            );
+        }
+    }
+}

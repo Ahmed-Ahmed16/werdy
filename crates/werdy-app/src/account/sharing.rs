@@ -23,6 +23,16 @@ pub enum Request {
     Cancel(String),
     Create,
     Redeem(String),
+    /// The caller's personal code, made on first use.
+    MyCode,
+    /// A new personal code; the old one stops working.
+    RenewCode,
+    /// Ask the owner of a code to let the caller follow them in this role,
+    /// with the caller's cohort for a student or co mentor.
+    FollowByCode(String, werdy_sync::LinkRole, Option<String>),
+    /// Accept a request. The role and cohort only count for an email invite
+    /// to follow the sender; a request that carries a role keeps its own.
+    Answer(String, Option<werdy_sync::LinkRole>, Option<String>),
     Revoke(String),
     Leave(String),
     Read(String, Box<WatchView>),
@@ -41,6 +51,7 @@ pub enum Reply {
         Vec<SentWatchRequest>,
     ),
     Code(ShareCode),
+    MyCode(werdy_sync::PersonalCode),
     Changed,
     View(Box<WatchView>),
     Flags(werdy_sync::FlagWarnings),
@@ -86,22 +97,8 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
         Request::Lists => Ok(Reply::Lists(
             backend.list_watchers().await?,
             backend.list_watched().await?,
-            // The old request cards only know email requests: a request made
-            // with a personal code carries a role and would read as a plain
-            // "wants to watch you" there. Only the Support tab, which ships
-            // with the first screen that can make such requests, shows them.
-            backend
-                .incoming_watch_requests_with_consent()
-                .await?
-                .into_iter()
-                .filter(|request| request.role.is_none())
-                .collect(),
-            backend
-                .outgoing_watch_requests()
-                .await?
-                .into_iter()
-                .filter(|request| request.role.is_none())
-                .collect(),
+            backend.incoming_watch_requests_with_consent().await?,
+            backend.outgoing_watch_requests().await?,
         )),
         Request::SendWatchRequest(email, direction, access) => {
             match access {
@@ -126,6 +123,18 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
             Ok(Reply::Changed)
         }
         Request::Create => Ok(Reply::Code(backend.create_share_code().await?)),
+        Request::MyCode => Ok(Reply::MyCode(backend.my_code().await?)),
+        Request::RenewCode => Ok(Reply::MyCode(backend.renew_code().await?)),
+        Request::FollowByCode(code, role, cohort) => {
+            backend
+                .request_by_code(code, *role, cohort.as_deref())
+                .await?;
+            Ok(Reply::Changed)
+        }
+        Request::Answer(id, role, cohort) => {
+            backend.answer_request(id, *role, cohort.as_deref()).await?;
+            Ok(Reply::Changed)
+        }
         Request::Redeem(code) => {
             backend.redeem_share_code(code).await?;
             Ok(Reply::Changed)

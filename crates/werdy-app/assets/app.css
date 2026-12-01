@@ -2487,6 +2487,219 @@ textarea:focus-visible {
   color: var(--text-muted);
 }
 
+/* Support tab: two tabs by direction, people with a label, and sheets. */
+.support-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-xs);
+  padding: var(--gap-xs);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.support-tab {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-s);
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+}
+
+.support-tab[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.support-count,
+.nav-badge {
+  min-width: 20px;
+  height: 20px;
+  padding-inline: var(--gap-xs);
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--mark-partial);
+  color: var(--on-mark-partial);
+  font-size: var(--size-caption);
+  font-weight: var(--weight-bold);
+  line-height: 1;
+}
+
+.rail-item,
+.bottom-item {
+  position: relative;
+}
+
+.nav-badge {
+  position: absolute;
+  top: 0;
+  inset-inline-start: calc(50% + 10px);
+}
+
+.support-person {
+  min-height: var(--touch-min);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-m);
+  padding: var(--gap-m) var(--gap-l);
+}
+
+.support-person + .support-person {
+  border-top: var(--stroke-thin) solid var(--border);
+}
+
+/* Emails have no spaces: let them break instead of running under a button. */
+.support-person strong,
+.support-request strong {
+  overflow-wrap: anywhere;
+}
+
+.support-avatar {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  font-weight: var(--weight-bold);
+}
+
+.support-pill {
+  justify-self: start;
+  width: fit-content;
+  padding: 2px var(--gap-s);
+  border-radius: var(--radius-pill);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: var(--size-caption);
+}
+
+.support-pill-cohort {
+  background: color-mix(in srgb, var(--mark-partial) 22%, var(--surface));
+  color: var(--text);
+}
+
+.support-request {
+  border-color: var(--mark-partial);
+}
+
+.support-request-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-m);
+}
+
+.support-actions,
+.support-field-row {
+  display: flex;
+  gap: var(--gap-s);
+}
+
+.support-actions > button {
+  flex: 1;
+}
+
+.support-field-row > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.support-add {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-s);
+}
+
+.support-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: var(--overlay);
+  opacity: var(--overlay-opacity);
+}
+
+.support-sheet {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 11;
+  max-width: var(--content-max);
+  max-height: 90vh;
+  margin-inline: auto;
+  overflow-y: auto;
+  display: grid;
+  gap: var(--gap-m);
+  padding: var(--gap-l) var(--gap-l) calc(var(--gap-l) * 2);
+  border-top: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--surface);
+}
+
+.support-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-m);
+}
+
+.support-code-card {
+  display: grid;
+  justify-items: center;
+  gap: var(--gap-s);
+  padding: var(--gap-l);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+.support-or {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  text-align: center;
+}
+
+.support-choice {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-m);
+  padding: var(--gap-m);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-control);
+}
+
+.support-choice:has(input:checked) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.support-signed-out {
+  justify-items: center;
+  text-align: center;
+}
+
+.support-hero-icon {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
 .settings-page-header {
   display: flex;
   align-items: center;

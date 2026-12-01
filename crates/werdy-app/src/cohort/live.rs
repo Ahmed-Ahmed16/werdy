@@ -608,6 +608,16 @@ impl CohortSource for LiveCohorts {
             .as_ref()
             .map(|cohort| cohort.name.clone())
     }
+
+    fn my_cohort_mentors(&self) -> Vec<String> {
+        self.snapshot.mine.as_ref().map_or_else(Vec::new, |cohort| {
+            cohort
+                .watchers
+                .iter()
+                .map(|person| person.id.clone())
+                .collect()
+        })
+    }
 }
 
 #[cfg(test)]
