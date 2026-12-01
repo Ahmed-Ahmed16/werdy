@@ -1277,7 +1277,7 @@ mod tests {
             });
             use_context_provider(|| state);
             let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
-            use_context_provider(|| Actions::new(state, store, crate::platform::tab_lock::open()));
+            use_context_provider(|| Actions::new(state, store));
             rsx! { ReportsScreen {} }
         }
 

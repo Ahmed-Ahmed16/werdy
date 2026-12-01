@@ -330,7 +330,6 @@ impl PartialEq for StoreHandle {
 #[component]
 fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Element {
     let mut state = use_signal(|| initial);
-    let account = use_context::<crate::account::runtime::AccountHandle>();
     crate::account::runtime::use_background(state);
     use_hook(move || {
         let app = state.read();
@@ -351,7 +350,6 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     let mut note_open = use_signal(|| None::<note::NoteOpen>);
     use_context_provider(|| note_open);
     let store = use_signal(|| store.0);
-    let lock = account.0.tab_lock();
     let _watch = use_hook(move || {
         Rc::new(platform::watch_changes(
             mode,
@@ -370,12 +368,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 }
             },
             move || {
-                // Reloading can save local changes back, so it waits for the
-                // lock like any other save.
-                let saved = store.peek().clone();
-                lock.run(Box::new(move || {
-                    state.write().reload_from(saved.as_ref());
-                }));
+                let saved = store.read().clone();
+                state.write().reload_from(saved.as_ref());
             },
             move || {
                 let wide = platform::wide_layout();
@@ -385,7 +379,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             },
         ))
     });
-    use_context_provider(|| context::Actions::new(state, store, account.0.tab_lock()));
+    use_context_provider(|| context::Actions::new(state, store));
     use_context_provider(|| state);
     use_context_provider(|| clock_slot);
     sheet::provide_fold_choices(state.peek().today);

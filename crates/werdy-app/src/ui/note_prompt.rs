@@ -21,7 +21,6 @@ pub(super) fn NotePromptDialog(prompt: NotePrompt, on_close: EventHandler<()>) -
     let state = use_context::<Signal<AppState>>();
     let note_open = use_note_open();
     let mut error = use_signal(|| false);
-    let mut busy = use_signal(|| false);
     let app = state.read();
     let name = match app.deed_name(prompt.deed) {
         Some(DeedName::Key(key)) => i18n.t(key),
@@ -70,11 +69,8 @@ pub(super) fn NotePromptDialog(prompt: NotePrompt, on_close: EventHandler<()>) -
                  rsx! {
                     article { key: "{id.0}", class: "note-card",
                         DeedNoteDetails { note, covered_deeds, title: number }
-                        button { class: "primary-button", disabled: busy(), onclick: move |_| async move {
-                            busy.set(true);
-                            let added = actions.add_prompted_deed(prompt, id).await;
-                            busy.set(false);
-                            if added.is_ok() {
+                        button { class: "primary-button", onclick: move |_| {
+                            if actions.add_prompted_deed(prompt, id).is_ok() {
                                 on_close.call(());
                             } else {
                                 error.set(true);

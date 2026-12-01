@@ -7,9 +7,8 @@ use fluent_bundle::FluentValue;
 use werdy_store::{Digits, Store};
 
 use crate::i18n::{Language, Texts};
-use crate::platform::tab_lock::{self, TabLock};
 use crate::state::EditorError;
-use crate::state::{AppState, NoteError, SaveStatus};
+use crate::state::{AppState, NoteError};
 use werdy_core::{Consistency, DeedId, Error, ExcuseCredit, NoteId, Schedule, WerdyDay};
 
 /// Text lookup in the current language.
@@ -93,22 +92,14 @@ pub struct Actions {
     read_only: bool,
     state: Signal<AppState>,
     store: Signal<Rc<dyn Store>>,
-    /// Shared by every copy of the app on this device, and by sync.
-    lock: Signal<Rc<dyn TabLock>>,
 }
 
 impl Actions {
-    /// Creates the handle from the state and store signals and the lock
-    /// that saves share with other copies of the app.
-    pub fn new(
-        state: Signal<AppState>,
-        store: Signal<Rc<dyn Store>>,
-        lock: Rc<dyn TabLock>,
-    ) -> Self {
+    /// Creates the handle from the state and store signals.
+    pub fn new(state: Signal<AppState>, store: Signal<Rc<dyn Store>>) -> Self {
         Self {
             state,
             store,
-            lock: Signal::new(lock),
             read_only: false,
         }
     }
@@ -117,7 +108,6 @@ impl Actions {
         Self {
             state,
             store,
-            lock: Signal::new(crate::platform::tab_lock::open()),
             read_only: true,
         }
     }
@@ -127,18 +117,16 @@ impl Actions {
         if self.read_only {
             return;
         }
+        let store = self.store.read().clone();
         let mut state = self.state;
-        {
-            let mut state = state.write();
-            let today = crate::platform::today_with_settings(&state.data.settings);
-            if !state.change_on_day(today, change) {
-                return;
-            }
+        let mut state = state.write();
+        let today = crate::platform::today_with_settings(&state.data.settings);
+        if state.change_on_day(today, change) {
             if let Ok(today) = crate::platform::today_with_settings(&state.data.settings) {
                 state.update_today(today);
             }
+            state.save_to(store.as_ref());
         }
-        self.save();
     }
 
     pub fn change_deed<T>(
@@ -148,128 +136,106 @@ impl Actions {
         if self.read_only {
             return Err(EditorError::RuleChange);
         }
+        let store = self.store.read().clone();
         let mut state = self.state;
-        let changed = {
-            let mut state = state.write();
-            let today =
-                crate::platform::today_with_settings(&state.data.settings).map_err(|_| {
-                    state.save_status = SaveStatus::DateFailed;
-                    EditorError::RuleChange
-                })?;
+        let mut state = state.write();
+        let today = crate::platform::today_with_settings(&state.data.settings).map_err(|_| {
+            state.save_status = crate::state::SaveStatus::DateFailed;
+            EditorError::RuleChange
+        })?;
+        state.update_today(today);
+        let changed = change(&mut state)?;
+        if let Ok(today) = crate::platform::today_with_settings(&state.data.settings) {
             state.update_today(today);
-            let changed = change(&mut state)?;
-            if let Ok(today) = crate::platform::today_with_settings(&state.data.settings) {
-                state.update_today(today);
-            }
-            changed
-        };
-        self.save();
+        }
+        state.save_to(store.as_ref());
         Ok(changed)
     }
 
-    /// Saves under the lock shared with other copies of the app and with
-    /// sync, so the load, merge and write run as one stretch that no other
-    /// copy can split. On the web the lock may be granted a moment later, and
-    /// the status reads "saving" until then. A native build is the only copy
-    /// of the app, so it saves before this returns.
-    fn save(self) {
-        let store = self.store.peek().clone();
-        let lock = self.lock.peek().clone();
-        let mut state = self.state;
-        state.write().begin_save();
-        lock.run(Box::new(move || {
-            let mut state = state.write();
-            state.save_to(store.as_ref());
-            state.finish_save();
-        }));
-    }
-
-    /// Applies a note change to a fresh read of storage and keeps it only if
-    /// it saved. The read, change and write run under the shared lock, so
-    /// the caller waits for the answer.
-    async fn change_note(
+    fn change_note(
         self,
         day: WerdyDay,
-        change: impl FnOnce(&mut AppState) -> Result<(), NoteError> + 'static,
+        change: impl FnOnce(&mut AppState) -> Result<(), NoteError>,
     ) -> Result<(), NoteError> {
         if self.read_only {
             return Err(Error::InvalidDate.into());
         }
-        let store = self.store.peek().clone();
-        let lock = self.lock.peek().clone();
+        let store = self.store.read().clone();
         let mut state = self.state;
-        state.write().begin_save();
-        let saved = tab_lock::locked(lock.as_ref(), move || {
-            let mut state = state.write();
-            let saved = note_change(&mut state, store.as_ref(), day, change);
-            state.finish_save();
-            saved
-        })
-        .await;
-        saved.unwrap_or_else(|| {
-            // The lock dropped the job without running it, as when the page
-            // closes. Nothing was written, and the editor keeps the text.
-            state.write().finish_save();
-            Err(NoteError::Unavailable)
-        })
+        let mut state = state.write();
+        let mut staged = state.clone();
+        staged.reload_from(store.as_ref());
+        if staged.save_status == crate::state::SaveStatus::LoadFailed {
+            return Err(NoteError::Unavailable);
+        }
+        let today =
+            crate::platform::today_with_settings(&staged.data.settings).inspect_err(|_| {
+                state.save_status = crate::state::SaveStatus::DateFailed;
+            })?;
+        staged.update_today(today);
+        if day > today {
+            return Err(Error::InvalidDate.into());
+        }
+        change(&mut staged)?;
+        staged.save_to(store.as_ref());
+        if staged.save_status != crate::state::SaveStatus::Saved {
+            return Err(NoteError::Unavailable);
+        }
+        *state = staged;
+        Ok(())
     }
 
     /// Validates and saves a note for the chosen day.
-    pub async fn save_note(
+    pub fn save_note(
         self,
         day: WerdyDay,
-        text: String,
+        text: &str,
         credit: ExcuseCredit,
     ) -> Result<(), NoteError> {
-        self.change_note(day, move |state| {
+        self.change_note(day, |state| {
             if !state.data.day_notes.contains_key(&day) {
                 return Err(NoteError::MissingNote);
             }
-            state.save_day_note(day, &text, credit)
+            state.save_day_note(day, text, credit)
         })
-        .await
     }
 
     /// Deletes a note for the chosen day.
-    pub async fn delete_note(self, day: WerdyDay) -> Result<(), NoteError> {
-        self.change_note(day, move |state| {
+    pub fn delete_note(self, day: WerdyDay) -> Result<(), NoteError> {
+        self.change_note(day, |state| {
             if !state.data.day_notes.contains_key(&day) {
                 return Err(NoteError::MissingNote);
             }
             state.delete_day_note(day);
             Ok(())
         })
-        .await
     }
 
-    pub async fn save_deed_note(
+    pub fn save_deed_note(
         self,
         day: WerdyDay,
         id: Option<NoteId>,
-        text: String,
+        text: &str,
         credit: ExcuseCredit,
         deeds: Vec<DeedId>,
     ) -> Result<(), NoteError> {
-        self.change_note(day, move |state| {
+        self.change_note(day, |state| {
             state
-                .save_deed_note(day, id, &text, credit, deeds)
+                .save_deed_note(day, id, text, credit, deeds)
                 .map(|_| ())
         })
-        .await
     }
 
-    pub async fn delete_deed_note(self, day: WerdyDay, id: NoteId) -> Result<(), NoteError> {
-        self.change_note(day, move |state| state.delete_deed_note(day, id))
-            .await
+    pub fn delete_deed_note(self, day: WerdyDay, id: NoteId) -> Result<(), NoteError> {
+        self.change_note(day, |state| state.delete_deed_note(day, id))
     }
 
-    pub async fn add_prompted_deed(
+    pub fn add_prompted_deed(
         self,
         prompt: crate::state::NotePrompt,
         id: NoteId,
     ) -> Result<(), NoteError> {
-        self.change_note(prompt.day, move |state| state.add_prompted_deed(prompt, id))
-            .await
+        self.change_note(prompt.day, |state| state.add_prompted_deed(prompt, id))
     }
 
     /// Changes only what is on screen, such as the day shown. Nothing is saved.
@@ -277,35 +243,6 @@ impl Actions {
         let mut state = self.state;
         change(&mut state.write());
     }
-}
-
-/// Stages a note change on a fresh read of storage and saves it. The state
-/// on screen takes the change only when it saved.
-fn note_change(
-    state: &mut AppState,
-    store: &dyn Store,
-    day: WerdyDay,
-    change: impl FnOnce(&mut AppState) -> Result<(), NoteError>,
-) -> Result<(), NoteError> {
-    let mut staged = state.clone();
-    staged.reload_from(store);
-    if staged.save_status == SaveStatus::LoadFailed {
-        return Err(NoteError::Unavailable);
-    }
-    let today = crate::platform::today_with_settings(&staged.data.settings).inspect_err(|_| {
-        state.save_status = SaveStatus::DateFailed;
-    })?;
-    staged.update_today(today);
-    if day > today {
-        return Err(Error::InvalidDate.into());
-    }
-    change(&mut staged)?;
-    staged.save_to(store);
-    if staged.save_status != SaveStatus::Saved {
-        return Err(NoteError::Unavailable);
-    }
-    *state = staged;
-    Ok(())
 }
 
 /// Reads the actions handle from context.
@@ -322,21 +259,6 @@ mod tests {
 
     use super::{I18n, Language, Texts};
     use werdy_core::Consistency;
-
-    /// Runs a save that needs no wait, as every save does without a lock
-    /// held by another copy of the app.
-    #[allow(clippy::panic)]
-    fn now<F: std::future::Future>(future: F) -> F::Output {
-        let mut future = std::pin::pin!(future);
-        let waker = std::task::Waker::noop();
-        match future
-            .as_mut()
-            .poll(&mut std::task::Context::from_waker(waker))
-        {
-            std::task::Poll::Ready(value) => value,
-            std::task::Poll::Pending => panic!("the save waited for a lock nobody holds"),
-        }
-    }
 
     #[test]
     #[allow(clippy::unwrap_used, clippy::panic)]
@@ -365,25 +287,26 @@ mod tests {
                         .change_deed::<()>(|_| panic!("read only deed change ran"))
                         .is_err()
                 );
-                let today = state.read().today;
                 assert!(
-                    now(actions.save_note(
-                        today,
-                        "forbidden".into(),
-                        werdy_core::ExcuseCredit::None
-                    ))
-                    .is_err()
+                    actions
+                        .save_note(
+                            state.read().today,
+                            "forbidden",
+                            werdy_core::ExcuseCredit::None
+                        )
+                        .is_err()
                 );
-                assert!(now(actions.delete_note(today)).is_err());
+                assert!(actions.delete_note(state.read().today).is_err());
                 assert!(
-                    now(actions.save_deed_note(
-                        today,
-                        None,
-                        "forbidden".into(),
-                        werdy_core::ExcuseCredit::None,
-                        vec![],
-                    ))
-                    .is_err()
+                    actions
+                        .save_deed_note(
+                            state.read().today,
+                            None,
+                            "forbidden",
+                            werdy_core::ExcuseCredit::None,
+                            vec![],
+                        )
+                        .is_err()
                 );
                 assert!(state.read().data == before);
                 assert!(memory.load().unwrap().is_none());
@@ -447,17 +370,11 @@ mod tests {
             });
             let state = use_signal(|| crate::state::AppState::start(memory.as_ref(), day, vec![]));
             let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
-            let actions = super::Actions::new(state, store, crate::platform::tab_lock::open());
+            let actions = super::Actions::new(state, store);
             use_hook(move || {
                 memory.fail_next_save.set(true);
                 let save = || {
-                    now(actions.save_deed_note(
-                        day,
-                        None,
-                        "Ill".into(),
-                        ExcuseCredit::Full,
-                        vec![DeedId(1)],
-                    ))
+                    actions.save_deed_note(day, None, "Ill", ExcuseCredit::Full, vec![DeedId(1)])
                 };
                 assert!(save().is_err());
                 assert!(state.read().data.deed_notes.is_empty());
@@ -491,14 +408,14 @@ mod tests {
             });
             let state = use_signal(|| crate::state::AppState::start(memory.as_ref(), day, vec![]));
             let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
-            let actions = super::Actions::new(state, store, crate::platform::tab_lock::open());
+            let actions = super::Actions::new(state, store);
             use_hook(move || {
                 let mut remote = memory.load().unwrap().unwrap();
                 remote.set_day_note(day, None, 2);
                 memory.save(&remote).unwrap();
 
                 assert_eq!(
-                    now(actions.save_note(day, "Correction".into(), ExcuseCredit::Full)),
+                    actions.save_note(day, "Correction", ExcuseCredit::Full),
                     Err(crate::state::NoteError::MissingNote)
                 );
                 assert!(memory.load().unwrap().unwrap().day_notes.is_empty());
@@ -506,184 +423,6 @@ mod tests {
             rsx! {}
         }
         VirtualDom::new(root).rebuild_in_place();
-    }
-
-    /// Browser storage shared by two tabs. The other tab's step runs right
-    /// after this tab reads and before it writes, the gap where a save could
-    /// be lost.
-    #[derive(Default)]
-    struct PausingStore {
-        memory: werdy_store::MemoryStore,
-        on_load: std::cell::RefCell<Option<Box<dyn FnOnce()>>>,
-    }
-
-    impl werdy_store::Store for PausingStore {
-        fn load(&self) -> Result<Option<werdy_store::OwnerData>, werdy_store::StoreError> {
-            let loaded = self.memory.load();
-            let step = self.on_load.borrow_mut().take();
-            if let Some(step) = step {
-                step();
-            }
-            loaded
-        }
-        fn save(&self, records: &werdy_store::OwnerData) -> Result<(), werdy_store::StoreError> {
-            self.memory.save(records)
-        }
-    }
-
-    #[allow(clippy::unwrap_used)]
-    fn two_deeds_from_yesterday() -> werdy_store::OwnerData {
-        use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey};
-        let start = crate::platform::today().unwrap().previous().unwrap();
-        let mut records = werdy_store::OwnerData::default();
-        for id in [1, 2] {
-            records.deeds.push(Deed::new(
-                DeedId(id),
-                start,
-                DeedRule {
-                    schedule: Schedule::EveryDay,
-                    target: None,
-                    category: CategoryKey::new("other"),
-                    slot: SlotKey::new("any_time"),
-                },
-            ));
-        }
-        records
-    }
-
-    #[test]
-    #[allow(clippy::unwrap_used)]
-    fn two_tabs_saving_in_the_same_instant_keep_both_marks() {
-        use crate::platform::tab_lock::{QueueLock, TabLock};
-        use crate::state::{AppState, Tap};
-        use dioxus::prelude::*;
-        use werdy_core::DeedId;
-        use werdy_store::Store;
-
-        type Marked = Rc<std::cell::RefCell<Vec<DeedId>>>;
-        // A panic inside a hook is caught by the VirtualDom, so the result is
-        // handed out and checked after the render.
-        fn root(marked: Marked) -> Element {
-            let shared = use_hook(|| {
-                let store = Rc::new(PausingStore::default());
-                store.memory.save(&two_deeds_from_yesterday()).unwrap();
-                store
-            });
-            let lock = use_hook(|| -> Rc<dyn TabLock> { Rc::new(QueueLock::default()) });
-            let today = crate::platform::today().unwrap();
-            let first_state = use_signal(|| AppState::start(shared.as_ref(), today, vec![]));
-            let second_state = use_signal(|| AppState::start(shared.as_ref(), today, vec![]));
-            let store = use_signal::<Rc<dyn Store>>(|| shared.clone());
-            let first = super::Actions::new(first_state, store, lock.clone());
-            let second = super::Actions::new(second_state, store, lock);
-            use_hook(move || {
-                *shared.on_load.borrow_mut() = Some(Box::new(move || {
-                    second.change(|state| state.tap(DeedId(2), Tap::Done));
-                }));
-
-                first.change(|state| state.tap(DeedId(1), Tap::Done));
-
-                let saved = shared.memory.load().unwrap().unwrap();
-                *marked.borrow_mut() = saved.marks.keys().map(|(id, _)| *id).collect();
-            });
-            rsx! {}
-        }
-        let marked = Marked::default();
-        VirtualDom::new_with_props(root, marked.clone()).rebuild_in_place();
-        assert_eq!(*marked.borrow(), [DeedId(1), DeedId(2)]);
-    }
-
-    /// What a copy of the app shows and has stored at one moment.
-    #[derive(Debug, PartialEq)]
-    struct Seen {
-        status: crate::state::SaveStatus,
-        marks_stored: usize,
-        notes_stored: usize,
-        note_answer: Option<Result<(), crate::state::NoteError>>,
-    }
-
-    #[test]
-    #[allow(clippy::unwrap_used)]
-    fn a_save_while_another_tab_holds_the_lock_shows_saving_then_saves() {
-        use crate::platform::tab_lock::{QueueLock, TabLock};
-        use crate::state::{AppState, Tap};
-        use dioxus::prelude::*;
-        use std::cell::RefCell;
-        use std::task::{Context, Poll, Waker};
-        use werdy_core::{DeedId, ExcuseCredit};
-        use werdy_store::{MemoryStore, Store};
-
-        type Log = Rc<RefCell<Vec<Seen>>>;
-        fn root(log: Log) -> Element {
-            let memory = use_hook(|| {
-                let store = Rc::new(MemoryStore::default());
-                store.save(&two_deeds_from_yesterday()).unwrap();
-                store
-            });
-            let lock = use_hook(|| Rc::new(QueueLock::default()));
-            let today = crate::platform::today().unwrap();
-            let state = use_signal(|| AppState::start(memory.as_ref(), today, vec![]));
-            let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
-            let actions = super::Actions::new(state, store, lock.clone());
-            use_hook(move || {
-                let seen = Rc::new(move |answer| {
-                    let stored = memory.load().unwrap().unwrap();
-                    Seen {
-                        status: state.peek().save_status,
-                        marks_stored: stored.marks.len(),
-                        notes_stored: stored.deed_notes.len(),
-                        note_answer: answer,
-                    }
-                });
-                // A note covers a partial deed, so deed 2 is marked partial first.
-                actions.change(|state| state.tap(DeedId(2), Tap::Partial));
-                let mut note = Box::pin(actions.save_deed_note(
-                    today,
-                    None,
-                    "Ill".into(),
-                    ExcuseCredit::Full,
-                    vec![DeedId(2)],
-                ));
-                let mut poll_note =
-                    move || match note.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-                        Poll::Ready(answer) => Some(answer),
-                        Poll::Pending => None,
-                    };
-                let poll_later = Rc::new(RefCell::new(None));
-                // Another tab holds the lock while this one marks and saves a note.
-                lock.run(Box::new({
-                    let (log, poll_later, seen) = (log.clone(), poll_later.clone(), seen.clone());
-                    move || {
-                        actions.change(|state| state.tap(DeedId(1), Tap::Done));
-                        let answer = poll_note();
-                        log.borrow_mut().push(seen(answer));
-                        *poll_later.borrow_mut() = Some(poll_note);
-                    }
-                }));
-                let answer = poll_later.borrow_mut().as_mut().and_then(|poll| poll());
-                log.borrow_mut().push(seen(answer));
-            });
-            rsx! {}
-        }
-        let log = Log::default();
-        VirtualDom::new_with_props(root, log.clone()).rebuild_in_place();
-        assert_eq!(
-            *log.borrow(),
-            [
-                Seen {
-                    status: crate::state::SaveStatus::Saving,
-                    marks_stored: 1,
-                    notes_stored: 0,
-                    note_answer: None,
-                },
-                Seen {
-                    status: crate::state::SaveStatus::Saved,
-                    marks_stored: 2,
-                    notes_stored: 1,
-                    note_answer: Some(Ok(())),
-                },
-            ]
-        );
     }
 
     #[test]

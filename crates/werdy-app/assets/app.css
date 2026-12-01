@@ -837,28 +837,6 @@ textarea:focus-visible {
   color: var(--danger);
 }
 
-/* A save that waits for another tab. It floats, so the page does not move,
-   and shows only after a short wait, so a normal save never flashes it. */
-.save-pending {
-  position: fixed;
-  inset-block-end: var(--gap-l);
-  inset-inline-start: var(--gap-l);
-  z-index: 10;
-  margin: 0;
-  padding: var(--gap-s) var(--gap-m);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--text-muted);
-  font-size: var(--size-label);
-  animation: save-pending-show 0s 400ms both;
-}
-
-@keyframes save-pending-show {
-  from { visibility: hidden; }
-  to { visibility: visible; }
-}
-
 /* Today card */
 
 .today-card {
