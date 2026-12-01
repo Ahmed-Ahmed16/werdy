@@ -49,7 +49,9 @@ pub struct Sharing {
     view: Option<WatchView>,
     pub(super) busy: bool,
     pub(super) error: Option<&'static str>,
-    pub(super) failed_request: Option<String>,
+    /// The request whose answer failed, with its own message. Kept apart
+    /// from `error`, which sheets and other requests change.
+    pub(super) failed_request: Option<(String, &'static str)>,
     generation: Option<u64>,
     pub deleting: bool,
     pub delete_error: Option<&'static str>,
@@ -57,8 +59,10 @@ pub struct Sharing {
 
 impl Sharing {
     pub(super) fn card_error(&self, request_id: &str) -> Option<&'static str> {
-        (self.failed_request.as_deref() == Some(request_id))
-            .then(|| self.error.unwrap_or("sharing-request-error"))
+        self.failed_request
+            .as_ref()
+            .filter(|(id, _)| id == request_id)
+            .map(|(_, key)| *key)
     }
 
     fn start_request(&mut self, request: &Request) {
@@ -210,13 +214,29 @@ impl Sharing {
             {
                 self.error = Some("support-code-error");
             }
+            // The request was cancelled, expired or answered elsewhere. Reload
+            // the lists so its card leaves.
+            Err(SyncError::Invalid(reason))
+                if reason == "share request refused"
+                    && matches!(
+                        request,
+                        Request::Accept(..) | Request::Answer(..) | Request::Decline(_)
+                    ) =>
+            {
+                if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
+                    request
+                {
+                    self.failed_request = Some((id.clone(), "support-request-gone"));
+                }
+                return true;
+            }
             // The server can not apply this answer, for example a student
             // already in a cohort. Retrying will not help.
             Err(SyncError::Invalid(_) | SyncError::Http(400))
                 if matches!(request, Request::Answer(..)) =>
             {
                 if let Request::Answer(id, ..) = request {
-                    self.failed_request = Some(id.clone());
+                    self.failed_request = Some((id.clone(), "support-answer-refused"));
                 }
                 self.error = Some("support-answer-refused");
             }
@@ -233,7 +253,7 @@ impl Sharing {
                 if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
                     request
                 {
-                    self.failed_request = Some(id.clone());
+                    self.failed_request = Some((id.clone(), "sharing-request-error"));
                 }
                 self.error = Some("sharing-request-error");
             }
@@ -1049,7 +1069,7 @@ mod tests {
             &Request::Answer("r1".into(), None, None),
             Err(SyncError::Http(503)),
         );
-        assert_eq!(sharing.failed_request.as_deref(), Some("r1"));
+        assert_eq!(sharing.card_error("r1"), Some("sharing-request-error"));
         assert_eq!(sharing.error, Some("sharing-request-error"));
     }
 
@@ -1087,6 +1107,32 @@ mod tests {
         assert_eq!(sharing.card_error("r2"), None);
         sharing.receive(&answer, Err(SyncError::Http(503)));
         assert_eq!(sharing.card_error("r1"), Some("sharing-request-error"));
+    }
+
+    /// Other notes and errors (a sheet opening, a bad email) do not change
+    /// what a card says about its own failed answer.
+    #[test]
+    fn a_card_keeps_its_own_message() {
+        let mut sharing = Sharing::default();
+        let answer = Request::Answer("r1".into(), None, None);
+        sharing.receive(&answer, Err(SyncError::Http(400)));
+        sharing.sheet_opened();
+        sharing.error = Some("sharing-email-invalid");
+        assert_eq!(sharing.card_error("r1"), Some("support-answer-refused"));
+    }
+
+    /// A request cancelled, expired or answered elsewhere is gone: the card
+    /// says so and the lists reload, so it leaves.
+    #[test]
+    fn a_request_that_is_gone_says_so_and_reloads() {
+        let mut sharing = Sharing::default();
+        let answer = Request::Answer("r1".into(), None, None);
+        let reload = sharing.receive(
+            &answer,
+            Err(SyncError::Invalid("share request refused".into())),
+        );
+        assert!(reload);
+        assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
     }
 
     #[test]

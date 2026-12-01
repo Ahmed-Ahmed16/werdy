@@ -141,8 +141,18 @@ pub fn code_from_input(input: &str) -> String {
     let input = input.trim();
     input
         .split_once('?')
-        .and_then(|(_, query)| super::sharing::share_from_query(query))
+        .and_then(|(_, query)| {
+            let query = query.split('#').next().unwrap_or(query);
+            let query = query.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+            super::sharing::share_from_query(query)
+        })
         .unwrap_or_else(|| input.to_owned())
+}
+
+/// Whether cohort data decides the answer: the reader picks one of their
+/// cohorts, or is asked to join one and may be in a cohort already.
+pub fn waits_for_cohorts(request: &WatchRequest, chooses: bool) -> bool {
+    chooses || request.role == Some(LinkRole::Student)
 }
 
 /// Whether Accept on a request card can be pressed.
@@ -155,11 +165,11 @@ pub enum AcceptGate {
     Reload,
 }
 
-/// An invite to follow someone lets a mentor pick one of their cohorts, so
-/// Accept waits until cohort data has loaded. Accepting without it would
-/// quietly make a view only link.
-pub fn accept_gate(chooses: bool, loaded: bool, busy: bool) -> AcceptGate {
-    match (chooses && !loaded, busy) {
+/// When cohort data decides the answer (`waits`, see `waits_for_cohorts`),
+/// Accept waits until it has loaded. Accepting without it would quietly make
+/// a view only link, or ask for a second cohort the server refuses.
+pub fn accept_gate(waits: bool, loaded: bool, busy: bool) -> AcceptGate {
+    match (waits && !loaded, busy) {
         (false, _) => AcceptGate::Open,
         (true, true) => AcceptGate::Wait,
         (true, false) => AcceptGate::Reload,
@@ -397,7 +407,7 @@ pub fn SupportScreen() -> Element {
             }
             // While a sheet is open, the sheet shows the error instead; a
             // failed answer shows on its own card.
-            if let (Some(error), None, None) = (sharing.read().error, sheet(), sharing.read().failed_request.clone()) {
+            if let (Some(error), None, None) = (sharing.read().error, sheet(), sharing.read().failed_request.as_ref().map(|_| ())) {
                 p { class: "editor-error", role: "alert", {i18n.t_with(error, &[("limit", FluentValue::from(werdy_sync::WATCH_REQUEST_LIMIT))])} }
             }
         }
@@ -700,7 +710,11 @@ fn RequestCard(request: WatchRequest) -> Element {
     let blocked = already_in_cohort(&request, cohort_handle.my_cohort().is_some());
     let accept_cohorts = cohorts.clone();
     let consent_choice = offers_consent_choice(&request);
-    let gate = accept_gate(text.chooses, cohort_handle.loaded(), cohort_handle.busy());
+    let gate = accept_gate(
+        waits_for_cohorts(&request, text.chooses),
+        cohort_handle.loaded(),
+        cohort_handle.busy(),
+    );
     let reload_cohorts = cohort_handle.clone();
     let view_store = handle.0.clone();
     let view_id = request.id.clone();
@@ -1212,6 +1226,22 @@ mod tests {
 
     /// A student is in one cohort at a time: a request to join another can
     /// only be declined until they leave the first.
+    /// Accept waits for cohort data when it decides the answer: the reader
+    /// picks a cohort, or the reader may be in a cohort already.
+    #[test]
+    fn accept_waits_for_cohorts_when_they_decide_the_answer() {
+        use WatchDirection::*;
+        assert!(waits_for_cohorts(&incoming(WatchMe, None, false), true));
+        assert!(waits_for_cohorts(
+            &incoming(WatchThem, Some(LinkRole::Student), true),
+            false
+        ));
+        assert!(!waits_for_cohorts(
+            &incoming(WatchThem, Some(LinkRole::View), false),
+            false
+        ));
+    }
+
     #[test]
     fn a_student_already_in_a_cohort_can_not_accept_another() {
         use WatchDirection::*;
@@ -1235,6 +1265,15 @@ mod tests {
         );
         assert_eq!(
             code_from_input("https://x.test/?a=1&share=K7Q2M9XA3P"),
+            "K7Q2M9XA3P"
+        );
+        // Copied from a chat, with a full stop or a fragment after it.
+        assert_eq!(
+            code_from_input("https://x.test/?share=K7Q2M9XA3P."),
+            "K7Q2M9XA3P"
+        );
+        assert_eq!(
+            code_from_input("https://x.test/?share=K7Q2M9XA3P#top"),
             "K7Q2M9XA3P"
         );
         // Nothing usable in a link: send it as typed, the server says no.
