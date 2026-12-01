@@ -1885,7 +1885,7 @@ textarea:focus-visible {
 
 /* The height follows the width through the icon's viewBox. A percentage
    height here made WebKit size the rows before the marks had a height, and
-   rows spilled out of the grid on iPhone Safari (#305). */
+   rows spilled out of the grid on iPhone Safari (issue 305). */
 .report-dot svg {
   inline-size: 70%;
   block-size: auto;
@@ -2241,7 +2241,7 @@ textarea:focus-visible {
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding: var(--gap-xs);
-  /* Clear the iPhone home indicator and, in landscape, the notch (#306). */
+  /* Clear the iPhone home indicator and, in landscape, the notch (issue 306). */
   padding-block-end: calc(var(--gap-xs) + env(safe-area-inset-bottom, 0px));
   padding-inline: calc(var(--gap-xs) + env(safe-area-inset-left, 0px)) calc(var(--gap-xs) + env(safe-area-inset-right, 0px));
 }
