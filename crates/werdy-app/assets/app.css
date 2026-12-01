@@ -279,19 +279,56 @@ textarea:focus-visible {
   padding-block: var(--gap-s) var(--gap-l);
 }
 
+/* Rail and bottom bar items: an icon in a pill, a short word under it. */
 .rail-item {
   min-height: var(--touch-min);
-  border: none;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--size-caption);
 }
 
-.rail-item[aria-current="page"] {
-  background: var(--primary-soft);
-  color: var(--primary);
+.bottom-item {
+  min-height: var(--touch-min);
+}
+
+.rail-item,
+.bottom-item {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-xs);
+  padding: var(--gap-xs) 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--size-caption);
   font-weight: var(--weight-semibold);
+}
+
+.nav-pill {
+  width: 56px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+}
+
+.nav-word {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-item[aria-current="page"],
+.bottom-item[aria-current="page"] {
+  color: var(--primary);
+}
+
+.rail-item[aria-current="page"] .nav-pill,
+.bottom-item[aria-current="page"] .nav-pill {
+  background: var(--primary-soft);
 }
 
 /* Header */
@@ -2197,23 +2234,10 @@ textarea:focus-visible {
   z-index: 3;
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(var(--nav-items, 3), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--nav-items, 4), minmax(0, 1fr));
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: var(--gap-s);
-}
-
-.bottom-item {
-  min-height: var(--touch-min);
-  border: none;
-  border-radius: var(--radius-control);
-  background: transparent;
-}
-
-.bottom-item[aria-current="page"] {
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-weight: var(--weight-semibold);
+  padding: var(--gap-xs);
 }
 
 @media (min-width: 600px) {

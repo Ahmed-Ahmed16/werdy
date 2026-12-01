@@ -467,8 +467,6 @@ pub struct AppState {
     pub location_return: Screen,
     /// Feedback for one browser location request.
     pub location_request: LocationRequest,
-    /// Whether Settings was opened from My deeds.
-    pub settings_back_to_deeds: bool,
     /// Selected rolling report period.
     pub report_period: Period,
     /// Number of whole periods before the latest one.
@@ -541,7 +539,6 @@ impl AppState {
             pending_extra_ticks,
             location_return: Screen::Deeds,
             location_request: LocationRequest::default(),
-            settings_back_to_deeds: false,
             report_period: Period::Week,
             report_steps_back: 0,
             welcome_visible: false,
@@ -1003,12 +1000,6 @@ impl AppState {
         if self.screen == Screen::FirstRunLocation && screen != Screen::FirstRunLocation {
             self.location_request.cancel();
         }
-        if screen == Screen::Settings
-            && self.screen != Screen::Settings
-            && (self.screen != Screen::FirstRunLocation || self.location_return != Screen::Settings)
-        {
-            self.settings_back_to_deeds = false;
-        }
         if screen == Screen::FirstRunLocation && self.screen == Screen::Settings {
             self.location_return = Screen::Settings;
         } else if screen == Screen::FirstRunLocation {
@@ -1034,12 +1025,6 @@ impl AppState {
                 self.first_run_dirty = true;
             }
         }
-    }
-
-    /// Opens Settings with a return path to My deeds.
-    pub fn open_settings_from_deeds(&mut self) {
-        self.show_screen(Screen::Settings);
-        self.settings_back_to_deeds = true;
     }
 
     pub fn choose_first_run_location(&mut self, choice: werdy_store::LocationChoice) {
@@ -5510,35 +5495,6 @@ mod tests {
         state.show_screen(Screen::Deeds);
         state.show_screen(Screen::FirstRunLocation);
         assert_eq!(state.location_return, Screen::Deeds);
-        Ok(())
-    }
-
-    #[test]
-    fn settings_back_only_follows_my_deeds_entry() -> TestResult {
-        let mut state = started(&MemoryStore::default())?;
-        state.show_screen(Screen::Settings);
-        assert!(!state.settings_back_to_deeds);
-        state.show_screen(Screen::Deeds);
-        state.open_settings_from_deeds();
-        assert!(state.settings_back_to_deeds);
-        state.show_screen(Screen::Reports);
-        state.show_screen(Screen::Settings);
-        assert!(!state.settings_back_to_deeds);
-        Ok(())
-    }
-
-    #[test]
-    fn settings_entry_from_my_deeds_survives_location_round_trip() -> TestResult {
-        let mut state = started(&MemoryStore::default())?;
-        state.show_screen(Screen::Deeds);
-        state.open_settings_from_deeds();
-        assert!(state.settings_back_to_deeds);
-        state.show_screen(Screen::FirstRunLocation);
-        state.show_screen(state.location_return);
-        assert_eq!(state.screen, Screen::Settings);
-        assert!(state.settings_back_to_deeds);
-        state.show_screen(Screen::Deeds);
-        assert_eq!(state.screen, Screen::Deeds);
         Ok(())
     }
 
