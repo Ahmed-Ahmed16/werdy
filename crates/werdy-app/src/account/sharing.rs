@@ -86,8 +86,22 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
         Request::Lists => Ok(Reply::Lists(
             backend.list_watchers().await?,
             backend.list_watched().await?,
-            backend.incoming_watch_requests_with_consent().await?,
-            backend.outgoing_watch_requests().await?,
+            // The old request cards only know email requests: a request made
+            // with a personal code carries a role and would read as a plain
+            // "wants to watch you" there. Only the Support tab, which ships
+            // with the first screen that can make such requests, shows them.
+            backend
+                .incoming_watch_requests_with_consent()
+                .await?
+                .into_iter()
+                .filter(|request| request.role.is_none())
+                .collect(),
+            backend
+                .outgoing_watch_requests()
+                .await?
+                .into_iter()
+                .filter(|request| request.role.is_none())
+                .collect(),
         )),
         Request::SendWatchRequest(email, direction, access) => {
             match access {
