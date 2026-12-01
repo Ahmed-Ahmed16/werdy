@@ -62,6 +62,12 @@ impl Schedule {
     pub fn immediate(&mut self) {
         self.periodic = Some(0);
     }
+    /// The person asked to sync now. A run already going finishes first,
+    /// then one more starts, so changes made during it are sent too.
+    pub fn sync_now(&mut self) {
+        self.due = Some(0);
+        self.dirty = true;
+    }
 }
 
 #[derive(Default)]
@@ -192,6 +198,15 @@ impl AccountStore {
 
     /// Gives the sync lease back so another copy can sync. A copy that
     /// closes mid run never calls this; its lease runs out after `LEASE_MS`.
+    /// Starts a sync at the background loop's next check, within about a
+    /// second. Does nothing while signed out.
+    pub fn sync_now(&self) {
+        let mut account = self.account.borrow_mut();
+        if account.session.is_some() {
+            account.schedule.sync_now();
+        }
+    }
+
     pub fn release_flight(&self) {
         let ours = self
             .vault

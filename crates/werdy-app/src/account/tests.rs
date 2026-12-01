@@ -234,6 +234,35 @@ fn continuous_saves_cannot_postpone_five_minute_sync() {
 }
 
 #[test]
+fn sync_now_starts_at_the_next_check_instead_of_in_five_minutes() {
+    let mut schedule = Schedule::default();
+    schedule.immediate();
+    assert!(schedule.start(0));
+    schedule.finish(1000, true);
+    assert!(!schedule.start(2000));
+    schedule.sync_now();
+    assert!(schedule.start(2000));
+}
+
+#[test]
+fn sync_now_during_a_run_runs_once_more_right_after_it() {
+    let mut schedule = Schedule::default();
+    schedule.immediate();
+    assert!(schedule.start(0));
+    schedule.sync_now();
+    assert!(!schedule.start(500));
+    schedule.finish(1000, true);
+    assert!(schedule.start(1000));
+}
+
+#[test]
+fn sync_now_when_signed_out_starts_nothing() {
+    let store = store();
+    store.sync_now();
+    assert!(!store.account.borrow_mut().schedule.start(u64::MAX));
+}
+
+#[test]
 fn first_merge_and_edits_during_sync_keep_marks_and_distinct_deeds() {
     let store = store();
     let mut local = records();

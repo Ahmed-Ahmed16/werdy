@@ -28,6 +28,7 @@ pub fn AccountSection() -> Element {
         .clone()
         .unwrap_or_else(|| i18n.t("account-email-unknown"));
     let signout_store = handle.0.clone();
+    let sync_store = handle.0.clone();
     let delete_store = handle.0.clone();
     let (deleting, delete_error) = sharing
         .map(|sharing| (sharing.read().deleting, sharing.read().delete_error))
@@ -42,6 +43,9 @@ pub fn AccountSection() -> Element {
                 } else if let Some(time) = last_sync {
                     p { role: "status", {i18n.t_with("account-last-sync",&[("time",FluentValue::from(time))])} }
                 } else { p { role: "status", {i18n.t("account-waiting")} } }
+                button { class: "secondary-button", disabled: account.busy, onclick: move |_| sync_store.sync_now(),
+                    if account.busy { {i18n.t("account-syncing")} } else { {i18n.t("account-sync-now")} }
+                }
                 button { class: "secondary-button", onclick: move |_| {
                     #[cfg(target_arch = "wasm32")]
                     {
