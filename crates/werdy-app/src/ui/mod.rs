@@ -2,6 +2,7 @@
 //! back to it; they hold no scoring.
 
 mod account;
+mod back;
 mod cohort;
 mod cohort_live;
 mod context;
@@ -428,6 +429,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
     cohort_live::use_live_cohorts();
     let sharing = sharing::use_sharing();
+    back::use_back_button();
 
     let settings = &state.read().data.settings;
     let language = Language::from_code(&settings.language);
