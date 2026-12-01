@@ -158,6 +158,12 @@ impl Sharing {
                     .filter(|request| request.role.is_none())
                     .cloned()
                     .collect();
+                // A card's note goes when its request is no longer listed.
+                if let Some((id, _)) = &self.failed_request
+                    && !incoming.iter().any(|request| &request.id == id)
+                {
+                    self.failed_request = None;
+                }
                 self.all_incoming = incoming;
                 self.all_outgoing = outgoing;
             }
@@ -220,12 +226,15 @@ impl Sharing {
                 self.error = Some("support-code-error");
             }
             // The request was cancelled, expired or answered elsewhere. Reload
-            // the lists so its card leaves.
+            // the lists so its card or sent row leaves.
             Err(SyncError::Invalid(reason))
                 if reason == "share request refused"
                     && matches!(
                         request,
-                        Request::Accept(..) | Request::Answer(..) | Request::Decline(_)
+                        Request::Accept(..)
+                            | Request::Answer(..)
+                            | Request::Decline(_)
+                            | Request::Cancel(_)
                     ) =>
             {
                 if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
@@ -1144,6 +1153,44 @@ mod tests {
         assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
         sharing.receive(&Request::Lists, Err(SyncError::Http(503)));
         assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
+    }
+
+    #[test]
+    fn a_gone_note_leaves_with_its_card() {
+        let gone = || {
+            let mut sharing = Sharing::default();
+            sharing.receive(
+                &Request::Decline("request".into()),
+                Err(SyncError::Invalid("share request refused".into())),
+            );
+            sharing.start_request(&Request::Lists);
+            sharing
+        };
+        // The card is still listed: the note stays with it.
+        let mut listed = gone();
+        listed.receive(
+            &Request::Lists,
+            Ok(Reply::Lists(vec![], vec![], vec![waiting_request()], vec![])),
+        );
+        assert_eq!(listed.card_error("request"), Some("support-request-gone"));
+        // The card left: the note goes too, so later errors show again.
+        let mut left = gone();
+        left.receive(&Request::Lists, Ok(Reply::Lists(vec![], vec![], vec![], vec![])));
+        assert_eq!(left.failed_request, None);
+        left.start_request(&Request::Lists);
+        left.receive(&Request::Lists, Err(SyncError::Http(503)));
+        assert_eq!(left.failed_request, None);
+        assert_eq!(left.error, Some("sharing-error"));
+    }
+
+    #[test]
+    fn cancelling_a_request_that_is_gone_reloads_the_lists() {
+        let mut sharing = Sharing::default();
+        let reload = sharing.receive(
+            &Request::Cancel("request".into()),
+            Err(SyncError::Invalid("share request refused".into())),
+        );
+        assert!(reload);
     }
 
     #[test]
