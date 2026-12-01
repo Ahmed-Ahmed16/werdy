@@ -63,6 +63,9 @@ pub fn steps(android: bool) -> Vec<Step> {
 }
 
 pub fn run(android: bool, dry_run: bool) -> Result<(), String> {
+    eprintln!(
+        "The WebKit and Chromium smoke is a CI gate. It needs Playwright browsers, PowerShell and a prepared Pages build. For the local commands, see the webkit job in .github/workflows/ci.yml."
+    );
     process::run_all(&steps(android), dry_run)
 }
 

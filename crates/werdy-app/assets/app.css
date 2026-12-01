@@ -1458,6 +1458,12 @@ textarea:focus-visible {
   background: var(--track);
 }
 
+/* Reserve the date row and a row for each prayer before sizing the icons. */
+.report-prayer-grid[data-density="roomy"] {
+  grid-template-rows: auto;
+  grid-auto-rows: var(--mark-face);
+}
+
 .report-grid-date {
   color: var(--text-muted);
   font-size: var(--size-caption);
@@ -1854,6 +1860,10 @@ textarea:focus-visible {
 .report-dot svg {
   inline-size: 70%;
   block-size: 70%;
+}
+
+.report-prayer-grid[data-density="roomy"] .report-dot svg {
+  block-size: auto;
 }
 
 .report-dot[data-kind="done"] {
@@ -3362,3 +3372,71 @@ textarea:focus-visible {
   font-size: var(--size-label);
   text-align: start;
 }
+/* Safe areas: start. Keep this condition in step with the viewport in
+   index.html. The insets are physical in both Arabic and English. */
+@supports (-webkit-touch-callout: none) {
+  body {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .slot-strip {
+    inset-block-start: env(safe-area-inset-top, 0px);
+  }
+
+  .slot-heading {
+    inset-block-start: calc(var(--strip-block) + env(safe-area-inset-top, 0px));
+  }
+
+  .slot {
+    scroll-margin-block-start: calc(var(--strip-block) + env(safe-area-inset-top, 0px));
+  }
+
+  .rail {
+    top: env(safe-area-inset-top, 0px);
+    block-size: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .bottom-nav {
+    padding-bottom: calc(var(--gap-xs) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .first-run-footer {
+    padding-bottom: calc(var(--gap-m) + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Fixed sheets and modal dialogs sit outside the padded page. */
+  .support-sheet,
+  .cohort-sheet,
+  .note-dialog {
+    padding-left: calc(var(--gap-l) + env(safe-area-inset-left, 0px));
+    padding-right: calc(var(--gap-l) + env(safe-area-inset-right, 0px));
+  }
+
+  .support-sheet {
+    padding-bottom: calc(var(--gap-l) * 2 + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cohort-sheet {
+    padding-bottom: calc(var(--gap-l) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cohort-fab {
+    bottom: calc(var(--gap-m) + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (max-width: 599px) {
+    /* A bottom sheet on a phone. */
+    .note-dialog {
+      padding-bottom: calc(var(--gap-l) + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  @media (max-width: 839px) {
+    .cohort-fab {
+      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-m) + env(safe-area-inset-bottom, 0px));
+    }
+  }
+}
+/* Safe areas: end. */

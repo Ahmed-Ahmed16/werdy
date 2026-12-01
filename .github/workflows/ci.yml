@@ -36,11 +36,65 @@ jobs:
           test -n "$CHROMEDRIVER"
           cargo test --locked -p werdy-app --bin werdy-app --target wasm32-unknown-unknown
 
+  # Safari on iPhone draws some layouts differently from Chrome (#305, #307).
+  # Playwright's WebKit runs on Linux and catches most of those differences.
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check iPhone safe areas before building the app
+        run: |
+          rustc +stable --edition 2024 --test crates/werdy-app/tests/safe_area.rs -o "$RUNNER_TEMP/safe-area"
+          "$RUNNER_TEMP/safe-area"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web-dx-0.7.10
+      - name: Install Dioxus CLI
+        run: |
+          if ! command -v dx >/dev/null || [[ "$(dx --version)" != "dioxus 0.7.10 ("* ]]; then
+            cargo install dioxus-cli --version 0.7.10 --locked --force
+          fi
+      - name: Build the web app
+        run: dx build --platform web --release --base-path werdy
+        working-directory: crates/werdy-app
+      - name: Prepare the offline app
+        shell: pwsh
+        run: ./scripts/prepare-pages.ps1 -PublicDir target/dx/werdy-app/release/web/public
+      - name: Install Playwright with WebKit and Chromium
+        run: |
+          npm install -g playwright@1.63.0
+          npx playwright@1.63.0 install --with-deps webkit chromium
+      - name: Reports layout and offline saves in WebKit and Chromium
+        timeout-minutes: 6
+        env:
+          ENGINES: webkit,chromium
+        run: |
+          export NODE_PATH="$(npm root -g)"
+          node scripts/tests/webkit-layout.cjs target/dx/werdy-app/release/web/public
+
+      # Never deploy a build that cannot open, or save a mark, offline (#180).
+      - name: Offline smoke test in Chrome
+        # The script stops itself after five minutes; this is the backstop.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        timeout-minutes: 8
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: node scripts/tests/offline-smoke.mjs target/dx/werdy-app/release/web/public
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: target/dx/werdy-app/release/web/public
+
   pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: check
+    needs: [check, webkit]
     runs-on: ubuntu-latest
-    # A cached run takes about two minutes; a cold one builds dioxus-cli first.
     timeout-minutes: 45
     permissions:
       contents: read
@@ -53,27 +107,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/configure-pages@v5
-      - run: cargo install dioxus-cli --version 0.7.10 --locked
-      - run: dx build --platform web --release --base-path werdy
-        working-directory: crates/werdy-app
-      - name: Prepare Pages files
-        shell: pwsh
-        run: ./scripts/prepare-pages.ps1 -PublicDir target/dx/werdy-app/release/web/public
-      # Never deploy a build that cannot open, or save a mark, offline (#180).
-      - name: Offline smoke test in Chrome
-        # The script stops itself after five minutes; this is the backstop.
-        timeout-minutes: 8
-        env:
-          CHROME: /usr/bin/google-chrome
-        run: node scripts/tests/offline-smoke.mjs target/dx/werdy-app/release/web/public
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: target/dx/werdy-app/release/web/public
       - id: deployment
         uses: actions/deploy-pages@v4
