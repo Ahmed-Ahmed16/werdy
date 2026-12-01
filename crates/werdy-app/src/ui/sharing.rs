@@ -193,7 +193,9 @@ impl Sharing {
                 // A new student, co mentor or cohort Support candidate.
                 if matches!(
                     request,
-                    Request::Answer(..) | Request::Accept(_, WatchAccess::Cohort)
+                    Request::Answer(..)
+                        | Request::Accept(_, WatchAccess::Cohort)
+                        | Request::LeaveCohort
                 ) {
                     self.cohort_reload_due = true;
                 }
@@ -266,6 +268,7 @@ impl Sharing {
                         | Request::Answer(..)
                         | Request::Decline(_)
                         | Request::Cancel(_)
+                        | Request::LeaveCohort
                 ) =>
             {
                 if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
@@ -1208,6 +1211,16 @@ mod tests {
         );
         assert_eq!(sharing.card_error("request"), Some("sharing-request-error"));
         assert_eq!(sharing.page_error(), None);
+    }
+
+    #[test]
+    fn leaving_the_cohort_reloads_cohorts_and_lists() {
+        let mut sharing = Sharing::default();
+        assert!(sharing.receive(&Request::LeaveCohort, Ok(Reply::Changed)));
+        assert!(sharing.cohort_reload_due);
+        let mut failed = Sharing::default();
+        assert!(!failed.receive(&Request::LeaveCohort, Err(SyncError::Http(503))));
+        assert_eq!(failed.page_error(), Some("sharing-request-error"));
     }
 
     #[test]

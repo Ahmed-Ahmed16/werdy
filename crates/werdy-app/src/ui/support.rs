@@ -219,10 +219,23 @@ pub fn follower_label(
     }
 }
 
-/// Locale key of the button that ends a follower's link, or None when I may
-/// not end it: a cohort mentor stays until the mentor or the cohort ends it.
-pub fn follower_end_key(label: &str) -> Option<&'static str> {
-    (label == "support-label-view").then_some("support-remove")
+/// How a follower's link ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FollowerEnd {
+    /// End this one follower's share.
+    Remove,
+    /// A cohort mentor can not be removed alone: leaving the cohort ends
+    /// the access of all its mentors (#300).
+    LeaveCohort,
+}
+
+/// Locale key and kind of the button that ends a follower's link.
+pub fn follower_end_key(label: &str) -> Option<(&'static str, FollowerEnd)> {
+    match label {
+        "support-label-view" => Some(("support-remove", FollowerEnd::Remove)),
+        "support-label-cohort" => Some(("support-leave-cohort", FollowerEnd::LeaveCohort)),
+        _ => None,
+    }
 }
 
 /// People whose records I read, without students of my cohorts: those are
@@ -478,13 +491,25 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
                                         strong { dir: "auto", "{email}" }
                                         span { class: pill, "{label_text}" }
                                     }
-                                    if asking {
+                                    if let (true, Some((_, kind))) = (asking, end) {
+                                        if kind == FollowerEnd::LeaveCohort {
+                                            p { class: "settings-help support-leave-warning", role: "alert",
+                                                {i18n.t_with("support-leave-cohort-warning", &[("cohort", FluentValue::from(cohort.as_deref().map(|name| i18n.cohort_name(name)).unwrap_or_default()))])}
+                                            }
+                                        }
                                         button { class: "danger-button", disabled: data.busy,
-                                            onclick: move |_| { confirm.set(None); run(sharing, store.clone(), Request::Revoke(id.clone())); },
-                                            {i18n.t("support-confirm-end")}
+                                            onclick: move |_| {
+                                                confirm.set(None);
+                                                let request = match kind {
+                                                    FollowerEnd::Remove => Request::Revoke(id.clone()),
+                                                    FollowerEnd::LeaveCohort => Request::LeaveCohort,
+                                                };
+                                                run(sharing, store.clone(), request);
+                                            },
+                                            {i18n.t(if kind == FollowerEnd::LeaveCohort { "support-confirm-leave-cohort" } else { "support-confirm-end" })}
                                         }
                                         button { class: "secondary-button", onclick: move |_| confirm.set(None), {i18n.t("support-keep")} }
-                                    } else if let Some(end) = end {
+                                    } else if let Some((end, _)) = end {
                                         button { class: "secondary-button", disabled: data.busy,
                                             onclick: move |_| confirm.set(Some(ask_id.clone())),
                                             {i18n.t(end)}
@@ -1340,12 +1365,16 @@ mod tests {
     }
 
     #[test]
-    fn a_view_follower_can_be_removed_but_a_cohort_mentor_cannot() {
+    fn a_view_follower_can_be_removed_and_a_cohort_mentor_left_with_the_cohort() {
         assert_eq!(
             follower_end_key("support-label-view"),
-            Some("support-remove")
+            Some(("support-remove", FollowerEnd::Remove))
         );
-        assert_eq!(follower_end_key("support-label-cohort"), None);
+        // I can not remove a cohort mentor alone, but I can leave the cohort.
+        assert_eq!(
+            follower_end_key("support-label-cohort"),
+            Some(("support-leave-cohort", FollowerEnd::LeaveCohort))
+        );
     }
 
     #[test]
