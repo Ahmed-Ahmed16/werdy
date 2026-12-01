@@ -407,7 +407,7 @@ pub fn SupportScreen() -> Element {
             }
             // While a sheet is open, the sheet shows the error instead; a
             // failed answer shows on its own card.
-            if let (Some(error), None, None) = (sharing.read().error, sheet(), sharing.read().failed_request.as_ref().map(|_| ())) {
+            if let (Some(error), None) = (sharing.read().page_error(), sheet()) {
                 p { class: "editor-error", role: "alert", {i18n.t_with(error, &[("limit", FluentValue::from(werdy_sync::WATCH_REQUEST_LIMIT))])} }
             }
         }

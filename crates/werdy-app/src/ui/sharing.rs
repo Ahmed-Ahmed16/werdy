@@ -65,6 +65,13 @@ impl Sharing {
             .map(|(_, key)| *key)
     }
 
+    /// The error for the page. A failed answer already shows on its card,
+    /// so the same message is not repeated; any other error still shows.
+    pub(super) fn page_error(&self) -> Option<&'static str> {
+        self.error
+            .filter(|error| !matches!(self.failed_request, Some((_, key)) if key == *error))
+    }
+
     fn start_request(&mut self, request: &Request) {
         self.busy = true;
         self.error = None;
@@ -226,15 +233,12 @@ impl Sharing {
                 self.error = Some("support-code-error");
             }
             // The request was cancelled, expired or answered elsewhere. Reload
-            // the lists so its card or sent row leaves.
+            // the lists so its card leaves.
             Err(SyncError::Invalid(reason))
                 if reason == "share request refused"
                     && matches!(
                         request,
-                        Request::Accept(..)
-                            | Request::Answer(..)
-                            | Request::Decline(_)
-                            | Request::Cancel(_)
+                        Request::Accept(..) | Request::Answer(..) | Request::Decline(_)
                     ) =>
             {
                 if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
@@ -1160,7 +1164,7 @@ mod tests {
         let gone = || {
             let mut sharing = Sharing::default();
             sharing.receive(
-                &Request::Decline("request".into()),
+                &Request::Accept("request".into(), WatchAccess::ReadOnly),
                 Err(SyncError::Invalid("share request refused".into())),
             );
             sharing.start_request(&Request::Lists);
@@ -1178,6 +1182,10 @@ mod tests {
             )),
         );
         assert_eq!(listed.card_error("request"), Some("support-request-gone"));
+        // A failed reload says so on the page, beside the card's own note.
+        listed.start_request(&Request::Lists);
+        listed.receive(&Request::Lists, Err(SyncError::Http(503)));
+        assert_eq!(listed.page_error(), Some("sharing-error"));
         // The card left: the note goes too, so later errors show again.
         let mut left = gone();
         left.receive(
@@ -1188,17 +1196,18 @@ mod tests {
         left.start_request(&Request::Lists);
         left.receive(&Request::Lists, Err(SyncError::Http(503)));
         assert_eq!(left.failed_request, None);
-        assert_eq!(left.error, Some("sharing-error"));
+        assert_eq!(left.page_error(), Some("sharing-error"));
     }
 
     #[test]
-    fn cancelling_a_request_that_is_gone_reloads_the_lists() {
+    fn a_failed_answer_shows_once_on_its_card() {
         let mut sharing = Sharing::default();
-        let reload = sharing.receive(
-            &Request::Cancel("request".into()),
-            Err(SyncError::Invalid("share request refused".into())),
+        sharing.receive(
+            &Request::Decline("request".into()),
+            Err(SyncError::Http(503)),
         );
-        assert!(reload);
+        assert_eq!(sharing.card_error("request"), Some("sharing-request-error"));
+        assert_eq!(sharing.page_error(), None);
     }
 
     #[test]
