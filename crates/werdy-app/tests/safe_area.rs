@@ -20,15 +20,19 @@ fn section_rule(selector: &str) -> Option<&'static str> {
 }
 
 #[test]
-fn the_page_reaches_under_the_home_indicator() {
+fn only_ios_opts_into_an_edge_to_edge_viewport() {
     // Without `viewport-fit=cover`, Safari reports every safe area inset as 0.
     let meta = INDEX
         .lines()
         .find(|line| line.contains("name=\"viewport\""));
     assert!(
-        meta.is_some_and(|meta| meta.contains("viewport-fit=cover")),
+        meta.is_some_and(|meta| !meta.contains("viewport-fit")),
         "{meta:?}"
     );
+    let ios_check = INDEX.find(r#"CSS.supports("-webkit-touch-callout", "none")"#);
+    let cover = INDEX.find("viewport-fit=cover");
+    assert!(ios_check.zip(cover).is_some_and(|(guard, fit)| guard < fit));
+    assert!(section().is_some_and(|css| css.contains("@supports (-webkit-touch-callout: none)")));
 }
 
 #[test]

@@ -110,6 +110,10 @@ async function checkOffline(page, network, server) {
     await foldedSlot.click();
   }
   const records = () => localStorage.getItem("werdy.demo.records");
+  const { slotId, rowLabel } = await mark.evaluate((button) => ({
+    slotId: button.closest(".slot").id,
+    rowLabel: button.closest(".deed-row").getAttribute("aria-labelledby"),
+  }));
   const before = await page.evaluate(records);
   await mark.click();
   await page.waitForFunction((before) => {
@@ -121,6 +125,10 @@ async function checkOffline(page, network, server) {
   server.closeAllConnections();
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".bottom-nav button").first().waitFor();
+  const slot = page.locator(`[id="${slotId}"]`);
+  const folded = slot.locator('.slot-toggle[aria-expanded="false"]');
+  if (await folded.count()) await folded.click();
+  await slot.locator(`[aria-labelledby="${rowLabel}"] button[data-kind="done"][aria-pressed="true"]`).waitFor();
   if (await page.evaluate(records) !== saved) throw new Error("offline mark lost on reload");
 }
 
@@ -133,6 +141,11 @@ async function check(engine) {
   try {
     const page = await browser.newPage(playwright.devices["iPhone 13"]);
     await page.goto(`${base}/?demo`, { waitUntil: "domcontentloaded" });
+    const viewport = await page.evaluate(() => ({
+      ios: CSS.supports("-webkit-touch-callout", "none"),
+      cover: document.querySelector('meta[name="viewport"]').content.includes("viewport-fit=cover"),
+    }));
+    if (viewport.ios !== viewport.cover) failures.push(`${engine}: unexpected viewport fit`);
     // The second bottom bar button is Reports, in every language.
     await page.locator(".bottom-nav button").nth(1).click();
     await page.locator(".period-chip").first().waitFor();
