@@ -43,6 +43,12 @@ select public.werdy_request_send('f@leave.test', 'watch_me');
 select public.test_as_leave('m');
 select public.werdy_request_accept((public.werdy_request_incoming_with_consent()->0->>'id')::uuid, true);
 select public.werdy_cohort_set_student((select id from lu where name = 's'), (select id from lu where name = 'k'));
+select public.werdy_cohort_push((select id from lu where name = 'k'), '[
+    {"install":"cohort_leave","operation":1,"change":{"Deed":{"id":{"install":"cohort_leave","sequence":1},
+        "row":{"created_on":20754,"archived_from":null,"past_archives":[],"name":{"text":"Read a page"},"starter_key":null}}}},
+    {"install":"cohort_leave","operation":2,"change":{"Rule":{"id":{"install":"cohort_leave","sequence":1},
+        "from_day":20754,"rule":{"schedule":"every_day","target":null,"category":"quran","slot":"morning"}}}}
+]');
 select public.test_as_leave('m2');
 select public.werdy_request_accept((public.werdy_request_incoming_with_consent()->0->>'id')::uuid, true);
 select public.test_as_leave('f');
@@ -78,6 +84,14 @@ begin
         (select id from lu where name = 'k2')), '40001');
     if public.werdy_cohort_leave((select id from lu where name = 'k'))->>'ok' is distinct from 'true' then
         raise exception 'leaving the cohort failed';
+    end if;
+    if not exists (
+        select 1 from jsonb_array_elements(public.werdy_sync_pull(0)->'changes') e
+        where e #>> '{pending,change,Deed,id,install}' = 'cohort_leave'
+            and e #>> '{pending,change,Deed,row,name,text}' = 'Read a page'
+            and e #>> '{pending,change,Deed,row,cohort_deed,cohort_locked}' = 'false'
+    ) then
+        raise exception 'the student did not receive the unlocked deed';
     end if;
     -- Twice is fine.
     if public.werdy_cohort_leave((select id from lu where name = 'k'))->>'ok' is distinct from 'true' then
