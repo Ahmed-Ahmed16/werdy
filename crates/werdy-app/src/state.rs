@@ -139,7 +139,7 @@ pub enum SaveStatus {
 }
 
 /// One page under Settings, opened from a row of the Settings home.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SettingsPage {
     Notifications,
     Appearance,
