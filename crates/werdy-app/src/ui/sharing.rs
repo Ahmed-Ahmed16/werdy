@@ -370,12 +370,22 @@ pub(super) fn run(
         if store.account.borrow().generation != generation {
             return;
         }
+        let sync = syncs_after(&request) && result.is_ok();
         let reload = sharing.write().receive(&request, result);
+        if sync {
+            store.sync_now();
+        }
         if reload {
             drop(_flight);
             run(sharing, store, Request::Lists);
         }
     });
+}
+
+/// Requests after which this device pulls at once. Leaving the cohort unlocks
+/// its deeds on the server; the sheet should not wait for the next sync.
+fn syncs_after(request: &Request) -> bool {
+    matches!(request, Request::LeaveCohort)
 }
 
 /// Serializes token refresh with owner sync. No borrow crosses an await.
@@ -1211,6 +1221,13 @@ mod tests {
         );
         assert_eq!(sharing.card_error("request"), Some("sharing-request-error"));
         assert_eq!(sharing.page_error(), None);
+    }
+
+    #[test]
+    fn only_leaving_the_cohort_syncs_at_once() {
+        assert!(syncs_after(&Request::LeaveCohort));
+        assert!(!syncs_after(&Request::Lists));
+        assert!(!syncs_after(&Request::Revoke("m".into())));
     }
 
     #[test]

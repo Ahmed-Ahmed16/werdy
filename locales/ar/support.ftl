@@ -20,6 +20,7 @@ support-stop-following = إنهاء المتابعة
 support-remove = إزالة
 support-confirm-end = نعم، أنهِها
 support-keep = تراجع
+support-my-cohort = دفعتي
 support-leave-cohort = مغادرة الدفعة
 support-leave-cohort-warning = مغادرة { $cohort }؟ لن يرى أي مشرف في هذه الدفعة سجلك بعد الآن. تصبح الأوراد المقفلة قابلة للتعديل. للعودة يجب أن يضيفك مشرف من جديد.
 support-confirm-leave-cohort = نعم، غادر

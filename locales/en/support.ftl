@@ -20,6 +20,7 @@ support-stop-following = Stop following
 support-remove = Remove
 support-confirm-end = Yes, end it
 support-keep = Keep it
+support-my-cohort = My cohort
 support-leave-cohort = Leave the cohort
 support-leave-cohort-warning = Leave { $cohort }? Every mentor of this cohort stops seeing your records. Locked deeds become yours to edit. To rejoin, a mentor has to add you again.
 support-confirm-leave-cohort = Yes, leave

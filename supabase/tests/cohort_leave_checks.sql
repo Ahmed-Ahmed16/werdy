@@ -8,7 +8,9 @@ grant select on lu to authenticated;
 insert into lu select n, pg_catalog.gen_random_uuid() from unnest(array['s','m','m2','f','o']) as n;
 insert into auth.users(id, email) select id, name || '@leave.test' from lu;
 insert into lu values ('k', werdy_private.cohort_create('Leaving cohort'));
+insert into lu values ('k2', werdy_private.cohort_create('Next cohort'));
 select werdy_private.cohort_appoint('Leaving cohort', 'm@leave.test');
+select werdy_private.cohort_appoint('Next cohort', 'm@leave.test');
 select werdy_private.cohort_appoint('Leaving cohort', 'm2@leave.test');
 
 create function public.test_as_leave(who text) returns void language sql as $$
@@ -45,6 +47,16 @@ select public.werdy_request_accept((public.werdy_request_incoming_with_consent()
 select public.test_as_leave('f');
 select public.werdy_request_accept((public.werdy_request_incoming_with_consent()->0->>'id')::uuid, false);
 
+-- m, who also runs k2, invites s by code to join k2 as a student. Leaving k
+-- must keep this invitation: it is the reason s leaves.
+create temporary table lv(name text primary key, value text);
+grant select, insert on lv to authenticated;
+select public.test_as_leave('s');
+do $$ begin insert into lv values ('s_code', public.werdy_code_mine()->>'code'); end $$;
+select public.test_as_leave('m');
+select public.werdy_code_request((select value from lv where name = 's_code'), 'student',
+    (select id from lu where name = 'k2'));
+
 -- Someone in no cohort may call it: nothing changes.
 select public.test_as_leave('o');
 do $$
@@ -68,6 +80,10 @@ begin
     if (select pg_catalog.array_agg(e->>'email' order by e->>'email')
         from pg_catalog.jsonb_array_elements(public.werdy_share_watchers()) e) is distinct from array['f@leave.test'] then
         raise exception 'after leaving, watchers are %', public.werdy_share_watchers();
+    end if;
+    if not exists (select 1 from pg_catalog.jsonb_array_elements(public.werdy_request_incoming_with_consent()) e
+        where e->>'role' = 'student') then
+        raise exception 'leaving dropped the invitation to the next cohort';
     end if;
 end $$;
 reset role;

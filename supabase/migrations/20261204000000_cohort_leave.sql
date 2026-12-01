@@ -3,7 +3,8 @@
 --
 -- The owner decided on 2026-12-01 that leaving also ends the access of every
 -- mentor of that cohort: their shares with the student and any waiting
--- requests between them go. A follower outside the cohort keeps theirs.
+-- requests that would let them read the student again go. A follower outside
+-- the cohort keeps theirs, and so does an invitation to another cohort.
 -- Removing the student from the cohort works as in
 -- werdy_private.cohort_set_student_as with no new cohort: current deed copies
 -- are published and the cohort locks go.
@@ -14,6 +15,7 @@ returns jsonb language plpgsql volatile security definer set search_path = '' as
 declare
     caller uuid := werdy_private.share_caller();
     current_cohort uuid;
+    observed uuid;
     caller_email text;
     mentor record;
 begin
@@ -26,8 +28,13 @@ begin
     perform 1 from public.werdy_cohorts c where c.id = current_cohort for update;
     insert into public.werdy_sync_heads(owner) values (caller) on conflict do nothing;
     perform 1 from public.werdy_sync_heads h where h.owner = caller for update;
-    if not exists (select 1 from public.werdy_cohort_students s
-        where s.owner = caller and s.cohort_id = current_cohort) then
+    -- A mentor may have moved the student meanwhile. Out of every cohort is
+    -- what the student asked for; a move to another cohort is a retry.
+    select s.cohort_id into observed from public.werdy_cohort_students s where s.owner = caller;
+    if observed is null then
+        return pg_catalog.jsonb_build_object('ok', true);
+    end if;
+    if observed <> current_cohort then
         raise exception 'cohort membership changed' using errcode = '40001';
     end if;
     perform werdy_private.publish_cohort_deed_state(caller, false);
@@ -43,9 +50,16 @@ begin
     loop
         perform werdy_private.watch_pair_lock(caller_email, mentor.email);
         delete from public.werdy_shares s where s.owner = caller and s.watcher = mentor.watcher;
+        -- Only requests that would let this mentor read the student again,
+        -- as in werdy_share_revoke. An invitation to another cohort, a co
+        -- mentor request and the student's own follow of the mentor stay.
         delete from werdy_private.watch_requests r
-            where (r.sender = caller and r.receiver_email = pg_catalog.lower(mentor.email))
-            or (r.sender = mentor.watcher and r.receiver_email = pg_catalog.lower(caller_email));
+            where (r.sender = caller and r.direction = 'watch_me'
+                and r.receiver_email = pg_catalog.lower(mentor.email))
+            or (r.sender = mentor.watcher and r.direction = 'watch_them'
+                and r.receiver_email = pg_catalog.lower(caller_email)
+                and (r.role is null or r.role = 'view'
+                    or (r.role = 'student' and r.cohort_id = current_cohort)));
     end loop;
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
