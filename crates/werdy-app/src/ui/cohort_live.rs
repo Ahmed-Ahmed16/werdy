@@ -61,13 +61,24 @@ pub fn use_live_cohorts() {
 }
 
 pub fn run(handle: CohortHandle, request: Request) {
-    let account = consume_context::<AccountHandle>();
-    run_with_store(handle, account.0, request);
+    try_run(handle, request);
 }
 
-fn run_with_store(handle: CohortHandle, store: Rc<crate::account::AccountStore>, request: Request) {
+/// Like [`run`], and says whether the request started.
+pub fn try_run(handle: CohortHandle, request: Request) -> bool {
+    let account = consume_context::<AccountHandle>();
+    run_with_store(handle, account.0, request)
+}
+
+/// Starts a cohort request. Returns false when it could not start: busy,
+/// another write waiting, or no live data for this account.
+fn run_with_store(
+    handle: CohortHandle,
+    store: Rc<crate::account::AccountStore>,
+    request: Request,
+) -> bool {
     let Some(live) = handle.live.clone() else {
-        return;
+        return false;
     };
     let generation = store.account.borrow().generation;
     if live.borrow().busy
@@ -78,7 +89,7 @@ fn run_with_store(handle: CohortHandle, store: Rc<crate::account::AccountStore>,
             .as_ref()
             .is_some_and(|pending| pending.is_retryable_write() && pending != &request)
     {
-        return;
+        return false;
     }
     {
         let mut live = live.borrow_mut();
@@ -117,6 +128,7 @@ fn run_with_store(handle: CohortHandle, store: Rc<crate::account::AccountStore>,
             run_with_store(handle, store, Request::Load);
         }
     });
+    true
 }
 
 fn receive(
@@ -135,7 +147,10 @@ fn receive(
             live.pending = None;
             live.error = None;
             match reply {
-                crate::account::cohort::Reply::Loaded(snapshot) => live.snapshot = snapshot,
+                crate::account::cohort::Reply::Loaded(snapshot) => {
+                    live.snapshot = snapshot;
+                    live.loaded = true;
+                }
                 crate::account::cohort::Reply::Invite(invite) => {
                     if let Request::Invite(cohort) = request {
                         live.invite = Some((cohort.clone(), invite));
@@ -185,6 +200,7 @@ fn receive(
             }
             if matches!(error, SyncError::Http(401 | 403)) {
                 live.snapshot = Snapshot::default();
+                live.loaded = false;
                 live.invite = None;
             } else if matches!(request, Request::Load) && !live.snapshot.cohorts.is_empty() {
                 live.error = Some("support-refresh-failed");
@@ -515,6 +531,25 @@ mod tests {
             Ok(sharing::Reply::Cohort(Reply::Loaded(loaded)))
         ));
         assert_eq!(live.borrow().snapshot.cohorts[0].id, "new");
+    }
+
+    /// Lists that depend on cohort data wait until a load has answered.
+    #[test]
+    fn cohort_data_counts_as_loaded_only_after_a_load_reply() {
+        let live = live();
+        assert!(!live.borrow().loaded);
+        receive(
+            &live,
+            7,
+            &Request::Load,
+            Ok(sharing::Reply::Cohort(Reply::Loaded(Snapshot::default()))),
+        );
+        assert!(live.borrow().loaded);
+        receive(&live, 7, &Request::Load, Err(SyncError::Http(401)));
+        assert!(!live.borrow().loaded);
+        live.borrow_mut().loaded = true;
+        live.borrow_mut().set_generation(Some(8));
+        assert!(!live.borrow().loaded);
     }
 
     #[test]

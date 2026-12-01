@@ -177,19 +177,36 @@ pub fn SupportScreen() -> Element {
     // A share link opens the Follow sheet with the code filled in (#90). The
     // code then leaves the address, so the sheet opens only this once.
     let mut sheet = use_signal(|| shared_code().map(|_| Sheet::Follow));
-    use_effect(super::sharing::forget_shared_code);
     // Following the waiting requests until the person picks a tab: the lists
     // may arrive after the tab opened.
     let mut picked = use_signal(|| None::<SupportTab>);
     let tab = picked().unwrap_or_else(|| default_tab(waiting));
-    // An accepted link may add a student or a co mentor: reload cohorts.
-    let link_changes = sharing.read().link_changes;
+    // An accepted link may add a student or a co mentor: reload cohorts. The
+    // effect runs again when cohort data changes, so a load skipped while
+    // another was busy starts once it is free.
     let reload_cohorts = cohorts.clone();
-    use_effect(use_reactive!(|link_changes| {
-        if link_changes > 0 {
-            super::cohort_live::run(reload_cohorts.clone(), crate::cohort::live::Request::Load);
+    use_effect(move || {
+        let due = sharing.read().cohort_reload_due;
+        let _ = reload_cohorts.loaded();
+        if due
+            && super::cohort_live::try_run(
+                reload_cohorts.clone(),
+                crate::cohort::live::Request::Load,
+            )
+        {
+            let mut sharing = sharing;
+            sharing.write().cohort_reload_due = false;
         }
-    }));
+    });
+    // New requests from others arrive only with a list load: load the lists
+    // each time the tab opens, and offer Refresh.
+    let lists_store = handle.0.clone();
+    use_hook(move || {
+        if lists_store.account.borrow().session.is_some() {
+            run(sharing, lists_store, Request::Lists);
+        }
+    });
+    let refresh_store = handle.0.clone();
     // The demo has cohorts but no account: it shows the tabs, not sign in.
     let has_cohorts = cohorts.has_support();
     let mut close_sheet = move || {
@@ -219,7 +236,13 @@ pub fn SupportScreen() -> Element {
 
     rsx! {
         section { class: "settings-screen",
-            header { class: "settings-header", h1 { class: "day-title", {i18n.t("nav-support")} } }
+            header { class: "settings-header",
+                h1 { class: "day-title", {i18n.t("nav-support")} }
+                button { class: "secondary-button", disabled: sharing.read().busy,
+                    onclick: move |_| run(sharing, refresh_store.clone(), Request::Lists),
+                    {i18n.t("sharing-refresh")}
+                }
+            }
             div { class: "support-tabs", role: "group", aria_label: i18n.t("nav-support"),
                 button { class: "support-tab", aria_pressed: tab == SupportTab::FollowingMe,
                     onclick: move |_| picked.set(Some(SupportTab::FollowingMe)),
@@ -260,6 +283,7 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
     let data = sharing.read().clone();
     let my_cohort = cohorts.my_cohort();
     let mentors = cohorts.my_cohort_mentors();
+    let labels_ready = cohorts.loaded();
     let waiting: Vec<_> = data
         .all_incoming
         .iter()
@@ -294,7 +318,9 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
                             let id = person.id.clone();
                             let ask_id = person.id.clone();
                             let asking = confirm() == Some(person.id.clone());
-                            let end = follower_end_key(label);
+                            // Until cohort data loads, a mentor could look like a
+                            // plain follower: offer no end button yet.
+                            let end = if labels_ready { follower_end_key(label) } else { None };
                             let pill = if cohort.is_some() { "support-pill support-pill-cohort" } else { "support-pill" };
                             let label_text = i18n.t_with(label, &[("cohort", FluentValue::from(cohort.clone().unwrap_or_default()))]);
                             let store = store.clone();
@@ -606,7 +632,11 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
     let load_store = handle.0.clone();
     // An older error from elsewhere must not stop the code from loading.
     let mut opened = sharing;
-    use_hook(move || opened.write().error = None);
+    use_hook(move || {
+        let mut data = opened.write();
+        data.error = None;
+        data.request_sent = false;
+    });
     // Ask for the code whenever it is missing and nothing else is running;
     // run() skips a request while another one is busy.
     use_effect(move || {
@@ -679,10 +709,16 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
     let mut sharing = use_context::<Signal<Sharing>>();
     let cohorts = use_context::<super::cohort::CohortHandle>().cohorts();
     let mut code = use_signal(|| shared_code().unwrap_or_default());
+    // The link's code is now in the field: take it out of the address.
+    use_effect(super::sharing::forget_shared_code);
     let mut role = use_signal(|| LinkRole::View);
     let first_cohort = cohorts.first().map(|cohort| cohort.id.clone());
     let mut cohort = use_signal(move || first_cohort);
-    use_hook(move || sharing.write().code_sent = false);
+    use_hook(move || {
+        let mut data = sharing.write();
+        data.code_sent = false;
+        data.request_sent = false;
+    });
     let data = sharing.read().clone();
     let choices = follow_choices(!cohorts.is_empty());
     let code_store = handle.0.clone();
@@ -807,12 +843,12 @@ pub fn DashboardScreen() -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     rsx! {
-        header { class: "settings-page-header",
+        // The dashboard has its own title; this row only leads back.
+        div { class: "settings-page-header",
             button { class: "icon-button", aria_label: i18n.t("support-back-to-tab"),
                 onclick: move |_| actions.view(|state| state.show_screen(Screen::Support)),
                 ChevronBack {}
             }
-            h1 { class: "day-title", {i18n.t("nav-support")} }
         }
         super::cohort::SupportScreen {}
     }

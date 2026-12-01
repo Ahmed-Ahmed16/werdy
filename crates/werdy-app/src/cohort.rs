@@ -107,6 +107,10 @@ pub trait CohortSource {
     fn my_cohort_mentors(&self) -> Vec<String> {
         Vec::new()
     }
+    /// Whether cohort data has loaded. A demo source is always loaded.
+    fn loaded(&self) -> bool {
+        true
+    }
     /// The ids of every student in the cohorts I support, from the roster,
     /// whether or not their records have loaded.
     fn roster_ids(&self) -> Vec<String> {

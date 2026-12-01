@@ -33,9 +33,9 @@ pub struct Sharing {
     pub all_outgoing: Vec<SentWatchRequest>,
     request_email: String,
     pub(super) request_sent: bool,
-    /// Counts accepted links. The Support tab reloads cohort data when it
-    /// changes, so a new student or co mentor shows at once.
-    pub link_changes: u32,
+    /// An accepted link may add a student or a co mentor. The Support tab
+    /// reloads cohort data and clears this once that load has started.
+    pub cohort_reload_due: bool,
     /// A request by personal code went out; the Follow sheet says so.
     pub code_sent: bool,
     code: Option<ShareCode>,
@@ -146,7 +146,7 @@ impl Sharing {
                     self.code_sent = true;
                 }
                 if matches!(request, Request::Answer(..)) {
-                    self.link_changes += 1;
+                    self.cohort_reload_due = true;
                 }
                 if matches!(request, Request::SendWatchRequest(..)) {
                     self.request_email.clear();
@@ -712,15 +712,35 @@ pub fn shared_code() -> Option<String> {
     }
 }
 
-/// Removes the share code from the address once it opened the Follow sheet,
-/// so coming back to Support later does not open it again.
+/// The address query without its `share` part, keeping every other part.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn query_without_share(query: &str) -> String {
+    let kept: Vec<&str> = query
+        .trim_start_matches('?')
+        .split('&')
+        .filter(|part| !part.is_empty() && !part.starts_with("share="))
+        .collect();
+    if kept.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", kept.join("&"))
+    }
+}
+
+/// Removes the share code from the address once the Follow sheet used it,
+/// so coming back to Support later does not open it again. Other query
+/// parts and the hash stay.
 pub fn forget_shared_code() {
     #[cfg(target_arch = "wasm32")]
-    if let Some(window) = web_sys::window()
+    if shared_code().is_some()
+        && let Some(window) = web_sys::window()
         && let Ok(path) = window.location().pathname()
+        && let Ok(query) = window.location().search()
+        && let Ok(hash) = window.location().hash()
         && let Ok(history) = window.history()
     {
-        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
+        let address = format!("{path}{}{hash}", query_without_share(&query));
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&address));
     }
 }
 
@@ -947,15 +967,32 @@ mod tests {
     }
 
     #[test]
+    fn forgetting_the_share_code_keeps_the_rest_of_the_address() {
+        assert_eq!(query_without_share("?share=K7Q2M9XA3P"), "");
+        assert_eq!(query_without_share("?demo&share=K7Q2M9XA3P"), "?demo");
+        assert_eq!(
+            query_without_share("?share=K7Q2M9XA3P&lang=ar&demo"),
+            "?lang=ar&demo"
+        );
+        assert_eq!(query_without_share(""), "");
+    }
+
+    #[test]
     fn an_accepted_link_asks_for_fresh_cohort_data() {
         let mut sharing = Sharing::default();
+        sharing.receive(&Request::Decline("r2".into()), Ok(Reply::Changed));
+        assert!(!sharing.cohort_reload_due);
         sharing.receive(
             &Request::Answer("r1".into(), None, None),
             Ok(Reply::Changed),
         );
-        assert_eq!(sharing.link_changes, 1);
-        sharing.receive(&Request::Decline("r2".into()), Ok(Reply::Changed));
-        assert_eq!(sharing.link_changes, 1);
+        assert!(sharing.cohort_reload_due);
+        // A list reload does not clear it: only a started cohort load does.
+        sharing.receive(
+            &Request::Lists,
+            Ok(Reply::Lists(Vec::new(), Vec::new(), Vec::new(), Vec::new())),
+        );
+        assert!(sharing.cohort_reload_due);
     }
 
     #[test]

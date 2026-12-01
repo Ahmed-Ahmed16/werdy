@@ -134,8 +134,13 @@ impl CohortHandle {
     /// not loaded yet (the list that depends on it should wait).
     pub fn roster_ids(&self) -> Option<Vec<String>> {
         let _ = self.version.read();
-        self.can_show_cohorts()
-            .then(|| self.source.borrow().roster_ids())
+        self.loaded().then(|| self.source.borrow().roster_ids())
+    }
+
+    /// Whether cohort data has loaded, so labels that depend on it are real.
+    pub fn loaded(&self) -> bool {
+        let _ = self.version.read();
+        self.can_show_cohorts() && self.source.borrow().loaded()
     }
 
     /// The mentors of my cohort, to label who follows me as cohort Support.
