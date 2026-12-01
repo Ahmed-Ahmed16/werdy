@@ -410,9 +410,9 @@ fn refresh_view(mut sharing: Signal<Sharing>, store: Rc<crate::account::AccountS
 }
 
 #[component]
-/// The "Their Google email" field and send buttons, shared by the sharing
-/// section and first run. `watch_them` adds "Ask to watch them"; `standalone`
-/// shows progress and send errors here, for screens without the section's own.
+/// The "Their Google email" field and send buttons, used by first run.
+/// `watch_them` adds "Ask to watch them"; `standalone` shows progress and send
+/// errors here, for screens that show no errors of their own.
 pub fn WatchRequestForm(
     #[props(default)] watch_them: bool,
     #[props(default)] standalone: bool,

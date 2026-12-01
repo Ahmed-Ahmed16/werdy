@@ -409,6 +409,7 @@ mod tests {
         assert_eq!(live.borrow().snapshot.cohorts[0].id, "c");
     }
 
+    /// Lists that depend on cohort data wait until a load has answered.
     #[test]
     fn cohort_data_counts_as_loaded_only_after_a_load_reply() {
         let live = live();
