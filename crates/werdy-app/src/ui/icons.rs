@@ -160,6 +160,11 @@ pub fn LineIcon(path: &'static str) -> Element {
 
 /// Paths for [`LineIcon`], drawn on a 24 by 24 grid.
 pub mod line {
+    pub const SHEET: &str = "M13 21H6V3h8l4 4v4M14 3v4h4M8 10h6M8 14h4M15 21l1-3 4-4 2 2-4 4z";
+    pub const CHART: &str = "M4 20h16M7 16v-5M12 16V6M17 16V9";
+    pub const CHECKLIST: &str =
+        "M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9";
+    pub const GEAR: &str = "M12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6M12 18a6 6 0 1 0 0-12a6 6 0 0 0 0 12M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2";
     pub const PEOPLE: &str = "M3 19c0-3 3-5 6-5s6 2 6 5M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6M17 11a2.5 2.5 0 1 0 0-5M15 15c3 0 6 1.5 6 4";
     pub const PERSON: &str =
         "M12 11.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7M5 20c0-3.5 3-6 7-6s7 2.5 7 6";

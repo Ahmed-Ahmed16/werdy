@@ -1,4 +1,3 @@
-settings-back = Back to my deeds
 settings-back-location = Back to Settings
 settings-language = Language
 settings-arabic = Arabic

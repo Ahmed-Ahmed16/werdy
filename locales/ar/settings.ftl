@@ -1,4 +1,3 @@
-settings-back = العودة إلى أعمالي
 settings-back-location = العودة إلى الإعدادات
 settings-language = اللغة
 settings-arabic = العربية
