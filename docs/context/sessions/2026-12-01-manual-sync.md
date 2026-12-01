@@ -19,9 +19,22 @@ After the save lock freeze was fixed, the owner asked for a manual "Sync now" ac
 
 ## Verified
 
-`cargo test -p werdy-app` passes (395 tests). With `Schedule::sync_now` emptied, the two schedule tests fail. `cargo fmt` and clippy (native and wasm32) are clean. The button was not checked in a browser.
+`cargo test -p werdy-app` passes (395 tests). With `Schedule::sync_now` emptied, the two schedule tests fail. `cargo fmt` and clippy (native and wasm32) are clean.
+
+End to end in headless Chrome, with a release web build (`dx build --platform web --release --base-path werdy`). Google sign in and the Supabase endpoints were stand-ins inside the browser; the app code was real. Results:
+
+* Signing in ran the token exchange and the first automatic sync.
+* No other sync ran on its own in the next 4 s.
+* Tapping Sync now started a sync about 1 s later. The label read "جارٍ المزامنة…" during the run.
+* 5 new deed marks went out with the next Sync now. A later tap synced again.
+* Taps on Today and Reports kept working. No "Saving" pill got stuck.
+* A reload kept the marks and the sign in.
+* The browser logged no panics or errors.
+
+The test script lived in the session scratchpad and is not committed. Push reminders were off in that browser, so the reminder code path ran with reminders off.
 
 ## Pending
 
 * Debate review, then merge.
-* A browser check after deploy: tap Sync now, see "Syncing…", then a new "Last sync" time.
+* The owner's own check on his phone after deploy, with his real account.
+* The Watcher UI redesign session was asked to show the Sync now row on the new Account page, wired to `sync_now`.
