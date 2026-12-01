@@ -484,7 +484,7 @@ pub fn LocationStep() -> Element {
                     button { class: "text-button", onclick: move |_| actions.change(|state| state.skip_first_run_location(watcher_step)), {i18n.t("location-skip")} }
                     button { class: "text-button", onclick: move |_| actions.change(|state| state.back_first_run_location()), {i18n.t("first-run-extras-back")} }
                 } else {
-                    button { class: "primary-button", onclick: move |_| actions.view(|state| state.show_screen(state.location_return)), {i18n.t(if state.read().location_return == Screen::Settings { "settings-back-location" } else { "location-back-deeds" })} }
+                    button { class: "primary-button", onclick: move |_| actions.view(|state| state.show_screen(state.location_return)), {i18n.t(if matches!(state.read().location_return, Screen::Settings | Screen::SettingsPage(_)) { "settings-back-location" } else { "location-back-deeds" })} }
                     button { class: "text-button", onclick: move |_| { actions.view(|state| state.location_request.cancel()); actions.change(|state| { state.clear_location(); state.show_screen(state.location_return); }); }, {i18n.t("location-remove")} }
                 }
             }

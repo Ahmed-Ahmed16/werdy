@@ -23,6 +23,7 @@ impl NavItem {
     pub fn is_current(&self, screen: Screen) -> bool {
         match self.screen {
             Screen::Deeds => matches!(screen, Screen::Deeds | Screen::Editor(_)),
+            Screen::Settings => matches!(screen, Screen::Settings | Screen::SettingsPage(_)),
             own => own == screen,
         }
     }
@@ -159,6 +160,16 @@ mod tests {
                 item.label
             );
         }
+    }
+
+    #[test]
+    fn settings_item_stays_current_on_every_settings_page() {
+        let settings = nav_items(false)
+            .into_iter()
+            .find(|item| item.screen == Screen::Settings);
+        assert!(settings.is_some_and(|item| {
+            item.is_current(Screen::SettingsPage(crate::state::SettingsPage::Account))
+        }));
     }
 
     #[test]

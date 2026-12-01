@@ -83,10 +83,6 @@ pub fn MyDeeds() -> Element {
                 span { {i18n.t("sets-open-from-deeds")} }
                 span { class: "deeds-meta", {i18n.t("sets-open-detail")} }
             }
-            button { class: "ready-set-entry", onclick: move |_| actions.view(|state| state.show_screen(Screen::FirstRunLocation)),
-                span { {i18n.t("location-open-from-deeds")} }
-                span { class: "deeds-meta", {i18n.t("location-open-detail")} }
-            }
             if active_count == 0 { p { class: "sheet-empty", {i18n.t("deeds-empty")} } }
             for (slot, members) in groups {
                 section { class: "deeds-group", key: "{slot.0}",

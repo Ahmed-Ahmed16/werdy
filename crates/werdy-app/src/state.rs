@@ -138,6 +138,18 @@ pub enum SaveStatus {
     DateFailed,
 }
 
+/// One page under Settings, opened from a row of the Settings home.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum SettingsPage {
+    Notifications,
+    Appearance,
+    Location,
+    Install,
+    /// The old sharing and Support sections, until the Support tab replaces them.
+    Sharing,
+    Account,
+}
+
 /// Screen selected in the navigation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Screen {
@@ -156,8 +168,10 @@ pub enum Screen {
     Deeds,
     /// Support: the cohort dashboard and its students (decision 0053).
     Support,
-    /// Device settings.
+    /// Device settings: the list of pages.
     Settings,
+    /// One page of Settings.
+    SettingsPage(SettingsPage),
     /// New or existing deed editor.
     Editor(Option<DeedId>),
 }
@@ -1000,8 +1014,10 @@ impl AppState {
         if self.screen == Screen::FirstRunLocation && screen != Screen::FirstRunLocation {
             self.location_request.cancel();
         }
-        if screen == Screen::FirstRunLocation && self.screen == Screen::Settings {
-            self.location_return = Screen::Settings;
+        if screen == Screen::FirstRunLocation
+            && matches!(self.screen, Screen::Settings | Screen::SettingsPage(_))
+        {
+            self.location_return = self.screen;
         } else if screen == Screen::FirstRunLocation {
             self.location_return = Screen::Deeds;
         }
@@ -2369,8 +2385,8 @@ mod tests {
     };
 
     use super::{
-        AppState, EditorDraft, EditorError, LocationRequest, SaveStatus, Screen, Tap, is_on,
-        is_on_counted, tapped, tapped_counted,
+        AppState, EditorDraft, EditorError, LocationRequest, SaveStatus, Screen, SettingsPage, Tap,
+        is_on, is_on_counted, tapped, tapped_counted,
     };
     use crate::starter::{five_prayers, slot_order};
 
@@ -5495,6 +5511,18 @@ mod tests {
         state.show_screen(Screen::Deeds);
         state.show_screen(Screen::FirstRunLocation);
         assert_eq!(state.location_return, Screen::Deeds);
+        Ok(())
+    }
+
+    #[test]
+    fn city_picker_returns_to_the_settings_page_it_was_opened_from() -> TestResult {
+        let mut state = started(&MemoryStore::default())?;
+        let page = Screen::SettingsPage(SettingsPage::Location);
+        state.show_screen(page);
+        state.show_screen(Screen::FirstRunLocation);
+        assert_eq!(state.location_return, page);
+        state.show_screen(state.location_return);
+        assert_eq!(state.screen, page);
         Ok(())
     }
 

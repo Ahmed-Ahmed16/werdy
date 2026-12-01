@@ -2420,6 +2420,79 @@ textarea:focus-visible {
   gap: var(--gap-m);
 }
 
+/* Settings home: rows grouped under short headings, each opening a page. */
+.settings-group {
+  display: grid;
+  gap: var(--gap-s);
+}
+
+.settings-group-title {
+  margin: 0;
+  padding-inline: var(--gap-m);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-list {
+  display: grid;
+  overflow: hidden;
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.settings-link {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  gap: var(--gap-m);
+  padding: var(--gap-m) var(--gap-l);
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+
+.settings-link + .settings-link {
+  border-top: var(--stroke-thin) solid var(--border);
+}
+
+.settings-link-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  color: var(--primary);
+}
+
+.settings-link-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.settings-link-copy strong {
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-link > .chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.settings-page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-m);
+}
+
 .settings-card {
   display: grid;
   gap: var(--gap-l);

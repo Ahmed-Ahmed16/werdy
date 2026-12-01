@@ -6,52 +6,163 @@ use werdy_core::HijriOffset;
 use werdy_store::{Digits, PrayerMethod, Theme};
 
 use super::context::{use_actions, use_i18n};
-use super::icons::{ChevronForward, LineIcon, line};
+use super::icons::{ChevronBack, ChevronForward, LineIcon, line};
 use crate::i18n::Language;
-use crate::state::{AppState, EditorError, Screen};
+use crate::state::{AppState, EditorError, Screen, SettingsPage};
 
+/// A group of rows on the Settings home, in the order they show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SettingsGroup {
+    App,
+    People,
+    Account,
+}
+
+impl SettingsGroup {
+    /// Locale key of the group heading.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::App => "settings-group-app",
+            Self::People => "settings-group-people",
+            Self::Account => "settings-group-account",
+        }
+    }
+}
+
+/// One row of the Settings home. It opens its own page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SettingsRow {
+    pub page: SettingsPage,
+    pub group: SettingsGroup,
+    /// Locale key of the row title, also the page title.
+    pub title: &'static str,
+    /// Locale key of the one line under the title.
+    pub summary: &'static str,
+    /// Path for [`LineIcon`].
+    pub icon: &'static str,
+}
+
+/// The rows of the Settings home, in order. Install shows only while werdy
+/// can still be installed.
+pub fn settings_rows(installable: bool) -> Vec<SettingsRow> {
+    let row = |page, group, title, summary, icon| SettingsRow {
+        page,
+        group,
+        title,
+        summary,
+        icon,
+    };
+    let mut rows = vec![
+        row(
+            SettingsPage::Notifications,
+            SettingsGroup::App,
+            "settings-notifications",
+            "settings-notifications-summary",
+            line::BELL,
+        ),
+        row(
+            SettingsPage::Appearance,
+            SettingsGroup::App,
+            "settings-appearance",
+            "settings-appearance-summary",
+            line::GLOBE,
+        ),
+        row(
+            SettingsPage::Location,
+            SettingsGroup::App,
+            "settings-location-date",
+            "settings-location-date-summary",
+            line::PIN,
+        ),
+    ];
+    if installable {
+        rows.push(row(
+            SettingsPage::Install,
+            SettingsGroup::App,
+            "install-title",
+            "settings-install-summary",
+            line::DOWNLOAD,
+        ));
+    }
+    rows.push(row(
+        SettingsPage::Sharing,
+        SettingsGroup::People,
+        "settings-sharing",
+        "settings-sharing-summary",
+        line::SHARE,
+    ));
+    rows.push(row(
+        SettingsPage::Account,
+        SettingsGroup::Account,
+        "account-title",
+        "settings-account-summary",
+        line::PERSON,
+    ));
+    rows
+}
+
+/// Whether the Install row shows: only on the web, before werdy is installed.
+fn installable() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::install::use_install().visible()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
+/// The Settings home: rows grouped under short headings.
 #[component]
 pub fn SettingsScreen() -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
-    let state = use_context::<Signal<AppState>>();
-    let mut error = use_signal(|| false);
-    let app = state.read();
-    let settings = &app.data.settings;
-    let language = i18n.language;
-    let digits = settings.digits;
-    let theme = settings.theme;
-    let offset = settings.calendar.offset_on(app.today).days();
-    let city = settings.location.as_ref().map_or_else(
-        || i18n.t("settings-location-unset"),
-        |place| {
-            place.city_key.as_ref().map_or_else(
-                || i18n.t("location-current"),
-                |key| {
-                    if crate::location::cities()
-                        .ok()
-                        .is_some_and(|cities| cities.iter().any(|city| city.key == *key))
-                    {
-                        i18n.t(&format!("city-{key}"))
-                    } else {
-                        i18n.t("settings-location-unavailable")
+    let rows = settings_rows(installable());
+    let mut groups: Vec<(SettingsGroup, Vec<SettingsRow>)> = Vec::new();
+    for row in rows {
+        match groups.last_mut() {
+            Some((group, members)) if *group == row.group => members.push(row),
+            _ => groups.push((row.group, vec![row])),
+        }
+    }
+
+    rsx! {
+        section { class: "settings-screen",
+            header { class: "settings-header",
+                h1 { class: "day-title", {i18n.t("nav-settings")} }
+            }
+            for (group, members) in groups {
+                div { class: "settings-group", key: "{group.label()}",
+                    h2 { class: "settings-group-title", {i18n.t(group.label())} }
+                    div { class: "settings-list",
+                        for row in members {
+                            button { class: "settings-link", key: "{row.title}",
+                                onclick: move |_| actions.view(|state| state.show_screen(Screen::SettingsPage(row.page))),
+                                span { class: "settings-link-icon", LineIcon { path: row.icon } }
+                                span { class: "settings-link-copy",
+                                    strong { {i18n.t(row.title)} }
+                                    span { class: "settings-help", {i18n.t(row.summary)} }
+                                }
+                                ChevronForward {}
+                            }
+                        }
                     }
-                },
-            )
-        },
-    );
-    let method = i18n.t(match settings.prayer_method {
-        PrayerMethod::EgyptianGeneralAuthority => "method-egyptian",
-        PrayerMethod::MuslimWorldLeague => "method-mwl",
-        PrayerMethod::UmmAlQura => "method-umm-al-qura",
-    });
-    let place = i18n.t_with(
-        "settings-place",
-        &[
-            ("city", FluentValue::from(city)),
-            ("method", FluentValue::from(method)),
-        ],
-    );
+                }
+            }
+        }
+    }
+}
+
+/// One Settings page: a back arrow, the title, and the sections it holds.
+#[component]
+pub fn SettingsPageScreen(page: SettingsPage) -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let title = settings_rows(true)
+        .into_iter()
+        .find(|row| row.page == page)
+        .map_or("nav-settings", |row| row.title);
 
     #[cfg(target_os = "android")]
     let reminders = rsx! { super::reminders::ReminderSettings {} };
@@ -65,18 +176,47 @@ pub fn SettingsScreen() -> Element {
     #[cfg(not(target_arch = "wasm32"))]
     let install = rsx! {};
 
-    rsx! {
-        section { class: "settings-screen",
-            header { class: "settings-header",
-                h1 { class: "day-title", {i18n.t("nav-settings")} }
-            }
-            {install}
-            {reminders}
-            super::account::AccountSection {}
+    let content = match page {
+        SettingsPage::Notifications => reminders,
+        SettingsPage::Appearance => rsx! { AppearanceSettings {} },
+        SettingsPage::Location => rsx! { LocationSettings {} },
+        SettingsPage::Install => install,
+        SettingsPage::Sharing => rsx! {
             super::cohort::SupportCard {}
             super::flag_warnings::FlagWarningSettings {}
             super::cohort_live::RedeemCard {}
             super::sharing::SharingSection {}
+        },
+        SettingsPage::Account => rsx! { super::account::AccountSection {} },
+    };
+
+    rsx! {
+        section { class: "settings-screen",
+            header { class: "settings-page-header",
+                button { class: "icon-button", aria_label: i18n.t("settings-page-back"),
+                    onclick: move |_| actions.view(|state| state.show_screen(Screen::Settings)),
+                    ChevronBack {}
+                }
+                h1 { class: "day-title", {i18n.t(title)} }
+            }
+            {content}
+        }
+    }
+}
+
+/// Language, digits and theme.
+#[component]
+fn AppearanceSettings() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let state = use_context::<Signal<AppState>>();
+    let app = state.read();
+    let settings = &app.data.settings;
+    let language = i18n.language;
+    let digits = settings.digits;
+    let theme = settings.theme;
+
+    rsx! {
             div { class: "settings-card",
                 fieldset { class: "settings-row",
                     legend { LineIcon { path: line::GLOBE } {i18n.t("settings-language")} }
@@ -121,6 +261,53 @@ pub fn SettingsScreen() -> Element {
                         }
                     }
                 }
+            }
+    }
+}
+
+/// The Hijri adjustment, and the city and Fajr method.
+#[component]
+fn LocationSettings() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let state = use_context::<Signal<AppState>>();
+    let mut error = use_signal(|| false);
+    let app = state.read();
+    let settings = &app.data.settings;
+    let offset = settings.calendar.offset_on(app.today).days();
+    let city = settings.location.as_ref().map_or_else(
+        || i18n.t("settings-location-unset"),
+        |place| {
+            place.city_key.as_ref().map_or_else(
+                || i18n.t("location-current"),
+                |key| {
+                    if crate::location::cities()
+                        .ok()
+                        .is_some_and(|cities| cities.iter().any(|city| city.key == *key))
+                    {
+                        i18n.t(&format!("city-{key}"))
+                    } else {
+                        i18n.t("settings-location-unavailable")
+                    }
+                },
+            )
+        },
+    );
+    let method = i18n.t(match settings.prayer_method {
+        PrayerMethod::EgyptianGeneralAuthority => "method-egyptian",
+        PrayerMethod::MuslimWorldLeague => "method-mwl",
+        PrayerMethod::UmmAlQura => "method-umm-al-qura",
+    });
+    let place = i18n.t_with(
+        "settings-place",
+        &[
+            ("city", FluentValue::from(city)),
+            ("method", FluentValue::from(method)),
+        ],
+    );
+
+    rsx! {
+            div { class: "settings-card",
                 fieldset { class: "settings-row",
                     legend { LineIcon { path: line::CALENDAR } {i18n.t("settings-offset")} }
                     p { class: "settings-help", {i18n.t("settings-offset-help")} }
@@ -148,7 +335,6 @@ pub fn SettingsScreen() -> Element {
                     ChevronForward {}
                 }
             }
-        }
     }
 }
 
@@ -199,5 +385,72 @@ mod tests {
             }
         }
         assert!(bare.is_empty(), "unstyled elements:\n{}", bare.join("\n"));
+    }
+
+    use super::{SettingsGroup, settings_rows};
+    use crate::i18n::{Language, Texts};
+    use crate::state::SettingsPage;
+
+    fn pages(installable: bool) -> Vec<SettingsPage> {
+        settings_rows(installable)
+            .iter()
+            .map(|row| row.page)
+            .collect()
+    }
+
+    #[test]
+    fn settings_home_lists_each_page_once_in_order() {
+        use SettingsPage::*;
+        assert_eq!(
+            pages(false),
+            [Notifications, Appearance, Location, Sharing, Account]
+        );
+        assert_eq!(
+            pages(true),
+            [
+                Notifications,
+                Appearance,
+                Location,
+                Install,
+                Sharing,
+                Account
+            ]
+        );
+    }
+
+    #[test]
+    fn rows_are_grouped_app_then_people_then_account() {
+        let groups: Vec<SettingsGroup> = settings_rows(true).iter().map(|row| row.group).collect();
+        let mut sorted = groups.clone();
+        sorted.sort();
+        assert_eq!(groups, sorted, "a group is split or out of order");
+    }
+
+    #[test]
+    fn every_row_has_text_in_both_languages_and_its_own_icon() {
+        let texts = Texts::load();
+        let rows = settings_rows(true);
+        for (index, row) in rows.iter().enumerate() {
+            for key in [row.title, row.summary, row.group.label()] {
+                for language in [Language::Arabic, Language::English] {
+                    assert_ne!(
+                        texts.get(language, key, &[]),
+                        key,
+                        "{key} missing in {language:?}"
+                    );
+                }
+            }
+            assert!(
+                rows[..index].iter().all(|other| other.icon != row.icon),
+                "{} repeats an icon",
+                row.title
+            );
+        }
+        for language in [Language::Arabic, Language::English] {
+            assert_ne!(
+                texts.get(language, "settings-page-back", &[]),
+                "settings-page-back"
+            );
+        }
     }
 }
