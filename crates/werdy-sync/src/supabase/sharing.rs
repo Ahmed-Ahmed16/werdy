@@ -72,7 +72,9 @@ struct SendWatch<'a> {
 }
 
 /// What a link between two people is. The person who follows chooses it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Read from the server only: a role is sent through [`LinkRole::wire`],
+/// which has no name for `Unknown`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkRole {
     /// Reads the records, changes nothing.
@@ -85,6 +87,53 @@ pub enum LinkRole {
     /// lists must still load, and the app leaves such a request alone.
     #[serde(other)]
     Unknown,
+}
+
+impl LinkRole {
+    /// The role's name on the wire. None for `Unknown`, which is never sent.
+    pub fn wire(self) -> Option<&'static str> {
+        match self {
+            Self::View => Some("view"),
+            Self::Student => Some("student"),
+            Self::CoMentor => Some("co_mentor"),
+            Self::Unknown => None,
+        }
+    }
+}
+
+/// A person's own code. It only sends a request when someone enters it, so
+/// it is shown and shared freely; still no Debug, to keep it out of logs.
+#[derive(Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonalCode {
+    pub code: String,
+}
+
+#[derive(Serialize)]
+struct CodeRequest<'a> {
+    code: &'a str,
+    role: &'static str,
+    cohort: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct Answer<'a> {
+    request_id: &'a str,
+    role: Option<&'static str>,
+    cohort: Option<&'a str>,
+}
+
+/// A code from the server must have the shape the server makes.
+fn checked_code(reply: PersonalCode) -> Result<PersonalCode, SyncError> {
+    if reply.code.len() != 10
+        || !reply
+            .code
+            .bytes()
+            .all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(&b))
+    {
+        return Err(invalid("invalid personal code reply"));
+    }
+    Ok(reply)
 }
 
 /// Mirrors the waiting sent request limit in werdy_request_send on the server.
@@ -243,6 +292,55 @@ impl SupabaseBackend {
         )
     }
 
+    /// The caller's personal code, made on first use.
+    pub async fn my_code(&self) -> Result<PersonalCode, SyncError> {
+        checked_code(self.rpc("werdy_code_mine", &super::TimeRequest {}).await?)
+    }
+    /// A new personal code. The old one stops working at once.
+    pub async fn renew_code(&self) -> Result<PersonalCode, SyncError> {
+        checked_code(self.rpc("werdy_code_renew", &super::TimeRequest {}).await?)
+    }
+    /// Asks the owner of `code` to let the caller follow them as `role`. A
+    /// student or co mentor role names one of the caller's cohorts.
+    pub async fn request_by_code(
+        &self,
+        code: &str,
+        role: LinkRole,
+        cohort: Option<&str>,
+    ) -> Result<(), SyncError> {
+        if code.len() > 32 {
+            return Err(invalid("share request refused"));
+        }
+        let role = role.wire().ok_or_else(|| invalid("unknown role"))?;
+        outcome(
+            self.rpc("werdy_code_request", &CodeRequest { code, role, cohort })
+                .await?,
+        )
+    }
+    /// Accepts a request. When the request already carries a role, the
+    /// server keeps the sender's choice and ignores `role` and `cohort`.
+    pub async fn answer_request(
+        &self,
+        id: &str,
+        role: Option<LinkRole>,
+        cohort: Option<&str>,
+    ) -> Result<(), SyncError> {
+        outcome(
+            self.rpc(
+                "werdy_request_answer",
+                &Answer {
+                    request_id: id,
+                    role: match role {
+                        Some(role) => Some(role.wire().ok_or_else(|| invalid("unknown role"))?),
+                        None => None,
+                    },
+                    cohort,
+                },
+            )
+            .await?,
+        )
+    }
+
     pub async fn create_share_code(&self) -> Result<ShareCode, SyncError> {
         let reply: ShareCode = self
             .rpc("werdy_share_create", &super::TimeRequest {})
@@ -348,6 +446,63 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn personal_code_bodies_match_the_sql_parameters() {
+        assert_eq!(
+            serde_json::to_value(CodeRequest {
+                code: "K7Q2M9XA3P",
+                role: "student",
+                cohort: Some("c1"),
+            })
+            .unwrap(),
+            serde_json::json!({"code":"K7Q2M9XA3P","role":"student","cohort":"c1"})
+        );
+        // PostgREST picks the function by its argument names, so a missing
+        // cohort is sent as null, never left out.
+        assert_eq!(
+            serde_json::to_value(CodeRequest {
+                code: "K7Q2M9XA3P",
+                role: "view",
+                cohort: None,
+            })
+            .unwrap(),
+            serde_json::json!({"code":"K7Q2M9XA3P","role":"view","cohort":null})
+        );
+        assert_eq!(
+            serde_json::to_value(Answer {
+                request_id: "r1",
+                role: Some("co_mentor"),
+                cohort: None,
+            })
+            .unwrap(),
+            serde_json::json!({"request_id":"r1","role":"co_mentor","cohort":null})
+        );
+    }
+
+    #[test]
+    fn only_known_roles_have_a_wire_name() {
+        assert_eq!(LinkRole::View.wire(), Some("view"));
+        assert_eq!(LinkRole::Student.wire(), Some("student"));
+        assert_eq!(LinkRole::CoMentor.wire(), Some("co_mentor"));
+        assert_eq!(LinkRole::Unknown.wire(), None);
+    }
+
+    #[test]
+    fn personal_code_replies_are_checked() {
+        assert!(
+            checked_code(PersonalCode {
+                code: "K7Q2M9XA3P".into()
+            })
+            .is_ok()
+        );
+        for bad in ["K7Q2M9XA3", "K7Q2M9XA3PP", "K7Q2M9XA3O", "k7q2m9xa3p"] {
+            assert!(
+                checked_code(PersonalCode { code: bad.into() }).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

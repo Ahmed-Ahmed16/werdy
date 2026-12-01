@@ -1,4 +1,4 @@
-use werdy_sync::{CohortInvite, SupabaseBackend, SyncError, WatchView};
+use werdy_sync::{SupabaseBackend, SyncError, WatchView};
 
 use crate::cohort::{
     DeedScope,
@@ -6,8 +6,7 @@ use crate::cohort::{
 };
 
 pub enum Reply {
-    Loaded(Snapshot),
-    Invite(CohortInvite),
+    Loaded(Box<Snapshot>),
     Changed,
 }
 
@@ -61,7 +60,7 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                     }
                 }
             }
-            Ok(Reply::Loaded(snapshot))
+            Ok(Reply::Loaded(Box::new(snapshot)))
         }
         Request::Push(scope, batch) => {
             match scope {
@@ -97,11 +96,6 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
             backend
                 .save_watched_deed_note(student, operation, *expected_cursor, *edit)
                 .await?;
-            Ok(Reply::Changed)
-        }
-        Request::Invite(id) => Ok(Reply::Invite(backend.create_cohort_invite(id).await?)),
-        Request::Redeem(code) => {
-            backend.redeem_cohort_invite(code).await?;
             Ok(Reply::Changed)
         }
     }

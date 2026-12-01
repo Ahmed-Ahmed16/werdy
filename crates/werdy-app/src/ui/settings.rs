@@ -14,7 +14,6 @@ use crate::state::{AppState, EditorError, Screen, SettingsPage};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SettingsGroup {
     App,
-    People,
     Account,
 }
 
@@ -23,7 +22,6 @@ impl SettingsGroup {
     pub fn label(self) -> &'static str {
         match self {
             Self::App => "settings-group-app",
-            Self::People => "settings-group-people",
             Self::Account => "settings-group-account",
         }
     }
@@ -43,7 +41,7 @@ pub struct SettingsRow {
 }
 
 /// The rows of the Settings home, in order. Install shows only while werdy
-/// can still be installed.
+/// can still be installed. Support has no row: it lives in the bottom bar.
 pub fn settings_rows(installable: bool) -> Vec<SettingsRow> {
     let row = |page, group, title, summary, icon| SettingsRow {
         page,
@@ -84,13 +82,6 @@ pub fn settings_rows(installable: bool) -> Vec<SettingsRow> {
             line::DOWNLOAD,
         ));
     }
-    rows.push(row(
-        SettingsPage::Sharing,
-        SettingsGroup::People,
-        "settings-sharing",
-        "settings-sharing-summary",
-        line::SHARE,
-    ));
     rows.push(row(
         SettingsPage::Account,
         SettingsGroup::Account,
@@ -170,6 +161,11 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
     let reminders = rsx! { super::reminders::WebReminderSettings {} };
     #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
     let reminders = rsx! {};
+    // Flag warnings show only when the server offers them (someone in a cohort).
+    let notifications = rsx! {
+        {reminders}
+        super::flag_warnings::FlagWarningSettings {}
+    };
 
     #[cfg(target_arch = "wasm32")]
     let install = rsx! { super::install::InstallSection {} };
@@ -177,16 +173,10 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
     let install = rsx! {};
 
     let content = match page {
-        SettingsPage::Notifications => reminders,
+        SettingsPage::Notifications => notifications,
         SettingsPage::Appearance => rsx! { AppearanceSettings {} },
         SettingsPage::Location => rsx! { LocationSettings {} },
         SettingsPage::Install => install,
-        SettingsPage::Sharing => rsx! {
-            super::cohort::SupportCard {}
-            super::flag_warnings::FlagWarningSettings {}
-            super::cohort_live::RedeemCard {}
-            super::sharing::SharingSection {}
-        },
         SettingsPage::Account => rsx! { super::account::AccountSection {} },
     };
 
@@ -341,7 +331,8 @@ fn LocationSettings() -> Element {
 #[cfg(test)]
 mod tests {
     /// Source of every section the settings screen shows.
-    const SECTIONS: [(&str, &str); 7] = [
+    const SECTIONS: [(&str, &str); 8] = [
+        ("support.rs", include_str!("support.rs")),
         ("settings.rs", include_str!("settings.rs")),
         ("account.rs", include_str!("account.rs")),
         ("reminders.rs", include_str!("reminders.rs")),
@@ -401,25 +392,15 @@ mod tests {
     #[test]
     fn settings_home_lists_each_page_once_in_order() {
         use SettingsPage::*;
-        assert_eq!(
-            pages(false),
-            [Notifications, Appearance, Location, Sharing, Account]
-        );
+        assert_eq!(pages(false), [Notifications, Appearance, Location, Account]);
         assert_eq!(
             pages(true),
-            [
-                Notifications,
-                Appearance,
-                Location,
-                Install,
-                Sharing,
-                Account
-            ]
+            [Notifications, Appearance, Location, Install, Account]
         );
     }
 
     #[test]
-    fn rows_are_grouped_app_then_people_then_account() {
+    fn rows_are_grouped_app_then_account() {
         let groups: Vec<SettingsGroup> = settings_rows(true).iter().map(|row| row.group).collect();
         let mut sorted = groups.clone();
         sorted.sort();

@@ -24,13 +24,14 @@ impl NavItem {
         match self.screen {
             Screen::Deeds => matches!(screen, Screen::Deeds | Screen::Editor(_)),
             Screen::Settings => matches!(screen, Screen::Settings | Screen::SettingsPage(_)),
+            Screen::Support => matches!(screen, Screen::Support | Screen::SupportDashboard),
             own => own == screen,
         }
     }
 }
 
-/// The navigation items in order. Support shows only when the user has it;
-/// Settings is always last.
+/// The navigation items in order. Support shows when the person can use it
+/// (an account, or a cohort in the demo); Settings is always last.
 pub fn nav_items(support: bool) -> Vec<NavItem> {
     let mut items = vec![
         NavItem {
@@ -65,23 +66,32 @@ pub fn nav_items(support: bool) -> Vec<NavItem> {
 }
 
 /// The items for the current user and the open screen.
-fn use_nav() -> (Vec<NavItem>, Screen) {
+/// The items, the open screen, and the requests waiting for an answer.
+fn use_nav() -> (Vec<NavItem>, Screen, usize) {
     let state = use_context::<Signal<AppState>>();
-    let support = use_context::<super::cohort::CohortHandle>().has_support();
-    (nav_items(support), state.read().screen)
+    // Both hooks run every time, so their order never depends on the account.
+    let account = use_context::<crate::account::runtime::AccountHandle>();
+    let cohorts = use_context::<super::cohort::CohortHandle>();
+    let support = account.0.enabled || cohorts.has_support();
+    let waiting = super::support::waiting_count(
+        &use_context::<Signal<super::sharing::Sharing>>()
+            .read()
+            .all_incoming,
+    );
+    (nav_items(support), state.read().screen, waiting)
 }
 
 /// Navigation rail, shown from the expanded breakpoint up.
 #[component]
 pub fn Rail() -> Element {
     let i18n = use_i18n();
-    let (items, screen) = use_nav();
+    let (items, screen, waiting) = use_nav();
 
     rsx! {
         nav { class: "rail", aria_label: i18n.t("nav-label"),
             span { class: "rail-brand", {i18n.t("app-name")} }
             for item in items {
-                NavButton { key: "{item.label}", item, class: "rail-item", current: item.is_current(screen) }
+                NavButton { key: "{item.label}", item, class: "rail-item", current: item.is_current(screen), badge: if item.screen == Screen::Support { waiting } else { 0 } }
             }
         }
     }
@@ -91,21 +101,22 @@ pub fn Rail() -> Element {
 #[component]
 pub fn BottomNav() -> Element {
     let i18n = use_i18n();
-    let (items, screen) = use_nav();
+    let (items, screen, waiting) = use_nav();
     let count = format!("--nav-items: {}", items.len());
 
     rsx! {
         nav { class: "bottom-nav", aria_label: i18n.t("nav-label"), style: count,
             for item in items {
-                NavButton { key: "{item.label}", item, class: "bottom-item", current: item.is_current(screen) }
+                NavButton { key: "{item.label}", item, class: "bottom-item", current: item.is_current(screen), badge: if item.screen == Screen::Support { waiting } else { 0 } }
             }
         }
     }
 }
 
-/// One navigation button: the icon in a pill, the word under it.
+/// One navigation button: the icon in a pill, the word under it, and a
+/// count of waiting requests when there is one.
 #[component]
-fn NavButton(item: NavItem, class: &'static str, current: bool) -> Element {
+fn NavButton(item: NavItem, class: &'static str, current: bool, badge: usize) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
 
@@ -114,6 +125,11 @@ fn NavButton(item: NavItem, class: &'static str, current: bool) -> Element {
             onclick: move |_| actions.view(|state| state.show_screen(item.screen)),
             span { class: "nav-pill", LineIcon { path: item.icon } }
             span { class: "nav-word", {i18n.t(item.label)} }
+            if badge > 0 {
+                span { class: "nav-badge", aria_label: i18n.t_with("support-waiting-label", &[("count", fluent_bundle::FluentValue::from(badge))]),
+                    {i18n.t_with("support-waiting-number", &[("count", fluent_bundle::FluentValue::from(badge))])}
+                }
+            }
         }
     }
 }
@@ -170,6 +186,14 @@ mod tests {
         assert!(settings.is_some_and(|item| {
             item.is_current(Screen::SettingsPage(crate::state::SettingsPage::Account))
         }));
+    }
+
+    #[test]
+    fn support_item_stays_current_on_a_cohort_dashboard() {
+        let support = nav_items(true)
+            .into_iter()
+            .find(|item| item.screen == Screen::Support);
+        assert!(support.is_some_and(|item| item.is_current(Screen::SupportDashboard)));
     }
 
     #[test]

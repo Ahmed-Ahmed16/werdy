@@ -24,6 +24,7 @@ mod settings;
 mod sharing;
 mod sheet;
 mod summary;
+mod support;
 
 use std::{collections::BTreeSet, rc::Rc};
 
@@ -59,12 +60,13 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
             })
             .is_err();
     let mut state = AppState::start(store, today, starter::slot_order());
-    // A share link opens the sharing page, where the code waits in the field (#90).
+    // A share link opens the Support tab, where the Follow sheet waits with
+    // the code filled in (#90).
     if mode == platform::DataMode::Normal
         && state.screen == Screen::Sheet
         && sharing::shared_code().is_some()
     {
-        state.show_screen(Screen::SettingsPage(crate::state::SettingsPage::Sharing));
+        state.show_screen(Screen::Support);
     }
     if let Ok(day) = platform::today_with_settings(&state.data.settings) {
         state.update_today(day);
@@ -228,7 +230,7 @@ mod tests {
     }
     #[test]
     #[allow(clippy::unwrap_used)]
-    fn settings_mounts_with_real_and_demo_cohort_contexts() {
+    fn notifications_page_mounts_with_real_and_demo_contexts() {
         use dioxus::prelude::*;
         #[component]
         fn ShellHarness(mode: DataMode) -> Element {
@@ -239,7 +241,7 @@ mod tests {
             let initial = use_hook(|| {
                 let mut state = start_app_state(mode, &account).unwrap();
                 state.screen =
-                    crate::state::Screen::SettingsPage(crate::state::SettingsPage::Sharing);
+                    crate::state::Screen::SettingsPage(crate::state::SettingsPage::Notifications);
                 state
             });
             let store: Rc<dyn werdy_store::Store> = account;
@@ -247,13 +249,39 @@ mod tests {
         }
         let expected = crate::i18n::Texts::load().get(
             crate::i18n::Language::Arabic,
-            "support-card-title",
+            "settings-notifications",
             &[],
         );
         for mode in [DataMode::Normal, DataMode::Demo] {
             let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
             let mutations = dom.rebuild_to_vec();
-            assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected)), "Support settings did not mount in {mode:?}");
+            assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected)), "the Notifications page did not mount in {mode:?}");
+        }
+    }
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn support_tab_mounts_with_real_and_demo_contexts() {
+        use dioxus::prelude::*;
+        #[component]
+        fn ShellHarness(mode: DataMode) -> Element {
+            let texts = use_hook(|| Rc::new(crate::i18n::Texts::load()));
+            use_context_provider(|| texts);
+            let account = use_hook(|| Rc::new(demo_store()));
+            use_context_provider(|| crate::account::runtime::AccountHandle(account.clone()));
+            let initial = use_hook(|| {
+                let mut state = start_app_state(mode, &account).unwrap();
+                state.screen = crate::state::Screen::Support;
+                state
+            });
+            let store: Rc<dyn werdy_store::Store> = account;
+            rsx! { super::Shell { initial, store: super::StoreHandle(store), mode } }
+        }
+        let texts = crate::i18n::Texts::load();
+        let expected = |key: &str| texts.get(crate::i18n::Language::Arabic, key, &[]);
+        for mode in [DataMode::Normal, DataMode::Demo] {
+            let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
+            let mutations = dom.rebuild_to_vec();
+            assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected(match mode { DataMode::Normal => "support-signed-out-title", DataMode::Demo => "support-tab-i-follow" }))), "the Support tab did not mount in {mode:?}");
         }
     }
 }
@@ -427,9 +455,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::FirstRunLevel | Screen::FirstRunExtras | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
-                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support => "page-content",
+                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard => "page-content",
             },
-                sharing::WatchRequestPrompt {}
                 if mode == platform::DataMode::Demo {
                     div { class: "demo-banner", role: "note",
                         span { {demo_banner} }
@@ -448,7 +475,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     }
                 }
                 summary::StatusBanner {}
-                if matches!(state.read().screen, Screen::Sheet | Screen::Support) {
+                if matches!(state.read().screen, Screen::Sheet | Screen::Support | Screen::SupportDashboard) {
                     flag_warnings::FlagWarningBanner {}
                 }
                 if state.read().screen == Screen::Sheet { {install_banner()} }
@@ -472,7 +499,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::Deeds => rsx! { deeds::MyDeeds {} },
                     Screen::Settings => rsx! { settings::SettingsScreen {} },
                     Screen::SettingsPage(page) => rsx! { settings::SettingsPageScreen { page } },
-                    Screen::Support => rsx! { cohort::SupportScreen {} },
+                    Screen::Support => rsx! { support::SupportScreen {} },
+                    Screen::SupportDashboard => rsx! { support::DashboardScreen {} },
                     Screen::Editor(id) => rsx! { deeds::DeedEditor { key: "{id:?}", id } },
                 }
             }

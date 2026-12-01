@@ -309,7 +309,11 @@ fn check_rpc_status(function: &str, status: StatusCode, body: &[u8]) -> Result<(
         }
         if let Ok(error) = serde_json::from_slice::<RpcError>(body) {
             match (function, error.code.as_str(), error.message.as_str()) {
-                ("werdy_request_send", "P0001", "watch request limit reached") => {
+                (
+                    "werdy_request_send" | "werdy_code_request",
+                    "P0001",
+                    "watch request limit reached",
+                ) => {
                     return Err(SyncError::WatchRequestLimit);
                 }
                 ("werdy_cohort_invite_create", "22023", "active invite code limit reached") => {

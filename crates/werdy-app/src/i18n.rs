@@ -68,6 +68,7 @@ impl Language {
 const ARABIC: &[&str] = &[
     include_str!("../../../locales/ar/whats-new.ftl"),
     include_str!("../../../locales/ar/sharing.ftl"),
+    include_str!("../../../locales/ar/support.ftl"),
     include_str!("../../../locales/ar/common.ftl"),
     include_str!("../../../locales/ar/sheet.ftl"),
     include_str!("../../../locales/ar/starter.ftl"),
@@ -82,6 +83,7 @@ const ARABIC: &[&str] = &[
 const ENGLISH: &[&str] = &[
     include_str!("../../../locales/en/whats-new.ftl"),
     include_str!("../../../locales/en/sharing.ftl"),
+    include_str!("../../../locales/en/support.ftl"),
     include_str!("../../../locales/en/common.ftl"),
     include_str!("../../../locales/en/sheet.ftl"),
     include_str!("../../../locales/en/starter.ftl"),
