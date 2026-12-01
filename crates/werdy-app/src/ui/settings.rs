@@ -6,7 +6,7 @@ use werdy_core::HijriOffset;
 use werdy_store::{Digits, PrayerMethod, Theme};
 
 use super::context::{use_actions, use_i18n};
-use super::icons::ChevronForward;
+use super::icons::{ChevronForward, LineIcon, line};
 use crate::i18n::Language;
 use crate::state::{AppState, EditorError, Screen};
 
@@ -82,7 +82,7 @@ pub fn SettingsScreen() -> Element {
             super::sharing::SharingSection {}
             div { class: "settings-card",
                 fieldset { class: "settings-row",
-                    legend { {i18n.t("settings-language")} }
+                    legend { LineIcon { path: line::GLOBE } {i18n.t("settings-language")} }
                     div { class: "settings-options",
                         label { class: "settings-choice",
                             input { r#type: "radio", name: "settings-language", checked: language == Language::Arabic, onchange: move |_| actions.change(|state| state.set_language("ar")) }
@@ -95,7 +95,7 @@ pub fn SettingsScreen() -> Element {
                     }
                 }
                 fieldset { class: "settings-row",
-                    legend { {i18n.t("settings-digits")} }
+                    legend { LineIcon { path: line::DIGITS } {i18n.t("settings-digits")} }
                     div { class: "settings-options",
                         label { class: "settings-choice",
                             input { r#type: "radio", name: "settings-digits", checked: digits == Digits::Western, onchange: move |_| actions.change(|state| state.set_digits(Digits::Western)) }
@@ -108,7 +108,7 @@ pub fn SettingsScreen() -> Element {
                     }
                 }
                 fieldset { class: "settings-row",
-                    legend { {i18n.t("settings-theme")} }
+                    legend { LineIcon { path: line::MOON } {i18n.t("settings-theme")} }
                     div { class: "settings-options",
                         label { class: "settings-choice",
                             input { r#type: "radio", name: "settings-theme", checked: theme == Theme::System, onchange: move |_| actions.change(|state| state.set_theme(Theme::System)) }
@@ -125,7 +125,7 @@ pub fn SettingsScreen() -> Element {
                     }
                 }
                 fieldset { class: "settings-row",
-                    legend { {i18n.t("settings-offset")} }
+                    legend { LineIcon { path: line::CALENDAR } {i18n.t("settings-offset")} }
                     p { class: "settings-help", {i18n.t("settings-offset-help")} }
                     div { class: "settings-options",
                         for days in [-1_i8, 0, 1] {
@@ -143,6 +143,7 @@ pub fn SettingsScreen() -> Element {
                 }
                 if error() { p { class: "editor-error", role: "alert", {i18n.t("settings-offset-error")} } }
                 button { class: "settings-location", onclick: move |_| actions.view(|state| state.show_screen(Screen::FirstRunLocation)),
+                    LineIcon { path: line::PIN }
                     span { class: "settings-location-copy",
                         strong { {i18n.t("settings-city-method")} }
                         span { class: "settings-help", "{place}" }
@@ -151,5 +152,55 @@ pub fn SettingsScreen() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Source of every section the settings screen shows.
+    const SECTIONS: [(&str, &str); 7] = [
+        ("settings.rs", include_str!("settings.rs")),
+        ("account.rs", include_str!("account.rs")),
+        ("reminders.rs", include_str!("reminders.rs")),
+        ("install.rs", include_str!("install.rs")),
+        ("flag_warnings.rs", include_str!("flag_warnings.rs")),
+        ("cohort_live.rs", include_str!("cohort_live.rs")),
+        ("sharing.rs", include_str!("sharing.rs")),
+    ];
+
+    /// Each `button` or `input` element in `source`, as its line number and
+    /// its attributes: the text from the opening brace to the first event
+    /// handler or text child.
+    fn element_heads(source: &str) -> Vec<(usize, &str)> {
+        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let mut heads = Vec::new();
+        for tag in ["button {", "input {"] {
+            for (start, _) in code.match_indices(tag) {
+                let rest = &code[start + tag.len()..];
+                let end = ["onclick", "oninput", "onchange", "{i18n", "\n            }"]
+                    .iter()
+                    .filter_map(|stop| rest.find(stop))
+                    .min()
+                    .unwrap_or(rest.len());
+                heads.push((code[..start].lines().count(), &rest[..end]));
+            }
+        }
+        heads
+    }
+
+    /// A button or text field with no class falls back to the browser's plain
+    /// look, which read as broken on the settings screen.
+    #[test]
+    fn every_settings_button_and_text_field_has_a_style_class() {
+        let mut bare = Vec::new();
+        for (file, source) in SECTIONS {
+            for (line, head) in element_heads(source) {
+                let choice = head.contains("\"checkbox\"") || head.contains("\"radio\"");
+                if !choice && !head.contains("class") {
+                    bare.push(format!("{file}:{line}"));
+                }
+            }
+        }
+        assert!(bare.is_empty(), "unstyled elements:\n{}", bare.join("\n"));
     }
 }

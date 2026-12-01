@@ -13,7 +13,7 @@ use werdy_core::{
 use werdy_store::DeedName;
 
 use super::context::{I18n, use_i18n};
-use super::icons::{CheckIcon, CrossIcon, HalfIcon};
+use super::icons::{CheckIcon, CrossIcon, HalfIcon, LineIcon, line};
 use super::prayer_icon::PrayerIcon;
 use crate::cohort::{
     CalendarDay, CohortInfo, CohortSource, CohortSummary, DeedRow, DeedScope, MarkKind, NewDeed,
@@ -249,7 +249,7 @@ fn PrayersCard(
         section { class: "cohort-card cohort-prayers", aria_labelledby: "support-prayers-title",
             div { class: "cohort-students-head",
                 h2 { id: "support-prayers-title", class: "cohort-card-title cohort-title-icon",
-                    GlyphIcon { path: HOUSE_ICON }
+                    LineIcon { path: HOUSE_ICON }
                     {i18n.t("support-prayers")}
                 }
                 if let Some(open) = on_all_stats {
@@ -307,7 +307,7 @@ fn PrayersCard(
             }
             div { class: "cohort-sunnah",
                 span { class: "cohort-sunnah-name cohort-title-icon", "data-tone": "mid",
-                    GlyphIcon { path: STAR_ICON }
+                    LineIcon { path: STAR_ICON }
                     {i18n.t("support-sunnah")}
                 }
                 strong { class: "cohort-percent", "data-tone": Tone::of(block.sunnah).name(),
@@ -371,7 +371,7 @@ fn SummaryTiles(summary: CohortSummary) -> Element {
             for (key, amount, tone, icon) in tiles {
                 li { key: "{key}",
                     span { class: "cohort-tile-label",
-                        span { class: "cohort-tile-icon", aria_hidden: "true", GlyphIcon { path: icon } }
+                        span { class: "cohort-tile-icon", aria_hidden: "true", LineIcon { path: icon } }
                         span { class: "cohort-caption", {i18n.t(key)} }
                     }
                     strong { "data-tone": tone.name(), "{amount}" }
@@ -381,11 +381,10 @@ fn SummaryTiles(summary: CohortSummary) -> Element {
     }
 }
 
-const PEOPLE_ICON: &str = "M3 19c0-3 3-5 6-5s6 2 6 5M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6M17 11a2.5 2.5 0 1 0 0-5M15 15c3 0 6 1.5 6 4";
-const PERSON_ICON: &str =
-    "M12 11.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7M5 20c0-3.5 3-6 7-6s7 2.5 7 6";
+const PEOPLE_ICON: &str = line::PEOPLE;
+const PERSON_ICON: &str = line::PERSON;
 const TREND_ICON: &str = "M3 17l6-6 4 4 8-8M15 7h6v6";
-const FLAG_ICON: &str = "M5 21V4M5 4h11l-2 4 2 4H5";
+const FLAG_ICON: &str = line::FLAG;
 const CHECK_CIRCLE_ICON: &str = "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M8 12l3 3 5-6";
 const HOUSE_ICON: &str = "M4 21V10l8-6 8 6v11M9 21v-6a3 3 0 0 1 6 0v6";
 const STAR_ICON: &str = "M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z";
@@ -432,7 +431,7 @@ fn DashboardStudent(row: StudentRow, #[props(default)] week: Vec<CalendarDay>) -
                     small { class: "cohort-caption", {i18n.t(weekly_status(tone))} }
                 }
                 if flagged {
-                    span { class: "cohort-chevron", aria_hidden: "true", GlyphIcon { path: CHEVRON_ICON } }
+                    span { class: "cohort-chevron", aria_hidden: "true", LineIcon { path: CHEVRON_ICON } }
                 }
             }
             span { class: "cohort-student-bottom",
@@ -545,7 +544,7 @@ pub fn SupportScreen() -> Element {
         div { class: "cohort-screen",
             header { class: "cohort-header",
                 h1 { class: "cohort-title cohort-title-icon",
-                    GlyphIcon { path: PEOPLE_ICON }
+                    LineIcon { path: PEOPLE_ICON }
                     {i18n.t("support-title")}
                 }
                 div { class: "cohort-switch", role: "tablist", aria_label: i18n.t("support-cohorts-label"),
@@ -569,7 +568,7 @@ pub fn SupportScreen() -> Element {
             if !flagged.is_empty() {
                 section { class: "cohort-students cohort-flagged", aria_labelledby: "support-flagged-title",
                     h2 { id: "support-flagged-title", class: "cohort-card-title cohort-title-icon", "data-tone": "low",
-                        GlyphIcon { path: FLAG_ICON }
+                        LineIcon { path: FLAG_ICON }
                         {i18n.t_with("support-flagged-title", &[("count", FluentValue::from(flagged_count))])}
                     }
                     for (row, week) in flagged {
@@ -581,7 +580,7 @@ pub fn SupportScreen() -> Element {
                 section { class: "cohort-students", aria_labelledby: "support-students-title",
                     div { class: "cohort-students-head",
                         h2 { id: "support-students-title", class: "cohort-card-title cohort-title-icon",
-                            GlyphIcon { path: PERSON_ICON }
+                            LineIcon { path: PERSON_ICON }
                             {i18n.t("support-students")}
                         }
                         span { class: "cohort-caption", {i18n.t("support-students-hint")} }
@@ -611,7 +610,7 @@ pub fn SupportScreen() -> Element {
             button {
                 class: "cohort-fab",
                 onclick: move |_| ui.write().adding = Some(DeedScope::Cohort(cohort.id.clone())),
-                GlyphIcon { path: PLUS_ICON }
+                LineIcon { path: PLUS_ICON }
                 {i18n.t("support-add-cohort")}
             }
             if let Some(scope) = ui.read().adding.clone() { AddDeedSheet { scope, students: students.clone() } }
@@ -730,7 +729,7 @@ fn StudentScreen(id: String) -> Element {
                 div { class: "cohort-student-head",
                     button { class: "icon-button", aria_label: i18n.t("support-back"),
                         onclick: move |_| ui.write().student = None,
-                        GlyphIcon { path: "M9 6l6 6-6 6" }
+                        LineIcon { path: "M9 6l6 6-6 6" }
                     }
                     div { class: "cohort-student-main",
                         h1 { class: "cohort-title", "{student.name}" }
@@ -771,7 +770,7 @@ fn StudentScreen(id: String) -> Element {
                     }
                     button { class: "cohort-add-one",
                         onclick: move |_| ui.write().adding = Some(scope.clone()),
-                        GlyphIcon { path: PLUS_ICON }
+                        LineIcon { path: PLUS_ICON }
                         {i18n.t_with("support-add-student", &[("name", FluentValue::from(first_name))])}
                     }
                 },
@@ -882,7 +881,7 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
                 if row.by_support {
                     button { class: "icon-button", aria_label: i18n.t("support-edit"),
                         onclick: {let name = name.clone(); move |_| editing.set(Some(name.clone()))},
-                        GlyphIcon { path: "M4 20h4L19 9l-4-4L4 16z" }
+                        LineIcon { path: "M4 20h4L19 9l-4-4L4 16z" }
                     }
                     button { class: "icon-button", aria_label: i18n.t("support-archive"),
                         onclick: move |_| {
@@ -890,7 +889,7 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
                             let student = student.clone();
                             let _ = handle_for_archive.change(|source| source.archive_deed(&student, id, today));
                         },
-                        GlyphIcon { path: "M4 7h16M6 7v12h12V7M9 4h6M10 12h4" }
+                        LineIcon { path: "M4 7h16M6 7v12h12V7M9 4h6M10 12h4" }
                     }
                 }
             }
@@ -1002,7 +1001,7 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
                     aria_expanded: custom_open(),
                     aria_controls: "support-add-custom",
                     onclick: move |_| custom_open.toggle(),
-                    GlyphIcon { path: PLUS_ICON }
+                    LineIcon { path: PLUS_ICON }
                     {i18n.t("support-add-custom")}
                 }
                 if custom_open() {
@@ -1087,15 +1086,6 @@ fn LockIcon() -> Element {
     }
 }
 
-#[component]
-fn GlyphIcon(path: &'static str) -> Element {
-    rsx! {
-        svg { class: "icon", view_box: "0 0 24 24", "aria-hidden": "true",
-            path { d: path, fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
-        }
-    }
-}
-
 /// The Support card in settings (student side): add Support by email with the
 /// existing watch request flow, and what a cohort means once accepted.
 #[component]
@@ -1110,7 +1100,7 @@ pub fn SupportCard() -> Element {
     rsx! {
         section { class: "settings-card cohort-support-card", aria_labelledby: "support-card-title",
             div { class: "cohort-support-head",
-                span { class: "cohort-support-badge", aria_hidden: "true", GlyphIcon { path: PERSON_ICON } }
+                span { class: "cohort-support-badge", aria_hidden: "true", LineIcon { path: PERSON_ICON } }
                 div { class: "cohort-student-main",
                     h2 { id: "support-card-title", class: "cohort-card-title", {i18n.t("support-card-title")} }
                     span { class: "cohort-caption", {i18n.t("support-card-sub")} }
@@ -1129,7 +1119,7 @@ pub fn SupportCard() -> Element {
                 h2 { id: "support-card-after", class: "cohort-caption", {i18n.t("support-card-after")} }
                 div { class: "cohort-support-joined",
                     div { class: "cohort-support-head",
-                        span { class: "cohort-support-badge", "data-solid": true, aria_hidden: "true", GlyphIcon { path: PEOPLE_ICON } }
+                        span { class: "cohort-support-badge", "data-solid": true, aria_hidden: "true", LineIcon { path: PEOPLE_ICON } }
                         div { class: "cohort-student-main",
                             strong { {i18n.cohort_name(&name)} }
                             span { class: "cohort-caption", {i18n.t("support-card-cohort-sub")} }

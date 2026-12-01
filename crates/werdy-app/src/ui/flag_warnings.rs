@@ -1,5 +1,6 @@
 use std::{future::Future, rc::Rc};
 
+use super::icons::{LineIcon, line};
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 
@@ -105,7 +106,7 @@ pub fn FlagWarningSettings() -> Element {
     };
     rsx! {
         section { class: "settings-card",
-            h2 { class: "cohort-card-title", {i18n.t("flag-warning-settings")} }
+            h2 { class: "cohort-card-title card-title", LineIcon { path: line::FLAG } {i18n.t("flag-warning-settings")} }
             label { class: "settings-choice",
                 input {
                     r#type: "checkbox",

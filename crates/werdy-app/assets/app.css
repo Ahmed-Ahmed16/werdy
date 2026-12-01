@@ -2443,6 +2443,21 @@ textarea:focus-visible {
   font-weight: var(--weight-semibold);
 }
 
+/* A section title or setting label led by its icon, so each block reads at a glance. */
+.card-title,
+.settings-row legend {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-s);
+}
+
+.card-title .icon,
+.settings-row legend .icon,
+.settings-location > .icon {
+  flex: none;
+  color: var(--primary);
+}
+
 .settings-options {
   display: flex;
   flex-wrap: wrap;
@@ -2572,6 +2587,7 @@ textarea:focus-visible {
 }
 
 .settings-location-copy {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--gap-xs);

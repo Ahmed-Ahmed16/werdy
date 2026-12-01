@@ -1,5 +1,6 @@
 use std::{cell::RefCell, rc::Rc};
 
+use super::icons::{LineIcon, line};
 use dioxus::prelude::*;
 use werdy_sync::WatcherOps;
 
@@ -341,7 +342,7 @@ pub fn RedeemCard() -> Element {
     let redeem_handle = handle.clone();
     rsx! {
         section { class: "settings-card", aria_labelledby: "support-mentor-title",
-            h2 { id: "support-mentor-title", {i18n.t("support-mentor-title")} }
+            h2 { id: "support-mentor-title", class: "card-title", LineIcon { path: line::PEOPLE } {i18n.t("support-mentor-title")} }
             form { onsubmit: move |event| {
                 event.prevent_default();
                 run(redeem_handle.clone(), Request::Redeem(code().trim().to_owned()));

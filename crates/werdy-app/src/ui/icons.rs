@@ -146,3 +146,32 @@ pub fn InfoIcon() -> Element {
         }
     }
 }
+
+/// A thin line icon drawn from one SVG path. The paths below are the shared
+/// set; a screen may pass its own.
+#[component]
+pub fn LineIcon(path: &'static str) -> Element {
+    rsx! {
+        svg { class: "icon", view_box: "0 0 24 24", "aria-hidden": "true",
+            path { d: path, fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
+        }
+    }
+}
+
+/// Paths for [`LineIcon`], drawn on a 24 by 24 grid.
+pub mod line {
+    pub const PEOPLE: &str = "M3 19c0-3 3-5 6-5s6 2 6 5M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6M17 11a2.5 2.5 0 1 0 0-5M15 15c3 0 6 1.5 6 4";
+    pub const PERSON: &str =
+        "M12 11.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7M5 20c0-3.5 3-6 7-6s7 2.5 7 6";
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    pub const BELL: &str = "M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
+    pub const FLAG: &str = "M5 21V4M5 4h11l-2 4 2 4H5";
+    #[cfg(target_arch = "wasm32")]
+    pub const DOWNLOAD: &str = "M12 4v11M7 10l5 5 5-5M5 20h14";
+    pub const SHARE: &str = "M18 8a3 3 0 1 0 0-6a3 3 0 0 0 0 6M6 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6M18 22a3 3 0 1 0 0-6a3 3 0 0 0 0 6M8.6 13.5l6.8 4M15.4 6.5l-6.8 4";
+    pub const GLOBE: &str = "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18";
+    pub const DIGITS: &str = "M5 9h14M5 15h14M10 3L8 21M16 3l-2 18";
+    pub const MOON: &str = "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z";
+    pub const CALENDAR: &str = "M4 6h16v14H4zM4 10h16M9 3v4M15 3v4";
+    pub const PIN: &str = "M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5a2.5 2.5 0 0 0 0 5";
+}

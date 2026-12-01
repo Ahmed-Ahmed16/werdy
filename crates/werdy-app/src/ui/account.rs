@@ -1,4 +1,5 @@
 use super::context::use_i18n;
+use super::icons::{LineIcon, line};
 use crate::account::{
     runtime::{AccountHandle, AccountView, view},
     signin,
@@ -34,7 +35,7 @@ pub fn AccountSection() -> Element {
         .unwrap_or_default();
     rsx! {
         section { class: "settings-card", aria_label: i18n.t("account-title"),
-            h2 { {i18n.t("account-title")} }
+            h2 { class: "card-title", LineIcon { path: line::PERSON } {i18n.t("account-title")} }
             if account.signed_in {
                 p { dir: "auto", "{email}" }
                 if let Some(error) = account.error {

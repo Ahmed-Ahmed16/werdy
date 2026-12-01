@@ -2,6 +2,8 @@
 //! Share steps on iPhone, where Safari has no prompt.
 
 #[cfg(target_arch = "wasm32")]
+use super::icons::{LineIcon, line};
+#[cfg(target_arch = "wasm32")]
 use dioxus::prelude::*;
 
 /// What the page learns from the browser.
@@ -148,7 +150,7 @@ pub fn InstallSection() -> Element {
     }
     rsx! {
         section { class: "settings-card", aria_label: i18n.t("install-title"),
-            h2 { {i18n.t("install-title")} }
+            h2 { class: "card-title", LineIcon { path: line::DOWNLOAD } {i18n.t("install-title")} }
             InstallBody { install }
         }
     }
