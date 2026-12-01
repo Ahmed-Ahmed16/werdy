@@ -81,6 +81,10 @@ pub enum LinkRole {
     Student,
     /// Co mentor of a cohort the follower runs.
     CoMentor,
+    /// A role this app does not know yet. A newer server may add one; the
+    /// lists must still load, and the app leaves such a request alone.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Mirrors the waiting sent request limit in werdy_request_send on the server.
@@ -332,12 +336,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(older[0].role, None);
-        assert!(
-            serde_json::from_str::<WatchRequest>(
-                r#"{"id":"r","email":null,"direction":"watch_them","created_at":1,"role":"boss"}"#
-            )
-            .is_err()
-        );
+        // A role from a newer server still parses, so the lists keep loading.
+        let newer: WatchRequest = serde_json::from_str(
+            r#"{"id":"r","email":null,"direction":"watch_them","created_at":1,"role":"boss"}"#,
+        )
+        .unwrap();
+        assert_eq!(newer.role, Some(LinkRole::Unknown));
         assert!(
             serde_json::from_str::<WatchRequest>(
                 r#"{"id":"r","email":null,"direction":"watch_them","created_at":1,"kind":"view"}"#

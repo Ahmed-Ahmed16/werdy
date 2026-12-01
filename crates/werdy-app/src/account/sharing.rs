@@ -78,31 +78,6 @@ pub async fn execute(
     perform(&backend, request).await
 }
 
-/// A request in either list. Only the role matters here.
-trait CarriesRole {
-    fn role(&self) -> Option<werdy_sync::LinkRole>;
-}
-impl CarriesRole for WatchRequest {
-    fn role(&self) -> Option<werdy_sync::LinkRole> {
-        self.role
-    }
-}
-impl CarriesRole for SentWatchRequest {
-    fn role(&self) -> Option<werdy_sync::LinkRole> {
-        self.role
-    }
-}
-
-/// Keeps the requests made by email. The old request cards only know those:
-/// a request that carries a role (made with a personal code) would read as a
-/// plain "wants to watch you" there. The Support tab shows those instead.
-fn email_requests_only<T: CarriesRole>(requests: Vec<T>) -> Vec<T> {
-    requests
-        .into_iter()
-        .filter(|request| request.role().is_none())
-        .collect()
-}
-
 async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, SyncError> {
     match request {
         Request::Cohort(request) => Ok(Reply::Cohort(
@@ -111,8 +86,22 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
         Request::Lists => Ok(Reply::Lists(
             backend.list_watchers().await?,
             backend.list_watched().await?,
-            email_requests_only(backend.incoming_watch_requests_with_consent().await?),
-            email_requests_only(backend.outgoing_watch_requests().await?),
+            // The old request cards only know email requests: a request made
+            // with a personal code carries a role and would read as a plain
+            // "wants to watch you" there. Only the Support tab, which ships
+            // with the first screen that can make such requests, shows them.
+            backend
+                .incoming_watch_requests_with_consent()
+                .await?
+                .into_iter()
+                .filter(|request| request.role.is_none())
+                .collect(),
+            backend
+                .outgoing_watch_requests()
+                .await?
+                .into_iter()
+                .filter(|request| request.role.is_none())
+                .collect(),
         )),
         Request::SendWatchRequest(email, direction, access) => {
             match access {
@@ -173,37 +162,5 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
         Request::DismissFlag(id) => Ok(Reply::Flags(backend.dismiss_flag_warning(id).await?)),
         #[cfg(target_os = "android")]
         Request::RegisterPhone => Ok(Reply::DeviceToken(backend.flag_device_register().await?)),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn request(id: &str, role: Option<werdy_sync::LinkRole>) -> WatchRequest {
-        WatchRequest {
-            id: id.into(),
-            email: None,
-            direction: WatchDirection::WatchThem,
-            created_at: 1,
-            cohort_consent: false,
-            role,
-            cohort_id: None,
-            cohort_name: None,
-        }
-    }
-
-    /// The old request cards only know email requests. A request that carries
-    /// a role (made with a personal code) would read as "wants to watch you"
-    /// there, so those cards never see it; the Support tab shows it.
-    #[test]
-    fn old_request_cards_only_get_email_requests() {
-        let kept = email_requests_only(vec![
-            request("email", None),
-            request("view", Some(werdy_sync::LinkRole::View)),
-            request("co", Some(werdy_sync::LinkRole::CoMentor)),
-        ]);
-        let ids: Vec<&str> = kept.iter().map(|request| request.id.as_str()).collect();
-        assert_eq!(ids, ["email"]);
     }
 }
