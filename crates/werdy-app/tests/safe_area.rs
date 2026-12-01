@@ -65,6 +65,24 @@ fn the_page_clears_the_notch_in_portrait_and_landscape() {
 }
 
 #[test]
+fn sticky_navigation_and_scroll_targets_clear_the_top() {
+    for (selector, property) in [
+        (".slot-strip", "inset-block-start"),
+        (".slot-heading", "inset-block-start"),
+        (".slot", "scroll-margin-block-start"),
+        (".rail", "top"),
+    ] {
+        let rule = section_rule(selector);
+        assert!(
+            rule.is_some_and(
+                |body| body.contains(property) && body.contains("env(safe-area-inset-top")
+            ),
+            "{selector}: {rule:?}"
+        );
+    }
+}
+
+#[test]
 fn fixed_sheets_clear_the_sides_of_the_viewport() {
     let css = section().unwrap_or_default();
     for selector in [".support-sheet", ".cohort-sheet", ".note-dialog"] {

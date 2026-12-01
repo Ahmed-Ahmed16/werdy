@@ -3305,6 +3305,23 @@ textarea:focus-visible {
     padding-right: env(safe-area-inset-right, 0px);
   }
 
+  .slot-strip {
+    inset-block-start: env(safe-area-inset-top, 0px);
+  }
+
+  .slot-heading {
+    inset-block-start: calc(var(--strip-block) + env(safe-area-inset-top, 0px));
+  }
+
+  .slot {
+    scroll-margin-block-start: calc(var(--strip-block) + env(safe-area-inset-top, 0px));
+  }
+
+  .rail {
+    top: env(safe-area-inset-top, 0px);
+    block-size: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
   .bottom-nav {
     padding-bottom: calc(var(--gap-xs) + env(safe-area-inset-bottom, 0px));
   }
