@@ -1,7 +1,6 @@
 sharing-title = المشاركة
 sharing-signin = سجّل الدخول للمشاركة مع شخص تثق به.
 sharing-purpose = يرى من يدعمك سجلك وتقاريرك ونص ملاحظاتك. اختر من تشاركه بعناية.
-sharing-copied = نُسخ الرمز.
 sharing-copy-failed = تعذّر النسخ. يمكنك تحديد الرمز ونسخه يدويًا.
 sharing-watchers = من يدعمونني
 sharing-revoke = إلغاء الوصول

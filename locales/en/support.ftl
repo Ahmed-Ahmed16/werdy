@@ -51,6 +51,7 @@ support-add-follower = Add someone to follow me
 support-follow = Follow someone by their code
 support-follow-title = Follow someone
 support-my-code = Your personal code
+support-link-copied = Link copied.
 support-copy-link = Copy link
 support-share-note = Whoever enters your code sends you a request. They choose view only, or support in a cohort they run. Nothing is shared until you accept.
 support-or-email = Or invite them by email

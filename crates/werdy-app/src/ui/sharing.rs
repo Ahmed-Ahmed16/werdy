@@ -167,7 +167,11 @@ impl Sharing {
                 if matches!(request, Request::FollowByCode(..)) {
                     self.code_sent = true;
                 }
-                if matches!(request, Request::Answer(..)) {
+                // A new student, co mentor or cohort Support candidate.
+                if matches!(
+                    request,
+                    Request::Answer(..) | Request::Accept(_, WatchAccess::Cohort)
+                ) {
                     self.cohort_reload_due = true;
                 }
                 if matches!(request, Request::SendWatchRequest(..)) {
@@ -996,6 +1000,13 @@ mod tests {
             Ok(Reply::Changed),
         );
         assert!(sharing.cohort_reload_due);
+        // Accepting a request for cohort Support makes a new candidate.
+        let mut accepted = Sharing::default();
+        accepted.receive(
+            &Request::Accept("r3".into(), WatchAccess::Cohort),
+            Ok(Reply::Changed),
+        );
+        assert!(accepted.cohort_reload_due);
         // A list reload does not clear it: only a started cohort load does.
         sharing.receive(
             &Request::Lists,

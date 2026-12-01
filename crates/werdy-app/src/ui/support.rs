@@ -101,11 +101,18 @@ pub fn offers_consent_choice(request: &WatchRequest) -> bool {
     request.role.is_none() && request.cohort_consent
 }
 
-/// What Accept sends. `chooses` is true when the card offers a cohort choice,
-/// and `cohort` is the one picked. The server makes a view link from an
-/// answer with no role, so a request for cohort Support is accepted with its
-/// consent kept; the mentor adds the student to a cohort later.
-pub fn accept_action(request: &WatchRequest, chooses: bool, cohort: Option<String>) -> Request {
+/// What Accept sends. `chooses` is true for a request that lets the reader
+/// pick a cohort, `picked` is the one picked, and `cohorts` the cohorts the
+/// reader runs now. The server makes a view link from an answer with no role,
+/// so a request for cohort Support is accepted with its consent kept; the
+/// mentor adds the student to a cohort later. A cohort a reload removed is
+/// dropped, so the answer is not refused.
+pub fn accept_action(
+    request: &WatchRequest,
+    chooses: bool,
+    picked: Option<String>,
+    cohorts: &[crate::cohort::CohortInfo],
+) -> Request {
     let id = request.id.clone();
     if request.role.is_none()
         && request.cohort_consent
@@ -113,12 +120,13 @@ pub fn accept_action(request: &WatchRequest, chooses: bool, cohort: Option<Strin
     {
         return Request::Accept(id, WatchAccess::Cohort);
     }
-    let role = match (chooses, &cohort) {
-        (true, Some(_)) => Some(LinkRole::Student),
-        (true, None) => Some(LinkRole::View),
-        (false, _) => None,
-    };
-    Request::Answer(id, role, cohort)
+    if !chooses || cohorts.is_empty() {
+        return Request::Answer(id, None, None);
+    }
+    match picked.filter(|id| cohorts.iter().any(|cohort| &cohort.id == id)) {
+        Some(cohort) => Request::Answer(id, Some(LinkRole::Student), Some(cohort)),
+        None => Request::Answer(id, Some(LinkRole::View), None),
+    }
 }
 
 /// Whether Accept on a request card can be pressed.
@@ -290,7 +298,7 @@ pub fn SupportScreen() -> Element {
     // each time the tab opens, and offer Refresh.
     // Links made on someone else's device change cohort data too: reload it
     // when the tab opens, through the same retrying effect as above.
-    // An effect, not a hook: a signal written during render re-renders
+    // An effect, not a hook: a signal written during render renders again
     // every reader for nothing. It reads no signal, so it runs once.
     use_effect(move || {
         let mut sharing = sharing;
@@ -345,7 +353,10 @@ pub fn SupportScreen() -> Element {
                     onclick: {
                         let cohorts = cohorts.clone();
                         move |_| {
-                            run(sharing, refresh_store.clone(), Request::Lists);
+                            // The demo has cohorts but no session to list requests with.
+                            if refresh_store.account.borrow().session.is_some() {
+                                run(sharing, refresh_store.clone(), Request::Lists);
+                            }
                             super::cohort_live::run(cohorts.clone(), crate::cohort::live::Request::Load);
                         }
                     },
@@ -671,6 +682,8 @@ fn RequestCard(request: WatchRequest) -> Element {
     let accept_request = request.clone();
     let decline_id = request.id.clone();
     let choose = text.chooses && !cohorts.is_empty();
+    let text_chooses = text.chooses;
+    let accept_cohorts = cohorts.clone();
     let consent_choice = offers_consent_choice(&request);
     let gate = accept_gate(text.chooses, cohort_handle.loaded(), cohort_handle.busy());
     let reload_cohorts = cohort_handle.clone();
@@ -704,7 +717,7 @@ fn RequestCard(request: WatchRequest) -> Element {
             }
             div { class: "support-actions",
                 button { class: "primary-button", disabled: busy || gate != AcceptGate::Open,
-                    onclick: move |_| run(sharing, accept_store.clone(), accept_action(&accept_request, choose, student_of())),
+                    onclick: move |_| run(sharing, accept_store.clone(), accept_action(&accept_request, text_chooses, student_of(), &accept_cohorts)),
                     {i18n.t("support-accept")}
                 }
                 if consent_choice {
@@ -803,16 +816,17 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
                         {i18n.t("support-copy-link")}
                     }
                     if let Some(copied) = copied() {
-                        p { role: "status", class: "settings-help", {i18n.t(if copied { "sharing-copied" } else { "sharing-copy-failed" })} }
+                        p { role: "status", class: "settings-help", {i18n.t(if copied { "support-link-copied" } else { "sharing-copy-failed" })} }
                     }
-                } else if data.code_failed && !data.busy {
-                    // Loading the code failed. Clearing the flag lets the
-                    // loader above ask again.
+                }
+                // Loading the code failed: the code shown, if any, may be out
+                // of date. Clearing the flag lets the loader above ask again.
+                if data.code_failed && !data.busy {
                     button { class: "secondary-button",
                         onclick: move |_| { let mut sharing = sharing; let mut data = sharing.write(); data.code_failed = false; data.error = None; },
                         {i18n.t("support-reload")}
                     }
-                } else {
+                } else if code.is_none() {
                     p { role: "status", class: "settings-help", {i18n.t("sharing-loading")} }
                 }
             }
@@ -1142,28 +1156,38 @@ mod tests {
     #[test]
     fn accepting_keeps_cohort_consent_and_the_chosen_cohort() {
         use WatchDirection::*;
+        let info = |id: &str| crate::cohort::CohortInfo {
+            id: id.into(),
+            name: id.into(),
+        };
+        let runs = [info("a"), info("c")];
         let ask = incoming(WatchMe, None, true);
         assert!(matches!(
-            accept_action(&ask, false, None),
+            accept_action(&ask, false, None, &runs),
             Request::Accept(id, WatchAccess::Cohort) if id == ask.id
         ));
         let invite = incoming(WatchMe, None, false);
         assert!(matches!(
-            accept_action(&invite, true, None),
+            accept_action(&invite, true, None, &runs),
             Request::Answer(_, Some(LinkRole::View), None)
         ));
         assert!(matches!(
-            accept_action(&invite, true, Some("c".into())),
+            accept_action(&invite, true, Some("c".into()), &runs),
             Request::Answer(_, Some(LinkRole::Student), Some(c)) if c == "c"
         ));
-        // The mentor runs no cohort: no choice, the server decides.
+        // A reload dropped the cohort picked: view only, not a refused answer.
         assert!(matches!(
-            accept_action(&invite, false, None),
+            accept_action(&invite, true, Some("gone".into()), &runs),
+            Request::Answer(_, Some(LinkRole::View), None)
+        ));
+        // The mentor runs no cohort (any more): no choice, the server decides.
+        assert!(matches!(
+            accept_action(&invite, true, Some("c".into()), &[]),
             Request::Answer(_, None, None)
         ));
         let student = incoming(WatchThem, Some(LinkRole::Student), true);
         assert!(matches!(
-            accept_action(&student, false, None),
+            accept_action(&student, false, Some("c".into()), &runs),
             Request::Answer(_, None, None)
         ));
     }

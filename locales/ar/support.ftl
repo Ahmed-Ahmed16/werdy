@@ -51,6 +51,7 @@ support-add-follower = أضف من يتابعك
 support-follow = تابع شخصًا برمزه
 support-follow-title = تابع شخصًا
 support-my-code = رمزك الشخصي
+support-link-copied = نُسخ الرابط.
 support-copy-link = نسخ الرابط
 support-share-note = من يُدخل رمزك يرسل لك طلبًا، وهو يختار: متابعة فقط، أو دعمك في دفعة يديرها. لا يرى شيئًا قبل قبولك.
 support-or-email = أو ادعه ببريده

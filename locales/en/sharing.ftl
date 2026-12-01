@@ -1,7 +1,6 @@
 sharing-title = Sharing
 sharing-signin = Sign in to share with someone you trust.
 sharing-purpose = Your Support sees your sheet, reports and note text. Choose whom you share with carefully.
-sharing-copied = Code copied.
 sharing-copy-failed = Copy failed. Select the code and copy it manually.
 sharing-watchers = People who support me
 sharing-revoke = Revoke access
