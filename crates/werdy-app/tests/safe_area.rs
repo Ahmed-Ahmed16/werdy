@@ -67,7 +67,12 @@ fn fixed_sheets_clear_the_sides_of_the_viewport() {
         assert!(
             css.split('}').any(|rule| {
                 rule.rsplit_once('{').is_some_and(|(selectors, body)| {
-                    selectors.split(',').any(|item| item.trim() == selector)
+                    selectors
+                        .rsplit("*/")
+                        .next()
+                        .unwrap_or_default()
+                        .split(',')
+                        .any(|item| item.trim() == selector)
                         && body.contains("safe-area-inset-left")
                         && body.contains("safe-area-inset-right")
                 })
