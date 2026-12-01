@@ -88,7 +88,7 @@ begin
     if not exists (
         select 1 from jsonb_array_elements(public.werdy_sync_pull(0)->'changes') e
         where e #>> '{pending,change,Deed,id,install}' = 'cohort_leave'
-            and e #>> '{pending,change,Deed,row,name,text}' = 'Read a page'
+            and e #>> '{pending,change,Deed,row,cohort_deed,name,text}' = 'Read a page'
             and e #>> '{pending,change,Deed,row,cohort_deed,cohort_locked}' = 'false'
     ) then
         raise exception 'the student did not receive the unlocked deed';
