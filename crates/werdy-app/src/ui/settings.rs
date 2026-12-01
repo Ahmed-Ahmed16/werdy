@@ -110,6 +110,17 @@ pub fn SettingsScreen() -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let rows = settings_rows(installable());
+    let account = {
+        let enabled = try_use_context::<crate::account::runtime::AccountHandle>()
+            .is_some_and(|handle| handle.0.enabled);
+        let view = try_use_context::<Signal<crate::account::runtime::AccountView>>()
+            .map(|view| view.read().clone())
+            .unwrap_or_default();
+        match super::account::account_summary(enabled, view.signed_in, view.email.as_deref()) {
+            super::account::AccountSummary::Email(email) => email,
+            super::account::AccountSummary::Key(key) => i18n.t(key),
+        }
+    };
     let mut groups: Vec<(SettingsGroup, Vec<SettingsRow>)> = Vec::new();
     for row in rows {
         match groups.last_mut() {
@@ -133,7 +144,9 @@ pub fn SettingsScreen() -> Element {
                                 span { class: "settings-link-icon", LineIcon { path: row.icon } }
                                 span { class: "settings-link-copy",
                                     strong { {i18n.t(row.title)} }
-                                    span { class: "settings-help", {i18n.t(row.summary)} }
+                                    span { class: "settings-help", dir: "auto",
+                                        if row.page == SettingsPage::Account { "{account}" } else { {i18n.t(row.summary)} }
+                                    }
                                 }
                                 ChevronForward {}
                             }
