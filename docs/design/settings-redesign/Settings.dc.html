@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Settings home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1411}
+a{color:#7FD3A8}a:hover{color:#A8E6C6}
+.ph{width:390px;height:844px;box-sizing:border-box;background:#0E1411;color:#E7EDE9;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden}
+.ib{width:44px;height:44px;border-radius:22px;border:1px solid #26312B;background:#17201B;color:#E7EDE9;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.card{background:#17201B;border:1px solid #26312B;border-radius:16px;margin:0 16px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:14px 16px;min-height:64px;width:100%;box-sizing:border-box;background:none;border:0;color:inherit;font:inherit;text-align:right}
+.row+.row{border-top:1px solid #26312B}
+.ico{width:38px;height:38px;border-radius:11px;background:#222C27;display:flex;align-items:center;justify-content:center;color:#7FD3A8;flex:none}
+.tx{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tx strong{font-size:15px;font-weight:600}
+.tx span{font-size:13px;color:#A2AFA7}
+.sec{font-size:13px;color:#A2AFA7;margin:22px 28px 8px;font-weight:600}
+.badge{min-width:22px;height:22px;border-radius:11px;background:#F0B64D;color:#2A1D00;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px;box-sizing:border-box}
+.chev{color:#7C8983;flex:none}
+</style>
+</helmet>
+<div class="ph">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 20px 16px 4px">
+    <h1 style="margin: 0; font-size: 22px; font-weight: 700; flex: 1; min-height: 44px; display: flex; align-items: center">الإعدادات</h1>
+  </div>
+
+  <div class="sec">الناس</div>
+  <div class="card" style="border-color: #2F4A3C">
+    <button class="row">
+      <span class="ico" style="background: #15281D"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.6 0 4.5 1.8 4.5 4.5"/></svg></span>
+      <span class="tx"><strong>الدعم والمتابعة</strong><span>من يتابعك، ومن تتابعه</span></span>
+      <span class="badge" aria-label="طلب واحد ينتظر ردك">١</span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+  </div>
+
+  <div class="sec">التطبيق</div>
+  <div class="card">
+    <button class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg></span>
+      <span class="tx"><strong>التنبيهات</strong><span>تذكير الأوراد، وتنبيهات نقص التسجيل</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+    <button class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></span>
+      <span class="tx"><strong>اللغة والمظهر</strong><span>العربية، الأرقام، الوضع الداكن</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+    <button class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg></span>
+      <span class="tx"><strong>الموقع والتاريخ</strong><span>المدينة، طريقة الحساب، تعديل الهجري</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+    <button class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span>
+      <span class="tx"><strong>تثبيت التطبيق</strong><span>أضف وِردي إلى الشاشة الرئيسية</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+  </div>
+
+  <div class="sec">الحساب</div>
+  <div class="card">
+    <button class="row">
+      <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg></span>
+      <span class="tx"><strong>الحساب والمزامنة</strong><span>مسجّل الدخول بحساب Google</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+  </div>
+
+  <p style="margin: auto 0 24px; text-align: center; font-size: 12px; color: #7C8983">وِردي ٠٫٥٫٠</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

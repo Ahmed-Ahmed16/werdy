@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Follow or join</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1411}
+a{color:#7FD3A8}a:hover{color:#A8E6C6}
+.ph{width:390px;height:844px;box-sizing:border-box;background:#050806;color:#E7EDE9;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;direction:rtl;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+.sheet{background:#17201B;border-radius:24px 24px 0 0;border-top:1px solid #2C3832;padding:10px 16px 28px;display:flex;flex-direction:column;gap:14px}
+.step{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;margin-top:6px}
+.field{min-height:48px;border-radius:12px;border:1px solid #2C3832;background:#0E1411;color:#E7EDE9;font:inherit;font-size:15px;padding:0 14px;box-sizing:border-box;width:100%}
+.btn{min-height:48px;border-radius:14px;font:inherit;font-weight:600;font-size:15px;border:0;padding:0 18px;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn.p{background:#7FD3A8;color:#08140D}
+.btn.s{background:#222C27;color:#E7EDE9;border:1px solid #2C3832}
+.chip{min-height:44px;border-radius:12px;border:1.5px solid #2C3832;background:#0E1411;color:#E7EDE9;font:inherit;font-size:14px;font-weight:600;flex:1}
+.chip[aria-pressed="true"]{border-color:#7FD3A8;background:#15281D;color:#7FD3A8}
+</style>
+</helmet>
+<div class="ph">
+  <div class="sheet" role="dialog" aria-labelledby="join-title">
+    <span style="align-self: center; width: 40px; height: 4px; border-radius: 2px; background: #2C3832"></span>
+    <div style="display: flex; align-items: center; gap: 12px">
+      <h2 id="join-title" style="margin: 0; font-size: 19px; font-weight: 700; flex: 1">تابع شخصًا أو انضم لدفعة</h2>
+      <button aria-label="إغلاق" style="width: 44px; height: 44px; border-radius: 22px; border: 0; background: #222C27; color: #E7EDE9; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <div class="step">عندك رمز؟</div>
+    <label for="join-code" style="font-size: 13px; color: #A2AFA7; line-height: 1.6">رمز مشاركة من شخص، أو كود دعوة لدفعة. الصق الرابط أو الرمز.</label>
+    <div style="display: flex; gap: 8px">
+      <input id="join-code" class="field" dir="ltr" value="FJR-7K2Q">
+      <button class="btn p" style="flex: none">متابعة</button>
+    </div>
+    <div style="display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: #2A2210">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F0B64D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.6 0 4.5 1.8 4.5 4.5"/></svg>
+      <span style="font-size: 13px; color: #F0B64D">كود دعوة: ستنضم إلى فريق دعم «دفعة الفجر».</span>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; color: #7C8983; font-size: 13px; margin: 4px 0">
+      <span style="flex: 1; height: 1px; background: #2C3832"></span>أو<span style="flex: 1; height: 1px; background: #2C3832"></span>
+    </div>
+
+    <div class="step">اطلب ببريده</div>
+    <div style="display: flex; gap: 8px" role="group" aria-label="نوع الطلب">
+      <button class="chip" aria-pressed="true">متابعة سجله فقط</button>
+      <button class="chip" aria-pressed="false">أن أكون دعمه في دفعة</button>
+    </div>
+    <label for="join-email" style="font-size: 13px; color: #A2AFA7">بريده في Google</label>
+    <div style="display: flex; gap: 8px">
+      <input id="join-email" class="field" type="email" dir="ltr" placeholder="name@gmail.com">
+      <button class="btn s" style="flex: none">إرسال</button>
+    </div>
+    <p style="margin: 0; font-size: 12px; line-height: 1.7; color: #A2AFA7">يصله الطلب، ويظهر عندك في «أتابعهم» بعد قبوله.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

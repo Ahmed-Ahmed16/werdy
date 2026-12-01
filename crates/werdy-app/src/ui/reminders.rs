@@ -1,5 +1,6 @@
 //! Reminder controls. Saving follows the same path as other settings.
 use super::context::{use_actions, use_i18n};
+use super::icons::{LineIcon, line};
 #[cfg(target_os = "android")]
 use crate::platform;
 #[cfg(target_os = "android")]
@@ -44,7 +45,7 @@ pub fn ReminderSettings() -> Element {
     };
     rsx! {
         section { class: "settings-card",
-            h2 { class: "slot-title", {i18n.t("reminders-title")} }
+            h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-title")} }
             p { class: "settings-help", {i18n.t("reminders-help")} }
             if allowed() == Some(false) {
                 button { class: "primary-button", onclick: move |_| platform::request_reminder_permission(), {i18n.t("reminders-allow")} }
@@ -92,7 +93,7 @@ pub fn WebReminderSettings() -> Element {
                 && status.permission != Permission::Denied));
     rsx! {
         section { class: "settings-card",
-            h2 { class: "slot-title", {i18n.t("reminders-title")} }
+            h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-title")} }
             p { class: "settings-help", {i18n.t("reminders-push-privacy")} }
             if config::VAPID_PUBLIC_KEY.is_empty() {
                 p { role: "status", {i18n.t("reminders-push-unavailable")} }

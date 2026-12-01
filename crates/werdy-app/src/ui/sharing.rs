@@ -1,4 +1,5 @@
 use super::context::{Actions, use_i18n};
+use super::icons::{LineIcon, line};
 use crate::account::{
     runtime::{AccountHandle, AccountView},
     sharing::{Reply, Request, WatchAccess},
@@ -402,7 +403,7 @@ pub fn WatchRequestForm(
     }
     rsx! {
         label { r#for: input_id, {i18n.t("sharing-request-email")} }
-        input { id: input_id, dir: "ltr", value: "{request_email}", disabled: busy,
+        input { id: input_id, class: "editor-input", dir: "ltr", value: "{request_email}", disabled: busy,
             oninput:move |event| {
                 let mut sharing = sharing.write();
                 sharing.request_email = event.value();
@@ -536,7 +537,7 @@ pub fn SharingSection() -> Element {
     let store = handle.0;
     rsx! {
         section { class: "settings-card",
-            h2 { {i18n.t("sharing-title")} }
+            h2 { class: "card-title", LineIcon { path: line::SHARE } {i18n.t("sharing-title")} }
             if !status.read().signed_in { p { {i18n.t("sharing-signin")} } }
             else {
                 p { {i18n.t("sharing-purpose")} }
@@ -559,14 +560,14 @@ pub fn SharingSection() -> Element {
                         span {dir:"auto",{person.email.unwrap_or_else(||i18n.t("account-email-unknown"))}}
                         if confirm().as_deref()==Some(&person.id) {
                             p {{i18n.t("sharing-confirm")}}
-                            button {disabled:data.busy,onclick:{let store=store.clone();let id=person.id.clone();move |_| {run(sharing,store.clone(),Request::Revoke(id.clone()));confirm.set(None);}}, {i18n.t("sharing-revoke")} }
-                            button {onclick:move |_| confirm.set(None),{i18n.t("note-cancel")} }
-                        } else { button {disabled:data.busy,onclick:move |_| confirm.set(Some(person.id.clone())),{i18n.t("sharing-revoke")} } }
+                            button {class:"danger-button",disabled:data.busy,onclick:{let store=store.clone();let id=person.id.clone();move |_| {run(sharing,store.clone(),Request::Revoke(id.clone()));confirm.set(None);}}, {i18n.t("sharing-revoke")} }
+                            button {class:"secondary-button",onclick:move |_| confirm.set(None),{i18n.t("note-cancel")} }
+                        } else { button {class:"secondary-button",disabled:data.busy,onclick:move |_| confirm.set(Some(person.id.clone())),{i18n.t("sharing-revoke")} } }
                     }
                 }
                 label {r#for:"share-code",{i18n.t("sharing-enter")}}
-                input {id:"share-code",dir:"ltr",value:"{input}",maxlength:"32",oninput:move |event|input.set(event.value())}
-                button {disabled:data.busy,onclick:{let store=store.clone(); move |_| {
+                input {id:"share-code",class:"editor-input",dir:"ltr",value:"{input}",maxlength:"32",oninput:move |event|input.set(event.value())}
+                button {class:"primary-button",disabled:data.busy,onclick:{let store=store.clone(); move |_| {
                     let code=input();input.set(String::new());run(sharing,store.clone(),Request::Redeem(code));
                 }},{i18n.t("sharing-redeem")}}
                 WatchRequestForm { watch_them: true }
@@ -588,16 +589,16 @@ pub fn SharingSection() -> Element {
                 h3 {{i18n.t("sharing-watched")}}
                 for person in data.watched {
                     div {key:"{person.id}",
-                        button {disabled:data.busy,onclick:{let store=store.clone();let person=person.clone(); move |_| {
+                        button {class:"secondary-button",disabled:data.busy,onclick:{let store=store.clone();let person=person.clone(); move |_| {
                             match WatchView::new() {
                                 Ok(view)=>{sharing.write().selected=Some(person.clone());sharing.write().view=None;run(sharing,store.clone(),Request::Read(person.id.clone(),Box::new(view)));}
                                 Err(_)=>sharing.write().error=Some("sharing-error"),
                             }
                         }},{person.email.clone().unwrap_or_else(||i18n.t("account-email-unknown"))}}
-                        button {disabled:data.busy,onclick:{let store=store.clone();move |_|run(sharing,store.clone(),Request::Leave(person.id.clone()))},{i18n.t("sharing-leave")}}
+                        button {class:"secondary-button",disabled:data.busy,onclick:{let store=store.clone();move |_|run(sharing,store.clone(),Request::Leave(person.id.clone()))},{i18n.t("sharing-leave")}}
                     }
                 }
-                button {disabled:data.busy,onclick:move |_|run(sharing,store.clone(),Request::Lists),{i18n.t("sharing-refresh")}}
+                button {class:"secondary-button",disabled:data.busy,onclick:move |_|run(sharing,store.clone(),Request::Lists),{i18n.t("sharing-refresh")}}
             }
             if data.busy {p {role:"status",{i18n.t("sharing-loading")}}}
             if let Some(error)=data.error {p {role:"alert",{i18n.t_with(error, &[("limit", fluent_bundle::FluentValue::from(WATCH_REQUEST_LIMIT))])}}}
@@ -691,8 +692,8 @@ pub fn WatchedScreen() -> Element {
         main {class:"page-content",
             div {class:"demo-banner",role:"note",
                 span { {i18n.t("sharing-readonly")} " " {data.selected.and_then(|p|p.email).unwrap_or_default()} }
-                button {onclick:move |_|{sharing.write().selected=None;sharing.write().view=None;},{i18n.t("sharing-back")}}
-                button {disabled:data.busy,onclick:move |_|{
+                button {class:"secondary-button",onclick:move |_|{sharing.write().selected=None;sharing.write().view=None;},{i18n.t("sharing-back")}}
+                button {class:"secondary-button",disabled:data.busy,onclick:move |_|{
                     refresh_view(sharing,handle.0.clone());
                 },{i18n.t("sharing-refresh")}}
             }
@@ -755,8 +756,8 @@ pub(super) fn ReadOnlyRecords(
     };
     rsx! {
         div {
-            button {onclick:move |_|state.write().show_screen(Screen::Sheet),{i18n.t("nav-sheet")}}
-            button {onclick:move |_|state.write().show_screen(Screen::Reports),{i18n.t("nav-reports")}}
+            button {class:"secondary-button",onclick:move |_|state.write().show_screen(Screen::Sheet),{i18n.t("nav-sheet")}}
+            button {class:"secondary-button",onclick:move |_|state.write().show_screen(Screen::Reports),{i18n.t("nav-reports")}}
             if state.read().screen==Screen::Reports {super::reports::ReportsScreen {}}
             else {
                 super::header::DayHeader {}

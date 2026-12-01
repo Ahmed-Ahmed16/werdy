@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Language and theme</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1411}
+a{color:#7FD3A8}a:hover{color:#A8E6C6}
+.ph{width:390px;height:844px;box-sizing:border-box;background:#0E1411;color:#E7EDE9;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden}
+.ib{width:44px;height:44px;border-radius:22px;border:1px solid #26312B;background:#17201B;color:#E7EDE9;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.card{background:#17201B;border:1px solid #26312B;border-radius:16px;margin:0 16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.lbl{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600}
+.lbl svg{color:#7FD3A8}
+.seg{display:grid;gap:4px;padding:4px;background:#0E1411;border:1px solid #26312B;border-radius:14px}
+.seg button{min-height:52px;border:0;border-radius:10px;background:none;color:#A2AFA7;font:inherit;font-size:14px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.seg button[aria-pressed="true"]{background:#15281D;color:#7FD3A8}
+.big{font-size:17px;font-weight:700}
+</style>
+</helmet>
+<div class="ph">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 20px 16px 16px">
+    <button class="ib" aria-label="رجوع"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <h1 style="margin: 0; font-size: 22px; font-weight: 700; flex: 1">اللغة والمظهر</h1>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 14px">
+    <div class="card">
+      <span class="lbl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>اللغة</span>
+      <div class="seg" role="group" aria-label="اللغة" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+        <button aria-pressed="true"><span class="big">ع</span>العربية</button>
+        <button aria-pressed="false"><span class="big">A</span>English</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="lbl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h14M5 15h14M10 3L8 21M16 3l-2 18"/></svg>الأرقام</span>
+      <div class="seg" role="group" aria-label="الأرقام" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+        <button aria-pressed="true"><span class="big">١٢٣</span>عربية</button>
+        <button aria-pressed="false"><span class="big">123</span>غربية</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="lbl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>المظهر</span>
+      <div class="seg" role="group" aria-label="المظهر" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+        <button aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>حسب الجهاز</button>
+        <button aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg>فاتح</button>
+        <button aria-pressed="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>داكن</button>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

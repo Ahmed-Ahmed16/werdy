@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Following me</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1411}
+a{color:#7FD3A8}a:hover{color:#A8E6C6}
+.ph{width:390px;height:940px;box-sizing:border-box;background:#0E1411;color:#E7EDE9;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden}
+.ib{width:44px;height:44px;border-radius:22px;border:1px solid #26312B;background:#17201B;color:#E7EDE9;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:8px 16px 0;padding:4px;background:#17201B;border:1px solid #26312B;border-radius:14px}
+.seg button{min-height:44px;border:0;border-radius:10px;background:none;color:#A2AFA7;font:inherit;font-size:15px;font-weight:600}
+.seg button[aria-pressed="true"]{background:#15281D;color:#7FD3A8}
+.card{background:#17201B;border:1px solid #26312B;border-radius:16px;margin:0 16px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:64px;width:100%;box-sizing:border-box;background:none;border:0;color:inherit;font:inherit;text-align:right}
+.row+.row{border-top:1px solid #26312B}
+.av{width:40px;height:40px;border-radius:20px;background:#222C27;color:#E7EDE9;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;flex:none}
+.tx{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.tx strong{font-size:15px;font-weight:600}
+.tx span{font-size:13px;color:#A2AFA7}
+.sec{font-size:13px;color:#A2AFA7;margin:22px 28px 8px;font-weight:600}
+.pill{align-self:flex-start;font-size:12px;padding:2px 9px;border-radius:999px;background:#15281D;color:#7FD3A8;white-space:nowrap}
+.pill.c{background:#2A2210;color:#F0B64D}
+.btn{min-height:48px;border-radius:14px;font:inherit;font-weight:600;font-size:15px;border:0;padding:0 18px;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn.p{background:#7FD3A8;color:#08140D}
+.btn.s{background:#222C27;color:#E7EDE9;border:1px solid #2C3832}
+.btn.sm{min-height:44px;font-size:14px;flex:1}
+.chev{color:#7C8983;flex:none}
+</style>
+</helmet>
+<div class="ph">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 20px 16px 4px">
+    <button class="ib" aria-label="رجوع"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <h1 style="margin: 0; font-size: 22px; font-weight: 700; flex: 1">الدعم والمتابعة</h1>
+  </div>
+
+  <div class="seg" role="group" aria-label="الاتجاه">
+    <button aria-pressed="true">يتابعونني</button>
+    <button aria-pressed="false">أتابعهم</button>
+  </div>
+
+  <div class="sec">ينتظر ردك</div>
+  <div class="card" style="border-color: #5A4A22; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; gap: 12px; align-items: flex-start">
+      <span class="av">ع</span>
+      <div class="tx">
+        <strong>عمر خالد يطلب أن يتابعك</strong>
+        <span class="pill">متابعة فقط</span>
+        <span>سيرى ورقتك وتقاريرك ونص ملاحظاتك. لا يغيّر شيئًا.</span>
+      </div>
+    </div>
+    <div style="display: flex; gap: 8px">
+      <button class="btn p sm">قبول</button>
+      <button class="btn s sm">رفض</button>
+    </div>
+  </div>
+
+  <div class="sec">يتابعونني الآن</div>
+  <div class="card">
+    <button class="row">
+      <span class="av">ي</span>
+      <span class="tx"><strong>أ. يوسف</strong><span class="pill c">دعم الدفعة · دفعة الفجر</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+    <button class="row">
+      <span class="av">م</span>
+      <span class="tx"><strong>محمد</strong><span class="pill">متابعة فقط</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+  </div>
+
+  <div class="sec">أرسلتَها، بانتظار الرد</div>
+  <div class="card">
+    <div class="row">
+      <span class="av" style="background: none; border: 1px dashed #2C3832; color: #A2AFA7">س</span>
+      <span class="tx"><strong dir="auto">sara@gmail.com</strong><span>متابعة فقط · حتى ١٥ جمادى الآخرة</span></span>
+      <button class="btn s" style="min-height: 40px; font-size: 13px; padding: 0 12px">إلغاء</button>
+    </div>
+  </div>
+
+  <div style="padding: 24px 16px 0">
+    <button class="btn p" style="width: 100%">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      أضف من يتابعك
+    </button>
+  </div>
+  <p style="margin: 12px 28px 0; font-size: 13px; line-height: 1.7; color: #A2AFA7">اضغط على أي شخص لترى ما يستطيع فعله، أو لإنهاء متابعته.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":940}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
