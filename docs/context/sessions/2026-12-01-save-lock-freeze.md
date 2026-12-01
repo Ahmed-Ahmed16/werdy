@@ -28,4 +28,4 @@ The owner asked to merge as soon as CI passed. #287 merged with green CI. CodeRa
 ## Pending
 
 * #206 (saving across tabs) is open again. If it comes back, the lock job must run inside the Dioxus runtime (for example, take the runtime when the job is queued and enter it in the callback). It also needs a test whose lock runs the job outside the runtime.
-* A browser check after deploy: open the app with push reminders on, mark several deeds, reload, and confirm the marks are still there and taps keep working. If it still freezes, capture the browser console to confirm or rule out the panic.
+* Browser check after deploy: done. The owner confirmed on his phone that the app works again after the revert.
