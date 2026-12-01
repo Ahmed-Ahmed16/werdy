@@ -2,8 +2,8 @@
 //! Account deletion uses the same authenticated request path.
 use super::{AccountStore, config, runtime};
 use werdy_sync::{
-    SentWatchRequest, ShareCode, SharePerson, SupabaseAuth, SupabaseBackend, SyncError,
-    WatchDirection, WatchRequest, WatchView,
+    SentWatchRequest, SharePerson, SupabaseAuth, SupabaseBackend, SyncError, WatchDirection,
+    WatchRequest, WatchView,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,7 +21,6 @@ pub enum Request {
     Accept(String, WatchAccess),
     Decline(String),
     Cancel(String),
-    Create,
     Redeem(String),
     /// The caller's personal code, made on first use.
     MyCode,
@@ -50,7 +49,6 @@ pub enum Reply {
         Vec<WatchRequest>,
         Vec<SentWatchRequest>,
     ),
-    Code(ShareCode),
     MyCode(werdy_sync::PersonalCode),
     Changed,
     View(Box<WatchView>),
@@ -122,7 +120,6 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
             backend.cancel_watch_request(id).await?;
             Ok(Reply::Changed)
         }
-        Request::Create => Ok(Reply::Code(backend.create_share_code().await?)),
         Request::MyCode => Ok(Reply::MyCode(backend.my_code().await?)),
         Request::RenewCode => Ok(Reply::MyCode(backend.renew_code().await?)),
         Request::FollowByCode(code, role, cohort) => {

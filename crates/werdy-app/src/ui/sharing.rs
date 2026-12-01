@@ -9,8 +9,8 @@ use dioxus::prelude::*;
 use std::{rc::Rc, time::Duration};
 use werdy_store::{MemoryStore, Store};
 use werdy_sync::{
-    SentWatchRequest, ShareCode, SharePerson, SyncError, WATCH_REQUEST_LIMIT, WatchDirection,
-    WatchRequest, WatchView, normalize_email,
+    SentWatchRequest, SharePerson, SyncError, WATCH_REQUEST_LIMIT, WatchDirection, WatchRequest,
+    WatchView, normalize_email,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -38,7 +38,6 @@ pub struct Sharing {
     pub cohort_reload_due: bool,
     /// A request by personal code went out; the Follow sheet says so.
     pub code_sent: bool,
-    code: Option<ShareCode>,
     /// The caller's personal code, once loaded. Shown on the share sheet.
     pub personal_code: Option<werdy_sync::PersonalCode>,
     pub selected: Option<SharePerson>,
@@ -132,7 +131,6 @@ impl Sharing {
                 self.all_incoming = incoming;
                 self.all_outgoing = outgoing;
             }
-            Ok(Reply::Code(code)) => self.code = Some(code),
             Ok(Reply::MyCode(code)) => self.personal_code = Some(code),
             Ok(Reply::View(view)) => self.view = Some(*view),
             Ok(Reply::Changed) => {
@@ -587,7 +585,6 @@ pub fn SharingSection() -> Element {
     // A share link fills the field; the watcher still taps Use code (#90).
     let mut input = use_signal(|| shared_code().unwrap_or_default());
     let mut confirm = use_signal(|| None::<String>);
-    let mut copied = use_signal(|| None::<bool>);
     if !handle.0.enabled {
         return rsx! {};
     }
@@ -599,19 +596,8 @@ pub fn SharingSection() -> Element {
             if !status.read().signed_in { p { {i18n.t("sharing-signin")} } }
             else {
                 p { {i18n.t("sharing-purpose")} }
-                button { class:"secondary-button",disabled:data.busy,onclick:{let store=store.clone(); move |_| run(sharing,store.clone(),Request::Create)}, {i18n.t("sharing-create")} }
-                if let Some(code) = data.code {
-                    p { class:"share-code",dir:"ltr", "{code.code}" }
-                    if let Some(svg) = share_qr(&share_link(&code.code)) {
-                        div { class:"share-qr",role:"img",aria_label:i18n.t("sharing-qr"),dangerous_inner_html:svg }
-                        p { {i18n.t("sharing-qr-help")} }
-                    }
-                    p { {i18n.t("sharing-expires")} " " {crate::account::runtime::display_time(code.expires_at).unwrap_or_default()} }
-                    button { class:"secondary-button",onclick: move |_| {
-                        let code=code.code.clone(); spawn(async move { copied.set(Some(copy_code(code).await)); });
-                    }, {i18n.t("sharing-copy")} }
-                    if let Some(copied)=copied() { p {role:"status",{i18n.t(if copied {"sharing-copied"} else {"sharing-copy-failed"})} } }
-                }
+                // Personal codes replaced share codes: yours is on the
+                // Support tab, whose links the Follow sheet understands.
                 h3 { {i18n.t("sharing-watchers")} }
                 for person in data.watchers {
                     div {key:"{person.id}",

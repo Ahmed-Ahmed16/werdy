@@ -69,9 +69,12 @@ pub fn incoming_text(request: &WatchRequest) -> Option<IncomingText> {
             false,
         )),
         (Some(LinkRole::Unknown), _) => None,
-        (None, WatchDirection::WatchMe) => {
-            Some(text("support-req-invite", "support-label-view", None, true))
-        }
+        (None, WatchDirection::WatchMe) => Some(text(
+            "support-req-invite",
+            "support-label-follow-them",
+            None,
+            true,
+        )),
         (None, WatchDirection::WatchThem) if request.cohort_consent => Some(text(
             "support-req-cohort-email",
             "support-label-cohort-email",
@@ -184,7 +187,12 @@ pub fn SupportScreen() -> Element {
     let waiting = waiting_count(&sharing.read().all_incoming);
     // A share link opens the Follow sheet with the code filled in (#90). The
     // code then leaves the address, so the sheet opens only this once.
-    let mut sheet = use_signal(|| shared_code().map(|_| Sheet::Follow));
+    let mut sheet = use_signal(move || {
+        // Only with an account: the demo has no session to send a request.
+        shared_code()
+            .filter(|_| status.peek().signed_in)
+            .map(|_| Sheet::Follow)
+    });
     // Following the waiting requests until the person picks a tab: the lists
     // may arrive after the tab opened.
     let mut picked = use_signal(|| None::<SupportTab>);
@@ -540,7 +548,8 @@ fn RequestCard(request: WatchRequest) -> Element {
     let i18n = use_i18n();
     let handle = use_context::<AccountHandle>();
     let sharing = use_context::<Signal<Sharing>>();
-    let cohorts = use_context::<super::cohort::CohortHandle>().cohorts();
+    let cohort_handle = use_context::<super::cohort::CohortHandle>();
+    let cohorts = cohort_handle.cohorts();
     // For an invite to follow someone: None is view only, Some(id) makes
     // them a student of that cohort.
     let mut student_of = use_signal(|| None::<String>);
@@ -579,6 +588,8 @@ fn RequestCard(request: WatchRequest) -> Element {
     let decline_id = request.id.clone();
     let choose = text.chooses && !cohorts.is_empty();
     let consent_choice = offers_consent_choice(&request);
+    // A mentor answering an invite chooses a cohort; wait for the list.
+    let waiting_for_cohorts = text.chooses && !cohort_handle.loaded();
     let view_store = handle.0.clone();
     let view_id = request.id.clone();
 
@@ -608,7 +619,7 @@ fn RequestCard(request: WatchRequest) -> Element {
                 }
             }
             div { class: "support-actions",
-                button { class: "primary-button", disabled: busy,
+                button { class: "primary-button", disabled: busy || waiting_for_cohorts,
                     onclick: move |_| {
                         let cohort = student_of();
                         let role = match (choose, &cohort) {
@@ -970,6 +981,11 @@ mod tests {
         // An invite to follow them: the follower, here the reader, chooses.
         let invite = text(WatchMe, None, false);
         assert_eq!(invite.as_ref().map(|t| t.title), Some("support-req-invite"));
+        // The reader will follow the sender, not the other way round.
+        assert_eq!(
+            invite.as_ref().map(|t| t.label),
+            Some("support-label-follow-them")
+        );
         assert!(invite.is_some_and(|t| t.chooses));
         assert!(text(WatchThem, Some(Student), true).is_some_and(|t| !t.chooses));
         // A role this app does not know is left alone.
@@ -1093,6 +1109,7 @@ mod tests {
         ];
         keys.extend(returned.map(str::to_owned));
         for helped in [
+            "support-label-follow-them",
             "support-label-view",
             "support-label-cohort",
             "support-label-co-mentor",

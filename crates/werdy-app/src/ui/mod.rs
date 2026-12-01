@@ -457,7 +457,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::Reports => "report-panes",
                 Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard => "page-content",
             },
-                sharing::WatchRequestPrompt {}
+                // The Support tab shows every request itself.
+                if !matches!(state.read().screen, Screen::Support) { sharing::WatchRequestPrompt {} }
                 if mode == platform::DataMode::Demo {
                     div { class: "demo-banner", role: "note",
                         span { {demo_banner} }
