@@ -44,3 +44,19 @@ Decided with the owner: one code field that tries share code then invite code; n
 Done: step 1, the icon bottom bar and rail with a Settings item, in #292. One list, `nav_items`, feeds both navs. Settings left My deeds, with its back button, flag and string. Gates pass; checked right to left in dark and light at 360 px.
 
 Pending: debate review of #292, then merge once #289 is on `main` (both PRs target the #289 branch for now). Next is step 2, the Settings home as a list of rows. The Support item opens for everyone in step 5, not earlier, so no one lands on an empty cohort dashboard.
+
+## Implementation session, overnight (2026-12-01)
+
+Asked: settle the design with the owner (second and third question rounds), redraw the mockups, map the codebase, then keep building overnight without merging.
+
+Decided with the owner: one personal code per person that never expires, entering it only sends a request, the follower chooses (view, student of a cohort they run, co mentor), the mentor stays in control, a student can leave a cohort but cannot remove the mentor, old codes are dropped, What's new ships as 0.6.0 and keeps the 0.5.0 notes. The full list is in the brief.
+
+Done:
+* Mockups redrawn on the design canvas and copied into `docs/design/settings-redesign/` (screens 2 to 6, new 14 and 15).
+* `docs/context/codebase-map.md`, written by a subagent: where everything lives and which tests guard it.
+* #295, server: `20261203000000_personal_codes.sql` and `supabase/tests/personal_code_checks.sql`. Red before, green after, nine deliberate breaks each caught, old codes shown dropped with links kept, and CI's real Supabase run passed.
+* #296, step 2: Settings home as rows, one page per row, stacked on #292.
+
+Found: the container cannot pull the Supabase image (network rule), so SQL checks ran on local Postgres 16 with a small `auth` stand in, and CI ran the real image. The debate review cannot run here (no delegate skills or Codex); it needs the owner's machine. `rm` is the owner's: `supabase/config.toml` and `supabase/.gitignore` are untracked leftovers from `supabase init` in this checkout.
+
+Pending for the owner: read and merge #295 (it deploys live), with its three open points (deploy timing, a student already in a cohort, no crossing requests); debate reviews of #292 and #296; then steps 3 and 4, the phone Back button, and the Support steps after #295.
