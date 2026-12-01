@@ -49,3 +49,7 @@ Settings is one long scroll reached only through My deeds. The Support part show
 7. Remove the old sections once nothing uses them, and their unused strings in both `locales/ar` and `locales/en`.
 
 Each ticket: tests first (the repo rule), Arabic and English strings, right to left checked, 44 px touch targets, no hard coded colours (tokens only), and the guard test `every_settings_button_and_text_field_has_a_style_class` kept green.
+
+## After the redesign: What's new
+
+`WhatsNew.dc.html` is the target for the What's new card on the sheet. Each change is one short title with an icon, grouped under a feature heading. Tapping a title shows one or two sentences more; the first item starts open. Older versions fold into one row each. Existing entries get rewritten shorter in both languages. The settings redesign becomes the first item of the release that ships it. The version for that entry is the owner's call: 0.5.0 is already live, so a new item there would not reach people who closed the 0.5.0 card.
