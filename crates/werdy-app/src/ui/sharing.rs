@@ -195,7 +195,7 @@ impl Sharing {
                     request,
                     Request::Answer(..)
                         | Request::Accept(_, WatchAccess::Cohort)
-                        | Request::LeaveCohort
+                        | Request::LeaveCohort(_)
                 ) {
                     self.cohort_reload_due = true;
                 }
@@ -268,7 +268,7 @@ impl Sharing {
                         | Request::Answer(..)
                         | Request::Decline(_)
                         | Request::Cancel(_)
-                        | Request::LeaveCohort
+                        | Request::LeaveCohort(_)
                 ) =>
             {
                 if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
@@ -277,7 +277,7 @@ impl Sharing {
                     self.failed_request = Some((id.clone(), "sharing-request-error"));
                 }
                 // A mentor may have moved me meanwhile; show my cohort as it is.
-                if matches!(request, Request::LeaveCohort) {
+                if matches!(request, Request::LeaveCohort(_)) {
                     self.cohort_reload_due = true;
                 }
                 self.error = Some("sharing-request-error");
@@ -389,7 +389,7 @@ pub(super) fn run(
 /// Requests after which this device pulls at once. Leaving the cohort unlocks
 /// its deeds on the server; the sheet should not wait for the next sync.
 fn syncs_after(request: &Request) -> bool {
-    matches!(request, Request::LeaveCohort)
+    matches!(request, Request::LeaveCohort(_))
 }
 
 /// Serializes token refresh with owner sync. No borrow crosses an await.
@@ -1229,7 +1229,7 @@ mod tests {
 
     #[test]
     fn only_leaving_the_cohort_syncs_at_once() {
-        assert!(syncs_after(&Request::LeaveCohort));
+        assert!(syncs_after(&Request::LeaveCohort("k".into())));
         assert!(!syncs_after(&Request::Lists));
         assert!(!syncs_after(&Request::Revoke("m".into())));
     }
@@ -1237,10 +1237,10 @@ mod tests {
     #[test]
     fn leaving_the_cohort_reloads_cohorts_and_lists() {
         let mut sharing = Sharing::default();
-        assert!(sharing.receive(&Request::LeaveCohort, Ok(Reply::Changed)));
+        assert!(sharing.receive(&Request::LeaveCohort("k".into()), Ok(Reply::Changed)));
         assert!(sharing.cohort_reload_due);
         let mut failed = Sharing::default();
-        assert!(!failed.receive(&Request::LeaveCohort, Err(SyncError::Http(503))));
+        assert!(!failed.receive(&Request::LeaveCohort("k".into()), Err(SyncError::Http(503))));
         assert_eq!(failed.page_error(), Some("sharing-request-error"));
         // A mentor may have moved me meanwhile: reload, so the next confirm
         // names the cohort I am in now.

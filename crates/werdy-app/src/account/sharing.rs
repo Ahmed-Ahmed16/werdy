@@ -34,7 +34,7 @@ pub enum Request {
     Revoke(String),
     Leave(String),
     /// Leave my cohort, which ends the access of all its mentors (#300).
-    LeaveCohort,
+    LeaveCohort(String),
     Read(String, Box<WatchView>),
     DeleteAccount,
     FlagPreference(bool),
@@ -141,8 +141,8 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
             backend.leave_share(id).await?;
             Ok(Reply::Changed)
         }
-        Request::LeaveCohort => {
-            backend.leave_cohort().await?;
+        Request::LeaveCohort(id) => {
+            backend.leave_cohort(id).await?;
             Ok(Reply::Changed)
         }
         Request::Read(id, view) => {

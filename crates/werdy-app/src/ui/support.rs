@@ -436,6 +436,13 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
     let mut confirm = use_signal(|| None::<String>);
     let data = sharing.read().clone();
     let my_cohort = cohorts.my_cohort();
+    let my_cohort_id = cohorts.current_live().and_then(|live| {
+        live.borrow()
+            .snapshot
+            .mine
+            .as_ref()
+            .map(|cohort| cohort.id.clone())
+    });
     let mentors = cohorts.my_cohort_mentors();
     let labels_ready = cohorts.loaded();
     let signed_in = use_context::<Signal<AccountView>>().read().signed_in;
@@ -505,11 +512,12 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
                 }
             }
         }
-        if let (true, Some(name)) = (
+        if let (true, Some(name), Some(id)) = (
             leave_offered(signed_in, labels_ready, my_cohort.as_deref()),
             my_cohort.clone(),
+            my_cohort_id,
         ) {
-            MyCohortLeave { name }
+            MyCohortLeave { key: "{id}", id: id.clone(), name }
         }
         SentList { requests: sent }
         if use_context::<Signal<AccountView>>().read().signed_in {
@@ -524,7 +532,7 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
 /// The cohort I am a student in, with Leave. Leaving ends the access of every
 /// mentor of the cohort (#300), whether or not they show as a follower.
 #[component]
-fn MyCohortLeave(name: String) -> Element {
+fn MyCohortLeave(id: String, name: String) -> Element {
     let i18n = use_i18n();
     let handle = use_context::<AccountHandle>();
     let sharing = use_context::<Signal<Sharing>>();
@@ -551,7 +559,7 @@ fn MyCohortLeave(name: String) -> Element {
                     }
                     div { class: "support-person",
                         button { class: "danger-button", disabled: busy,
-                            onclick: move |_| { asking.set(false); run(sharing, store.clone(), Request::LeaveCohort); },
+                            onclick: move |_| { asking.set(false); run(sharing, store.clone(), Request::LeaveCohort(id.clone())); },
                             {i18n.t("support-confirm-leave-cohort")}
                         }
                         button { class: "secondary-button", onclick: move |_| asking.set(false), {i18n.t("support-keep")} }

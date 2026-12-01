@@ -10,7 +10,7 @@
 -- are published and the cohort locks go.
 begin;
 
-create or replace function public.werdy_cohort_leave()
+create or replace function public.werdy_cohort_leave(cohort uuid)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
     caller uuid := werdy_private.share_caller();
@@ -22,6 +22,9 @@ begin
     select s.cohort_id into current_cohort from public.werdy_cohort_students s where s.owner = caller;
     if current_cohort is null then
         return pg_catalog.jsonb_build_object('ok', true);
+    end if;
+    if current_cohort is distinct from cohort then
+        raise exception 'cohort membership changed' using errcode = '40001';
     end if;
     -- The cohort, then the caller's head, then each pair: the order used by
     -- cohort_set_student_as and werdy_share_revoke.
@@ -63,8 +66,8 @@ begin
     return pg_catalog.jsonb_build_object('ok', true);
 end $$;
 
-revoke all on function public.werdy_cohort_leave() from public, anon, authenticated;
-grant execute on function public.werdy_cohort_leave() to authenticated;
+revoke all on function public.werdy_cohort_leave(uuid) from public, anon, authenticated;
+grant execute on function public.werdy_cohort_leave(uuid) to authenticated;
 
 commit;
 notify pgrst, 'reload schema';
