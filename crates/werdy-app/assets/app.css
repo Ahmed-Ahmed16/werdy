@@ -2241,9 +2241,6 @@ textarea:focus-visible {
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding: var(--gap-xs);
-  /* Clear the iPhone home indicator and, in landscape, the notch (issue 306). */
-  padding-block-end: calc(var(--gap-xs) + env(safe-area-inset-bottom, 0px));
-  padding-inline: calc(var(--gap-xs) + env(safe-area-inset-left, 0px)) calc(var(--gap-xs) + env(safe-area-inset-right, 0px));
 }
 
 @media (min-width: 600px) {
@@ -3156,3 +3153,33 @@ textarea:focus-visible {
 .cohort-support-form { display: flex; gap: var(--gap-s); }
 .cohort-support-form input { flex: 1; min-width: 0; }
 .cohort-support-after { display: flex; flex-direction: column; gap: var(--gap-s); }
+
+/* iPhone safe areas (issue 306). viewport-fit=cover lets the page reach
+   under the home indicator and, in landscape, the notch, so everything at
+   those edges pads by the inset. Only iOS Safari passes this test, so the
+   Android webview and desktop browsers keep their layout. Physical sides,
+   since the insets are physical in Arabic too. */
+@supports (-webkit-touch-callout: none) {
+  body {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .bottom-nav {
+    padding-bottom: calc(var(--gap-xs) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .first-run-footer {
+    padding-bottom: calc(var(--gap-m) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cohort-sheet {
+    padding-bottom: calc(var(--gap-l) + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (max-width: 839px) {
+    .cohort-fab {
+      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-m) + env(safe-area-inset-bottom, 0px));
+    }
+  }
+}

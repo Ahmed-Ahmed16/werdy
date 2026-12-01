@@ -17,8 +17,8 @@
 "use strict";
 
 const { createServer } = require("node:http");
-const { readFileSync, existsSync } = require("node:fs");
-const { extname, join, normalize, resolve } = require("node:path");
+const { readFileSync, statSync } = require("node:fs");
+const { extname, join, normalize, resolve, sep } = require("node:path");
 const playwright = require("playwright");
 
 const publicDir = resolve(process.argv[2] ?? "target/dx/werdy-app/debug/web/public");
@@ -32,19 +32,32 @@ const TYPES = {
 
 // The app shows the period chips in this order (`PERIODS` in reports.rs).
 const PERIODS = [
-  { index: 0, name: "3 days" },
-  { index: 1, name: "Week" },
+  { index: 0, name: "3 days", days: 3 },
+  { index: 1, name: "Week", days: 7 },
 ];
+
+function isFile(file) {
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
 
 function serve() {
   const server = createServer((request, response) => {
-    const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    let file = normalize(join(publicDir, path));
-    if (!file.startsWith(publicDir) || !existsSync(file) || path.endsWith("/")) {
-      file = join(publicDir, "index.html");
+    try {
+      const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+      let file = normalize(join(publicDir, path));
+      if (!file.startsWith(publicDir + sep) || !isFile(file)) {
+        file = join(publicDir, "index.html");
+      }
+      response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+      response.end(readFileSync(file));
+    } catch {
+      response.writeHead(400);
+      response.end();
     }
-    response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-    response.end(readFileSync(file));
   });
   return new Promise((done) => server.listen(0, "127.0.0.1", () => done(server)));
 }
@@ -86,7 +99,12 @@ async function check(engine, base) {
         (index) => document.querySelectorAll(".period-chip")[index]?.getAttribute("aria-pressed") === "true",
         period.index,
       );
-      await page.locator(".report-prayer-grid .report-dot").first().waitFor();
+      // Wait for this period's grid, then one frame, so layout is done.
+      await page.waitForFunction(
+        (days) => document.querySelector(".report-prayer-grid")?.style.getPropertyValue("--days").trim() === String(days),
+        period.days,
+      );
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
       for (const problem of await gridProblems(page)) {
         failures.push(`${engine}, ${period.name}: ${problem}`);
       }
