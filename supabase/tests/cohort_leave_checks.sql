@@ -5,13 +5,14 @@ begin;
 set local request.jwt.claim.sub = '';
 create temporary table lu(name text primary key, id uuid not null);
 grant select on lu to authenticated;
-insert into lu select n, pg_catalog.gen_random_uuid() from unnest(array['s','m','m2','f','o']) as n;
+insert into lu select n, pg_catalog.gen_random_uuid() from unnest(array['s','m','m2','m3','f','o']) as n;
 insert into auth.users(id, email) select id, name || '@leave.test' from lu;
 insert into lu values ('k', werdy_private.cohort_create('Leaving cohort'));
 insert into lu values ('k2', werdy_private.cohort_create('Next cohort'));
 select werdy_private.cohort_appoint('Leaving cohort', 'm@leave.test');
 select werdy_private.cohort_appoint('Next cohort', 'm@leave.test');
 select werdy_private.cohort_appoint('Leaving cohort', 'm2@leave.test');
+select werdy_private.cohort_appoint('Leaving cohort', 'm3@leave.test');
 
 create function public.test_as_leave(who text) returns void language sql as $$
     select pg_catalog.set_config('request.jwt.claims',
@@ -56,15 +57,15 @@ do $$ begin insert into lv values ('s_code', public.werdy_code_mine()->>'code');
 select public.test_as_leave('m');
 select public.werdy_code_request((select value from lv where name = 's_code'), 'student',
     (select id from lu where name = 'k2'));
--- m2 also asks to follow s, view only: leaving must end that request too.
-select public.test_as_leave('m2');
+-- A third mentor, who has no share, asks for a view. Leaving cancels it.
+select public.test_as_leave('m3');
 select public.werdy_code_request((select value from lv where name = 's_code'), 'view', null);
 
 -- Someone in no cohort may call it: nothing changes.
 select public.test_as_leave('o');
 do $$
 begin
-    if public.werdy_cohort_leave()->>'ok' is distinct from 'true' then
+    if public.werdy_cohort_leave((select id from lu where name = 'k'))->>'ok' is distinct from 'true' then
         raise exception 'leaving with no cohort should be a no op';
     end if;
 end $$;
@@ -72,11 +73,14 @@ end $$;
 select public.test_as_leave('s');
 do $$
 begin
-    if public.werdy_cohort_leave()->>'ok' is distinct from 'true' then
+    -- A stale confirmation for a different cohort must leave membership intact.
+    perform public.test_refused(format('select public.werdy_cohort_leave(%L)',
+        (select id from lu where name = 'k2')), '40001');
+    if public.werdy_cohort_leave((select id from lu where name = 'k'))->>'ok' is distinct from 'true' then
         raise exception 'leaving the cohort failed';
     end if;
     -- Twice is fine.
-    if public.werdy_cohort_leave()->>'ok' is distinct from 'true' then
+    if public.werdy_cohort_leave((select id from lu where name = 'k'))->>'ok' is distinct from 'true' then
         raise exception 'leaving twice failed';
     end if;
     -- Only f still watches s.
@@ -120,6 +124,6 @@ reset role;
 set local role anon;
 do $$
 begin
-    perform public.test_refused('select public.werdy_cohort_leave()', '42501');
+    perform public.test_refused('select public.werdy_cohort_leave(null)', '42501');
 end $$;
 rollback;
