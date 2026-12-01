@@ -34,3 +34,13 @@ Ten phone screens: icon bottom bar with five items (Today, Reports, My deeds, Su
 * The owner asked for an install page too. Two more screens were added: desktop and Android with one Install button, and iPhone with three Safari steps.
 * The twelve mockups and an implementation brief are now in `docs/design/settings-redesign/`. A new session was started to turn the brief into tickets and build them, so the work starts with a fresh context.
 * No manual sync action was found, so the brief says to drop "Sync now" unless one exists.
+
+## Implementation session, step 1 (2026-12-01)
+
+Asked: build the redesign one step per pull request, after settling the open points with the owner.
+
+Decided with the owner: one code field that tries share code then invite code; no Sync now row (#291); the Support tab is for every signed in user, with Following me and I follow; the Settings home has no Support row. The brief now says so (#293).
+
+Done: step 1, the icon bottom bar and rail with a Settings item, in #292. One list, `nav_items`, feeds both navs. Settings left My deeds, with its back button, flag and string. Gates pass; checked right to left in dark and light at 360 px.
+
+Pending: debate review of #292, then merge once #289 is on `main` (both PRs target the #289 branch for now). Next is step 2, the Settings home as a list of rows. The Support item opens for everyone in step 5, not earlier, so no one lands on an empty cohort dashboard.
