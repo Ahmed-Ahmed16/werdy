@@ -776,7 +776,7 @@ fn RequestCard(request: WatchRequest) -> Element {
 }
 
 /// The first letter of a name or email, for the round avatar.
-fn initial(name: &str) -> String {
+pub(super) fn initial(name: &str) -> String {
     name.chars()
         .next()
         .map(|letter| letter.to_uppercase().collect())

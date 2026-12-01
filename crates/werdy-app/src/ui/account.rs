@@ -8,6 +8,26 @@ use crate::state::AppState;
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 
+/// The line under the Account row on the Settings home.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AccountSummary {
+    Email(String),
+    Key(&'static str),
+}
+
+/// Who is signed in, or that nobody is. The demo has no accounts, so its row
+/// keeps the general line.
+pub fn account_summary(enabled: bool, signed_in: bool, email: Option<&str>) -> AccountSummary {
+    match (enabled, signed_in, email) {
+        (false, ..) => AccountSummary::Key("settings-account-summary"),
+        (true, false, _) => AccountSummary::Key("settings-account-signed-out"),
+        (true, true, Some(email)) => AccountSummary::Email(email.to_owned()),
+        (true, true, None) => AccountSummary::Key("account-email-unknown"),
+    }
+}
+
+/// The Account page: who is signed in and the last sync, then the session
+/// rows (Sync now, Sign out), and Delete account apart at the bottom.
 #[component]
 pub fn AccountSection() -> Element {
     let i18n = use_i18n();
@@ -34,20 +54,39 @@ pub fn AccountSection() -> Element {
     let (deleting, delete_error) = sharing
         .map(|sharing| (sharing.read().deleting, sharing.read().delete_error))
         .unwrap_or_default();
+    if !account.signed_in {
+        return rsx! {
+            section { class: "settings-card", aria_label: i18n.t("account-title"),
+                p { class: "settings-help", {i18n.t("account-purpose")} }
+                SignInButton {}
+                if account.busy { p { role: "status", {i18n.t("account-signing-in")} } }
+                if let Some(error) = account.error { p { role: "status", {i18n.t(error)} } }
+                if *local_error.read() { p { role: "alert", {i18n.t("account-storage-error")} } }
+            }
+        };
+    }
     rsx! {
-        section { class: "settings-card", aria_label: i18n.t("account-title"),
-            h2 { class: "card-title", LineIcon { path: line::PERSON } {i18n.t("account-title")} }
-            if account.signed_in {
-                p { dir: "auto", "{email}" }
-                if let Some(error) = account.error {
-                    p { role: "status", {i18n.t(error)} }
-                } else if let Some(time) = last_sync {
-                    p { role: "status", {i18n.t_with("account-last-sync",&[("time",FluentValue::from(time))])} }
-                } else { p { role: "status", {i18n.t("account-waiting")} } }
-                button { class: "secondary-button", disabled: account.busy, onclick: move |_| sync_store.sync_now(),
-                    if account.busy { {i18n.t("account-syncing")} } else { {i18n.t("account-sync-now")} }
+        section { class: "settings-card account-profile", aria_label: i18n.t("account-title"),
+            span { class: "account-avatar", aria_hidden: "true", {super::support::initial(&email)} }
+            strong { dir: "auto", "{email}" }
+            if let Some(error) = account.error {
+                p { role: "status", class: "settings-help", {i18n.t(error)} }
+            } else if let Some(time) = last_sync {
+                p { role: "status", class: "settings-help account-synced", {i18n.t_with("account-last-sync", &[("time", FluentValue::from(time))])} }
+            } else {
+                p { role: "status", class: "settings-help", {i18n.t("account-waiting")} }
+            }
+        }
+        div { class: "settings-group",
+            h2 { class: "settings-group-title", {i18n.t("account-session")} }
+            div { class: "settings-list",
+                button { class: "settings-link", disabled: account.busy, onclick: move |_| sync_store.sync_now(),
+                    span { class: "settings-link-icon", LineIcon { path: line::SYNC } }
+                    span { class: "settings-link-copy",
+                        strong { if account.busy { {i18n.t("account-syncing")} } else { {i18n.t("account-sync-now")} } }
+                    }
                 }
-                button { class: "secondary-button", onclick: move |_| {
+                button { class: "settings-link", onclick: move |_| {
                     #[cfg(target_arch = "wasm32")]
                     {
                         let store = signout_store.clone();
@@ -88,31 +127,42 @@ pub fn AccountSection() -> Element {
                         sharing.set(super::sharing::Sharing::default());
                     }
                     }
-                },{i18n.t("account-signout")} }
-                if let Some(sharing) = sharing {
-                    if confirm_delete() {
-                        div { class: "confirm-box", role: "alertdialog", aria_label: i18n.t("account-delete-confirm"),
-                            p { {i18n.t("account-delete-confirm")} }
-                            button { class: "danger-button", disabled: deleting, onclick: move |_| {
-                                confirm_delete.set(false);
-                                super::sharing::delete_account(sharing, state, delete_store.clone(), status);
-                            }, {i18n.t("account-delete-yes")} }
-                            button { class: "secondary-button", onclick: move |_| confirm_delete.set(false), {i18n.t("editor-cancel")} }
-                        }
-                    } else {
-                        button { class: "danger-button", disabled: deleting, onclick: move |_| confirm_delete.set(true), {i18n.t("account-delete")} }
+                },
+                    span { class: "settings-link-icon", LineIcon { path: line::SIGN_OUT } }
+                    span { class: "settings-link-copy",
+                        strong { {i18n.t("account-signout")} }
+                        span { class: "settings-help", {i18n.t("account-signout-summary")} }
                     }
-                    if deleting { p { role: "status", {i18n.t("account-deleting")} } }
-                    if let Some(error) = delete_error { p { role: "alert", {i18n.t(error)} } }
                 }
-            } else {
-                p { {i18n.t("account-purpose")} }
-                SignInButton {}
-                if account.busy { p { role: "status", {i18n.t("account-signing-in")} } }
-                if let Some(error) = account.error { p { role: "status", {i18n.t(error)} } }
             }
-            if *local_error.read() { p { role: "alert", {i18n.t("account-storage-error")} } }
         }
+        if let Some(sharing) = sharing {
+            div { class: "settings-group account-danger",
+                h2 { class: "settings-group-title", {i18n.t("account-danger")} }
+                div { class: "settings-list",
+                    button { class: "settings-link danger-link", disabled: deleting, onclick: move |_| confirm_delete.set(true),
+                        span { class: "settings-link-icon", LineIcon { path: line::TRASH } }
+                        span { class: "settings-link-copy",
+                            strong { {i18n.t("account-delete")} }
+                            span { class: "settings-help", {i18n.t("account-delete-summary")} }
+                        }
+                    }
+                }
+                if confirm_delete() {
+                    div { class: "confirm-box", role: "alertdialog", aria_label: i18n.t("account-delete-confirm"),
+                        p { {i18n.t("account-delete-confirm")} }
+                        button { class: "danger-button", disabled: deleting, onclick: move |_| {
+                            confirm_delete.set(false);
+                            super::sharing::delete_account(sharing, state, delete_store.clone(), status);
+                        }, {i18n.t("account-delete-yes")} }
+                        button { class: "secondary-button", onclick: move |_| confirm_delete.set(false), {i18n.t("editor-cancel")} }
+                    }
+                }
+                if deleting { p { role: "status", {i18n.t("account-deleting")} } }
+                if let Some(error) = delete_error { p { role: "alert", {i18n.t(error)} } }
+            }
+        }
+        if *local_error.read() { p { role: "alert", {i18n.t("account-storage-error")} } }
     }
 }
 
@@ -150,4 +200,111 @@ pub fn SignInButton() -> Element {
     rsx! { button {class:"secondary-button",disabled:status.read().busy,onclick:move |_| {
         let store=handle.0.clone(); spawn(async move {signin::begin(store).await;});
     },{i18n.t("account-signin")} } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AccountSummary, account_summary};
+    use crate::account::runtime::{AccountHandle, AccountView};
+    use dioxus::prelude::*;
+    use std::rc::Rc;
+
+    #[component]
+    fn Harness(language: String) -> Element {
+        use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+        let memory = Rc::new(werdy_store::MemoryStore::default());
+        let state = use_signal(|| {
+            let mut app = crate::state::AppState::start(
+                memory.as_ref(),
+                werdy_core::WerdyDay::new(2026, 12, 1).unwrap_or_else(|_| unreachable!()),
+                vec![],
+            );
+            app.data.settings.language = language.clone();
+            app
+        });
+        use_context_provider(|| state);
+        let account = Rc::new(crate::account::AccountStore::open(
+            Rc::new(werdy_store::MemoryStore::default()),
+            Rc::new(crate::account::storage::MemoryVault::default()),
+            true,
+        ));
+        use_context_provider(|| AccountHandle(account));
+        use_context_provider(|| {
+            Signal::new(AccountView {
+                signed_in: true,
+                email: Some("name@example.com".into()),
+                last_sync: Some(0),
+                ..AccountView::default()
+            })
+        });
+        use_context_provider(|| Signal::new(super::super::sharing::Sharing::default()));
+        rsx! { super::AccountSection {} }
+    }
+
+    fn render(language: &str) -> String {
+        let mut dom = VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                language: language.to_owned(),
+            },
+        );
+        dom.rebuild_in_place();
+        // Fluent wraps arguments in isolation marks; they do not show.
+        dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    /// Signed in: who, the last sync, the session rows, and Delete apart in
+    /// the danger zone.
+    #[test]
+    fn the_account_page_shows_session_rows_and_a_danger_zone() {
+        let html = render("en");
+        for text in [
+            "name@example.com",
+            "Last sync: 1970-01-01 00:00 UTC",
+            "Session",
+            "Sync now",
+            "Sign out",
+            "Danger zone",
+            "Delete my account",
+        ] {
+            assert!(html.contains(text), "{text} missing:\n{html}");
+        }
+        let session = html.find("Session").unwrap_or_default();
+        let danger = html.find("Danger zone").unwrap_or_default();
+        assert!(session < danger, "Delete must come last:\n{html}");
+    }
+
+    /// Prints the page for a visual check. Run on demand:
+    /// `cargo test -p werdy-app render_account_for_review -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn render_account_for_review() {
+        for language in ["ar", "en"] {
+            println!(
+                "=====ACCOUNT {language}=====\n{}\n=====END=====",
+                render(language)
+            );
+        }
+    }
+
+    #[test]
+    fn the_account_row_says_who_is_signed_in_or_that_nobody_is() {
+        assert_eq!(
+            account_summary(true, true, Some("a@b.test")),
+            AccountSummary::Email("a@b.test".into())
+        );
+        assert_eq!(
+            account_summary(true, true, None),
+            AccountSummary::Key("account-email-unknown")
+        );
+        assert_eq!(
+            account_summary(true, false, None),
+            AccountSummary::Key("settings-account-signed-out")
+        );
+        // The demo has no accounts: the row keeps its general line.
+        assert_eq!(
+            account_summary(false, false, None),
+            AccountSummary::Key("settings-account-summary")
+        );
+    }
 }

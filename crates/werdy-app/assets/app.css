@@ -2455,6 +2455,51 @@ textarea:focus-visible {
   color: var(--text-muted);
 }
 
+.settings-link:disabled {
+  color: var(--text-muted);
+}
+
+/* Account page: who is signed in, then the session and danger groups. */
+.account-profile {
+  display: grid;
+  justify-items: center;
+  gap: var(--gap-s);
+  text-align: center;
+}
+
+.account-profile strong {
+  overflow-wrap: anywhere;
+}
+
+.account-profile p {
+  margin: 0;
+}
+
+.account-avatar {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: var(--size-screen);
+  font-weight: var(--weight-bold);
+}
+
+.account-profile .account-synced {
+  color: var(--primary);
+}
+
+.account-danger .settings-list {
+  border-color: var(--danger);
+}
+
+.danger-link,
+.danger-link .settings-link-icon {
+  color: var(--danger);
+}
+
 /* Support tab: two tabs by direction, people with a label, and sheets. */
 .support-tabs {
   display: grid;

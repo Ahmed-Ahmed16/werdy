@@ -171,6 +171,9 @@ pub mod line {
     pub const BELL: &str = "M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
     pub const FLAG: &str = "M5 21V4M5 4h11l-2 4 2 4H5";
     pub const DOWNLOAD: &str = "M12 4v11M7 10l5 5 5-5M5 20h14";
+    pub const SYNC: &str = "M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4";
+    pub const SIGN_OUT: &str = "M10 4H5v16h5M14 8l-4 4 4 4M10 12h10";
+    pub const TRASH: &str = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6";
     pub const GLOBE: &str = "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18";
     pub const DIGITS: &str = "M5 9h14M5 15h14M10 3L8 21M16 3l-2 18";
     pub const MOON: &str = "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z";
