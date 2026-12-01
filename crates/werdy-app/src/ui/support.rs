@@ -226,6 +226,12 @@ pub fn follower_end_key(label: &str) -> Option<&'static str> {
     (label == "support-label-view").then_some("support-remove")
 }
 
+/// Whether My cohort offers Leave: only for a signed in student, once cohort
+/// data has loaded. The demo has a cohort but no account to leave it with.
+pub fn leave_offered(signed_in: bool, cohorts_loaded: bool, my_cohort: Option<&str>) -> bool {
+    signed_in && cohorts_loaded && my_cohort.is_some()
+}
+
 /// People whose records I read, without students of my cohorts: those are
 /// on the cohort dashboard, and leaving their share would break the cohort.
 pub fn people_i_read(
@@ -432,6 +438,7 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
     let my_cohort = cohorts.my_cohort();
     let mentors = cohorts.my_cohort_mentors();
     let labels_ready = cohorts.loaded();
+    let signed_in = use_context::<Signal<AccountView>>().read().signed_in;
     let waiting: Vec<_> = data
         .all_incoming
         .iter()
@@ -498,7 +505,10 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
                 }
             }
         }
-        if let (true, Some(name)) = (labels_ready, my_cohort.clone()) {
+        if let (true, Some(name)) = (
+            leave_offered(signed_in, labels_ready, my_cohort.as_deref()),
+            my_cohort.clone(),
+        ) {
             MyCohortLeave { name }
         }
         SentList { requests: sent }
@@ -1382,6 +1392,14 @@ mod tests {
             kept.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
             ["friend"]
         );
+    }
+
+    #[test]
+    fn leave_shows_only_for_a_signed_in_student_once_cohorts_load() {
+        assert!(leave_offered(true, true, Some("k")));
+        assert!(!leave_offered(false, true, Some("k")), "demo: no account");
+        assert!(!leave_offered(true, false, Some("k")), "cohorts not loaded");
+        assert!(!leave_offered(true, true, None), "in no cohort");
     }
 
     #[test]

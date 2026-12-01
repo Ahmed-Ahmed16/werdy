@@ -276,6 +276,10 @@ impl Sharing {
                 {
                     self.failed_request = Some((id.clone(), "sharing-request-error"));
                 }
+                // A mentor may have moved me meanwhile; show my cohort as it is.
+                if matches!(request, Request::LeaveCohort) {
+                    self.cohort_reload_due = true;
+                }
                 self.error = Some("sharing-request-error");
             }
             Err(_) => {
@@ -1238,6 +1242,9 @@ mod tests {
         let mut failed = Sharing::default();
         assert!(!failed.receive(&Request::LeaveCohort, Err(SyncError::Http(503))));
         assert_eq!(failed.page_error(), Some("sharing-request-error"));
+        // A mentor may have moved me meanwhile: reload, so the next confirm
+        // names the cohort I am in now.
+        assert!(failed.cohort_reload_due);
     }
 
     #[test]

@@ -56,6 +56,9 @@ do $$ begin insert into lv values ('s_code', public.werdy_code_mine()->>'code');
 select public.test_as_leave('m');
 select public.werdy_code_request((select value from lv where name = 's_code'), 'student',
     (select id from lu where name = 'k2'));
+-- m2 also asks to follow s, view only: leaving must end that request too.
+select public.test_as_leave('m2');
+select public.werdy_code_request((select value from lv where name = 's_code'), 'view', null);
 
 -- Someone in no cohort may call it: nothing changes.
 select public.test_as_leave('o');
@@ -82,8 +85,12 @@ begin
         raise exception 'after leaving, watchers are %', public.werdy_share_watchers();
     end if;
     if not exists (select 1 from pg_catalog.jsonb_array_elements(public.werdy_request_incoming_with_consent()) e
-        where e->>'role' = 'student') then
-        raise exception 'leaving dropped the invitation to the next cohort';
+        where e->>'role' = 'student' and e->>'cohort_id' = (select id::text from lu where name = 'k2')) then
+        raise exception 'leaving dropped the invitation to the next cohort: %', public.werdy_request_incoming_with_consent();
+    end if;
+    if exists (select 1 from pg_catalog.jsonb_array_elements(public.werdy_request_incoming_with_consent()) e
+        where e->>'role' = 'view') then
+        raise exception 'a mentor''s view request survived the leave';
     end if;
 end $$;
 reset role;

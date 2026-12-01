@@ -28,18 +28,17 @@ begin
     perform 1 from public.werdy_cohorts c where c.id = current_cohort for update;
     insert into public.werdy_sync_heads(owner) values (caller) on conflict do nothing;
     perform 1 from public.werdy_sync_heads h where h.owner = caller for update;
-    -- A mentor may have moved the student meanwhile. Out of every cohort is
-    -- what the student asked for; a move to another cohort is a retry.
+    -- A mentor may have removed the student meanwhile: the mentors' access
+    -- still ends below. A move to another cohort is a retry.
     select s.cohort_id into observed from public.werdy_cohort_students s where s.owner = caller;
-    if observed is null then
-        return pg_catalog.jsonb_build_object('ok', true);
-    end if;
-    if observed <> current_cohort then
+    if observed is not null and observed <> current_cohort then
         raise exception 'cohort membership changed' using errcode = '40001';
     end if;
-    perform werdy_private.publish_cohort_deed_state(caller, false);
-    delete from werdy_private.cohort_locks l where l.owner = caller;
-    delete from public.werdy_cohort_students s where s.owner = caller;
+    if observed is not null then
+        perform werdy_private.publish_cohort_deed_state(caller, false);
+        delete from werdy_private.cohort_locks l where l.owner = caller;
+        delete from public.werdy_cohort_students s where s.owner = caller;
+    end if;
     select u.email into caller_email from auth.users u where u.id = caller;
     -- Pair locks in key order, so two leaves never wait on each other.
     for mentor in
