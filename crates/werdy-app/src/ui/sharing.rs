@@ -68,7 +68,12 @@ impl Sharing {
     fn start_request(&mut self, request: &Request) {
         self.busy = true;
         self.error = None;
-        self.failed_request = None;
+        // A request that is gone keeps its note through the list reload
+        // that follows, so the note shows and stays if the reload fails.
+        let gone = matches!(&self.failed_request, Some((_, "support-request-gone")));
+        if !(gone && matches!(request, Request::Lists)) {
+            self.failed_request = None;
+        }
         // A send clears its last note. The list reload that follows every
         // successful send must not, or the note would vanish at once.
         if matches!(
@@ -1132,6 +1137,12 @@ mod tests {
             Err(SyncError::Invalid("share request refused".into())),
         );
         assert!(reload);
+        assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
+        // The reload that follows keeps the note, so it shows while the
+        // lists load and stays if the reload fails.
+        sharing.start_request(&Request::Lists);
+        assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
+        sharing.receive(&Request::Lists, Err(SyncError::Http(503)));
         assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
     }
 
