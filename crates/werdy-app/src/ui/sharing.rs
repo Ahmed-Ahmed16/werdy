@@ -42,6 +42,9 @@ pub struct Sharing {
     pub code_failed: bool,
     /// The caller's personal code, once loaded. Shown on the share sheet.
     pub personal_code: Option<werdy_sync::PersonalCode>,
+    /// The code was loaded since the share sheet last opened. It may have
+    /// been renewed on another device, so each opening asks again.
+    code_fresh: bool,
     pub selected: Option<SharePerson>,
     view: Option<WatchView>,
     pub(super) busy: bool,
@@ -93,6 +96,12 @@ impl Sharing {
         self.request_sent = false;
         self.code_sent = false;
         self.code_failed = false;
+        self.code_fresh = false;
+    }
+
+    /// Whether the share sheet should ask for the personal code now.
+    pub fn code_wanted(&self) -> bool {
+        !self.code_fresh && !self.busy && !self.code_failed
     }
 
     pub fn reset_account(&mut self, generation: Option<u64>) {
@@ -144,6 +153,7 @@ impl Sharing {
             }
             Ok(Reply::MyCode(code)) => {
                 self.personal_code = Some(code);
+                self.code_fresh = true;
                 self.code_failed = false;
             }
             Ok(Reply::View(view)) => self.view = Some(*view),
@@ -1033,6 +1043,7 @@ mod tests {
             ..Sharing::default()
         };
         sharing.sheet_opened();
+        assert!(sharing.code_wanted());
         assert_eq!(sharing.error, None);
         assert!(!sharing.request_sent);
         assert!(!sharing.code_sent);
@@ -1065,6 +1076,12 @@ mod tests {
             code: "H4TW2R8NZE".into(),
         };
         sharing.receive(&Request::RenewCode, Ok(Reply::MyCode(renewed.clone())));
+        assert!(sharing.personal_code == Some(renewed.clone()));
+        assert!(!sharing.code_wanted());
+        // The code may have been renewed on another device: opening the sheet
+        // asks again and keeps showing the last code meanwhile.
+        sharing.sheet_opened();
+        assert!(sharing.code_wanted());
         assert!(sharing.personal_code == Some(renewed));
     }
 

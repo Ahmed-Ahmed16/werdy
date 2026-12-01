@@ -1,9 +1,6 @@
 sharing-title = المشاركة
 sharing-signin = سجّل الدخول للمشاركة مع شخص تثق به.
 sharing-purpose = يرى من يدعمك سجلك وتقاريرك ونص ملاحظاتك. اختر من تشاركه بعناية.
-sharing-create = إنشاء رمز مشاركة
-sharing-expires = صالح حتى
-sharing-copy = نسخ الرمز
 sharing-copied = نُسخ الرمز.
 sharing-copy-failed = تعذّر النسخ. يمكنك تحديد الرمز ونسخه يدويًا.
 sharing-watchers = من يدعمونني
@@ -19,7 +16,6 @@ sharing-revoked = انتهى وصولك إلى بيانات هذا الشخص.
 sharing-loading = جارٍ التحميل.
 sharing-day-boundary = الموقع لا يُشارك. يُعرض اليوم حسب تاريخ الجهاز دون حساب فجر صاحب البيانات.
 sharing-qr = رمز QR لرابط المشاركة
-sharing-qr-help = يمسحه من يدعمك بكاميرا هاتفه، فيفتح وِردي والرمز مكتوب، ثم يضغط «استخدام الرمز».
 sharing-request-email = بريدهم الإلكتروني في Google
 sharing-request-send = اطلب منهم الاطلاع على سجلك
 sharing-request-send-watch-them = اطلب الاطلاع على سجلهم

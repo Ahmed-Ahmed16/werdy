@@ -69,6 +69,13 @@ pub fn incoming_text(request: &WatchRequest) -> Option<IncomingText> {
             false,
         )),
         (Some(LinkRole::Unknown), _) => None,
+        // A student asked by email for cohort Support (older apps).
+        (None, WatchDirection::WatchMe) if request.cohort_consent => Some(text(
+            "support-req-ask-support",
+            "support-label-support-them",
+            None,
+            false,
+        )),
         (None, WatchDirection::WatchMe) => Some(text(
             "support-req-invite",
             "support-label-follow-them",
@@ -87,12 +94,31 @@ pub fn incoming_text(request: &WatchRequest) -> Option<IncomingText> {
     }
 }
 
-/// True for an older email request asking for cohort Support. The person
-/// asked may still accept it as view only, as the old cards allowed.
+/// True for an older email request asking for cohort Support, in either
+/// direction. The person asked may still accept it as view only, as the old
+/// cards allowed.
 pub fn offers_consent_choice(request: &WatchRequest) -> bool {
-    request.role.is_none()
-        && request.direction == WatchDirection::WatchThem
+    request.role.is_none() && request.cohort_consent
+}
+
+/// What Accept sends. `chooses` is true when the card offers a cohort choice,
+/// and `cohort` is the one picked. The server makes a view link from an
+/// answer with no role, so a request for cohort Support is accepted with its
+/// consent kept; the mentor adds the student to a cohort later.
+pub fn accept_action(request: &WatchRequest, chooses: bool, cohort: Option<String>) -> Request {
+    let id = request.id.clone();
+    if request.role.is_none()
         && request.cohort_consent
+        && request.direction == WatchDirection::WatchMe
+    {
+        return Request::Accept(id, WatchAccess::Cohort);
+    }
+    let role = match (chooses, &cohort) {
+        (true, Some(_)) => Some(LinkRole::Student),
+        (true, None) => Some(LinkRole::View),
+        (false, _) => None,
+    };
+    Request::Answer(id, role, cohort)
 }
 
 /// Whether Accept on a request card can be pressed.
@@ -185,6 +211,23 @@ pub fn follow_choices(runs_cohorts: bool) -> Vec<LinkRole> {
     } else {
         vec![LinkRole::View]
     }
+}
+
+/// The role and cohort a follow request sends. A cohort reload may drop the
+/// cohort picked, or every cohort, while the sheet is open: a gone cohort
+/// falls back to the first, and with none left the request is view only.
+pub fn follow_target(
+    role: LinkRole,
+    picked: Option<String>,
+    cohorts: &[crate::cohort::CohortInfo],
+) -> (LinkRole, Option<String>) {
+    if role == LinkRole::View || !follow_choices(!cohorts.is_empty()).contains(&role) {
+        return (LinkRole::View, None);
+    }
+    let cohort = picked
+        .filter(|id| cohorts.iter().any(|cohort| &cohort.id == id))
+        .or_else(|| cohorts.first().map(|cohort| cohort.id.clone()));
+    (role, cohort)
 }
 
 /// Which sheet is open over the Support tab.
@@ -388,7 +431,7 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
                             // plain follower: offer no end button yet.
                             let end = if labels_ready { follower_end_key(label) } else { None };
                             let pill = if cohort.is_some() { "support-pill support-pill-cohort" } else { "support-pill" };
-                            let label_text = i18n.t_with(label, &[("cohort", FluentValue::from(cohort.clone().unwrap_or_default()))]);
+                            let label_text = i18n.t_with(label, &[("cohort", FluentValue::from(cohort.as_deref().map(|name| i18n.cohort_name(name)).unwrap_or_default()))]);
                             let store = store.clone();
                             rsx! {
                                 div { class: "support-person", key: "{person.id}",
@@ -465,7 +508,7 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
                             },
                             span { class: "settings-link-icon", LineIcon { path: line::PEOPLE } }
                             span { class: "settings-link-copy",
-                                strong { "{cohort.name}" }
+                                strong { {i18n.cohort_name(&cohort.name)} }
                                 span { class: "settings-help", {i18n.t("support-open-dashboard")} }
                             }
                             ChevronForward {}
@@ -560,7 +603,7 @@ fn SentList(requests: Vec<SentWatchRequest>) -> Element {
                         let id = request.id.clone();
                         let line_text = i18n.t_with(sent_text(&request), &[
                             ("email", FluentValue::from(request.email.clone())),
-                            ("cohort", FluentValue::from(request.cohort_name.clone().unwrap_or_default())),
+                            ("cohort", FluentValue::from(request.cohort_name.as_deref().map(|name| i18n.cohort_name(name)).unwrap_or_default())),
                         ]);
                         rsx! {
                             div { class: "support-person", key: "{request.id}",
@@ -607,7 +650,12 @@ fn RequestCard(request: WatchRequest) -> Element {
         ("email", FluentValue::from(email.clone())),
         (
             "cohort",
-            FluentValue::from(text.cohort.clone().unwrap_or_default()),
+            FluentValue::from(
+                text.cohort
+                    .as_deref()
+                    .map(|name| i18n.cohort_name(name))
+                    .unwrap_or_default(),
+            ),
         ),
     ];
     let title = i18n.t_with(text.title, &args);
@@ -620,7 +668,7 @@ fn RequestCard(request: WatchRequest) -> Element {
     };
     let accept_store = handle.0.clone();
     let decline_store = handle.0.clone();
-    let accept_id = request.id.clone();
+    let accept_request = request.clone();
     let decline_id = request.id.clone();
     let choose = text.chooses && !cohorts.is_empty();
     let consent_choice = offers_consent_choice(&request);
@@ -649,22 +697,14 @@ fn RequestCard(request: WatchRequest) -> Element {
                     option { value: "", {i18n.t("support-label-view")} }
                     for cohort in cohorts {
                         option { key: "{cohort.id}", value: "{cohort.id}",
-                            {i18n.t_with("support-label-cohort", &[("cohort", FluentValue::from(cohort.name.clone()))])}
+                            {i18n.t_with("support-label-cohort", &[("cohort", FluentValue::from(i18n.cohort_name(&cohort.name)))])}
                         }
                     }
                 }
             }
             div { class: "support-actions",
                 button { class: "primary-button", disabled: busy || gate != AcceptGate::Open,
-                    onclick: move |_| {
-                        let cohort = student_of();
-                        let role = match (choose, &cohort) {
-                            (true, Some(_)) => Some(LinkRole::Student),
-                            (true, None) => Some(LinkRole::View),
-                            _ => None,
-                        };
-                        run(sharing, accept_store.clone(), Request::Answer(accept_id.clone(), role, cohort));
-                    },
+                    onclick: move |_| run(sharing, accept_store.clone(), accept_action(&accept_request, choose, student_of())),
                     {i18n.t("support-accept")}
                 }
                 if consent_choice {
@@ -733,13 +773,11 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
     // first; it reads no signal, so it runs once.
     let mut opened = sharing;
     use_effect(move || opened.write().sheet_opened());
-    // Ask for the code whenever it is missing and nothing else is running;
-    // run() skips a request while another one is busy.
+    // Ask for the code once per opening, when nothing else is running;
+    // run() skips a request while another one is busy. The last code shows
+    // meanwhile.
     use_effect(move || {
-        let wanted = {
-            let data = sharing.read();
-            data.personal_code.is_none() && !data.busy && !data.code_failed
-        };
+        let wanted = sharing.read().code_wanted();
         if wanted {
             run(sharing, load_store.clone(), Request::MyCode);
         }
@@ -815,9 +853,10 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
     let data = sharing.read().clone();
     let choices = follow_choices(!cohorts.is_empty());
     let code_store = handle.0.clone();
-    let needs_cohort = role() != LinkRole::View;
-    // The cohort list may arrive after the sheet opened.
-    let fallback = cohorts.first().map(|cohort| cohort.id.clone());
+    // What is still offered: the cohort list may change while the sheet is open.
+    let (shown_role, shown_cohort) = follow_target(role(), cohort(), &cohorts);
+    let needs_cohort = shown_role != LinkRole::View;
+    let sent_cohort = shown_cohort.clone();
 
     rsx! {
         SheetFrame { title: i18n.t("support-follow-title"), on_close,
@@ -828,7 +867,7 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
                 legend { {i18n.t("support-what")} }
                 for choice in choices {
                     label { class: "support-choice", key: "{choice:?}",
-                        input { r#type: "radio", name: "support-role", checked: role() == choice, onchange: move |_| role.set(choice) }
+                        input { r#type: "radio", name: "support-role", checked: shown_role == choice, onchange: move |_| role.set(choice) }
                         span { class: "settings-link-copy",
                             strong { {i18n.t(choice_key(choice))} }
                             span { class: "settings-help", {i18n.t(&format!("{}-help", choice_key(choice)))} }
@@ -841,21 +880,19 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
                 select { id: "support-cohort", class: "editor-input",
                     onchange: move |event| cohort.set(Some(event.value())),
                     for option_cohort in cohorts.clone() {
-                        option { key: "{option_cohort.id}", value: "{option_cohort.id}", selected: cohort() == Some(option_cohort.id.clone()), "{option_cohort.name}" }
+                        option { key: "{option_cohort.id}", value: "{option_cohort.id}", selected: shown_cohort == Some(option_cohort.id.clone()), {i18n.cohort_name(&option_cohort.name)} }
                     }
                 }
             }
             button { class: "primary-button", disabled: data.busy || code().trim().is_empty(),
                 onclick: move |_| {
-                    let chosen = role();
-                    let target = if chosen == LinkRole::View { None } else { cohort().or_else(|| fallback.clone()) };
-                    run(sharing, code_store.clone(), Request::FollowByCode(code().trim().to_owned(), chosen, target));
+                    run(sharing, code_store.clone(), Request::FollowByCode(code().trim().to_owned(), shown_role, sent_cohort.clone()));
                 },
                 {i18n.t("support-send-request")}
             }
             if data.code_sent { p { role: "status", class: "settings-help", {i18n.t("support-request-sent")} } }
             // An email request carries no cohort, so it only offers view.
-            if role() == LinkRole::View {
+            if shown_role == LinkRole::View {
                 p { class: "support-or", {i18n.t("support-or-ask-email")} }
                 EmailInvite { id: "support-follow-email", direction: WatchDirection::WatchThem }
             }
@@ -1027,6 +1064,17 @@ mod tests {
             text(WatchThem, None, true).map(|t| t.title),
             Some("support-req-cohort-email")
         );
+        // An older email request from a student asking for cohort Support.
+        let ask = text(WatchMe, None, true);
+        assert_eq!(
+            ask.as_ref().map(|t| t.title),
+            Some("support-req-ask-support")
+        );
+        assert_eq!(
+            ask.as_ref().map(|t| t.label),
+            Some("support-label-support-them")
+        );
+        assert!(ask.is_some_and(|t| !t.chooses));
         // An invite to follow them: the follower, here the reader, chooses.
         let invite = text(WatchMe, None, false);
         assert_eq!(invite.as_ref().map(|t| t.title), Some("support-req-invite"));
@@ -1051,7 +1099,73 @@ mod tests {
             Some(LinkRole::Student),
             true
         )));
-        assert!(!offers_consent_choice(&incoming(WatchMe, None, true)));
+        assert!(offers_consent_choice(&incoming(WatchMe, None, true)));
+        assert!(!offers_consent_choice(&incoming(WatchMe, None, false)));
+    }
+
+    /// A cohort reload may drop the cohort picked, or every cohort, while the
+    /// sheet is open. The request then falls back to what is still offered.
+    #[test]
+    fn a_follow_request_sends_only_what_is_still_offered() {
+        let info = |id: &str| crate::cohort::CohortInfo {
+            id: id.into(),
+            name: id.into(),
+        };
+        let both = [info("a"), info("b")];
+        let send = |role, picked: Option<&str>, cohorts: &[crate::cohort::CohortInfo]| {
+            follow_target(role, picked.map(str::to_owned), cohorts)
+        };
+        assert_eq!(
+            send(LinkRole::View, Some("a"), &both),
+            (LinkRole::View, None)
+        );
+        assert_eq!(
+            send(LinkRole::Student, Some("b"), &both),
+            (LinkRole::Student, Some("b".into()))
+        );
+        assert_eq!(
+            send(LinkRole::CoMentor, Some("gone"), &both),
+            (LinkRole::CoMentor, Some("a".into()))
+        );
+        assert_eq!(
+            send(LinkRole::Student, None, &both),
+            (LinkRole::Student, Some("a".into()))
+        );
+        assert_eq!(
+            send(LinkRole::Student, Some("a"), &[]),
+            (LinkRole::View, None)
+        );
+    }
+
+    /// The server makes a plain view link from an answer with no role, so a
+    /// request for cohort Support must be accepted with its consent kept.
+    #[test]
+    fn accepting_keeps_cohort_consent_and_the_chosen_cohort() {
+        use WatchDirection::*;
+        let ask = incoming(WatchMe, None, true);
+        assert!(matches!(
+            accept_action(&ask, false, None),
+            Request::Accept(id, WatchAccess::Cohort) if id == ask.id
+        ));
+        let invite = incoming(WatchMe, None, false);
+        assert!(matches!(
+            accept_action(&invite, true, None),
+            Request::Answer(_, Some(LinkRole::View), None)
+        ));
+        assert!(matches!(
+            accept_action(&invite, true, Some("c".into())),
+            Request::Answer(_, Some(LinkRole::Student), Some(c)) if c == "c"
+        ));
+        // The mentor runs no cohort: no choice, the server decides.
+        assert!(matches!(
+            accept_action(&invite, false, None),
+            Request::Answer(_, None, None)
+        ));
+        let student = incoming(WatchThem, Some(LinkRole::Student), true);
+        assert!(matches!(
+            accept_action(&student, false, None),
+            Request::Answer(_, None, None)
+        ));
     }
 
     #[test]
@@ -1184,96 +1298,111 @@ mod tests {
         assert!(missing.is_empty(), "missing text:\n{}", missing.join("\n"));
     }
 
+    use std::rc::Rc;
+    use werdy_core::WerdyDay;
+    use werdy_store::{MemoryStore, Store};
+
+    #[component]
+    #[allow(clippy::unwrap_used)]
+    fn Harness(language: String, cohort: String) -> Element {
+        use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+        let memory = Rc::new(MemoryStore::default());
+        let state = use_signal(|| {
+            let mut app = crate::state::AppState::start(
+                memory.as_ref(),
+                WerdyDay::new(2026, 12, 1).unwrap(),
+                vec![],
+            );
+            app.data.settings.language = language.clone();
+            app
+        });
+        use_context_provider(|| state);
+        let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
+        use_context_provider(|| super::super::context::Actions::new(state, store));
+        let account = Rc::new(crate::account::AccountStore::open(
+            Rc::new(MemoryStore::default()),
+            Rc::new(crate::account::storage::MemoryVault::default()),
+            false,
+        ));
+        use_context_provider(|| AccountHandle(account));
+        use_context_provider(|| {
+            Signal::new(AccountView {
+                signed_in: true,
+                ..AccountView::default()
+            })
+        });
+        let version = use_signal(|| 0_u32);
+        use_context_provider(|| {
+            super::super::cohort::CohortHandle::new(crate::cohort::FakeCohorts::empty(), version)
+        });
+        use_context_provider(|| Signal::new(super::super::cohort::SupportUi::default()));
+        let mut sharing = Sharing::default();
+        sharing.all_incoming = vec![WatchRequest {
+            id: "r1".into(),
+            email: Some("yusuf@example.com".into()),
+            direction: WatchDirection::WatchThem,
+            created_at: 1,
+            cohort_consent: true,
+            role: Some(LinkRole::Student),
+            cohort_id: Some("c1".into()),
+            cohort_name: Some(cohort.clone()),
+        }];
+        let person = |id: &str, email: &str| werdy_sync::SharePerson {
+            id: id.into(),
+            email: Some(email.into()),
+            created_at: 1,
+        };
+        sharing.watchers = vec![
+            person("p1", "mohamed@example.com"),
+            person("p2", "omar@example.com"),
+        ];
+        sharing.all_outgoing = vec![SentWatchRequest {
+            id: "s1".into(),
+            email: "sara@example.com".into(),
+            direction: WatchDirection::WatchMe,
+            created_at: 1,
+            expires_at: 2,
+            role: None,
+            cohort_id: None,
+            cohort_name: None,
+        }];
+        use_context_provider(|| Signal::new(sharing));
+        rsx! { SupportScreen {} }
+    }
+
+    /// The Support tab as HTML, with a waiting request from a cohort with
+    /// this stored name and two followers.
+    fn render_support(language: &str, cohort: &str) -> String {
+        let mut dom = dioxus::prelude::VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                language: language.to_owned(),
+                cohort: cohort.to_owned(),
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    /// Stored names like "Cohort 2" read in the interface language, as they
+    /// do on the dashboard.
+    #[test]
+    fn cohort_names_show_in_the_reader_language() {
+        let html = render_support("ar", "Cohort 2");
+        assert!(html.contains("دفعة"), "{html}");
+        assert!(!html.contains("Cohort 2"), "{html}");
+    }
+
     /// Renders the Support tab with a waiting request and two followers, for a
     /// visual check. Run on demand:
     /// `cargo test -p werdy-app render_support_for_review -- --ignored --nocapture`
     #[test]
     #[ignore]
-    #[allow(clippy::unwrap_used)]
     fn render_support_for_review() {
-        use std::rc::Rc;
-        use werdy_core::WerdyDay;
-        use werdy_store::{MemoryStore, Store};
         for language in ["ar", "en"] {
-            #[component]
-            fn Harness(language: String) -> Element {
-                use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
-                let memory = Rc::new(MemoryStore::default());
-                let state = use_signal(|| {
-                    let mut app = crate::state::AppState::start(
-                        memory.as_ref(),
-                        WerdyDay::new(2026, 12, 1).unwrap(),
-                        vec![],
-                    );
-                    app.data.settings.language = language.clone();
-                    app
-                });
-                use_context_provider(|| state);
-                let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
-                use_context_provider(|| super::super::context::Actions::new(state, store));
-                let account = Rc::new(crate::account::AccountStore::open(
-                    Rc::new(MemoryStore::default()),
-                    Rc::new(crate::account::storage::MemoryVault::default()),
-                    false,
-                ));
-                use_context_provider(|| AccountHandle(account));
-                use_context_provider(|| {
-                    Signal::new(AccountView {
-                        signed_in: true,
-                        ..AccountView::default()
-                    })
-                });
-                let version = use_signal(|| 0_u32);
-                use_context_provider(|| {
-                    super::super::cohort::CohortHandle::new(
-                        crate::cohort::FakeCohorts::empty(),
-                        version,
-                    )
-                });
-                use_context_provider(|| Signal::new(super::super::cohort::SupportUi::default()));
-                let mut sharing = Sharing::default();
-                sharing.all_incoming = vec![WatchRequest {
-                    id: "r1".into(),
-                    email: Some("yusuf@example.com".into()),
-                    direction: WatchDirection::WatchThem,
-                    created_at: 1,
-                    cohort_consent: true,
-                    role: Some(LinkRole::Student),
-                    cohort_id: Some("c1".into()),
-                    cohort_name: Some("Fajr".into()),
-                }];
-                let person = |id: &str, email: &str| werdy_sync::SharePerson {
-                    id: id.into(),
-                    email: Some(email.into()),
-                    created_at: 1,
-                };
-                sharing.watchers = vec![
-                    person("p1", "mohamed@example.com"),
-                    person("p2", "omar@example.com"),
-                ];
-                sharing.all_outgoing = vec![SentWatchRequest {
-                    id: "s1".into(),
-                    email: "sara@example.com".into(),
-                    direction: WatchDirection::WatchMe,
-                    created_at: 1,
-                    expires_at: 2,
-                    role: None,
-                    cohort_id: None,
-                    cohort_name: None,
-                }];
-                use_context_provider(|| Signal::new(sharing));
-                rsx! { SupportScreen {} }
-            }
-            let mut dom = dioxus::prelude::VirtualDom::new_with_props(
-                Harness,
-                HarnessProps {
-                    language: language.to_owned(),
-                },
-            );
-            dom.rebuild_in_place();
             println!(
                 "=====SUPPORT {language}=====\n{}\n=====END=====",
-                dioxus_ssr::render(&dom)
+                render_support(language, "Fajr")
             );
         }
     }

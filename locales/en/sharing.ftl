@@ -1,9 +1,6 @@
 sharing-title = Sharing
 sharing-signin = Sign in to share with someone you trust.
 sharing-purpose = Your Support sees your sheet, reports and note text. Choose whom you share with carefully.
-sharing-create = Create share code
-sharing-expires = Expires at
-sharing-copy = Copy code
 sharing-copied = Code copied.
 sharing-copy-failed = Copy failed. Select the code and copy it manually.
 sharing-watchers = People who support me
@@ -19,7 +16,6 @@ sharing-revoked = Your access to this person's data has ended.
 sharing-loading = Loading.
 sharing-day-boundary = Location is not shared. Today follows this device's date without the owner's Fajr calculation.
 sharing-qr = QR code for your share link
-sharing-qr-help = The person who supports you scans this with their phone camera. werdy opens with the code filled in; they tap Use code.
 sharing-request-email = Their Google email
 sharing-request-send = Ask them to view my records
 sharing-request-send-watch-them = Ask to view their records
