@@ -102,11 +102,12 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `reports.rs` | `ReportsScreen` and its blocks (prayers grid, sunnah, rest tiles, series) |
 | `deeds.rs` | `MyDeeds`, `DeedListRow`, `DeedEditor` |
 | `first_run.rs` | `LevelStep`, `ExtrasStep`, `OwnDeedsStep`, `LocationStep` (also the location screen from Settings), `WatcherStep`, `SummaryStep`, `SetPicker` |
-| `settings.rs` | `SettingsScreen` |
+| `settings.rs` | `SettingsScreen` (the list of rows), `SettingsPageScreen` (one page), `AppearanceSettings`, `LocationSettings` |
 | `account.rs` | `AccountSection`, `SignInButton` (web: Google button; native: plain button) |
-| `sharing.rs` | `WatchRequestForm`, `WatchRequestCard`, `WatchRequestPrompt`, `SheetWatchRequests`, `SharingSection`, `WatchedScreen`, `ReadOnlyRecords` |
-| `cohort.rs` | `SupportScreen`, `StudentScreen`, `AddDeedSheet`, `PrayersCard`, `SummaryTiles`, `DashboardStudent`, `MonthCalendar`, `DeedItem`, `LockedTag`, `SupportCard`; also `CohortHandle`, `SupportUi` |
-| `cohort_live.rs` | `LiveStatus`, `AssignStudent`, `InviteButton`, `RedeemCard`, `use_live_cohorts`, `run` |
+| `sharing.rs` | `Sharing` state and `run`, `WatchRequestForm` (first run only), `WatchedScreen`, `ReadOnlyRecords` |
+| `support.rs` | The Support tab for everyone: `SupportScreen`, `FollowingMe`, `IFollow`, `RequestCard`, `ShareSheet`, `FollowSheet`, `DashboardScreen` |
+| `cohort.rs` | `SupportScreen`, `StudentScreen`, `AddDeedSheet`, `PrayersCard`, `SummaryTiles`, `DashboardStudent`, `MonthCalendar`, `DeedItem`, `LockedTag`; also `CohortHandle`, `SupportUi` |
+| `cohort_live.rs` | `LiveStatus`, `AssignStudent`, `use_live_cohorts`, `run`, `try_run` |
 | `cohort_live/notes.rs` | `StudentNotes`, `SupportDeedNoteEditor`, `StudentNoteEditor` |
 | `flag_warnings.rs` | `FlagWarningBanner`, `FlagWarningSettings`, `BrowserFlagPush`, `PhoneFlagPush` |
 | `reminders.rs` | `ReminderSettings` (Android), `WebReminderSettings` (web), `SlotReminderRow`, `DeedReminder` (in the deed editor). Compiled only for Android and wasm |
@@ -118,16 +119,16 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 ### Navigation items (`src/ui/rail.rs`)
 
 * `nav_items(support: bool)` (`rail.rs:33`): Sheet (`nav-sheet`, `line::SHEET`), Reports (`nav-reports`, `line::CHART`), Deeds (`nav-deeds`, `line::CHECKLIST`), Support only when `support` (`nav-support`, `line::PEOPLE`), and Settings always last (`nav-settings`, `line::GEAR`).
-* `use_nav` reads `CohortHandle::has_support()`. `Rail` and `BottomNav` draw the same list; `BottomNav` sets `--nav-items` for the grid. `NavItem::is_current` treats `Editor(_)` as part of Deeds.
+* `use_nav` shows Support when accounts are on (everyone can share and follow) or, in the demo, when `CohortHandle::has_support()`. The Support item carries a badge with the count of waiting requests. `Rail` and `BottomNav` draw the same list; `BottomNav` sets `--nav-items` for the grid. `NavItem::is_current` treats `Editor(_)` as part of Deeds.
 * Both show only when `first_run_complete`. Tests in `rail.rs` check Settings is last with or without Support.
 
 ## 3. Settings and Support in detail
 
-### `SettingsScreen` (`src/ui/settings.rs:14`)
+### `SettingsScreen` and `SettingsPageScreen` (`src/ui/settings.rs`)
 
-Order on screen (`settings.rs:72` to `:79`): `InstallSection` (web only), reminders (`ReminderSettings` on Android, `WebReminderSettings` on web), `AccountSection`, `SupportCard`, `FlagWarningSettings`, `RedeemCard`, `SharingSection`, then one device card with radio rows for language, digits, theme and Hijri offset, and a button to the location screen (city and prayer method). Device rows call `actions.change(|s| s.set_language(..))`, `set_digits`, `set_theme`, and `actions.change_deed(|s| s.set_hijri_offset(..))`. The location button calls `actions.view(|s| s.show_screen(Screen::FirstRunLocation))`.
+The Settings home is a list of rows from `settings_rows`, grouped under App and Account: Notifications, Appearance, Location and date, Install (web, only while not installed), Account. Each row opens `SettingsPageScreen` with its `SettingsPage`. There is no Support row; Support lives in the bottom bar. Notifications holds the reminders (`ReminderSettings` on Android, `WebReminderSettings` on web) and `FlagWarningSettings`.
 
-Guard test `every_settings_button_and_text_field_has_a_style_class` (`settings.rs:191`): scans the source of `settings.rs`, `account.rs`, `reminders.rs`, `install.rs`, `flag_warnings.rs`, `cohort_live.rs` and `sharing.rs` (the `SECTIONS` list, `:158`) for each `button {` and `input {` and fails when one has no `class` (checkbox and radio inputs are exempt). Note: `cohort.rs` (where `SupportCard` lives) is not in that list. Add any new settings file to `SECTIONS`.
+Guard test `every_settings_button_and_text_field_has_a_style_class`: scans the files in the `SECTIONS` list for each `button {` and `input {` and fails when one has no `class` (checkbox and radio inputs are exempt). Add any new settings file to `SECTIONS`.
 
 ### Account (`src/ui/account.rs`)
 
@@ -135,21 +136,9 @@ Guard test `every_settings_button_and_text_field_has_a_style_class` (`settings.r
 * Reads `AccountHandle`, `Signal<AccountView>`, `Signal<AppState>`, and `Signal<Sharing>` (for `deleting`).
 * Sends: sign in through `account::signin::begin`; sign out through `AccountStore::sign_out` (web also forgets push via `web_reminders::forget_on_sign_out`); delete through `sharing::delete_account` which runs `Request::DeleteAccount` (`werdy_account_delete`).
 
-### Support card, student side (`src/ui/cohort.rs:1092` `SupportCard`)
-
-* Shows a title and caption. When signed in with the account enabled, it embeds `WatchRequestForm { standalone: true, support: true }`: one email field and one button that sends `Request::SendWatchRequest(email, WatchMe, WatchAccess::Cohort)` (`werdy_request_send` with `cohort_consent = true`).
-* When `CohortHandle::my_cohort()` returns a name, it shows the joined cohort block (what Support sees, adds and never marks).
-* Reads `CohortHandle`, `AccountHandle`, `Signal<AccountView>`.
-
-### Mentor code (`src/ui/cohort_live.rs:329` `RedeemCard`)
-
-* Shows only when `CohortHandle::current_live()` is some (real source, current account generation). So it is absent in demo and when signed out.
-* One code field (max 32 chars) and Join. Sends `cohort::live::Request::Redeem(code)` → `werdy_cohort_invite_redeem`. On success sets `joined` and reloads. Errors map in `cohort/live.rs:215`: `CohortFull` → `support-invite-full`, `CohortInviteLimit` → `support-invite-limit`, `invite refused` → `support-invite-refused`.
-* Also shows `LiveStatus` (busy, error, Retry) and a Reload button (`Request::Load`).
-
 ### Flag warnings (`src/ui/flag_warnings.rs`)
 
-* `FlagWarningSettings` (`:92`): shows only when `AccountView.flag_warnings` is some and `available`. One checkbox sends `Request::FlagPreference(bool)` → `werdy_flag_warning_preference`. Under it `BrowserFlagPush` (web: subscribe this browser, `werdy_flag_push_subscribe`, `werdy_flag_push_registered`) and `PhoneFlagPush` (Android: `Request::RegisterPhone` → `werdy_flag_device_register`, then `FlagAlerts.kt` polls `werdy_flag_device_poll`).
+* `FlagWarningSettings` (`:92`), on the Notifications page: shows only when `AccountView.flag_warnings` is some and `available`. One checkbox sends `Request::FlagPreference(bool)` → `werdy_flag_warning_preference`. Under it `BrowserFlagPush` (web: subscribe this browser, `werdy_flag_push_subscribe`, `werdy_flag_push_registered`) and `PhoneFlagPush` (Android: `Request::RegisterPhone` → `werdy_flag_device_register`, then `FlagAlerts.kt` polls `werdy_flag_device_poll`).
 * `FlagWarningBanner` (`:50`): on Sheet and Support screens; Dismiss sends `Request::DismissFlag(id)` → `werdy_flag_warning_dismiss`.
 * Requests run through `update` (`:12`), which waits for sync and holds `sharing_busy`, and `submit`, which uses `spawn_forever` so the request finishes after leaving Settings.
 
@@ -168,23 +157,14 @@ Guard test `every_settings_button_and_text_field_has_a_style_class` (`settings.r
 
 * State: `Sharing` (`:23`) holds watchers, watched, incoming and outgoing requests, typed email, last share code, the selected watched person and its `WatchView`, `busy`, `error`, `deleting`.
 * `use_sharing` (`:179`) provides `Signal<Sharing>` and loads `Request::Lists` when the account generation changes. `run` (`:214`) runs one request at a time with `spawn_forever`, after `wait_for_sync` (`:242`), holding `account.sharing_busy`; a `Changed` reply reloads the lists.
-* `SharingSection` (`:524`), the Settings card. Signed out: a sign in hint. Signed in:
-  * Create code → `Request::Create` (`werdy_share_create`), then the code, QR (`share_qr`), expiry, and Copy. The share link is `APP_URL?share=CODE` (`share_link`, `:610`).
-  * My watchers with Revoke (confirm) → `Request::Revoke(id)` (`werdy_share_revoke`).
-  * Enter code → `Request::Redeem(code)` (`werdy_share_redeem`). The field is prefilled from the address (`shared_code`, `:628`).
-  * `WatchRequestForm` (`:334`) with two fieldsets, read only and cohort Support, each with watch me and watch them buttons → `Request::SendWatchRequest(email, direction, access)`.
-  * Waiting (sent) requests with Cancel → `Request::Cancel(id)` (`werdy_request_cancel`).
-  * Requests for me as `WatchRequestCard` (`:451`): Accept read only, Accept as cohort (only when the sender offered it), Decline → `Request::Accept(id, access)` (`werdy_request_accept`), `Request::Decline(id)`.
-  * People I watch: open → `Request::Read(id, view)` (pages `werdy_watch_pull`), Leave → `Request::Leave(id)` (`werdy_share_leave`).
-  * Refresh → `Request::Lists`.
-* `WatchRequestPrompt` (`:492`): a prompt on any screen for incoming requests, with Later. `SheetWatchRequests` (`:510`): the same cards on the sheet once the prompt is gone (`sheet.rs:141`).
+* The Support tab (`support.rs`) is the only place to share, follow and answer requests. Its item in the bottom bar shows a count of waiting requests. Personal codes replaced share codes and cohort invite codes.
 * `WatchedScreen` (`:669`): replaces the app with a read only view of a watched person (`ReadOnlyRecords`).
 
 ### Support dashboard (`src/ui/cohort.rs`)
 
-* `CohortHandle` (`:28`): wraps a `CohortSource` (`FakeCohorts` in demo, `LiveCohorts` when real) and a version signal. `has_support()` (`:116`) is true when `cohorts()` is not empty, that is, when the person is a watcher of at least one cohort. A student who only belongs to a cohort does not get the Support tab; they see `my_cohort()` in `SupportCard`. Other methods: `students`, `locked_deeds`, `my_cohort`, `change` (applies a local change and runs the pending live request).
-* `SupportUi` (`:173`): selected cohort index, prayer period, open student, open add sheet.
-* `SupportScreen` (`:490`): cohort tabs, `LiveStatus`, `SummaryTiles`, `PrayersCard`, flagged students first, then the rest (`DashboardStudent`), then the manage section with `InviteButton` (`Request::Invite(cohort)` → `werdy_cohort_invite_create`, shows the code, expiry and Copy) and `AssignStudent` (`Request::Assign` → `werdy_cohort_set_student` with `only_if_unassigned = true`; candidates from `werdy_cohort_candidates`), and a floating button for `AddDeedSheet` with `DeedScope::Cohort`.
+* `CohortHandle` (`:28`): wraps a `CohortSource` (`FakeCohorts` in demo, `LiveCohorts` when real) and a version signal. `has_support()` (`:116`) is true when `cohorts()` is not empty, that is, when the person is a watcher of at least one cohort. Other methods: `students`, `locked_deeds`, `my_cohort`, `change` (applies a local change and runs the pending live request).
+* `SupportUi`: the chosen cohort's id (an id, so a reload that adds or removes a cohort does not swap it), prayer period, open student, open add sheet.
+* `SupportScreen` (`:490`): cohort tabs, `LiveStatus`, `SummaryTiles`, `PrayersCard`, flagged students first, then the rest (`DashboardStudent`), then the manage section with `AssignStudent` (`Request::Assign` → `werdy_cohort_set_student` with `only_if_unassigned = true`; candidates from `werdy_cohort_candidates`), and a floating button for `AddDeedSheet` with `DeedScope::Cohort`.
 * `StudentScreen` (`:681`): one student, tabs for sheet, reports and notes (`StudentNotes`), deed list with lock tags, add deed for one student (`DeedScope::Student`).
 * `AddDeedSheet` (`:902`): ready deeds (`support_picks`) or a custom deed. Writes go through `CohortSource`, which for live data queues `Request::Push(scope, batch)` → `werdy_cohort_push` or `werdy_watcher_push`, or `Request::EditStarter` → `werdy_watcher_edit_starter`.
 * Notes from Support: `Request::ArchiveNote` → `werdy_watcher_archive_note` or `werdy_watcher_archive_deed_note`; `Request::SaveDeedNote` → `werdy_watcher_save_deed_note`. A 409 asks to refresh (`support-note-refresh`).
