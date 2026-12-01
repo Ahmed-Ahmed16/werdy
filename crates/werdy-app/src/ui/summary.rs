@@ -119,19 +119,13 @@ pub fn WeekCard() -> Element {
     }
 }
 
-/// Shows a short line when saving failed or saved data could not be read,
-/// and a quiet "saving" note while a change waits for another tab.
+/// Shows a short line when saving failed or saved data could not be read.
 #[component]
 pub fn StatusBanner() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let key = match state.read().save_status {
         SaveStatus::Saved => return rsx! {},
-        SaveStatus::Saving => {
-            return rsx! {
-                p { class: "save-pending", role: "status", {i18n.t("store-saving")} }
-            };
-        }
         SaveStatus::SaveFailed => "store-save-failed",
         SaveStatus::LoadFailed => "store-load-failed",
         SaveStatus::DateFailed => "app-date-failed",

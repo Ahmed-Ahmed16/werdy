@@ -141,10 +141,6 @@ pub fn NoteDialog(open: NoteOpen, on_close: EventHandler<()>) -> Element {
         .map(|deed| (deed, deed_name(&app.data, deed, &i18n)))
         .collect();
     let mut editor = use_signal(|| NoteEditorKind::first(open.start));
-    // A save waits for the lock shared with other tabs. Until it answers the
-    // sheet stays open and takes no new input, so nothing typed meanwhile is
-    // lost and one tap cannot save a new note twice.
-    let busy = use_signal(|| false);
     // Cancel goes back to the list only once the list has been on screen;
     // a note opened from a deed row cancels back to the sheet.
     let mut list_seen = use_signal(|| open.start == NoteStart::List);
@@ -170,16 +166,12 @@ pub fn NoteDialog(open: NoteOpen, on_close: EventHandler<()>) -> Element {
             // outside it; this keeps the app's open state in step.
             oncancel: move |event| {
                 event.prevent_default();
-                if !busy() {
-                    on_close.call(());
-                }
+                on_close.call(());
             },
                 onkeydown: move |event| {
                     if event.key() == Key::Escape {
                         event.prevent_default();
-                        if !busy() {
-                            on_close.call(());
-                        }
+                        on_close.call(());
                     }
                 },
                 span { class: "sheet-grip", "aria-hidden": "true" }
@@ -190,10 +182,10 @@ pub fn NoteDialog(open: NoteOpen, on_close: EventHandler<()>) -> Element {
                             if editor().is_some() { "{date}" } else { "{subtitle}" }
                         }
                     }
-                    button { class: "icon-button sheet-close", aria_label: i18n.t("note-close"), disabled: busy(), onclick: move |_| on_close.call(()), CrossIcon {} }
+                    button { class: "icon-button sheet-close", aria_label: i18n.t("note-close"), onclick: move |_| on_close.call(()), CrossIcon {} }
                 }
                 if let Some(kind) = editor() {
-                    NoteEditor { key: "{kind:?}", day, kind, busy,
+                    NoteEditor { key: "{kind:?}", day, kind,
                         on_cancel: move |_| if cancel_to_list(list_seen(), has_notes) { editor.set(None) } else { on_close.call(()) },
                         on_saved: move |_| { list_seen.set(true); editor.set(None); },
                     }
@@ -249,11 +241,9 @@ pub fn NoteDialog(open: NoteOpen, on_close: EventHandler<()>) -> Element {
 fn NoteEditor(
     day: WerdyDay,
     kind: NoteEditorKind,
-    busy: Signal<bool>,
     on_cancel: EventHandler<()>,
     on_saved: EventHandler<()>,
 ) -> Element {
-    let mut busy = busy;
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
@@ -314,11 +304,11 @@ fn NoteEditor(
     };
     rsx! {
         if !legacy {
-            DeedPicker { choices, selected, disabled: busy(), in_other_notes }
+            DeedPicker { choices, selected, disabled: false, in_other_notes }
         }
                 label { class: "editor-label", r#for: "note-text", {i18n.t(if legacy { "note-text-label" } else { "note-reason-label" })} }
-                textarea { id: "note-text", class: "note-text", rows: "3", disabled: busy(), value: "{text}", oninput: move |event| text.set(event.value()) }
-                fieldset { class: "note-credit", disabled: busy(),
+                textarea { id: "note-text", class: "note-text", rows: "3", value: "{text}", oninput: move |event| text.set(event.value()) }
+                fieldset { class: "note-credit",
                     legend { class: "editor-label", {i18n.t(if legacy { "note-credit-label" } else { "note-deed-credit-legend" })} }
                     div { class: "note-choices",
                         CreditChoice { choice: ExcuseCredit::None, selected: credit(), on_pick: move |choice| credit.set(choice) }
@@ -329,29 +319,25 @@ fn NoteEditor(
                 }
                 if let Some(message) = error() { p { class: "editor-error", role: "alert", {i18n.t(message)} } }
                 div { class: "note-actions",
-                    button { class: "primary-button", disabled: busy() || (!legacy && selected.read().is_empty()), onclick: move |_| async move {
-                        busy.set(true);
+                    button { class: "primary-button", disabled: !legacy && selected.read().is_empty(), onclick: move |_| {
                         let saved = match kind {
-                            NoteEditorKind::Legacy => actions.save_note(day, text(), credit()).await,
-                            NoteEditorKind::New(_) => actions.save_deed_note(day, None, text(), credit(), selected()).await,
-                            NoteEditorKind::Deed(id) => actions.save_deed_note(day, Some(id), text(), credit(), selected()).await,
+                            NoteEditorKind::Legacy => actions.save_note(day, &text(), credit()),
+                            NoteEditorKind::New(_) => actions.save_deed_note(day, None, &text(), credit(), selected()),
+                            NoteEditorKind::Deed(id) => actions.save_deed_note(day, Some(id), &text(), credit(), selected()),
                         };
-                        busy.set(false);
                         match saved {
                             Ok(()) => on_saved.call(()),
                             Err(reason) => error.set(Some(note_error_key(reason))),
                         }
                     }, "{save_label}" }
-                    button { class: "secondary-button", disabled: busy(), onclick: move |_| on_cancel.call(()), {i18n.t("note-cancel")} }
+                    button { class: "secondary-button", onclick: move |_| on_cancel.call(()), {i18n.t("note-cancel")} }
                     if !matches!(kind, NoteEditorKind::New(_)) {
-                        button { class: "danger-button", disabled: busy(), onclick: move |_| async move {
-                            busy.set(true);
+                        button { class: "danger-button", onclick: move |_| {
                             let deleted = match kind {
-                                NoteEditorKind::Legacy => actions.delete_note(day).await,
-                                NoteEditorKind::Deed(id) => actions.delete_deed_note(day, id).await,
-                                NoteEditorKind::New(_) => Ok(()),
+                                NoteEditorKind::Legacy => actions.delete_note(day),
+                                NoteEditorKind::Deed(id) => actions.delete_deed_note(day, id),
+                                NoteEditorKind::New(_) => return,
                             };
-                            busy.set(false);
                             match deleted {
                                 Ok(()) => on_saved.call(()),
                                 Err(reason) => error.set(Some(note_error_key(reason))),
@@ -544,65 +530,6 @@ mod tests {
             ),
             vec![DeedId(2)]
         );
-    }
-
-    /// The editor for a legacy day note, rendered while a save waits or not.
-    #[allow(clippy::unwrap_used)]
-    fn rendered_editor(waiting: bool) -> String {
-        use dioxus::prelude::*;
-        use std::rc::Rc;
-        use werdy_core::DayNote;
-        use werdy_store::{MemoryStore, Store};
-
-        #[component]
-        fn Harness(waiting: bool) -> Element {
-            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
-            let day = WerdyDay::new(2026, 11, 30).unwrap();
-            let state = use_signal(|| {
-                let mut app = crate::state::AppState::start(&MemoryStore::default(), day, vec![]);
-                app.data.set_day_note(
-                    day,
-                    Some(DayNote::new("Ill", ExcuseCredit::Full, day).unwrap()),
-                    1,
-                );
-                app
-            });
-            use_context_provider(|| state);
-            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
-            use_context_provider(|| {
-                super::super::context::Actions::new(state, store, crate::platform::tab_lock::open())
-            });
-            let busy = use_signal(|| waiting);
-            rsx! {
-                super::NoteEditor { day, kind: NoteEditorKind::Legacy, busy,
-                    on_cancel: move |_| {}, on_saved: move |_| {} }
-            }
-        }
-
-        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { waiting });
-        dom.rebuild_in_place();
-        dioxus_ssr::render(&dom)
-    }
-
-    /// Opening tags of `tag` in `html` that carry the `disabled` attribute.
-    fn tags(html: &str, tag: &str) -> Vec<bool> {
-        html.split(&format!("<{tag}"))
-            .skip(1)
-            .map(|rest| rest.split('>').next().unwrap_or("").contains("disabled"))
-            .collect()
-    }
-
-    #[test]
-    fn while_a_save_waits_the_editor_takes_no_new_input() {
-        let waiting = rendered_editor(true);
-        assert_eq!(tags(&waiting, "textarea"), [true]);
-        assert!(tags(&waiting, "fieldset").iter().all(|disabled| *disabled));
-        // Save, Cancel and Delete.
-        assert_eq!(tags(&waiting, "button"), [true, true, true]);
-
-        let idle = rendered_editor(false);
-        assert_eq!(tags(&idle, "textarea"), [false]);
-        assert_eq!(tags(&idle, "button"), [false, false, false]);
     }
 
     #[test]
