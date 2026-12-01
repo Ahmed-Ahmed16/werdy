@@ -38,6 +38,8 @@ pub struct Sharing {
     pub cohort_reload_due: bool,
     /// A request by personal code went out; the Follow sheet says so.
     pub code_sent: bool,
+    /// Loading or renewing the personal code failed; the sheet offers Retry.
+    pub code_failed: bool,
     /// The caller's personal code, once loaded. Shown on the share sheet.
     pub personal_code: Option<werdy_sync::PersonalCode>,
     pub selected: Option<SharePerson>,
@@ -131,7 +133,10 @@ impl Sharing {
                 self.all_incoming = incoming;
                 self.all_outgoing = outgoing;
             }
-            Ok(Reply::MyCode(code)) => self.personal_code = Some(code),
+            Ok(Reply::MyCode(code)) => {
+                self.personal_code = Some(code);
+                self.code_failed = false;
+            }
             Ok(Reply::View(view)) => self.view = Some(*view),
             Ok(Reply::Changed) => {
                 if matches!(
@@ -198,7 +203,12 @@ impl Sharing {
                 }
                 self.error = Some("sharing-request-error");
             }
-            Err(_) => self.error = Some("sharing-error"),
+            Err(_) => {
+                if matches!(request, Request::MyCode | Request::RenewCode) {
+                    self.code_failed = true;
+                }
+                self.error = Some("sharing-error");
+            }
         }
         false
     }
@@ -1006,6 +1016,20 @@ mod tests {
         );
         assert_eq!(sharing.failed_request.as_deref(), Some("r1"));
         assert_eq!(sharing.error, Some("sharing-request-error"));
+    }
+
+    #[test]
+    fn only_a_failed_code_load_marks_the_code_failed() {
+        let mut sharing = Sharing::default();
+        sharing.receive(&Request::Lists, Err(SyncError::Http(503)));
+        assert!(!sharing.code_failed);
+        sharing.receive(&Request::MyCode, Err(SyncError::Http(503)));
+        assert!(sharing.code_failed);
+        let code = werdy_sync::PersonalCode {
+            code: "K7Q2M9XA3P".into(),
+        };
+        sharing.receive(&Request::MyCode, Ok(Reply::MyCode(code)));
+        assert!(!sharing.code_failed);
     }
 
     #[test]

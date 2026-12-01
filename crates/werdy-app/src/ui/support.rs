@@ -224,10 +224,23 @@ pub fn SupportScreen() -> Element {
     });
     // New requests from others arrive only with a list load: load the lists
     // each time the tab opens, and offer Refresh.
-    let lists_store = handle.0.clone();
+    // Links made on someone else's device change cohort data too: reload it
+    // when the tab opens, through the same retrying effect as above.
     use_hook(move || {
-        if lists_store.account.borrow().session.is_some() {
-            run(sharing, lists_store, Request::Lists);
+        let mut sharing = sharing;
+        sharing.write().cohort_reload_due = true;
+    });
+    // run() skips a request while another runs, so keep the list load due
+    // until it has started.
+    let lists_store = handle.0.clone();
+    let mut lists_due = use_signal(|| true);
+    use_effect(move || {
+        let idle = !sharing.read().busy;
+        if lists_due() && idle {
+            lists_due.set(false);
+            if lists_store.account.borrow().session.is_some() {
+                run(sharing, lists_store.clone(), Request::Lists);
+            }
         }
     });
     let refresh_store = handle.0.clone();
@@ -589,7 +602,7 @@ fn RequestCard(request: WatchRequest) -> Element {
     let choose = text.chooses && !cohorts.is_empty();
     let consent_choice = offers_consent_choice(&request);
     // A mentor answering an invite chooses a cohort; wait for the list.
-    let waiting_for_cohorts = text.chooses && !cohort_handle.loaded();
+    let waiting_for_cohorts = text.chooses && cohort_handle.busy() && !cohort_handle.loaded();
     let view_store = handle.0.clone();
     let view_id = request.id.clone();
 
@@ -697,7 +710,7 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
     use_effect(move || {
         let wanted = {
             let data = sharing.read();
-            data.personal_code.is_none() && !data.busy && data.error.is_none()
+            data.personal_code.is_none() && !data.busy && !data.code_failed
         };
         if wanted {
             run(sharing, load_store.clone(), Request::MyCode);
@@ -726,11 +739,11 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
                     if let Some(copied) = copied() {
                         p { role: "status", class: "settings-help", {i18n.t(if copied { "sharing-copied" } else { "sharing-copy-failed" })} }
                     }
-                } else if data.error.is_some() && !data.busy {
+                } else if data.code_failed && !data.busy {
                     // Loading the code failed; the sheet shows why. Clearing
                     // the error lets the loader above ask again.
                     button { class: "secondary-button",
-                        onclick: move |_| { let mut sharing = sharing; sharing.write().error = None; },
+                        onclick: move |_| { let mut sharing = sharing; let mut data = sharing.write(); data.code_failed = false; data.error = None; },
                         {i18n.t("support-reload")}
                     }
                 } else {
