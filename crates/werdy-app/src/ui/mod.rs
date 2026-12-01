@@ -477,7 +477,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     }
                 }
                 summary::StatusBanner {}
-                if matches!(state.read().screen, Screen::Sheet | Screen::SupportDashboard) {
+                if matches!(state.read().screen, Screen::Sheet | Screen::Support | Screen::SupportDashboard) {
                     flag_warnings::FlagWarningBanner {}
                 }
                 if state.read().screen == Screen::Sheet { {install_banner()} }

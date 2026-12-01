@@ -56,8 +56,9 @@ pub struct Sharing {
 }
 
 impl Sharing {
-    fn card_error(&self, request_id: &str) -> Option<&'static str> {
-        (self.failed_request.as_deref() == Some(request_id)).then_some("sharing-request-error")
+    pub(super) fn card_error(&self, request_id: &str) -> Option<&'static str> {
+        (self.failed_request.as_deref() == Some(request_id))
+            .then(|| self.error.unwrap_or("sharing-request-error"))
     }
 
     fn start_request(&mut self, request: &Request) {
@@ -208,6 +209,16 @@ impl Sharing {
                 if matches!(request, Request::FollowByCode(..)) =>
             {
                 self.error = Some("support-code-error");
+            }
+            // The server can not apply this answer, for example a student
+            // already in a cohort. Retrying will not help.
+            Err(SyncError::Invalid(_) | SyncError::Http(400))
+                if matches!(request, Request::Answer(..)) =>
+            {
+                if let Request::Answer(id, ..) = request {
+                    self.failed_request = Some(id.clone());
+                }
+                self.error = Some("support-answer-refused");
             }
             Err(_)
                 if matches!(
@@ -1036,7 +1047,7 @@ mod tests {
         let mut sharing = Sharing::default();
         sharing.receive(
             &Request::Answer("r1".into(), None, None),
-            Err(SyncError::Http(400)),
+            Err(SyncError::Http(503)),
         );
         assert_eq!(sharing.failed_request.as_deref(), Some("r1"));
         assert_eq!(sharing.error, Some("sharing-request-error"));
@@ -1059,6 +1070,23 @@ mod tests {
         assert!(!sharing.request_sent);
         assert!(!sharing.code_sent);
         assert!(!sharing.code_failed);
+    }
+
+    /// The server refuses an answer it can not apply (for example a student
+    /// already in a cohort); retrying will not help, so the card says so.
+    #[test]
+    fn a_refused_answer_has_its_own_message_on_its_card() {
+        let mut sharing = Sharing::default();
+        let answer = Request::Answer(
+            "r1".into(),
+            Some(werdy_sync::LinkRole::Student),
+            Some("c".into()),
+        );
+        sharing.receive(&answer, Err(SyncError::Http(400)));
+        assert_eq!(sharing.card_error("r1"), Some("support-answer-refused"));
+        assert_eq!(sharing.card_error("r2"), None);
+        sharing.receive(&answer, Err(SyncError::Http(503)));
+        assert_eq!(sharing.card_error("r1"), Some("sharing-request-error"));
     }
 
     #[test]

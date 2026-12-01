@@ -129,6 +129,22 @@ pub fn accept_action(
     }
 }
 
+/// True for a request to make me a student when I am in a cohort already.
+/// A student is in one cohort at a time, so the server refuses it.
+pub fn already_in_cohort(request: &WatchRequest, in_a_cohort: bool) -> bool {
+    in_a_cohort && request.role == Some(LinkRole::Student)
+}
+
+/// The code typed or pasted in the Follow sheet. A pasted share link gives
+/// its code.
+pub fn code_from_input(input: &str) -> String {
+    let input = input.trim();
+    input
+        .split_once('?')
+        .and_then(|(_, query)| super::sharing::share_from_query(query))
+        .unwrap_or_else(|| input.to_owned())
+}
+
 /// Whether Accept on a request card can be pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcceptGate {
@@ -379,8 +395,9 @@ pub fn SupportScreen() -> Element {
             } else {
                 IFollow { on_follow: move |_| sheet.set(Some(Sheet::Follow)) }
             }
-            // While a sheet is open, the sheet shows the error instead.
-            if let (Some(error), None) = (sharing.read().error, sheet()) {
+            // While a sheet is open, the sheet shows the error instead; a
+            // failed answer shows on its own card.
+            if let (Some(error), None, None) = (sharing.read().error, sheet(), sharing.read().failed_request.clone()) {
                 p { class: "editor-error", role: "alert", {i18n.t_with(error, &[("limit", FluentValue::from(werdy_sync::WATCH_REQUEST_LIMIT))])} }
             }
         }
@@ -648,10 +665,7 @@ fn RequestCard(request: WatchRequest) -> Element {
     };
     let (failed, busy) = {
         let data = sharing.read();
-        (
-            data.failed_request.as_deref() == Some(request.id.as_str()),
-            data.busy,
-        )
+        (data.card_error(&request.id), data.busy)
     };
     let email = request
         .email
@@ -683,6 +697,7 @@ fn RequestCard(request: WatchRequest) -> Element {
     let decline_id = request.id.clone();
     let choose = text.chooses && !cohorts.is_empty();
     let text_chooses = text.chooses;
+    let blocked = already_in_cohort(&request, cohort_handle.my_cohort().is_some());
     let accept_cohorts = cohorts.clone();
     let consent_choice = offers_consent_choice(&request);
     let gate = accept_gate(text.chooses, cohort_handle.loaded(), cohort_handle.busy());
@@ -716,9 +731,11 @@ fn RequestCard(request: WatchRequest) -> Element {
                 }
             }
             div { class: "support-actions",
-                button { class: "primary-button", disabled: busy || gate != AcceptGate::Open,
-                    onclick: move |_| run(sharing, accept_store.clone(), accept_action(&accept_request, text_chooses, student_of(), &accept_cohorts)),
-                    {i18n.t("support-accept")}
+                if !blocked {
+                    button { class: "primary-button", disabled: busy || gate != AcceptGate::Open,
+                        onclick: move |_| run(sharing, accept_store.clone(), accept_action(&accept_request, text_chooses, student_of(), &accept_cohorts)),
+                        {i18n.t("support-accept")}
+                    }
                 }
                 if consent_choice {
                     button { class: "secondary-button", disabled: busy,
@@ -738,7 +755,8 @@ fn RequestCard(request: WatchRequest) -> Element {
                     {i18n.t("support-reload")}
                 }
             }
-            if failed { p { class: "editor-error", role: "alert", {i18n.t("sharing-request-error")} } }
+            if blocked { p { class: "settings-help", {i18n.t("support-already-in-cohort")} } }
+            if let Some(error) = failed { p { class: "editor-error", role: "alert", {i18n.t(error)} } }
         }
     }
 }
@@ -900,7 +918,7 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
             }
             button { class: "primary-button", disabled: data.busy || code().trim().is_empty(),
                 onclick: move |_| {
-                    run(sharing, code_store.clone(), Request::FollowByCode(code().trim().to_owned(), shown_role, sent_cohort.clone()));
+                    run(sharing, code_store.clone(), Request::FollowByCode(code_from_input(&code()), shown_role, sent_cohort.clone()));
                 },
                 {i18n.t("support-send-request")}
             }
@@ -1190,6 +1208,40 @@ mod tests {
             accept_action(&student, false, Some("c".into()), &runs),
             Request::Answer(_, None, None)
         ));
+    }
+
+    /// A student is in one cohort at a time: a request to join another can
+    /// only be declined until they leave the first.
+    #[test]
+    fn a_student_already_in_a_cohort_can_not_accept_another() {
+        use WatchDirection::*;
+        let join = incoming(WatchThem, Some(LinkRole::Student), true);
+        assert!(already_in_cohort(&join, true));
+        assert!(!already_in_cohort(&join, false));
+        assert!(!already_in_cohort(
+            &incoming(WatchThem, Some(LinkRole::View), false),
+            true
+        ));
+        assert!(!already_in_cohort(&incoming(WatchMe, None, false), true));
+    }
+
+    /// A pasted share link works like the bare code.
+    #[test]
+    fn the_code_field_takes_a_code_or_a_share_link() {
+        assert_eq!(code_from_input(" K7Q2 M9XA3P "), "K7Q2 M9XA3P");
+        assert_eq!(
+            code_from_input("https://x.test/werdy/?share=k7q2m9xa3p"),
+            "K7Q2M9XA3P"
+        );
+        assert_eq!(
+            code_from_input("https://x.test/?a=1&share=K7Q2M9XA3P"),
+            "K7Q2M9XA3P"
+        );
+        // Nothing usable in a link: send it as typed, the server says no.
+        assert_eq!(
+            code_from_input("https://x.test/?a=1"),
+            "https://x.test/?a=1"
+        );
     }
 
     #[test]
