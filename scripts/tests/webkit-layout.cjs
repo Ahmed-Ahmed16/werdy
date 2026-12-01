@@ -52,8 +52,9 @@ function serve() {
       if (!file.startsWith(publicDir + sep) || !isFile(file)) {
         file = join(publicDir, "index.html");
       }
+      const body = readFileSync(file);
       response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-      response.end(readFileSync(file));
+      response.end(body);
     } catch {
       response.writeHead(400);
       response.end();
