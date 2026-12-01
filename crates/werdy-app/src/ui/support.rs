@@ -220,9 +220,16 @@ pub fn follower_label(
 }
 
 /// Locale key of the button that ends a follower's link, or None when I may
-/// not end it: a cohort mentor stays until the mentor or the cohort ends it.
+/// not end it: a cohort mentor stays until I leave the cohort (#300), the
+/// mentor ends it, or the cohort does.
 pub fn follower_end_key(label: &str) -> Option<&'static str> {
     (label == "support-label-view").then_some("support-remove")
+}
+
+/// Whether My cohort offers Leave: only for a signed in student, once cohort
+/// data has loaded. The demo has a cohort but no account to leave it with.
+pub fn leave_offered(signed_in: bool, cohorts_loaded: bool, my_cohort: Option<&str>) -> bool {
+    signed_in && cohorts_loaded && my_cohort.is_some()
 }
 
 /// People whose records I read, without students of my cohorts: those are
@@ -429,8 +436,16 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
     let mut confirm = use_signal(|| None::<String>);
     let data = sharing.read().clone();
     let my_cohort = cohorts.my_cohort();
+    let my_cohort_id = cohorts.current_live().and_then(|live| {
+        live.borrow()
+            .snapshot
+            .mine
+            .as_ref()
+            .map(|cohort| cohort.id.clone())
+    });
     let mentors = cohorts.my_cohort_mentors();
     let labels_ready = cohorts.loaded();
+    let signed_in = use_context::<Signal<AccountView>>().read().signed_in;
     let waiting: Vec<_> = data
         .all_incoming
         .iter()
@@ -497,12 +512,60 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
                 }
             }
         }
+        if let (true, Some(name), Some(id)) = (
+            leave_offered(signed_in, labels_ready, my_cohort.as_deref()),
+            my_cohort.clone(),
+            my_cohort_id,
+        ) {
+            MyCohortLeave { key: "{id}", id: id.clone(), name }
+        }
         SentList { requests: sent }
         if use_context::<Signal<AccountView>>().read().signed_in {
         button { class: "primary-button support-add", onclick: move |_| on_add.call(()),
             PlusIcon {}
             {i18n.t("support-add-follower")}
         }
+        }
+    }
+}
+
+/// The cohort I am a student in, with Leave. Leaving ends the access of every
+/// mentor of the cohort (#300), whether or not they show as a follower.
+#[component]
+fn MyCohortLeave(id: String, name: String) -> Element {
+    let i18n = use_i18n();
+    let handle = use_context::<AccountHandle>();
+    let sharing = use_context::<Signal<Sharing>>();
+    let mut asking = use_signal(|| false);
+    let busy = sharing.read().busy;
+    let cohort = i18n.cohort_name(&name);
+    let store = handle.0.clone();
+    rsx! {
+        div { class: "settings-group",
+            h2 { class: "settings-group-title", {i18n.t("support-my-cohort")} }
+            div { class: "settings-list",
+                div { class: "support-person",
+                    span { class: "settings-link-copy", strong { dir: "auto", "{cohort}" } }
+                    if !asking() {
+                        button { class: "secondary-button", disabled: busy,
+                            onclick: move |_| asking.set(true),
+                            {i18n.t("support-leave-cohort")}
+                        }
+                    }
+                }
+                if asking() {
+                    p { class: "settings-help", role: "alert",
+                        {i18n.t_with("support-leave-cohort-warning", &[("cohort", FluentValue::from(cohort.clone()))])}
+                    }
+                    div { class: "support-person",
+                        button { class: "danger-button", disabled: busy,
+                            onclick: move |_| { asking.set(false); run(sharing, store.clone(), Request::LeaveCohort(id.clone())); },
+                            {i18n.t("support-confirm-leave-cohort")}
+                        }
+                        button { class: "secondary-button", onclick: move |_| asking.set(false), {i18n.t("support-keep")} }
+                    }
+                }
+            }
         }
     }
 }
@@ -1337,6 +1400,14 @@ mod tests {
             kept.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
             ["friend"]
         );
+    }
+
+    #[test]
+    fn leave_shows_only_for_a_signed_in_student_once_cohorts_load() {
+        assert!(leave_offered(true, true, Some("k")));
+        assert!(!leave_offered(false, true, Some("k")), "demo: no account");
+        assert!(!leave_offered(true, false, Some("k")), "cohorts not loaded");
+        assert!(!leave_offered(true, true, None), "in no cohort");
     }
 
     #[test]

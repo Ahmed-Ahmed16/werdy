@@ -33,6 +33,8 @@ pub enum Request {
     Answer(String, Option<werdy_sync::LinkRole>, Option<String>),
     Revoke(String),
     Leave(String),
+    /// Leave my cohort, which ends the access of all its mentors (#300).
+    LeaveCohort(String),
     Read(String, Box<WatchView>),
     DeleteAccount,
     FlagPreference(bool),
@@ -137,6 +139,10 @@ async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Reply, 
         }
         Request::Leave(id) => {
             backend.leave_share(id).await?;
+            Ok(Reply::Changed)
+        }
+        Request::LeaveCohort(id) => {
+            backend.leave_cohort(id).await?;
             Ok(Reply::Changed)
         }
         Request::Read(id, view) => {

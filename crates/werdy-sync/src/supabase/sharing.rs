@@ -365,6 +365,16 @@ impl SupabaseBackend {
                 .await?,
         )
     }
+    /// Leave my cohort. Every mentor of that cohort stops reading my records.
+    pub async fn leave_cohort(&self, cohort: &str) -> Result<(), SyncError> {
+        outcome(
+            self.rpc(
+                "werdy_cohort_leave",
+                &serde_json::json!({ "cohort": cohort }),
+            )
+            .await?,
+        )
+    }
     pub async fn leave_share(&self, owner_id: &str) -> Result<(), SyncError> {
         outcome(self.rpc("werdy_share_leave", &Leave { owner_id }).await?)
     }
