@@ -145,8 +145,6 @@ pub enum SettingsPage {
     Appearance,
     Location,
     Install,
-    /// The old sharing and Support sections, until the Support tab replaces them.
-    Sharing,
     Account,
 }
 

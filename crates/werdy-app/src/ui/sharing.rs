@@ -1,5 +1,4 @@
 use super::context::{Actions, use_i18n};
-use super::icons::{LineIcon, line};
 use crate::account::{
     runtime::{AccountHandle, AccountView},
     sharing::{Reply, Request, WatchAccess},
@@ -23,10 +22,6 @@ pub fn read_only() -> bool {
 pub struct Sharing {
     pub(super) watchers: Vec<SharePerson>,
     pub(super) watched: Vec<SharePerson>,
-    /// Email requests only: the old request cards and prompt read these.
-    incoming: Vec<WatchRequest>,
-    prompt_dismissed: bool,
-    outgoing: Vec<SentWatchRequest>,
     /// Every request, including those made with a personal code. The
     /// Support tab reads these.
     pub all_incoming: Vec<WatchRequest>,
@@ -92,20 +87,6 @@ impl Sharing {
         }
     }
 
-    fn prompt_visible(&self) -> bool {
-        !self.prompt_dismissed && !self.incoming.is_empty()
-    }
-
-    /// The sheet shows its cards only once the prompt is gone, so one request
-    /// never appears twice on screen.
-    fn cards_visible(&self, view: ReadOnly) -> bool {
-        !view.0 && !self.incoming.is_empty() && !self.prompt_visible()
-    }
-
-    fn dismiss_prompt(&mut self) {
-        self.prompt_dismissed = true;
-    }
-
     /// A Support sheet opened: drop notes and errors from before, and let a
     /// code that failed to load be asked for again.
     pub fn sheet_opened(&mut self) {
@@ -122,7 +103,6 @@ impl Sharing {
     }
 
     pub fn reset_account(&mut self, generation: Option<u64>) {
-        // A new sign in shows waiting requests again, so Later is forgotten here.
         *self = Self {
             generation,
             ..Self::default()
@@ -155,16 +135,6 @@ impl Sharing {
             Ok(Reply::Lists(watchers, watched, incoming, outgoing)) => {
                 self.watchers = watchers;
                 self.watched = watched;
-                self.incoming = incoming
-                    .iter()
-                    .filter(|request| request.role.is_none())
-                    .cloned()
-                    .collect();
-                self.outgoing = outgoing
-                    .iter()
-                    .filter(|request| request.role.is_none())
-                    .cloned()
-                    .collect();
                 // A card's note goes when its request is no longer listed.
                 if let Some((id, _)) = &self.failed_request
                     && !incoming.iter().any(|request| &request.id == id)
@@ -283,30 +253,6 @@ impl Sharing {
             }
         }
         false
-    }
-}
-
-fn request_consent_key(direction: WatchDirection) -> &'static str {
-    match direction {
-        WatchDirection::WatchMe => "sharing-request-consent",
-        WatchDirection::WatchThem => "sharing-request-consent-watch-them",
-    }
-}
-
-fn offered_cohort_choice(request: &WatchRequest) -> Option<(&'static str, &'static str)> {
-    request.cohort_consent.then_some(match request.direction {
-        WatchDirection::WatchMe => ("sharing-cohort-mentor-info", "sharing-cohort-accept-mentor"),
-        WatchDirection::WatchThem => (
-            "sharing-cohort-student-info",
-            "sharing-cohort-accept-student",
-        ),
-    })
-}
-
-fn sent_direction_key(direction: WatchDirection) -> &'static str {
-    match direction {
-        WatchDirection::WatchMe => "sharing-request-sent-watch-me",
-        WatchDirection::WatchThem => "sharing-request-sent-watch-them",
     }
 }
 
@@ -467,12 +413,9 @@ fn refresh_view(mut sharing: Signal<Sharing>, store: Rc<crate::account::AccountS
 /// The "Their Google email" field and send buttons, shared by the sharing
 /// section and first run. `watch_them` adds "Ask to watch them"; `standalone`
 /// shows progress and send errors here, for screens without the section's own.
-/// `support` is the Support card in settings: one email field and one send
-/// button that asks for cohort Support, with the consent text under it.
 pub fn WatchRequestForm(
     #[props(default)] watch_them: bool,
     #[props(default)] standalone: bool,
-    #[props(default)] support: bool,
 ) -> Element {
     let i18n = use_i18n();
     let store = use_context::<AccountHandle>().0;
@@ -514,31 +457,6 @@ pub fn WatchRequestForm(
             "sharing-cohort-send-watch-them",
         ),
     ];
-    if support {
-        let store = store.clone();
-        return rsx! {
-            label { class: "cohort-support-label", r#for: input_id, {i18n.t("support-card-add")} }
-            div { class: "cohort-support-form",
-                input { id: input_id, class: "editor-input", r#type: "email", dir: "ltr", value: "{request_email}", disabled: busy,
-                    oninput: move |event| {
-                        let mut sharing = sharing.write();
-                        sharing.request_email = event.value();
-                        sharing.request_sent = false;
-                    }
-                }
-                button { class: "primary-button", disabled: busy, onclick: move |_| {
-                    let request = sharing.write().send_request(WatchDirection::WatchMe, WatchAccess::Cohort);
-                    if let Some(request) = request { run(sharing, store.clone(), request); }
-                }, {i18n.t("support-card-send")} }
-            }
-            p { class: "settings-hint", {i18n.t("sharing-cohort-consent")} }
-            if request_sent { p {role:"status",{i18n.t("sharing-request-sent")}} }
-            if busy { p {role:"status",{i18n.t("sharing-loading")}} }
-            if let Some(error) = send_error {
-                p {role:"alert",{i18n.t_with(error, &[("limit", fluent_bundle::FluentValue::from(WATCH_REQUEST_LIMIT))])}}
-            }
-        };
-    }
     rsx! {
         label { r#for: input_id, {i18n.t("sharing-request-email")} }
         input { id: input_id, class: "editor-input", dir: "ltr", value: "{request_email}", disabled: busy,
@@ -581,147 +499,6 @@ pub fn WatchRequestForm(
             if let Some(error) = send_error {
                 p {role:"alert",{i18n.t_with(error, &[("limit", fluent_bundle::FluentValue::from(WATCH_REQUEST_LIMIT))])}}
             }
-        }
-    }
-}
-
-#[component]
-pub fn WatchRequestCard(
-    request: WatchRequest,
-    #[props(default)] on_later: Option<EventHandler>,
-) -> Element {
-    let i18n = use_i18n();
-    let sharing = use_context::<Signal<Sharing>>();
-    let store = use_context::<AccountHandle>().0;
-    let disabled = !sharing.read().idle();
-    let cohort_choice = offered_cohort_choice(&request);
-    rsx! {
-        section { class: "settings-card watch-request-card", role: "region", aria_label: i18n.t("sharing-requests-region"),
-            p { {i18n.t_with(request_consent_key(request.direction), &[("email", fluent_bundle::FluentValue::from(request.email.unwrap_or_else(||i18n.t("account-email-unknown"))))])} }
-            if let Some((info, _)) = cohort_choice {
-                p { class: "settings-hint", {i18n.t(info)} }
-            }
-            div { class: "settings-options",
-                button { class: "secondary-button", disabled, onclick: {
-                    let store = store.clone();
-                    let id = request.id.clone();
-                    move |_| run(sharing, store.clone(), Request::Accept(id.clone(), WatchAccess::ReadOnly))
-                }, {i18n.t("sharing-request-accept")} }
-                if let Some((_, label)) = cohort_choice {
-                    button { class: "secondary-button", disabled, onclick: {
-                        let store = store.clone();
-                        let id = request.id.clone();
-                        move |_| run(sharing, store.clone(), Request::Accept(id.clone(), WatchAccess::Cohort))
-                    }, {i18n.t(label)} }
-                }
-                button { class: "secondary-button", disabled, onclick: {let id=request.id.clone();move |_|run(sharing,store.clone(),Request::Decline(id.clone()))}, {i18n.t("sharing-request-decline")} }
-                if let Some(on_later) = on_later {
-                    button { class: "secondary-button", onclick: move |_| on_later.call(()), {i18n.t("sharing-request-later")} }
-                }
-            }
-            if let Some(error) = sharing.read().card_error(&request.id) {
-                p { role: "alert", {i18n.t_with(error, &[("limit", fluent_bundle::FluentValue::from(WATCH_REQUEST_LIMIT))])} }
-            }
-        }
-    }
-}
-
-#[component]
-pub fn WatchRequestPrompt() -> Element {
-    let i18n = use_i18n();
-    let mut sharing = use_context::<Signal<Sharing>>();
-    let requests = sharing.read();
-    if !requests.prompt_visible() {
-        return rsx! {};
-    }
-    rsx! {
-        section { class: "settings-card watch-request-prompt", role: "region", aria_label: i18n.t("sharing-requests-region"),
-            h2 { {i18n.t("sharing-requests")} }
-            for request in requests.incoming.clone() {
-                WatchRequestCard { key: "{request.id}", request, on_later: move |_| sharing.write().dismiss_prompt() }
-            }
-        }
-    }
-}
-
-#[component]
-pub fn SheetWatchRequests() -> Element {
-    let sharing = use_context::<Signal<Sharing>>();
-    let requests = sharing.read();
-    if !requests.cards_visible(ReadOnly(read_only())) {
-        return rsx! {};
-    }
-    rsx! {
-        for request in requests.incoming.clone() {
-            WatchRequestCard { key: "{request.id}", request }
-        }
-    }
-}
-
-#[component]
-pub fn SharingSection() -> Element {
-    let i18n = use_i18n();
-    let status = use_context::<Signal<AccountView>>();
-    let handle = use_context::<AccountHandle>();
-    let mut sharing = use_context::<Signal<Sharing>>();
-    let mut confirm = use_signal(|| None::<String>);
-    if !handle.0.enabled {
-        return rsx! {};
-    }
-    let data = sharing.read().clone();
-    let store = handle.0;
-    rsx! {
-        section { class: "settings-card",
-            h2 { class: "card-title", LineIcon { path: line::SHARE } {i18n.t("sharing-title")} }
-            if !status.read().signed_in { p { {i18n.t("sharing-signin")} } }
-            else {
-                p { {i18n.t("sharing-purpose")} }
-                // Personal codes replaced share codes: yours is on the
-                // Support tab, whose links the Follow sheet understands.
-                h3 { {i18n.t("sharing-watchers")} }
-                for person in data.watchers {
-                    div {key:"{person.id}",
-                        span {dir:"auto",{person.email.unwrap_or_else(||i18n.t("account-email-unknown"))}}
-                        if confirm().as_deref()==Some(&person.id) {
-                            p {{i18n.t("sharing-confirm")}}
-                            button {class:"danger-button",disabled:data.busy,onclick:{let store=store.clone();let id=person.id.clone();move |_| {run(sharing,store.clone(),Request::Revoke(id.clone()));confirm.set(None);}}, {i18n.t("sharing-revoke")} }
-                            button {class:"secondary-button",onclick:move |_| confirm.set(None),{i18n.t("note-cancel")} }
-                        } else { button {class:"secondary-button",disabled:data.busy,onclick:move |_| confirm.set(Some(person.id.clone())),{i18n.t("sharing-revoke")} } }
-                    }
-                }
-                // Codes now go through the Follow sheet on the Support tab.
-                WatchRequestForm { watch_them: true }
-                if !data.outgoing.is_empty() {
-                    h3 {{i18n.t("sharing-waiting")}}
-                    for request in data.outgoing {
-                        div { key:"{request.id}",
-                            p { span {dir:"auto",{request.email}} }
-                            p {{i18n.t(sent_direction_key(request.direction))}}
-                            p {{i18n.t_with("sharing-request-until", &[("date", fluent_bundle::FluentValue::from(crate::account::runtime::display_time(request.expires_at).unwrap_or_default()))])}}
-                            button {class:"secondary-button",disabled:data.busy,onclick:{let store=store.clone();let id=request.id.clone();move |_|run(sharing,store.clone(),Request::Cancel(id.clone()))},{i18n.t("sharing-request-cancel")}}
-                        }
-                    }
-                }
-                h3 {{i18n.t("sharing-requests")}}
-                for request in data.incoming {
-                    WatchRequestCard { key: "{request.id}", request }
-                }
-                h3 {{i18n.t("sharing-watched")}}
-                for person in data.watched {
-                    div {key:"{person.id}",
-                        button {class:"secondary-button",disabled:data.busy,onclick:{let store=store.clone();let person=person.clone(); move |_| {
-                            match WatchView::new() {
-                                Ok(view)=>{sharing.write().selected=Some(person.clone());sharing.write().view=None;run(sharing,store.clone(),Request::Read(person.id.clone(),Box::new(view)));}
-                                Err(_)=>sharing.write().error=Some("sharing-error"),
-                            }
-                        }},{person.email.clone().unwrap_or_else(||i18n.t("account-email-unknown"))}}
-                        button {class:"secondary-button",disabled:data.busy,onclick:{let store=store.clone();move |_|run(sharing,store.clone(),Request::Leave(person.id.clone()))},{i18n.t("sharing-leave")}}
-                    }
-                }
-                button {class:"secondary-button",disabled:data.busy,onclick:move |_|run(sharing,store.clone(),Request::Lists),{i18n.t("sharing-refresh")}}
-            }
-            if data.busy {p {role:"status",{i18n.t("sharing-loading")}}}
-            if let Some(error)=data.error {p {role:"alert",{i18n.t_with(error, &[("limit", fluent_bundle::FluentValue::from(WATCH_REQUEST_LIMIT))])}}}
         }
     }
 }
@@ -946,54 +723,6 @@ pub(super) fn ReadOnlyRecords(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The old cards only know email requests; a request made with a
-    /// personal code carries a role and would read as a plain "wants to watch
-    /// you" there. The Support tab reads every request.
-    #[test]
-    fn lists_keep_role_requests_for_the_support_tab_only() {
-        let request = |id: &str, role| WatchRequest {
-            id: id.into(),
-            email: None,
-            direction: WatchDirection::WatchThem,
-            created_at: 1,
-            cohort_consent: false,
-            role,
-            cohort_id: None,
-            cohort_name: None,
-        };
-        let sent = |id: &str, role| werdy_sync::SentWatchRequest {
-            id: id.into(),
-            email: "a@b.test".into(),
-            direction: WatchDirection::WatchThem,
-            created_at: 1,
-            expires_at: 2,
-            role,
-            cohort_id: None,
-            cohort_name: None,
-        };
-        let mut sharing = Sharing::default();
-        sharing.receive(
-            &Request::Lists,
-            Ok(Reply::Lists(
-                Vec::new(),
-                Vec::new(),
-                vec![
-                    request("email", None),
-                    request("code", Some(werdy_sync::LinkRole::Student)),
-                ],
-                vec![
-                    sent("email", None),
-                    sent("code", Some(werdy_sync::LinkRole::Unknown)),
-                ],
-            )),
-        );
-        let ids = |list: &[WatchRequest]| list.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
-        assert_eq!(ids(&sharing.incoming), ["email"]);
-        assert_eq!(ids(&sharing.all_incoming), ["email", "code"]);
-        assert_eq!(sharing.outgoing.len(), 1);
-        assert_eq!(sharing.all_outgoing.len(), 2);
-    }
 
     #[test]
     fn only_a_refused_code_says_check_the_code() {
@@ -1259,37 +988,13 @@ mod tests {
     }
 
     #[test]
-    fn accepting_cohort_access_requires_the_sender_to_offer_it() {
-        for (direction, info, label) in [
-            (
-                WatchDirection::WatchMe,
-                "sharing-cohort-mentor-info",
-                "sharing-cohort-accept-mentor",
-            ),
-            (
-                WatchDirection::WatchThem,
-                "sharing-cohort-student-info",
-                "sharing-cohort-accept-student",
-            ),
-        ] {
-            let mut request = WatchRequest {
-                direction,
-                ..waiting_request()
-            };
-            assert_eq!(offered_cohort_choice(&request), None);
-            request.cohort_consent = true;
-            assert_eq!(offered_cohort_choice(&request), Some((info, label)));
-        }
-    }
-
-    #[test]
     fn failed_answer_shows_error_only_on_its_own_card() {
         for request in [
             Request::Accept("request".into(), WatchAccess::ReadOnly),
             Request::Decline("request".into()),
         ] {
             let mut sharing = Sharing {
-                incoming: vec![
+                all_incoming: vec![
                     waiting_request(),
                     WatchRequest {
                         id: "other".into(),
@@ -1361,110 +1066,6 @@ mod tests {
     }
 
     #[test]
-    fn incoming_lists_show_prompt_and_own_sheet_cards() {
-        let mut sharing = Sharing::default();
-        assert!(!sharing.prompt_visible());
-        assert!(!sharing.cards_visible(ReadOnly(false)));
-        sharing.receive(
-            &Request::Lists,
-            Ok(Reply::Lists(
-                vec![],
-                vec![],
-                vec![waiting_request()],
-                vec![],
-            )),
-        );
-        assert!(sharing.prompt_visible());
-        assert!(!sharing.cards_visible(ReadOnly(false)));
-        sharing.dismiss_prompt();
-        assert!(sharing.cards_visible(ReadOnly(false)));
-        assert!(!sharing.cards_visible(ReadOnly(true)));
-    }
-
-    #[test]
-    fn later_hides_prompt_until_the_next_sign_in_but_keeps_sheet_cards() {
-        let mut sharing = Sharing {
-            incoming: vec![waiting_request()],
-            ..Sharing::default()
-        };
-        sharing.dismiss_prompt();
-        sharing.receive(
-            &Request::Lists,
-            Ok(Reply::Lists(
-                vec![],
-                vec![],
-                vec![waiting_request()],
-                vec![],
-            )),
-        );
-        assert!(!sharing.prompt_visible());
-        assert!(sharing.cards_visible(ReadOnly(false)));
-        sharing.reset_account(Some(2));
-        sharing.receive(
-            &Request::Lists,
-            Ok(Reply::Lists(
-                vec![],
-                vec![],
-                vec![waiting_request()],
-                vec![],
-            )),
-        );
-        assert!(sharing.prompt_visible());
-        assert!(!sharing.cards_visible(ReadOnly(false)));
-    }
-
-    #[test]
-    fn answering_last_request_hides_prompt_and_cards_after_refresh() {
-        for request in [
-            Request::Accept("request".into(), WatchAccess::ReadOnly),
-            Request::Decline("request".into()),
-        ] {
-            let mut sharing = Sharing {
-                incoming: vec![waiting_request()],
-                ..Sharing::default()
-            };
-            assert!(sharing.receive(&request, Ok(Reply::Changed)));
-            assert!(sharing.prompt_visible());
-            sharing.receive(
-                &Request::Lists,
-                Ok(Reply::Lists(vec![], vec![], vec![], vec![])),
-            );
-            assert!(!sharing.prompt_visible());
-            assert!(!sharing.cards_visible(ReadOnly(false)));
-        }
-    }
-
-    #[test]
-    fn answering_one_request_keeps_the_others_visible() {
-        let remaining = WatchRequest {
-            id: "remaining".into(),
-            direction: WatchDirection::WatchThem,
-            ..waiting_request()
-        };
-        let mut sharing = Sharing {
-            incoming: vec![waiting_request(), remaining.clone()],
-            ..Sharing::default()
-        };
-        assert!(sharing.receive(
-            &Request::Accept("request".into(), WatchAccess::ReadOnly),
-            Ok(Reply::Changed)
-        ));
-        sharing.receive(
-            &Request::Lists,
-            Ok(Reply::Lists(
-                vec![],
-                vec![],
-                vec![remaining.clone()],
-                vec![],
-            )),
-        );
-        assert_eq!(sharing.incoming, vec![remaining]);
-        assert!(sharing.prompt_visible());
-        sharing.dismiss_prompt();
-        assert!(sharing.cards_visible(ReadOnly(false)));
-    }
-
-    #[test]
     fn send_and_cancel_refresh_waiting_requests() {
         let mut sharing = Sharing::default();
         let sent = werdy_sync::SentWatchRequest {
@@ -1485,13 +1086,13 @@ mod tests {
             &Request::Lists,
             Ok(Reply::Lists(vec![], vec![], vec![], vec![sent.clone()])),
         );
-        assert_eq!(sharing.outgoing, vec![sent.clone()]);
+        assert_eq!(sharing.all_outgoing, vec![sent.clone()]);
         assert!(sharing.receive(&Request::Cancel(sent.id), Ok(Reply::Changed)));
         sharing.receive(
             &Request::Lists,
             Ok(Reply::Lists(vec![], vec![], vec![], vec![])),
         );
-        assert!(sharing.outgoing.is_empty());
+        assert!(sharing.all_outgoing.is_empty());
     }
 
     #[test]
@@ -1511,55 +1112,27 @@ mod tests {
     }
 
     #[test]
-    fn waiting_text_explains_direction_expiry_and_variable_limit() {
+    fn request_limit_text_names_the_variable_limit() {
         use crate::i18n::{Language, Texts};
         use fluent_bundle::FluentValue;
         let texts = Texts::load();
-        for (language, watch_me, watch_them, until, limit) in [
+        for (language, expected) in [
             (
                 Language::English,
-                "You asked them to support you",
-                "You asked to support them",
-                "Until DATE",
                 "You have 4 requests waiting. Cancel one to send another.",
             ),
             (
                 Language::Arabic,
-                "طلبت منهم دعمك",
-                "طلبت أن تدعمهم",
-                "حتى DATE",
                 "لديك 4 طلبات بانتظار الرد. ألغِ أحدها لإرسال طلب آخر.",
             ),
         ] {
-            for (key, args, expected) in [
-                (
-                    sent_direction_key(WatchDirection::WatchMe),
-                    vec![],
-                    watch_me,
-                ),
-                (
-                    sent_direction_key(WatchDirection::WatchThem),
-                    vec![],
-                    watch_them,
-                ),
-                (
-                    "sharing-request-until",
-                    vec![("date", FluentValue::from("DATE"))],
-                    until,
-                ),
-                (
-                    "sharing-request-limit",
-                    vec![("limit", FluentValue::from(4))],
-                    limit,
-                ),
-            ] {
-                assert_eq!(
-                    texts
-                        .get(language, key, &args)
-                        .replace(['\u{2068}', '\u{2069}'], ""),
-                    expected
-                );
-            }
+            let args = [("limit", FluentValue::from(4))];
+            assert_eq!(
+                texts
+                    .get(language, "sharing-request-limit", &args)
+                    .replace(['\u{2068}', '\u{2069}'], ""),
+                expected
+            );
         }
     }
 
@@ -1603,7 +1176,7 @@ mod tests {
                     vec![],
                 )),
             );
-            assert!(sharing.incoming.is_empty());
+            assert!(sharing.all_incoming.is_empty());
             assert_eq!(sharing.watchers, watchers);
             assert_eq!(sharing.watched, watched);
         }
@@ -1637,18 +1210,6 @@ mod tests {
             assert!(sharing.send_request(direction, access).is_none());
             assert_eq!(sharing.error, Some("sharing-email-invalid"));
         }
-    }
-
-    #[test]
-    fn incoming_direction_explains_who_will_see_the_sheet() {
-        assert_eq!(
-            request_consent_key(WatchDirection::WatchMe),
-            "sharing-request-consent"
-        );
-        assert_eq!(
-            request_consent_key(WatchDirection::WatchThem),
-            "sharing-request-consent-watch-them"
-        );
     }
 
     #[test]

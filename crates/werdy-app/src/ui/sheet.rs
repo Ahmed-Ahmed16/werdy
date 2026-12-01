@@ -138,7 +138,6 @@ pub fn Sheet() -> Element {
 
     rsx! {
         section { class: "sheet",
-            super::sharing::SheetWatchRequests {}
             if has_whats_new {
                 section { class: "sheet-notice whats-new", role: "region", aria_label: i18n.t("whats-new-region"),
                     h2 { {i18n.t("whats-new-title")} }
