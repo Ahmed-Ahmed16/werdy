@@ -24,6 +24,7 @@ account-title = الحساب
 account-purpose = سجّل الدخول لحفظ سجلك بين أجهزتك ومشاركته مع من تثق بهم.
 account-signin = تسجيل الدخول باستخدام Google
 account-signout-summary = يبقى سجلك على هذا الجهاز
+account-signing-out = جارٍ تسجيل الخروج…
 account-signout = تسجيل الخروج
 account-email-unknown = البريد الإلكتروني غير متاح
 account-signing-in = اختر حساب Google. قد يستغرق تسجيل الدخول قليلًا.

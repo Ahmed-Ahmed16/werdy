@@ -804,6 +804,24 @@ fn demo_uses_records_without_opening_or_writing_account_storage() {
 }
 
 #[test]
+fn signout_cleanup_starts_once_and_only_finishes_its_session() {
+    let store = store();
+    let records = records();
+    store.sign_in(session(), &records).unwrap();
+    let old = store.account.borrow().generation;
+    assert!(store.begin_sign_out(old));
+    assert!(!store.begin_sign_out(old));
+    store.sign_out(&records).unwrap();
+    store.sign_in(session(), &records).unwrap();
+    store.finish_sign_out(old, &records);
+    assert!(store.account.borrow().session.is_some());
+    let new = store.account.borrow().generation;
+    assert!(store.begin_sign_out(new));
+    store.finish_sign_out(new, &records);
+    assert!(store.account.borrow().session.is_none());
+}
+
+#[test]
 fn confirmed_account_delete_signs_out_and_keeps_records_here() {
     let store = store();
     let records = records();

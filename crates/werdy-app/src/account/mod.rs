@@ -89,6 +89,7 @@ pub struct Account {
     pub generation: u64,
     pub error: Option<&'static str>,
     pub signing_in: bool,
+    pub signing_out: bool,
     pub flag_warnings: Option<werdy_sync::FlagWarnings>,
 }
 
@@ -351,12 +352,40 @@ impl AccountStore {
         let mut account = self.account.borrow_mut();
         account.generation = account.generation.wrapping_add(1);
         account.session = Some(session);
+        account.signing_out = false;
         account.session_write_pending = false;
         account.checkpoint = Some(checkpoint);
         account.error = None;
         account.signing_in = false;
         account.schedule.immediate();
         Ok(())
+    }
+
+    pub fn begin_sign_out(&self, generation: u64) -> bool {
+        let mut account = self.account.borrow_mut();
+        if account.session.is_none() || account.generation != generation || account.signing_out {
+            return false;
+        }
+        account.signing_out = true;
+        true
+    }
+
+    pub fn finish_sign_out(&self, generation: u64, records: &OwnerData) {
+        {
+            let mut account = self.account.borrow_mut();
+            if self.reread_session(&mut account).is_err() {
+                account.signing_out = false;
+                account.error = Some("account-storage-error");
+                return;
+            }
+            if account.generation != generation || !account.signing_out {
+                return;
+            }
+            account.signing_out = false;
+        }
+        if self.sign_out(records).is_err() {
+            self.account.borrow_mut().error = Some("account-storage-error");
+        }
     }
 
     pub fn sign_out(&self, records: &OwnerData) -> Result<(), StoreError> {

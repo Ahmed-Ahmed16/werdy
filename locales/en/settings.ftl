@@ -24,6 +24,7 @@ account-title = Account
 account-purpose = Sign in to back up your records across phones and to share them with people you trust.
 account-signin = Sign in with Google
 account-signout-summary = Your records stay on this device
+account-signing-out = Signing out…
 account-signout = Sign out
 account-email-unknown = Email unavailable
 account-signing-in = Choose your Google account. Signing in may take a moment.

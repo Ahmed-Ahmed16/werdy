@@ -16,6 +16,7 @@ pub struct AccountView {
     pub last_sync: Option<u64>,
     pub error: Option<&'static str>,
     pub busy: bool,
+    pub signing_out: bool,
     pub flag_warnings: Option<werdy_sync::FlagWarnings>,
 }
 
@@ -33,6 +34,7 @@ pub fn view(store: &AccountStore) -> AccountView {
             .as_ref()
             .and_then(|saved| saved.last_sync),
         error: account.error,
+        signing_out: account.signing_out,
         busy: account.signing_in || account.schedule.running,
         flag_warnings: account.flag_warnings.clone(),
     }

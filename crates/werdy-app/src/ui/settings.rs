@@ -116,13 +116,15 @@ pub fn SettingsScreen() -> Element {
         let view = try_use_context::<Signal<crate::account::runtime::AccountView>>()
             .map(|view| view.read().clone())
             .unwrap_or_default();
-        match super::account::account_summary(enabled, view.signed_in, view.email.as_deref()) {
-            super::account::AccountSummary::Email(email) => email,
-            super::account::AccountSummary::Key(key) => i18n.t(key),
-        }
+        enabled.then(|| {
+            super::account::account_summary(enabled, view.signed_in, view.email.as_deref())
+        })
     };
     let mut groups: Vec<(SettingsGroup, Vec<SettingsRow>)> = Vec::new();
     for row in rows {
+        if row.page == SettingsPage::Account && account.is_none() {
+            continue;
+        }
         match groups.last_mut() {
             Some((group, members)) if *group == row.group => members.push(row),
             _ => groups.push((row.group, vec![row])),
@@ -144,8 +146,14 @@ pub fn SettingsScreen() -> Element {
                                 span { class: "settings-link-icon", LineIcon { path: row.icon } }
                                 span { class: "settings-link-copy",
                                     strong { {i18n.t(row.title)} }
-                                    span { class: "settings-help", dir: "auto",
-                                        if row.page == SettingsPage::Account { "{account}" } else { {i18n.t(row.summary)} }
+                                    span { class: "settings-help",
+                                        if row.page == SettingsPage::Account {
+                                            match &account {
+                                                Some(super::account::AccountSummary::Email(email)) => rsx! { bdi { "{email}" } },
+                                                Some(super::account::AccountSummary::Key(key)) => rsx! { {i18n.t(key)} },
+                                                None => rsx! {},
+                                            }
+                                        } else { {i18n.t(row.summary)} }
                                     }
                                 }
                                 ChevronForward {}
