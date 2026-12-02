@@ -37,8 +37,14 @@ use crate::i18n::{Language, Texts};
 use crate::state::{AppState, SaveStatus, Screen};
 use crate::{demo, platform, starter};
 
-const TOKENS_CSS: Asset = asset!("/assets/tokens.css");
-const APP_CSS: Asset = asset!("/assets/app.css");
+const TOKENS_CSS: Asset = asset!(
+    "/assets/tokens.css",
+    AssetOptions::css().with_static_head(true)
+);
+const APP_CSS: Asset = asset!(
+    "/assets/app.css",
+    AssetOptions::css().with_static_head(true)
+);
 const FONT_CSS: &str = "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap";
 
 fn demo_today() -> Result<werdy_core::WerdyDay, String> {
@@ -384,8 +390,11 @@ pub fn App() -> Element {
         document::Link { rel: "preconnect", href: "https://fonts.googleapis.com" }
         document::Link { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" }
         document::Stylesheet { href: FONT_CSS }
-        document::Stylesheet { href: TOKENS_CSS }
-        document::Stylesheet { href: APP_CSS }
+        // The web build puts these links in index.html before the first paint.
+        if !cfg!(target_arch = "wasm32") {
+            document::Stylesheet { href: TOKENS_CSS }
+            document::Stylesheet { href: APP_CSS }
+        }
         match initial {
             Ok(initial) => rsx! { Shell { initial, store: StoreHandle(store), mode } },
             Err(_) => rsx! {

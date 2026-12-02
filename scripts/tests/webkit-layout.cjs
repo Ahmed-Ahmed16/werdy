@@ -139,8 +139,31 @@ async function check(engine) {
   const browser = await playwright[engine].launch();
   const failures = [];
   try {
-    const page = await browser.newPage(playwright.devices["iPhone 13"]);
-    await page.goto(`${base}/?demo`, { waitUntil: "domcontentloaded" });
+    const device = engine === "webkit" ? "iPhone 13" : "Pixel 7";
+    const page = await browser.newPage({ ...playwright.devices[device], colorScheme: "dark" });
+    // Hold the app bundle so a fast runner can inspect the initial document.
+    let resumeBundle;
+    const bundleGate = new Promise((resolve) => { resumeBundle = resolve; });
+    await page.route("**/*.wasm", async route => {
+      await bundleGate;
+      await route.continue();
+    });
+    await page.goto(`${base}/?demo`, { waitUntil: "commit" });
+    try {
+      await page.waitForSelector("#main", { state: "attached" });
+      const initial = await page.evaluate(() => ({
+        background: getComputedStyle(document.documentElement).backgroundColor,
+        styles: [...document.querySelectorAll('head link[rel="stylesheet"]')].map(link => link.href),
+      }));
+      if (initial.background !== "rgb(14, 20, 17)" ||
+          !["tokens", "app"].every(name => initial.styles.some(url => new URL(url).pathname.includes("/" + name + "-")))) {
+        throw new Error("The initial dark document must have its background and both stylesheets before WASM starts");
+      }
+    } finally {
+      resumeBundle();
+    }
+    await page.unroute("**/*.wasm");
+    await page.locator(".werdy-root").waitFor();
     const viewport = await page.evaluate(() => ({
       ios: CSS.supports("-webkit-touch-callout", "none"),
       cover: document.querySelector('meta[name="viewport"]').content.includes("viewport-fit=cover"),
