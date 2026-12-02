@@ -1343,7 +1343,7 @@ textarea:focus-visible {
   font-weight: var(--weight-semibold);
 }
 
-.reports .report-surface { scroll-margin-block-start: max(var(--gap-s), env(safe-area-inset-top)); }
+.reports .report-surface { scroll-margin-block-start: var(--gap-s); }
 
 .reports .report-surface:focus-visible {
   outline: var(--stroke-strong) solid var(--primary);
@@ -3526,6 +3526,9 @@ textarea:focus-visible {
     padding-right: env(safe-area-inset-right, 0px);
   }
 
+  .reports .report-surface {
+    scroll-margin-block-start: max(var(--gap-s), env(safe-area-inset-top, 0px));
+  }
   .slot-strip {
     inset-block-start: env(safe-area-inset-top, 0px);
   }
