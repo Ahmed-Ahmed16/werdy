@@ -20,19 +20,15 @@ fn needs_app_checks(paths: &[u8]) -> bool {
         .any(|name| !name.is_empty() && !std::str::from_utf8(name).is_ok_and(documentation))
 }
 
-pub fn run(base: &str) -> Result<(), String> {
+pub fn run(base: &str, pr_head: Option<&str>) -> Result<(), String> {
     // Without rename detection both paths count when code is moved into docs.
-    let output = Command::new("git")
-        .args([
-            "diff",
-            "--no-renames",
-            "--name-only",
-            "-z",
-            "--end-of-options",
-            base,
-            "HEAD",
-            "--",
-        ])
+    let mut git = Command::new("git");
+    git.args(["diff", "--no-renames", "--name-only", "-z"]);
+    if pr_head.is_some() {
+        git.arg("--merge-base");
+    }
+    let output = git
+        .args(["--end-of-options", base, pr_head.unwrap_or("HEAD"), "--"])
         .output()
         .map_err(|error| format!("could not compare files: {error}"))?;
     if output.status.success() {

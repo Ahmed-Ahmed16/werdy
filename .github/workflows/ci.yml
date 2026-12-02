@@ -31,8 +31,14 @@ jobs:
         name: Check which files changed
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          app=$(cargo xtask ci-scope "$BASE")
+          if [[ -n "$PR_HEAD" ]]; then
+            app=$(cargo xtask ci-scope "$BASE" "$PR_HEAD")
+          else
+            app=$(cargo xtask ci-scope "$BASE")
+          fi
+          echo "App checks required: $app"
           echo "app=$app" >> "$GITHUB_OUTPUT"
 
   native:
