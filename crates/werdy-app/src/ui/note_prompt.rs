@@ -22,6 +22,7 @@ pub(super) fn NotePromptDialog(prompt: NotePrompt, on_close: EventHandler<()>) -
     let note_open = use_note_open();
     let mut error = use_signal(|| false);
     let app = state.read();
+    let records_generation = app.records_generation;
     let name = match app.deed_name(prompt.deed) {
         Some(DeedName::Key(key)) => i18n.t(key),
         Some(DeedName::Text(text)) => text.clone(),
@@ -86,7 +87,7 @@ pub(super) fn NotePromptDialog(prompt: NotePrompt, on_close: EventHandler<()>) -
                 if let Some(mut note_open) = note_open {
                     button { class: "secondary-button note-new-button", onclick: move |_| {
                         on_close.call(());
-                        note_open.set(Some(NoteOpen { day: prompt.day, start: NoteStart::NewFor(prompt.deed), from: Some(prompt.deed) }));
+                        note_open.set(Some(NoteOpen { records_generation, day: prompt.day, start: NoteStart::NewFor(prompt.deed), from: Some(prompt.deed) }));
                     }, PlusIcon {} {i18n.t("note-prompt-new")} }
                 }
                 button { class: "ghost-button note-keep-button", onclick: move |_| on_close.call(()), {i18n.t("note-prompt-no")} }

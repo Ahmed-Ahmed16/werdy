@@ -141,3 +141,7 @@ reports-prayer-later = جماعة غير الأولى
 reports-prayer-alone = صليت منفردًا
 reports-history-not-due = غير مستحق
 reports-legend-sign = ملاحظة أو تسجيل متأخر
+reports-contents = أقسام التقرير
+reports-prayer-section = الصلاة
+reports-overview = نظرة عامة
+reports-deeds = الأعمال

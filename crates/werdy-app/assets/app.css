@@ -1293,6 +1293,63 @@ textarea:focus-visible {
   color: var(--danger);
 }
 
+/* The sheet, deed library and setup use the same pictures for a time or group. */
+.place-symbol {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--radius-control);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.place-symbol .icon,
+.report-contents .icon,
+.deed-search .icon,
+.deeds-header .primary-button .icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+}
+
+.deed-group-heading,
+.settings-page-title,
+.deeds-header .primary-button {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-s);
+}
+
+.report-contents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}
+
+.report-contents button {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
+  align-items: center;
+  gap: var(--gap-s);
+  min-block-size: var(--touch-min);
+  padding-inline: var(--gap-m);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: var(--weight-semibold);
+}
+
+.reports .report-surface { scroll-margin-block-start: var(--gap-s); }
+
+.reports .report-surface:focus-visible {
+  outline: var(--stroke-strong) solid var(--primary);
+  outline-offset: var(--stroke-thin);
+}
+
 /* Reports (issue 112): one surface like the sheet (issue 73), thin block headings,
    a bar per day, short ranked lists and a dot per prayer. Text wraps and no
    label sits inside a bar; the numbers are in each bar's label and list. */
@@ -2256,9 +2313,10 @@ textarea:focus-visible {
 
 .first-run-header h1 { margin: var(--gap-s) 0 0; font-size: var(--size-screen); }
 .first-run-header p, .first-run-card p, .set-copy p { color: var(--text-muted); }
-.first-run-progress { margin-block-start: var(--gap-m); }
+.first-run-progress { display: grid; gap: var(--gap-xs); margin-block-start: var(--gap-m); }
+.first-run-step-label { color: var(--text-muted); font-size: var(--size-caption); font-weight: var(--weight-semibold); }
 .first-run-dots { display: flex; gap: var(--gap-xs); }
-.first-run-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--border-strong); }
+.first-run-dot { inline-size: 1.5rem; block-size: var(--gap-xs); border-radius: var(--radius-pill); background: var(--border-strong); }
 .first-run-dot.current { background: var(--primary); }
 .first-run-slot-chips { display: flex; flex-wrap: wrap; gap: var(--gap-xs); }
 .first-run-slot-chips .choice-chip { min-height: var(--touch-min); max-width: 100%; overflow-wrap: anywhere; }
@@ -2339,6 +2397,8 @@ textarea:focus-visible {
   text-align: start;
   cursor: pointer;
 }
+.level-choice-title { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-s); }
+.level-choice-title .icon { color: var(--primary); }
 .level-choice strong { font-size: var(--size-title); }
 .level-count, .level-summary, .level-credit { color: var(--text-muted); }
 .level-choice span, .level-deeds li { overflow-wrap: anywhere; }
@@ -2381,6 +2441,44 @@ textarea:focus-visible {
   font-weight: var(--weight-semibold);
   cursor: pointer;
 }
+
+.deeds-screen .ready-set-entry {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--gap-m);
+  text-align: start;
+}
+
+.set-entry-copy {
+  flex: 1;
+  display: grid;
+  gap: var(--gap-xs);
+}
+
+.deed-search {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-s);
+  padding-inline: var(--gap-m);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.deed-search:focus-within { outline: var(--stroke-strong) solid var(--primary); }
+.deed-search input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: var(--touch-min);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.deed-search input:focus-visible { outline: 0; }
 
 .settings-screen {
   display: flex;
@@ -3443,6 +3541,9 @@ textarea:focus-visible {
     padding-right: env(safe-area-inset-right, 0px);
   }
 
+  .reports .report-surface {
+    scroll-margin-block-start: max(var(--gap-s), env(safe-area-inset-top, 0px));
+  }
   .slot-strip {
     inset-block-start: env(safe-area-inset-top, 0px);
   }

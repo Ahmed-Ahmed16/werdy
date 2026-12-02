@@ -190,7 +190,22 @@ fn score_is_split_by_category() -> Result<(), Error> {
         1.0
     );
     assert_eq!(result.by_category[&CategoryKey::new("work")].due, 1);
+    // The categories have three, two and one due entries. Two of the six
+    // entries were done, so the headline reads 33 percent.
+    assert_eq!(
+        result.by_category[&CategoryKey::new("prayer")].percent,
+        Some(33)
+    );
+    assert_eq!(
+        result.by_category[&CategoryKey::new("study")].percent,
+        Some(50)
+    );
+    assert_eq!(
+        result.by_category[&CategoryKey::new("work")].percent,
+        Some(0)
+    );
     assert_eq!(result.overall.due, 6);
+    assert_eq!(result.overall.percent, Some(33));
     Ok(())
 }
 

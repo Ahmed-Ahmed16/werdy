@@ -128,6 +128,28 @@ async function checkPalette(page) {
   if (start.theme !== "light" || start.palette !== "cream") throw new Error("Startup did not read the saved appearance");
 }
 
+async function checkNavigation(page) {
+  for (const target of ["report-prayer-section", "report-overview", "report-deed-section"]) {
+    await page.locator(`.report-contents button[aria-controls="${target}"]`).click();
+    await page.waitForFunction(id => document.activeElement.id === id, target);
+  }
+  await page.locator(".bottom-nav button").nth(2).click();
+  const field = page.locator('.deed-search input');
+  const rows = page.locator(".deeds-group .deed-name");
+  const firstName = await rows.first().innerText();
+  const initialCount = await rows.count();
+  await field.fill(firstName);
+  await page.waitForFunction(expected =>
+    [...document.querySelectorAll(".deeds-group .deed-name")]
+      .some(name => name.textContent === expected), firstName);
+  await field.fill("no-matching-demo-deed");
+  await page.locator(".deeds-screen [role=status]").waitFor();
+  if (await rows.count()) throw new Error("Active deeds still visible for an unmatched search");
+  await field.fill("");
+  await page.waitForFunction(count =>
+    document.querySelectorAll(".deeds-group .deed-name").length === count, initialCount);
+}
+
 async function checkOffline(page, network, server) {
   // The first visit installs the worker. A fresh navigation gives it control.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -228,6 +250,7 @@ async function check(engine) {
         failures.push(`${engine}, ${period.name}: ${problem}`);
       }
     }
+    await checkNavigation(page);
     await checkOffline(page, network, server);
   } finally {
     server.close();

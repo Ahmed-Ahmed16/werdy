@@ -22,7 +22,10 @@ impl NavItem {
     /// My deeds.
     pub fn is_current(&self, screen: Screen) -> bool {
         match self.screen {
-            Screen::Deeds => matches!(screen, Screen::Deeds | Screen::Editor(_)),
+            Screen::Deeds => matches!(
+                screen,
+                Screen::Deeds | Screen::Editor(_) | Screen::SetPicker
+            ),
             Screen::Settings => matches!(screen, Screen::Settings | Screen::SettingsPage(_)),
             Screen::Support => matches!(screen, Screen::Support | Screen::SupportDashboard),
             own => own == screen,
@@ -78,7 +81,13 @@ fn use_nav() -> (Vec<NavItem>, Screen, usize) {
             .read()
             .all_incoming,
     );
-    (nav_items(support), state.read().screen, waiting)
+    let app = state.read();
+    let screen = if app.screen == Screen::FirstRunLocation {
+        app.location_return
+    } else {
+        app.screen
+    };
+    (nav_items(support), screen, waiting)
 }
 
 /// Navigation rail, shown from the expanded breakpoint up.
@@ -197,10 +206,12 @@ mod tests {
     }
 
     #[test]
-    fn deeds_item_stays_current_in_the_deed_editor() {
+    fn deeds_item_stays_current_in_the_deed_editor_and_set_picker() {
         let deeds = nav_items(false)
             .into_iter()
             .find(|item| item.screen == Screen::Deeds);
-        assert!(deeds.is_some_and(|item| item.is_current(Screen::Editor(None))));
+        assert!(deeds.is_some_and(
+            |item| item.is_current(Screen::Editor(None)) && item.is_current(Screen::SetPicker)
+        ));
     }
 }

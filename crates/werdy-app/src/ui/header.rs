@@ -29,6 +29,7 @@ pub fn DayHeader() -> Element {
             count,
         )
     };
+    let records_generation = state.read().records_generation;
     let date = date_text(&i18n, viewing);
     let hijri = hijri_text(&i18n, viewing, hijri_offset);
 
@@ -59,7 +60,7 @@ pub fn DayHeader() -> Element {
             div { class: "header-tools",
                 if let Some(mut note_open) = note_open.filter(|_| !super::sharing::read_only()) {
                     button { id: "note-open", class: "note-pill",
-                        onclick: move |_| note_open.set(Some(NoteOpen { day: viewing, start: NoteStart::List, from: None })),
+                        onclick: move |_| note_open.set(Some(NoteOpen { records_generation, day: viewing, start: NoteStart::List, from: None })),
                         NoteIcon {}
                         span { {i18n.t("note-button")} }
                         if note_count > 0 {

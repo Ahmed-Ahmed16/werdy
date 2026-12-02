@@ -46,9 +46,9 @@ fn StepIndicator(step: usize) -> Element {
     };
     rsx! {
         div { class: "first-run-progress",
-            span { class: "sr-only", {i18n.t_with("first-run-step", &[("step", FluentValue::from(step)), ("total", FluentValue::from(total))])} }
+            span { class: "first-run-step-label", {i18n.t_with("first-run-step", &[("step", FluentValue::from(step)), ("total", FluentValue::from(total))])} }
             div { class: "first-run-dots", aria_hidden: "true",
-                for dot in 1..=total { span { class: if dot == step { "first-run-dot current" } else { "first-run-dot" } } }
+                for dot in 1..=total { span { class: if dot <= step { "first-run-dot current" } else { "first-run-dot" } } }
             }
         }
     }
@@ -92,7 +92,10 @@ pub fn LevelStep() -> Element {
                                         if state.select_first_run_level(&key).is_err() { error.set(true); }
                                     });
                                 },
-                                    strong { {i18n.t(&level.title)} }
+                                    strong { class: "level-choice-title",
+                                        {i18n.t(&level.title)}
+                                        if active { super::icons::CheckIcon {} }
+                                    }
                                     span { class: "level-count", {i18n.t_with("first-run-level-count", &[("count", FluentValue::from(deeds.len()))])} }
                                     span { class: "level-summary", {i18n.t(&level.summary)} }
                                 }
@@ -105,7 +108,10 @@ pub fn LevelStep() -> Element {
                                             { let in_slot = deeds.iter().filter(|deed| deed.place() == slot.as_str()).collect::<Vec<_>>();
                                               if in_slot.is_empty() { rsx! {} } else { rsx! {
                                                 section { class: "level-slot", key: "{slot}",
-                                                    h3 { {i18n.t(&crate::starter::place_name_key(slot))} }
+                                                    h3 { class: "deed-group-heading",
+                                                        span { class: "place-symbol", super::icons::LineIcon { path: super::prayer_icon::place_icon(slot) } }
+                                                        {i18n.t(&crate::starter::place_name_key(slot))}
+                                                    }
                                                     ul { for deed in in_slot { li { key: "{deed.key}", {i18n.t(&deed.name)} } } }
                                                 }
                                               } }

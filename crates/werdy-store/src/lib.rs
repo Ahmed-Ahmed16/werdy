@@ -1260,10 +1260,19 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
 
 /// A place that holds the owner's records.
 pub trait Store {
+    /// Identifies the account seen by the most recent load on this store.
+    /// Stores with a single owner keep the default.
+    fn owner_generation(&self) -> u64 {
+        0
+    }
     /// Loads the records, or `None` when nothing was saved yet.
     fn load(&self) -> Result<Option<OwnerData>, StoreError>;
     /// Saves the records, replacing what was there.
     fn save(&self, data: &OwnerData) -> Result<(), StoreError>;
+    /// Saves records from a screen bound to the given account generation.
+    fn save_for_owner(&self, data: &OwnerData, _generation: u64) -> Result<(), StoreError> {
+        self.save(data)
+    }
 }
 
 /// Store that keeps the JSON in memory. Used in tests and as a fallback when

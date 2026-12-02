@@ -9,6 +9,7 @@ use werdy_core::{
 use werdy_store::DeedName;
 
 use super::context::{use_actions, use_i18n};
+use super::icons::{ChevronForward, LineIcon, PlusIcon, line};
 use crate::editor_data;
 use crate::starter::place_name_key;
 use crate::state::{AppState, EditorError, Screen};
@@ -27,6 +28,8 @@ pub fn MyDeeds() -> Element {
     let state = use_context::<Signal<AppState>>();
     let actions = use_actions();
     let mut archived_open = use_signal(|| false);
+    let mut query = use_signal(String::new);
+    let filter = query.read().trim().to_lowercase();
     let app = state.read();
     let active_count = active_deed_count(&app.data.deeds, app.today);
     let archived: Vec<_> = app
@@ -48,6 +51,11 @@ pub fn MyDeeds() -> Element {
     let groups: Vec<_> = slots
         .iter()
         .filter_map(|slot| {
+            let group_matches = filter.is_empty()
+                || i18n
+                    .t(&place_name_key(&slot.0))
+                    .to_lowercase()
+                    .contains(&filter);
             let members: Vec<_> = app
                 .data
                 .deeds
@@ -58,6 +66,10 @@ pub fn MyDeeds() -> Element {
                         && deed
                             .rule_on(app.today)
                             .is_some_and(|rule| rule.slot == *slot)
+                        && (group_matches
+                            || deed_name(&app, deed.id, &i18n)
+                                .to_lowercase()
+                                .contains(&filter))
                 })
                 .cloned()
                 .collect();
@@ -77,16 +89,33 @@ pub fn MyDeeds() -> Element {
         section { class: "deeds-screen",
             header { class: "deeds-header",
                 div { h1 { class: "day-title", {i18n.t("deeds-title")} } p { class: "deeds-subtitle", "{count_text}" } }
-                button { class: "primary-button", onclick: move |_| actions.view(|state| state.show_screen(Screen::Editor(None))), {i18n.t("deeds-add")} }
+                button { class: "primary-button", onclick: move |_| actions.view(|state| state.show_screen(Screen::Editor(None))), PlusIcon {} {i18n.t("deeds-add")} }
             }
             button { class: "ready-set-entry", onclick: move |_| actions.view(|state| state.show_screen(Screen::SetPicker)),
-                span { {i18n.t("sets-open-from-deeds")} }
-                span { class: "deeds-meta", {i18n.t("sets-open-detail")} }
+                span { class: "place-symbol", LineIcon { path: line::CHECKLIST } }
+                span { class: "set-entry-copy",
+                    strong { {i18n.t("sets-open-from-deeds")} }
+                    span { class: "deeds-meta", {i18n.t("sets-open-detail")} }
+                }
+                ChevronForward {}
             }
             if active_count == 0 { p { class: "sheet-empty", {i18n.t("deeds-empty")} } }
+            if active_count > 0 {
+                label { class: "deed-search",
+                    LineIcon { path: "M16 16l5 5M18 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0" }
+                    span { class: "sr-only", {i18n.t("deeds-search")} }
+                    input { r#type: "search", placeholder: i18n.t("deeds-search"), value: "{query}",
+                        oninput: move |event| query.set(event.value())
+                    }
+                }
+                if groups.is_empty() { p { class: "sheet-empty", role: "status", {i18n.t("deeds-no-matches")} } }
+            }
             for (slot, members) in groups {
                 section { class: "deeds-group", key: "{slot.0}",
-                    h2 { class: "slot-title", {i18n.t(&place_name_key(&slot.0))} }
+                    h2 { class: "slot-title deed-group-heading",
+                        span { class: "place-symbol", LineIcon { path: super::prayer_icon::place_icon(&slot.0) } }
+                        {i18n.t(&place_name_key(&slot.0))}
+                    }
                     div { class: "deeds-list",
                         for deed in members { DeedListRow { key: "{deed.id.0}", deed } }
                     }
