@@ -126,6 +126,46 @@ async function checkNavigation(page) {
     document.querySelectorAll(".deeds-group .deed-name").length === count, initialCount);
 }
 
+async function checkCohortNavigation(page) {
+  await page.locator(".bottom-nav button").nth(3).click();
+  const follow = page.locator(".support-tab").nth(1);
+  await follow.click();
+  await page.locator(".settings-list button.settings-link").first().click();
+  const cohorts = page.locator(".cohort-header [role=tab]");
+  await cohorts.nth(1).click();
+  const student = page.locator("button.cohort-student").first();
+  const name = await student.locator(".cohort-student-name").innerText();
+  await student.click();
+  const title = page.locator(".cohort-student-head h1");
+  if (await title.innerText() !== name) throw new Error("Wrong student opened");
+  await page.goBack();
+  await student.waitFor();
+  if (await cohorts.nth(1).getAttribute("aria-selected") !== "true") {
+    throw new Error("Back changed the selected cohort");
+  }
+  await page.goBack();
+  await follow.waitFor();
+  await page.goForward();
+  await student.waitFor();
+  await page.goForward();
+  if (await title.innerText() !== name) throw new Error("Forward lost the selected student");
+  await page.locator(".cohort-student-head button").click();
+  await student.waitFor();
+  await page.locator(".settings-page-header button").click();
+  await follow.waitFor();
+  // A bottom bar destination and its own history still work after leaving Support.
+  await page.locator(".bottom-nav button").last().click();
+  const setting = page.locator(".settings-list button.settings-link").first();
+  await setting.click();
+  const heading = page.locator(".settings-page-header h1");
+  const expected = await heading.innerText();
+  await page.goBack();
+  await setting.waitFor();
+  await page.goForward();
+  if (await heading.innerText() !== expected) throw new Error("Forward lost the Settings page");
+
+}
+
 async function checkOffline(page, network, server) {
   // The first visit installs the worker. A fresh navigation gives it control.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -226,6 +266,7 @@ async function check(engine) {
       }
     }
     await checkNavigation(page);
+    await checkCohortNavigation(page);
     await checkOffline(page, network, server);
   } finally {
     server.close();

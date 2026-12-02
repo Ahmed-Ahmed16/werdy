@@ -201,9 +201,9 @@ fn settle_error(
 pub struct SupportUi {
     /// The chosen cohort's id. An id, not a place in the list: a reload may
     /// add or remove cohorts.
-    cohort: Option<String>,
+    pub(super) cohort: Option<String>,
     period: PrayerPeriod,
-    student: Option<String>,
+    pub(super) student: Option<String>,
     adding: Option<DeedScope>,
 }
 
