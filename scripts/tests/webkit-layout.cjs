@@ -129,6 +129,19 @@ async function checkPalette(page) {
 }
 
 async function checkNavigation(page) {
+  // The physical Android Back button and gesture traverse browser history.
+  // A top level tab must have its own entry even without a nested page.
+  const tabs = page.locator(".bottom-nav button");
+  await tabs.nth(2).click();
+  await tabs.last().click();
+  await page.goBack();
+  await page.locator(".deeds-screen").waitFor();
+  await page.goBack();
+  await page.locator(".reports").waitFor();
+  await page.goForward();
+  await page.locator(".deeds-screen").waitFor();
+  await page.goBack();
+  await page.locator(".reports").waitFor();
   for (const target of ["report-prayer-section", "report-overview", "report-deed-section"]) {
     await page.locator(`.report-contents button[aria-controls="${target}"]`).click();
     await page.waitForFunction(id => document.activeElement.id === id, target);
