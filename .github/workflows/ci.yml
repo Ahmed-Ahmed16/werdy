@@ -47,6 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test app JavaScript, service worker and watch sync
+        run: node --test --test-timeout=5000 crates/werdy-app/tests/*.test.mjs scripts/tests/*.test.mjs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -54,8 +56,6 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-      - name: Test app JavaScript, service worker and watch sync
-        run: node --test --test-timeout=5000 crates/werdy-app/tests/*.test.mjs scripts/tests/*.test.mjs
   browser:
     needs: scope
     if: needs.scope.outputs.app == 'true'
