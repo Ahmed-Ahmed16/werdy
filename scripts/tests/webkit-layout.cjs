@@ -47,6 +47,10 @@ function isFile(file) {
 
 function serve(network) {
   const server = createServer(async (request, response) => {
+    if (network.unavailable) {
+      response.writeHead(503).end("Service unavailable");
+      return;
+    }
     if (network.hanging) return;
     try {
       const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
@@ -248,6 +252,11 @@ async function checkOffline(page, network, server) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   await checkFirstAppFrame(page);
+  network.unavailable = true;
+  const response = await page.reload({ waitUntil: "domcontentloaded" });
+  if (response.status() !== 200) throw new Error("Cached launch returned HTTP " + response.status());
+  await page.locator(".werdy-root").waitFor();
+  network.unavailable = false;
   network.hanging = true;
   await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
   await page.locator(".bottom-nav button").first().waitFor();
