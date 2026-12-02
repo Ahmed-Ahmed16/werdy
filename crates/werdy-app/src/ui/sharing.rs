@@ -390,7 +390,7 @@ pub fn delete_account(
         let signed_out = !next.signed_in;
         status.set(next);
         match settled {
-            Ok(()) if !signed_out => return,
+            Ok(()) if !signed_out => {}
             Ok(()) => {
                 #[cfg(target_arch = "wasm32")]
                 {
