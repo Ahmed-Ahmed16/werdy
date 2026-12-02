@@ -9,12 +9,12 @@ if (input) {
             return;
         }
         event.preventDefault();
-        const ascii = text.replace(/[٠-٩]/gu, digit => String(digit.charCodeAt(0) - 0x0660));
+        const asciiDigits = text.replace(/[٠-٩]/gu, digit => String(digit.charCodeAt(0) - 0x0660));
         // Number inputs do not support setRangeText. This keeps selection and emits input.
-        if (!document.execCommand("insertText", false, ascii)) {
+        if (!document.execCommand("insertText", false, asciiDigits)) {
             // Some WebViews disable insertText. Number inputs hide the caret
             // position, so replace the selected value once, then append.
-            input.value = replace ? ascii : input.value + ascii;
+            input.value = replace ? asciiDigits : input.value + asciiDigits;
             input.dispatchEvent(new Event("input", { bubbles: true }));
         }
         replace = false;
