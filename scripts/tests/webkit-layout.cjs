@@ -198,6 +198,22 @@ async function checkCohortNavigation(page) {
 
 }
 
+async function checkLocation(page) {
+  await page.locator(".bottom-nav button").last().click();
+  await page.locator(".settings-link").nth(2).click();
+  const manage = page.locator(".settings-location");
+  await manage.click();
+  const city = page.locator("#city-choice");
+  const method = page.locator("#prayer-method");
+  await city.selectOption("riyadh");
+  await method.selectOption("muslim_world_league");
+  await page.locator(".first-run-footer .primary-button").click();
+  await manage.click();
+  if (await city.inputValue() !== "riyadh" || await method.inputValue() !== "muslim_world_league") {
+    throw new Error("Location controls did not reopen with the saved city and prayer method");
+  }
+}
+
 async function checkOffline(page, network, server) {
   // The first visit installs the worker. A fresh navigation gives it control.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -326,6 +342,7 @@ async function check(engine) {
     }
     await checkNavigation(page);
     await checkCohortNavigation(page);
+    await checkLocation(page);
     await checkOffline(page, network, server);
   } finally {
     server.close();

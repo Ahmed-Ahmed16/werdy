@@ -181,7 +181,7 @@ pub enum Screen {
 enum LocationRequestState {
     #[default]
     Idle,
-    Finding(u64),
+    Finding(u64, Option<PrayerMethod>),
     Failed(&'static str),
 }
 
@@ -198,16 +198,16 @@ impl LocationRequest {
             return None;
         }
         self.last_id = self.last_id.wrapping_add(1);
-        self.state = LocationRequestState::Finding(self.last_id);
+        self.state = LocationRequestState::Finding(self.last_id, None);
         Some(self.last_id)
     }
 
     pub fn is_finding(&self) -> bool {
-        matches!(self.state, LocationRequestState::Finding(_))
+        matches!(self.state, LocationRequestState::Finding(_, _))
     }
 
     pub fn is_current(&self, id: u64) -> bool {
-        self.state == LocationRequestState::Finding(id)
+        matches!(self.state, LocationRequestState::Finding(current, _) if current == id)
     }
 
     pub fn succeed(&mut self, id: u64) -> bool {
@@ -1082,15 +1082,24 @@ impl AppState {
     }
 
     pub fn accept_location(&mut self, id: u64, location: Location) -> Result<bool, EditorError> {
-        if !self.location_request.is_current(id) {
+        let LocationRequestState::Finding(current, method) = self.location_request.state else {
+            return Ok(false);
+        };
+        if current != id {
             return Ok(false);
         }
         self.set_location(location)?;
         self.location_request.succeed(id);
+        if let Some(method) = method {
+            self.set_prayer_method(method);
+        }
         Ok(true)
     }
 
     pub fn set_prayer_method(&mut self, method: PrayerMethod) {
+        if let LocationRequestState::Finding(_, chosen) = &mut self.location_request.state {
+            *chosen = Some(method);
+        }
         self.data.settings.prayer_method = method;
         self.pending_settings.prayer_method = Some(method);
     }
@@ -2499,6 +2508,24 @@ mod tests {
         let gps = Location::new(None, None, 31.0, 32.0).ok_or("bad GPS place")?;
         assert!(!first.accept_location(id, gps)?);
         assert!(!first.location_request.fail(id));
+        Ok(())
+    }
+
+    #[test]
+    fn a_method_chosen_while_gps_is_pending_survives_the_reply_and_restart() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = started(&store)?;
+        let id = state
+            .location_request
+            .start()
+            .ok_or("request did not start")?;
+        state.set_prayer_method(PrayerMethod::UmmAlQura);
+        let gps = Location::new(None, None, 30.0, 31.0).ok_or("bad place")?;
+        assert!(state.accept_location(id, gps.clone())?);
+        state.save_to(&store);
+        let settings = started(&store)?.data.settings;
+        assert_eq!(settings.location, Some(gps));
+        assert_eq!(settings.prayer_method, PrayerMethod::UmmAlQura);
         Ok(())
     }
 

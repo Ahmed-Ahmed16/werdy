@@ -390,7 +390,13 @@ pub fn LocationStep() -> Element {
         state.read().location_request.is_finding(),
         selected.as_ref().map(|place| place.city_key.is_none()),
     );
-    let manual_picker = !first_run || matches!(view, LocationView::Manual | LocationView::Fallback);
+    let automatic = cfg!(target_arch = "wasm32");
+    let manual_picker =
+        !automatic || !first_run || matches!(view, LocationView::Manual | LocationView::Fallback);
+    let city_key = selected
+        .as_ref()
+        .and_then(|place| place.city_key.as_deref());
+    let prayer_method = state.read().data.settings.prayer_method;
     let watcher_step = use_context::<AccountHandle>().0.enabled;
     let confirmation = place_summary(&i18n, &state.read().data.settings);
 
@@ -405,31 +411,33 @@ pub fn LocationStep() -> Element {
             section { class: "first-run-card",
                 h2 { {i18n.t("first-run-location-title")} }
                 p { {i18n.t("first-run-location-help")} }
-                if first_run && view == LocationView::Choose {
+                if automatic && first_run && view == LocationView::Choose {
                     p { {i18n.t("first-run-location-choice")} }
                 }
-                button { class: "secondary-button", disabled: state.read().location_request.is_finding(), onclick: move |_| {
-                    if first_run {
-                        actions.change(|state| state.choose_first_run_location(LocationChoice::Automatic));
-                    }
-                    let Some(request_id) = state.write().location_request.start() else { return; };
-                    platform::request_location(
-                        move |place| {
-                            if !state.read().location_request.is_current(request_id) { return; }
-                            if actions.change_deed(|state| state.accept_location(request_id, place)).is_err() {
-                                actions.view(|state| { state.location_request.fail_to_save(request_id); });
-                            }
-                        },
-                        move || {
-                            if !state.read().location_request.is_current(request_id) { return; }
-                            if first_run {
-                                actions.change(|state| state.choose_first_run_location(LocationChoice::Fallback));
-                            } else {
-                                actions.view(|state| { state.location_request.fail(request_id); });
-                            }
-                        },
-                    );
-                }, {i18n.t(if first_run { "first-run-location-auto" } else { "location-use-current" })} }
+                if automatic {
+                    button { class: "secondary-button", disabled: state.read().location_request.is_finding(), onclick: move |_| {
+                        if first_run {
+                            actions.change(|state| state.choose_first_run_location(LocationChoice::Automatic));
+                        }
+                        let Some(request_id) = state.write().location_request.start() else { return; };
+                        platform::request_location(
+                            move |place| {
+                                if !state.read().location_request.is_current(request_id) { return; }
+                                if actions.change_deed(|state| state.accept_location(request_id, place)).is_err() {
+                                    actions.view(|state| { state.location_request.fail_to_save(request_id); });
+                                }
+                            },
+                            move || {
+                                if !state.read().location_request.is_current(request_id) { return; }
+                                if first_run {
+                                    actions.change(|state| state.choose_first_run_location(LocationChoice::Fallback));
+                                } else {
+                                    actions.view(|state| { state.location_request.fail(request_id); });
+                                }
+                            },
+                        );
+                    }, {i18n.t(if first_run { "first-run-location-auto" } else { "location-use-current" })} }
+                }
                 if first_run && !manual_picker {
                     button { class: "secondary-button", onclick: move |_| actions.change(|state| state.choose_first_run_location(LocationChoice::Manual)), {i18n.t("first-run-location-manual")} }
                 }
@@ -439,7 +447,7 @@ pub fn LocationStep() -> Element {
                 if view == LocationView::Finding || (!first_run && state.read().location_request.is_finding()) { p { role: "status", {i18n.t("location-finding")} } }
                 if manual_picker {
                     label { r#for: "city-choice", {i18n.t("location-choose-city")} }
-                    select { id: "city-choice", class: "editor-input", value: selected.as_ref().and_then(|place| place.city_key.clone()).unwrap_or_default(),
+                    select { id: "city-choice", class: "editor-input", value: city_key.unwrap_or_default(),
                         onchange: move |event| {
                             if let Some(city) = location::cities().ok().and_then(|cities| cities.into_iter().find(|city| city.key == event.value()))
                                 && let Some(place) = city.location() {
@@ -449,8 +457,8 @@ pub fn LocationStep() -> Element {
                                 }
                             }
                         },
-                        option { value: "", {i18n.t("location-choose-placeholder")} }
-                        for city in cities { option { key: "{city.key}", value: "{city.key}", {i18n.t(&format!("city-{}", city.key))} } }
+                        option { value: "", disabled: true, selected: city_key.is_none(), {i18n.t("location-choose-placeholder")} }
+                        for city in cities { option { key: "{city.key}", value: "{city.key}", selected: city_key == Some(city.key.as_str()), {i18n.t(&format!("city-{}", city.key))} } }
                     }
                 }
                 if let Some(confirmation) = confirmation { p { class: "location-confirmation", "{confirmation}" } }
@@ -466,21 +474,21 @@ pub fn LocationStep() -> Element {
                                 state.set_location(place)
                             }).is_err() { actions.view(|state| state.location_request.save_error()); }
                         },
-                        option { value: "", {i18n.t("location-country-unknown")} }
-                        for country in countries { option { key: "{country}", value: "{country}", {i18n.t(&format!("country-{country}"))} } }
+                        option { value: "", selected: place.country.is_none(), {i18n.t("location-country-unknown")} }
+                        for country in countries { option { key: "{country}", value: "{country}", selected: place.country.as_ref() == Some(&country), {i18n.t(&format!("country-{country}"))} } }
                     }
                 }
                 if let Some(key) = state.read().location_request.error_key() { p { class: "editor-error", role: "alert", {i18n.t(key)} } }
                 if selected.is_some() {
                     label { r#for: "prayer-method", {i18n.t("location-method")} }
-                    select { id: "prayer-method", class: "editor-input", value: match state.read().data.settings.prayer_method { PrayerMethod::EgyptianGeneralAuthority => "egyptian_general_authority", PrayerMethod::MuslimWorldLeague => "muslim_world_league", PrayerMethod::UmmAlQura => "umm_al_qura" },
+                    select { id: "prayer-method", class: "editor-input", value: match prayer_method { PrayerMethod::EgyptianGeneralAuthority => "egyptian_general_authority", PrayerMethod::MuslimWorldLeague => "muslim_world_league", PrayerMethod::UmmAlQura => "umm_al_qura" },
                         onchange: move |event| {
                             let method = match event.value().as_str() { "egyptian_general_authority" => PrayerMethod::EgyptianGeneralAuthority, "umm_al_qura" => PrayerMethod::UmmAlQura, _ => PrayerMethod::MuslimWorldLeague };
                             actions.change(|state| state.set_prayer_method(method));
                         },
-                        option { value: "egyptian_general_authority", {i18n.t("method-egyptian")} }
-                        option { value: "muslim_world_league", {i18n.t("method-mwl")} }
-                        option { value: "umm_al_qura", {i18n.t("method-umm-al-qura")} }
+                        option { value: "egyptian_general_authority", selected: prayer_method == PrayerMethod::EgyptianGeneralAuthority, {i18n.t("method-egyptian")} }
+                        option { value: "muslim_world_league", selected: prayer_method == PrayerMethod::MuslimWorldLeague, {i18n.t("method-mwl")} }
+                        option { value: "umm_al_qura", selected: prayer_method == PrayerMethod::UmmAlQura, {i18n.t("method-umm-al-qura")} }
                     }
                 }
             }
