@@ -14,6 +14,10 @@ cargo xtask <job>
       On Windows, a step that fails with os error 5 (access denied)
       or 32 (file in use by another process) is run once more.
 
+  ci-scope <base>
+      Print true if changes between base and HEAD need app checks. An
+      unavailable base runs the full suite.
+
   apk inspect <file.apk>
       Print package, version, SDK levels, CPU types and signer.
       Exits with an error when phones would refuse the APK, when the
@@ -63,6 +67,9 @@ pub enum Command {
         android: bool,
         dry_run: bool,
     },
+    CiScope {
+        base: String,
+    },
     ApkInspect {
         path: String,
     },
@@ -106,6 +113,9 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 dry_run: flags.contains(&"--dry-run"),
             })
         }
+        ["ci-scope", base] => Ok(Command::CiScope {
+            base: (*base).to_string(),
+        }),
         ["apk", "inspect", path] => Ok(Command::ApkInspect {
             path: (*path).to_string(),
         }),

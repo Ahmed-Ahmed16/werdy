@@ -1,0 +1,73 @@
+//! Decide whether a CI run needs the application gates.
+
+use std::process::Command;
+
+fn documentation(path: &str) -> bool {
+    // The Rust style tests compile this file into their test binary.
+    if path == "docs/design/tokens.md" {
+        return false;
+    }
+    path == "README.md"
+        || (path.starts_with("docs/") && path.ends_with(".md"))
+        || path.strip_prefix("docs/readme/").is_some_and(|name| {
+            !name.contains('/') && (name.ends_with(".png") || name.ends_with(".svg"))
+        })
+}
+
+fn needs_app_checks(paths: &[u8]) -> bool {
+    paths
+        .split(|byte| *byte == 0)
+        .any(|name| !name.is_empty() && !std::str::from_utf8(name).is_ok_and(documentation))
+}
+
+pub fn run(base: &str) -> Result<(), String> {
+    // Without rename detection both paths count when code is moved into docs.
+    let output = Command::new("git")
+        .args([
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            "--end-of-options",
+            base,
+            "HEAD",
+            "--",
+        ])
+        .output()
+        .map_err(|error| format!("could not compare files: {error}"))?;
+    if output.status.success() {
+        println!("{}", needs_app_checks(&output.stdout));
+    } else {
+        eprintln!("Comparison unavailable. Running all app checks.");
+        println!("true");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readme_and_design_prose_skip_app_checks() {
+        assert!(!needs_app_checks(
+            b"README.md\0docs/readme/today.png\0docs/readme/mark.svg\0docs/design/plan.md\0"
+        ));
+    }
+
+    #[test]
+    fn tokens_mixed_changes_and_unknown_paths_run_every_gate() {
+        for files in [
+            &b"docs/design/tokens.md\0"[..],
+            b"README.md\0crates/app.rs\0",
+            b"docs/old.sql\0docs/new.md\0",
+            b".github/workflows/ci.yml\0",
+            b"docs/readme/code.js\0",
+            b"docs/readme/image.png\n.rs\0",
+            b"docs/\xff.md\0",
+            b"README.md\0new-runtime-file\0",
+        ] {
+            assert!(needs_app_checks(files), "{files:?}");
+        }
+    }
+}
