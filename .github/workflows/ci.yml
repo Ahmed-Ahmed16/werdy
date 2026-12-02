@@ -34,12 +34,20 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          compiler=$(rustup which --toolchain stable rustc)
-          "$compiler" --edition 2024 crates/xtask/examples/ci_scope.rs -o "$RUNNER_TEMP/ci-scope"
+          compare=("$BASE" HEAD)
+          args=("$BASE")
           if [[ -n "$PR_HEAD" ]]; then
-            app=$("$RUNNER_TEMP/ci-scope" "$BASE" "$PR_HEAD")
+            compare=(--merge-base "$BASE" "$PR_HEAD")
+            args+=("$PR_HEAD")
+          fi
+          # Anything outside these two documentation roots requires every gate.
+          # A missing revision also takes the full path.
+          if git diff --no-renames --quiet "${compare[@]}" -- . ':(exclude)docs' ':(exclude)README.md'; then
+            compiler=$(rustup which --toolchain stable rustc)
+            "$compiler" --edition 2024 crates/xtask/examples/ci_scope.rs -o "$RUNNER_TEMP/ci-scope"
+            app=$("$RUNNER_TEMP/ci-scope" "${args[@]}")
           else
-            app=$("$RUNNER_TEMP/ci-scope" "$BASE")
+            app=true
           fi
           echo "App checks required: $app"
           echo "app=$app" >> "$GITHUB_OUTPUT"
