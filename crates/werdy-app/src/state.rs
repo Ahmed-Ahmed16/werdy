@@ -494,7 +494,7 @@ pub struct AppState {
     unmarked_day: Option<WerdyDay>,
     kept_days_cache: RefCell<Option<(WerdyDay, usize)>>,
     last_saved_data: OwnerData,
-    records_generation: u64,
+    pub(crate) records_generation: u64,
     pending_settings: PendingSettings,
     sets_dirty: bool,
     first_run_dirty: bool,
@@ -2238,6 +2238,7 @@ impl AppState {
     fn replace_owner(&mut self, stored: Option<OwnerData>, generation: u64) {
         // Keep the request counter so a reply from the former account cannot
         // complete a fresh location request with the same number.
+        let screen = self.screen;
         let mut location_request = self.location_request;
         location_request.cancel();
         *self = Self::from_loaded(
@@ -2247,6 +2248,19 @@ impl AppState {
             std::mem::take(&mut self.slot_order),
         );
         self.location_request = location_request;
+        if self.data.first_run_complete
+            && matches!(
+                screen,
+                Screen::Sheet
+                    | Screen::Reports
+                    | Screen::Deeds
+                    | Screen::Support
+                    | Screen::Settings
+                    | Screen::SettingsPage(_)
+            )
+        {
+            self.screen = screen;
+        }
     }
 
     /// Saves the data, unless saved data could not be read at start.

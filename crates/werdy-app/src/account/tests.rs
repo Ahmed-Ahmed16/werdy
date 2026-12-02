@@ -970,9 +970,13 @@ fn stale_screen_cannot_save_or_reload_old_edits_into_another_account() {
     for (reload, noticed) in [(true, true), (false, true), (true, false), (false, false)] {
         let (first, second) = two_tabs();
         let mut screen = AppState::start(&second, day(), vec![]);
+        let former_generation = screen.records_generation;
+        let account_page = crate::state::Screen::SettingsPage(crate::state::SettingsPage::Account);
+        screen.screen = account_page;
         let mut next = session();
         next.user_id = "00000000-0000-4000-8000-000000000024".into();
         let mut next_records = records();
+        next_records.first_run_complete = true;
         next_records.settings.language = "en".into();
         first.sign_out(&records()).unwrap();
         first.sign_in(next, &next_records).unwrap();
@@ -990,6 +994,8 @@ fn stale_screen_cannot_save_or_reload_old_edits_into_another_account() {
         }
         assert_eq!(first.vault.read(File::Sync).unwrap(), checkpoint);
         assert_eq!(screen.data, first.load().unwrap().unwrap());
+        assert_ne!(screen.records_generation, former_generation);
+        assert_eq!(screen.screen, account_page);
         assert!(!screen.has_unsaved_changes());
     }
 }

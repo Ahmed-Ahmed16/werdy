@@ -31,6 +31,7 @@ pub enum NoteStart {
 /// focus can go back to its button when the sheet closes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NoteOpen {
+    pub records_generation: u64,
     pub day: WerdyDay,
     pub start: NoteStart,
     pub from: Option<DeedId>,
@@ -44,6 +45,7 @@ impl NoteOpen {
             .note_covering(day, deed)
             .map_or(NoteStart::NewFor(deed), NoteStart::Edit);
         Self {
+            records_generation: app.records_generation,
             day,
             start,
             from: Some(deed),
