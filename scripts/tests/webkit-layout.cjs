@@ -111,19 +111,21 @@ async function checkPalette(page) {
   await page.getByRole("button", { name: /اللغة والمظهر/ }).click();
   await page.locator('input[name="settings-palette"][value="cream"]').check();
   const root = page.locator(".werdy-root");
-  const background = () => root.evaluate(el => getComputedStyle(el).backgroundColor);
-  if (await background() !== "rgb(27, 23, 19)") throw new Error("System dark must use the cream night canvas");
+  const checkCanvas = (expected) => page.waitForFunction(color =>
+    [document.body, document.querySelector(".werdy-root")].every(el => el && getComputedStyle(el).backgroundColor === color), expected);
+
+  await checkCanvas("rgb(27, 23, 19)");
   await page.locator('input[name="settings-theme"]').nth(1).check();
-  if (await background() !== "rgb(248, 243, 233)") throw new Error("Light mode must use the cream day canvas");
+  await checkCanvas("rgb(248, 243, 233)");
   await page.waitForFunction(() => {
     const settings = JSON.parse(localStorage.getItem("werdy.demo.records"))?.settings;
     return settings?.palette === "cream" && settings.theme === "light";
   });
   await page.reload();
   await root.waitFor();
-  if (await background() !== "rgb(248, 243, 233)") throw new Error("The saved palette was lost after reload");
+  await checkCanvas("rgb(248, 243, 233)");
   const start = await page.evaluate(() => ({ ...document.documentElement.dataset }));
-  if (start.startTheme !== "light" || start.startPalette !== "cream") throw new Error("Startup did not read the saved appearance");
+  if (start.theme !== "light" || start.palette !== "cream") throw new Error("Startup did not read the saved appearance");
 }
 
 async function checkOffline(page, network, server) {

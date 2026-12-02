@@ -5,13 +5,13 @@
     <!-- Match the app canvas while the web bundle loads. -->
     <style>
       html:not(:has(.werdy-root)) { background: var(--start-light, #F4F6F3); color-scheme: light; }
-      html[data-start-palette="cream"] { --start-light: #F8F3E9; --start-dark: #1B1713; }
-      html[data-start-palette="sky"] { --start-light: #F1F7FC; --start-dark: #0F1922; }
-      html[data-start-palette="gray"] { --start-light: #F4F4F4; --start-dark: #101010; }
+      html[data-palette="cream"] { --start-light: #F8F3E9; --start-dark: #1B1713; }
+      html[data-palette="sky"] { --start-light: #F1F7FC; --start-dark: #0F1922; }
+      html[data-palette="gray"] { --start-light: #F4F4F4; --start-dark: #101010; }
       @media (prefers-color-scheme: dark) {
-        html:not([data-start-theme="light"]):not(:has(.werdy-root)) { background: var(--start-dark, #0E1411); color-scheme: dark; }
+        html:not([data-theme="light"]):not(:has(.werdy-root)) { background: var(--start-dark, #0E1411); color-scheme: dark; }
       }
-      html[data-start-theme="dark"]:not(:has(.werdy-root)) { background: var(--start-dark, #0E1411); color-scheme: dark; }
+      html[data-theme="dark"]:not(:has(.werdy-root)) { background: var(--start-dark, #0E1411); color-scheme: dark; }
     </style>
     <script>
       try {
@@ -19,8 +19,8 @@
         const records = localStorage.getItem(demo ? "werdy.demo.records" : "werdy.records");
         const settings = records && JSON.parse(records).settings;
         const theme = settings?.theme;
-        if (["cream", "sky", "gray"].includes(settings?.palette)) document.documentElement.dataset.startPalette = settings.palette;
-        if (theme === "light" || theme === "dark") document.documentElement.dataset.startTheme = theme;
+        if (["cream", "sky", "gray"].includes(settings?.palette)) document.documentElement.dataset.palette = settings.palette;
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
       } catch {
         // If storage is unavailable the starting background follows the system.
       }

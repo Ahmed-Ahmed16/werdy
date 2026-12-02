@@ -61,7 +61,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root,
+  :root:not([data-theme]),
   [data-theme="system"] {
     --bg: #0E1411;
     --surface: #17201B;
