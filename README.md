@@ -1,49 +1,51 @@
-# werdy
+<h1 align="center"><img src="docs/readme/werdy.svg" width="760" alt="werdy · وِردي"></h1>
 
-A daily deeds tracker that gets the numbers right.
+**Keep track of your prayers, Quran reading and daily deeds.** Give each deed a schedule and mark how much you did. A deed you schedule for Fridays only counts on Fridays in your reports.
 
-Track your daily Islamic deeds and life work, mark each one done, half done or missed, and see clear weekly and monthly totals that only count what was actually due.
+**[Open werdy](https://ahmed-ahmed16.github.io/werdy/)** · **[Try the demo](https://ahmed-ahmed16.github.io/werdy/?demo)**
 
-**Status:** a first web app shows today's sheet and saves marks in the browser. See [issue #1](https://github.com/Ahmed-Ahmed16/werdy/issues/1) for the plan.
+The demo comes with four months of sample history. Try a mark, undo it, or switch languages. Your own sheet stays separate.
 
-## Run it
+## One day at a time
 
-You need Rust, the wasm target and the Dioxus CLI 0.7:
+Tap a check for done, a half circle for partial, or a cross for missed. For a reading goal, enter the pages you finished. Today stays open while you work through it.
+
+<p align="center">
+  <a href="docs/readme/today-ar.png"><img src="docs/readme/today-ar.png" width="288" alt="Arabic Today screen. Fajr has a yellow partial mark and morning adhkar have a green check."></a>
+  <a href="docs/readme/week-en.png"><img src="docs/readme/week-en.png" width="288" alt="English Week report in dark mode. Each day has a column and each of the five prayers has a row."></a>
+</p>
+
+These are two views of the same demo on the mobile web. Open either image for a closer look.
+
+- **Read your week.** See the five prayers side by side, then open a longer period to follow changes over time.
+- **Keep the context.** Add a note to a partial deed and record how much of it your excuse covers.
+- **Choose your company.** Give someone your personal code or enter theirs to send a Support request. The person receiving the request chooses whether to accept.
+- **Take it offline.** Open werdy once while online. You can then record deeds on this device offline or sign in to sync across devices when connected.
+
+## Put werdy on your phone
+
+On **iPhone**, open werdy in Safari, tap **Share**, then **Add to Home Screen**. On **Android**, open it in Chrome and choose **Install app** or **Add to Home screen** from the browser menu.
+
+<details>
+<summary>For contributors · Run werdy locally</summary>
+
+werdy is written in Rust and uses Dioxus. From a checkout, install the web tools and start the app.
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install dioxus-cli --version 0.7.10 --locked
-```
-
-Then serve the web app locally and open the address it prints:
-
-```sh
 cd crates/werdy-app
 dx serve --platform web
 ```
 
-`dx build --platform web` writes a static build to `target/dx/werdy-app/debug/web/public`. Marks are saved in the browser's local storage on this device only.
+Open the local address printed by the server. Add `?demo` for sample records. Run `cargo test --workspace` for the tests, or `dx build --platform web` from the app crate for a static build in `target/dx/werdy-app/debug/web/public`.
 
-Run the checks with `cargo test --workspace`.
+[App build guide](crates/werdy-app/README.md) · [Original project plan](https://github.com/Ahmed-Ahmed16/werdy/issues/1)
 
-## Install the web app
-
-Live address: [ahmed-ahmed16.github.io/werdy/](https://ahmed-ahmed16.github.io/werdy/) after the first deployment from `main`. In the GitHub repo settings, select GitHub Actions as the Pages source. Open the site once while online; later visits can load the app shell offline. Marks remain on this device.
-
-Add `?demo` to the address to open werdy with sample history in separate storage.
-
-On Android, open the address in Chrome, then use the browser menu and choose **Install app** or **Add to Home screen**. On iPhone, open it in Safari, tap **Share**, then **Add to Home Screen**.
-
-## Why
-
-Existing apps mark a deed as done or not done, and count every deed on every day, even a Friday deed on a Tuesday. werdy fixes that:
-
-* Three marks per deed: green (done), yellow (partly done), red (missed).
-* Each deed has a schedule, and only counts on days it is due.
-* Today shows as in progress, not missed.
+</details>
 
 ## License
 
-Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option. Copyright (c) 2026 Ahmed Hossam.
+Copyright © 2026 Ahmed Hossam. Choose either the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT).
 
 Unless you state otherwise, any contribution you submit for inclusion is dual licensed as above, without any additional terms.
