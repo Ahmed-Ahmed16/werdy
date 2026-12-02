@@ -19,27 +19,24 @@ jobs:
     permissions:
       contents: read
     outputs:
-      app: ${{ steps.changes.outputs.app }}
+      app: ${{ github.event_name == 'merge_group' && 'true' || steps.changes.outputs.app }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name != 'merge_group'
         with:
           # The push before SHA can be several commits behind HEAD.
           fetch-depth: 0
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
-        if: github.event_name != 'merge_group'
         with:
           cache-workspace-crates: true
       - id: changes
+        if: github.event_name != 'merge_group'
         name: Check which files changed
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
-            app=true
-          elif [[ -n "$PR_HEAD" ]]; then
+          if [[ -n "$PR_HEAD" ]]; then
             app=$(cargo xtask ci-scope "$BASE" "$PR_HEAD")
           else
             app=$(cargo xtask ci-scope "$BASE")
