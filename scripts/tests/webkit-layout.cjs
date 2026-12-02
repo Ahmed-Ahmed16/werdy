@@ -104,6 +104,19 @@ async function checkFirstAppFrame(page) {
   }
 }
 
+async function checkDemoStudentTabs(page) {
+  await page.locator(".bottom-nav button").nth(3).click();
+  await page.locator(".support-tab").nth(1).click();
+  await page.locator(".settings-list button.settings-link").first().click();
+  await page.locator("button.cohort-student").first().click();
+  const tabs = page.locator(".cohort-header [role=tab]");
+  await tabs.nth(1).click();
+  await page.locator(".cohort-screen .reports .report-header").waitFor();
+  await tabs.nth(2).click();
+  await page.locator("#support-notes-title").waitFor();
+  await page.locator(".bottom-nav button").first().click();
+}
+
 async function checkOffline(page, network, server) {
   // The first visit installs the worker. A fresh navigation gives it control.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -203,6 +216,7 @@ async function check(engine) {
         failures.push(`${engine}, ${period.name}: ${problem}`);
       }
     }
+    await checkDemoStudentTabs(page);
     await checkOffline(page, network, server);
   } finally {
     server.close();

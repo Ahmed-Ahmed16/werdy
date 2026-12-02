@@ -817,6 +817,7 @@ fn StudentScreen(id: String) -> Element {
                 },
                 StudentTab::Reports => rsx! {
                     super::sharing::ReadOnlyRecords {
+                        start_on_reports: true,
                         records: student.records.clone(),
                         today,
                         language: i18n.language.code().to_owned(),

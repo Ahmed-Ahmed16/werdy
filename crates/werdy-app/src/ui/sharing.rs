@@ -678,10 +678,16 @@ pub(super) fn ReadOnlyRecords(
     records: werdy_store::OwnerData,
     language: String,
     today: werdy_core::WerdyDay,
+    #[props(default)] start_on_reports: bool,
 ) -> Element {
     let memory = use_hook(|| Rc::new(MemoryStore::default()));
-    let mut state =
-        use_signal(|| AppState::start(memory.as_ref(), today, crate::starter::slot_order()));
+    let mut state = use_signal(|| {
+        let mut app = AppState::start(memory.as_ref(), today, crate::starter::slot_order());
+        if start_on_reports {
+            app.show_screen(Screen::Reports);
+        }
+        app
+    });
     let store = use_signal(|| {
         let store: Rc<dyn Store> = memory;
         store
