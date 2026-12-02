@@ -751,6 +751,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn family_shares_open_the_sheet_and_cohort_reports_open_the_report() {
+        #[component]
+        fn Harness(report: bool) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            use_context_provider(|| Signal::new("morning"));
+            let today = werdy_core::WerdyDay::new(2026, 12, 1).expect("valid date");
+            rsx! { ReadOnlyRecords {
+                records: werdy_store::OwnerData::default(), language: "en", today,
+                start_on_reports: report,
+            } }
+        }
+        for report in [true, false] {
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { report });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert_eq!(html.contains("class=\"report-header\""), report);
+            assert_eq!(html.contains("class=\"day-header\""), !report);
+        }
+    }
+
+    #[test]
     fn only_a_refused_code_says_check_the_code() {
         let code_request =
             Request::FollowByCode("K7Q2M9XA3P".into(), werdy_sync::LinkRole::View, None);
