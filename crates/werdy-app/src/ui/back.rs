@@ -1,4 +1,4 @@
-//! Browser and phone history for pages reached from Settings and Support.
+//! Browser and phone history for the main tabs and their Settings and Support pages.
 
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -6,6 +6,45 @@ use serde::{Deserialize, Serialize};
 use super::cohort::SupportUi;
 use super::context::use_actions;
 use crate::state::{AppState, Screen, SettingsPage};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Tab {
+    #[default]
+    Today,
+    Reports,
+    Deeds,
+    Support,
+    Settings,
+}
+
+impl Tab {
+    fn shown(screen: Screen) -> Option<Self> {
+        match screen {
+            Screen::Sheet => Some(Self::Today),
+            Screen::Reports => Some(Self::Reports),
+            Screen::Deeds => Some(Self::Deeds),
+            Screen::Support | Screen::SupportDashboard => Some(Self::Support),
+            Screen::Settings | Screen::SettingsPage(_) => Some(Self::Settings),
+            _ => None,
+        }
+    }
+
+    fn screen(self) -> Screen {
+        match self {
+            Self::Today => Screen::Sheet,
+            Self::Reports => Screen::Reports,
+            Self::Deeds => Screen::Deeds,
+            Self::Support => Screen::Support,
+            Self::Settings => Screen::Settings,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Destination {
+    tab: Option<Tab>,
+    entry: Option<Entry>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Entry {
@@ -86,6 +125,7 @@ impl Entry {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Step {
+    PushTab(Tab),
     Push(Entry),
     Replace(Entry),
     Back(i32),
@@ -94,6 +134,11 @@ enum Step {
 impl Step {
     fn apply(self) {
         match self {
+            Self::PushTab(tab) => {
+                if let Ok(tab) = serde_json::to_string(&tab) {
+                    let _ = document::eval(&format!("history.pushState({{werdyTab: {tab}}}, '')"));
+                }
+            }
             Self::Push(entry) => write_entry("pushState", &entry),
             Self::Replace(entry) => write_entry("replaceState", &entry),
             Self::Back(count) => {
@@ -111,11 +156,27 @@ fn write_entry(method: &str, entry: &Entry) {
 
 #[derive(Default)]
 struct BackHistory {
+    tab: Tab,
     current: Option<Entry>,
     moving_back: bool,
 }
 
 impl BackHistory {
+    fn on_view(&mut self, screen: Screen, target: Option<Entry>) -> Vec<Step> {
+        let Some(tab) = Tab::shown(screen).filter(|tab| *tab != self.tab) else {
+            return self.on_screen(target);
+        };
+        // Leaving a nested page first removes its entries. The popstate
+        // handler then adds the newly selected tab at the former tab's level.
+        if self.moving_back || self.current.is_some() {
+            return self.on_screen(None);
+        }
+        self.tab = tab;
+        let mut steps = vec![Step::PushTab(tab)];
+        steps.extend(self.on_screen(target));
+        steps
+    }
+
     fn on_screen(&mut self, target: Option<Entry>) -> Vec<Step> {
         if self.moving_back || self.current == target {
             return Vec::new();
@@ -148,6 +209,9 @@ impl BackHistory {
 }
 
 const LISTEN: &str = r#"
+    // Each document starts on Today, even when reloading a nested history entry.
+    const {werdyRoute, werdySettings, ...state} = history.state ?? {};
+    history.replaceState({...state, werdyTab: 'Today'}, '');
     const routes = new Map();
     // Only a key survives in browser history. Student and cohort ids stay
     // in this document, and a new tab or reload cannot resurrect its routes.
@@ -157,11 +221,14 @@ const LISTEN: &str = r#"
         const old = history.state?.werdyRoute;
         const key = method === 'replaceState' && routes.has(old) ? old : prefix + next++;
         routes.set(key, route);
-        history[method]({werdyRoute: key}, '');
+        history[method]({werdyTab: history.state?.werdyTab, werdyRoute: key}, '');
     };
     const back = event => {
         const legacyPage = event.state?.werdySettings;
-        dioxus.send(routes.get(event.state?.werdyRoute) ?? (legacyPage ? {Settings: legacyPage} : null));
+        dioxus.send({
+            tab: event.state?.werdyTab ?? (legacyPage ? "Settings" : null),
+            entry: routes.get(event.state?.werdyRoute) ?? (legacyPage ? {Settings: legacyPage} : null)
+        });
     };
     window.addEventListener('popstate', back);
     try {
@@ -184,9 +251,17 @@ pub fn use_back_button() {
     use_hook(move || {
         spawn(async move {
             while let Ok(value) = listener.recv::<serde_json::Value>().await {
-                let entry = serde_json::from_value::<Option<Entry>>(value).unwrap_or_default();
+                let Ok(destination) = serde_json::from_value::<Destination>(value) else {
+                    continue;
+                };
+                if !state.peek().data.first_run_complete {
+                    history.set(BackHistory::default());
+                    continue;
+                }
+                let entry = destination.entry;
                 let (internal, old) = {
                     let mut history = history.write();
+                    history.tab = destination.tab.unwrap_or_default();
                     (
                         std::mem::take(&mut history.moving_back),
                         std::mem::replace(&mut history.current, entry.clone()),
@@ -194,24 +269,31 @@ pub fn use_back_button() {
                 };
                 if !internal {
                     let screen = if let Some(entry) = entry {
-                        Some(entry.restore(state.peek().records_generation, &mut support.write()))
+                        entry.restore(state.peek().records_generation, &mut support.write())
+                    } else if let Some(tab) = destination.tab {
+                        tab.screen()
                     } else {
-                        old.as_ref().map(Entry::home)
+                        // The launch entry has no marker. Older nested entries
+                        // may also lack a tab, so keep their original landing page.
+                        old.as_ref().map_or(Screen::Sheet, Entry::home)
                     };
-                    if let Some(screen) = screen {
-                        actions.view(|app| app.show_screen(screen));
-                    }
+                    actions.view(|app| app.show_screen(screen));
                 }
-                let target = Entry::shown(&state.peek(), &support.peek());
-                for step in history.write().on_screen(target) {
+                let app = state.peek();
+                let target = Entry::shown(&app, &support.peek());
+                for step in history.write().on_view(app.screen, target) {
                     step.apply();
                 }
             }
         })
     });
     use_effect(move || {
-        let target = Entry::shown(&state.read(), &support.read());
-        for step in history.write().on_screen(target) {
+        let app = state.read();
+        if !app.data.first_run_complete {
+            return;
+        }
+        let target = Entry::shown(&app, &support.read());
+        for step in history.write().on_view(app.screen, target) {
             step.apply();
         }
     });
