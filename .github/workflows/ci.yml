@@ -21,23 +21,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          # The push before SHA can be several commits behind HEAD.
+          fetch-depth: 0
           persist-credentials: false
-      - run: node --test scripts/tests/ci-scope.test.mjs
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-workspace-crates: true
       - id: changes
         name: Check which files changed
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # A push may contain more commits than the shallow checkout.
-          if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 origin "$BASE" || {
-              echo "Comparison unavailable. Running the full suite."
-              echo 'app=true' >> "$GITHUB_OUTPUT"
-              exit 0
-            }
-          fi
-          app=$(node scripts/ci-scope.mjs "$BASE")
+          app=$(cargo xtask ci-scope "$BASE")
           echo "app=$app" >> "$GITHUB_OUTPUT"
 
   native:
