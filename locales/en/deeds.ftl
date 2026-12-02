@@ -80,3 +80,5 @@ editor-unit-pages = pages
 editor-unit-rakaat = rakaat
 editor-unit-times = times
 editor-unit-hours = hours
+deeds-search = Find an active deed or group
+deeds-no-matches = No active deeds match your search.
