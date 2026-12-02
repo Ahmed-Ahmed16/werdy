@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:
@@ -20,11 +22,13 @@ jobs:
       app: ${{ steps.changes.outputs.app }}
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name != 'merge_group'
         with:
           # The push before SHA can be several commits behind HEAD.
           fetch-depth: 0
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
+        if: github.event_name != 'merge_group'
         with:
           cache-workspace-crates: true
       - id: changes
@@ -33,7 +37,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [[ -n "$PR_HEAD" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            app=true
+          elif [[ -n "$PR_HEAD" ]]; then
             app=$(cargo xtask ci-scope "$BASE" "$PR_HEAD")
           else
             app=$(cargo xtask ci-scope "$BASE")
@@ -167,7 +173,7 @@ jobs:
       # Never deploy a build that cannot open, or save a mark, offline (#180).
       - name: Offline smoke test in Chrome
         # The script stops itself after five minutes; this is the backstop.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         timeout-minutes: 8
         env:
           CHROME: /usr/bin/google-chrome
