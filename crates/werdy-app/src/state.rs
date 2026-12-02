@@ -1019,15 +1019,12 @@ impl AppState {
         )
     }
 
-    /// Builds the adjacent earlier report for comparison.
-    pub fn previous_report(&self) -> Result<Report, Error> {
-        build_report(
-            &self.data.records(),
-            self.report_period,
-            self.report_steps_back.saturating_add(1),
-            self.today,
-            ScoreBands::default(),
-        )
+    /// Overall score for the finished period immediately before the selected one.
+    pub fn previous_report_score(&self) -> Result<Score, Error> {
+        let days = self
+            .report_period
+            .days(self.today, self.report_steps_back.saturating_add(1));
+        score(&self.data.records(), &days, self.today)
     }
 
     /// Opens one screen.
@@ -5557,6 +5554,31 @@ mod tests {
         state.select_report_period(Period::Month);
         assert_eq!(state.report_steps_back, 0);
         assert_eq!(state.report()?.days.len(), 30);
+        Ok(())
+    }
+
+    #[test]
+    fn trend_uses_the_same_exact_score_as_the_preceding_report() -> TestResult {
+        let sample = crate::demo::demo_records(today()?)?;
+        let store = MemoryStore::default();
+        store.save(&sample)?;
+        let mut state = started(&store)?;
+        for period in [
+            Period::ThreeDays,
+            Period::Week,
+            Period::Month,
+            Period::SixMonths,
+            Period::Year,
+        ] {
+            state.select_report_period(period);
+            for _ in 0..2 {
+                let trend = state.previous_report_score()?;
+                state.show_previous_period();
+                assert_eq!(trend, state.report()?.overall);
+            }
+        }
+        state.report_steps_back = usize::MAX;
+        assert_eq!(state.previous_report_score()?.percent, None);
         Ok(())
     }
 
