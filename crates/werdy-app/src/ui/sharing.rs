@@ -382,14 +382,18 @@ pub fn delete_account(
         if store.account.borrow().generation != generation {
             return;
         }
-        let records = state.peek().data.clone();
-        let settled = store.settle_delete(result, &records, generation);
+        let settled = store
+            .locked(move |store| store.settle_delete(result, &state.peek().data, generation))
+            .await
+            .unwrap_or(Err("account-storage-error"));
         let next = crate::account::runtime::view(&store);
         if !next.signed_in {
             sharing.write().reset_account(None);
         }
+        let signed_out = !next.signed_in;
         status.set(next);
         match settled {
+            Ok(()) if !signed_out => {}
             Ok(()) => {
                 #[cfg(target_arch = "wasm32")]
                 {

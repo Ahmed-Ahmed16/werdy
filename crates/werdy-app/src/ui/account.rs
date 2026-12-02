@@ -34,13 +34,13 @@ pub fn AccountSection() -> Element {
     let handle = use_context::<AccountHandle>();
     let mut status = use_context::<Signal<AccountView>>();
     let state = use_context::<Signal<AppState>>();
-    let mut local_error = use_signal(|| false);
-    let mut confirm_delete = use_signal(|| false);
+    let mut confirm_delete = use_signal(|| None::<u64>);
     let sharing = try_use_context::<Signal<super::sharing::Sharing>>();
     if !handle.0.enabled {
         return rsx! {};
     }
     let account = status.read();
+    let generation = account.generation;
     let last_sync = account
         .last_sync
         .and_then(crate::account::runtime::display_time);
@@ -61,7 +61,6 @@ pub fn AccountSection() -> Element {
                 SignInButton {}
                 if account.busy { p { role: "status", {i18n.t("account-signing-in")} } }
                 if let Some(error) = account.error { p { role: "status", {i18n.t(error)} } }
-                if *local_error.read() { p { role: "alert", {i18n.t("account-storage-error")} } }
             }
         };
     }
@@ -72,7 +71,9 @@ pub fn AccountSection() -> Element {
                 if let Some(address) = account.email.as_deref() { {super::support::initial(address)} }
             }
             strong { dir: "auto", "{email}" }
-            if let Some(error) = account.error {
+            if account.signing_out {
+                p { role: "status", class: "settings-help", {i18n.t("account-signing-out")} }
+            } else if let Some(error) = account.error {
                 p { role: "status", class: "settings-help", {i18n.t(error)} }
             } else if let Some(time) = last_sync {
                 p { role: "status", class: "settings-help account-synced", {i18n.t_with("account-last-sync", &[("time", FluentValue::from(time))])} }
@@ -83,53 +84,43 @@ pub fn AccountSection() -> Element {
         div { class: "settings-group",
             h2 { class: "settings-group-title", {i18n.t("account-session")} }
             div { class: "settings-list",
-                button { class: "settings-link", disabled: account.busy, onclick: move |_| sync_store.sync_now(),
+                button { class: "settings-link", disabled: account.busy || account.signing_out, onclick: move |_| sync_store.sync_now(),
                     span { class: "settings-link-icon", LineIcon { path: line::SYNC } }
                     span { class: "settings-link-copy",
                         strong { if account.busy { {i18n.t("account-syncing")} } else { {i18n.t("account-sync-now")} } }
                     }
                 }
-                button { class: "settings-link", onclick: move |_| {
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        let store = signout_store.clone();
-                        spawn(async move {
+                button { class: "settings-link", disabled: deleting || account.signing_out, onclick: move |_| {
+                    let Some(generation) = generation else { return; };
+                    if sharing.is_some_and(|value| value.peek().deleting) { return; }
+                    if !signout_store.begin_sign_out(generation) {
+                        status.set(view(&signout_store));
+                        return;
+                    }
+                    confirm_delete.set(None);
+                    status.set(view(&signout_store));
+                    let store = signout_store.clone();
+                    dioxus::dioxus_core::spawn_forever(async move {
+                        #[cfg(target_arch = "wasm32")]
+                        {
                             let cleanup = crate::platform::web_reminders::forget_on_sign_out(&store);
                             let timeout = gloo_timers::future::TimeoutFuture::new(10_000);
                             futures_util::pin_mut!(cleanup, timeout);
                             match futures_util::future::select(cleanup, timeout).await {
-                                futures_util::future::Either::Left((Err(error), _)) => {
-                                    warn!("Push reminder removal failed: {error}");
-                                }
-                                futures_util::future::Either::Right(_) => {
-                                    warn!("Push reminder removal timed out after 10 seconds");
-                                }
-                                futures_util::future::Either::Left((Ok(()), _)) => {}
+                                futures_util::future::Either::Left((Err(error), _)) => warn!("Push reminder removal failed: {error}"),
+                                futures_util::future::Either::Right(_) => warn!("Push reminder removal timed out after 10 seconds"),
+                                _ => {}
                             }
-                            let records = state.read().data.clone();
-                            let signed_out = store.sign_out(&records).is_ok();
-                            let next = view(&store);
-                            let signed_in = next.signed_in;
-                            status.set(next);
-                            local_error.set(!signed_out);
-                            if let (false, Some(mut sharing)) = (signed_in, sharing) {
+                        }
+                        store.with_lock(move |store| {
+                            store.finish_sign_out(generation, &state.peek().data);
+                            let next = view(store);
+                            if !next.signed_in && let Some(mut sharing) = sharing {
                                 sharing.set(super::sharing::Sharing::default());
                             }
+                            status.set(next);
                         });
-                    }
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                    let records = state.read().data.clone();
-                    let signed_out = signout_store.sign_out(&records).is_ok();
-                    let next = view(&signout_store);
-                    let signed_in = next.signed_in;
-                    status.set(next);
-                    local_error.set(!signed_out);
-                    // Drop the old account's codes and watchers now, not at the next poll.
-                    if let (false, Some(mut sharing)) = (signed_in, sharing) {
-                        sharing.set(super::sharing::Sharing::default());
-                    }
-                    }
+                    });
                 },
                     span { class: "settings-link-icon", LineIcon { path: line::SIGN_OUT } }
                     span { class: "settings-link-copy",
@@ -143,7 +134,7 @@ pub fn AccountSection() -> Element {
             div { class: "settings-group account-danger",
                 h2 { class: "settings-group-title", {i18n.t("account-danger")} }
                 div { class: "settings-list",
-                    button { class: "settings-link danger-link", disabled: deleting, onclick: move |_| confirm_delete.set(true),
+                    button { class: "settings-link danger-link", disabled: deleting || account.signing_out, onclick: move |_| confirm_delete.set(generation),
                         span { class: "settings-link-icon", LineIcon { path: line::TRASH } }
                         span { class: "settings-link-copy",
                             strong { {i18n.t("account-delete")} }
@@ -151,21 +142,20 @@ pub fn AccountSection() -> Element {
                         }
                     }
                 }
-                if confirm_delete() {
+                if generation.is_some() && confirm_delete() == generation {
                     div { class: "confirm-box", role: "alertdialog", aria_label: i18n.t("account-delete-confirm"),
                         p { {i18n.t("account-delete-confirm")} }
-                        button { class: "danger-button", disabled: deleting, onclick: move |_| {
-                            confirm_delete.set(false);
+                        button { class: "danger-button", disabled: deleting || account.signing_out, onclick: move |_| {
+                            confirm_delete.set(None);
                             super::sharing::delete_account(sharing, state, delete_store.clone(), status);
                         }, {i18n.t("account-delete-yes")} }
-                        button { class: "secondary-button", onclick: move |_| confirm_delete.set(false), {i18n.t("editor-cancel")} }
+                        button { class: "secondary-button", onclick: move |_| confirm_delete.set(None), {i18n.t("editor-cancel")} }
                     }
                 }
                 if deleting { p { role: "status", {i18n.t("account-deleting")} } }
                 if let Some(error) = delete_error { p { role: "alert", {i18n.t(error)} } }
             }
         }
-        if *local_error.read() { p { role: "alert", {i18n.t("account-storage-error")} } }
     }
 }
 
