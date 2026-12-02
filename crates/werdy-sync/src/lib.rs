@@ -242,6 +242,11 @@ impl Sync {
         })
     }
 
+    /// Last server sequence applied to this owner record.
+    pub fn cursor(&self) -> u64 {
+        self.cursor
+    }
+
     /// Moves queued operations to a fresh id supplied by the caller.
     /// Deed keys already bound to local deeds keep their original install.
     pub fn move_install(&mut self, new_install: &str) -> Result<(), SyncError> {

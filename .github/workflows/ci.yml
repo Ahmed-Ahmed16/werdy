@@ -49,7 +49,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       # The service worker decides what opens offline (#180).
-      - run: node --test --test-timeout=5000 scripts/tests/service-worker.test.mjs
+      - run: node --test --test-timeout=5000 scripts/tests/service-worker.test.mjs scripts/tests/watch-sync.test.mjs
   browser:
     needs: scope
     if: needs.scope.outputs.app == 'true'

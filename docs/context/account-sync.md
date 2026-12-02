@@ -42,7 +42,13 @@ change is needed because deleting `sync.json` must not delete deed identity.
 ## Background work
 
 Sync runs after sign in, on a signed in app start, three seconds after the last
-save and every five minutes while open. One request sequence runs at a time.
+save and every five minutes while open. A visible, online device also checks
+the owner's server sequence every 15 seconds and on return to the app or to
+the network. That check reads one number. A newer sequence schedules the usual
+sync. An unchanged sequence leaves the checkpoint and the last sync time alone.
+Hidden or offline pages stop the extra checks. The browser can suspend the app
+entirely in the background. The next visible check picks up any edits missed
+during that time. One full sync runs at a time.
 A failed attempt retries after 30 seconds, or after another save. Scheduling
 uses elapsed time so the phone's wall clock cannot postpone retries for years.
 Wall clock samples are only for token expiry, the last sync display and offset
