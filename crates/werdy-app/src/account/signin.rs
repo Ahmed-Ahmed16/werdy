@@ -77,14 +77,22 @@ pub async fn begin(store: Rc<AccountStore>) {
     match outcome {
         Ok(session) => {
             use werdy_store::Store;
-            let saved = store.load().and_then(|records| {
-                let records = records.unwrap_or_default();
-                store.sign_in(session, &records)?;
-                Ok(records)
-            });
+            let saved = store
+                .locked(move |store| {
+                    let records = store.load()?.unwrap_or_default();
+                    if store.account.borrow().generation != generation {
+                        return Ok(None);
+                    }
+                    store.sign_in(session, &records)?;
+                    Ok::<_, werdy_store::StoreError>(Some(records))
+                })
+                .await;
             match saved {
-                Ok(records) => crate::platform::reschedule_reminders(&records),
-                Err(_) => store.account.borrow_mut().error = Some("account-storage-error"),
+                Some(Ok(Some(records))) => crate::platform::reschedule_reminders(&records),
+                Some(Ok(None)) => {}
+                Some(Err(_)) | None => {
+                    store.account.borrow_mut().error = Some("account-storage-error")
+                }
             }
         }
         Err(key) => store.account.borrow_mut().error = Some(key),

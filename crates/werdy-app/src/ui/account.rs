@@ -112,12 +112,14 @@ pub fn AccountSection() -> Element {
                                 _ => {}
                             }
                         }
-                        store.finish_sign_out(generation, &state.peek().data);
-                        let next = view(&store);
-                        if !next.signed_in && let Some(mut sharing) = sharing {
-                            sharing.set(super::sharing::Sharing::default());
-                        }
-                        status.set(next);
+                        store.with_lock(move |store| {
+                            store.finish_sign_out(generation, &state.peek().data);
+                            let next = view(store);
+                            if !next.signed_in && let Some(mut sharing) = sharing {
+                                sharing.set(super::sharing::Sharing::default());
+                            }
+                            status.set(next);
+                        });
                     });
                 },
                     span { class: "settings-link-icon", LineIcon { path: line::SIGN_OUT } }
