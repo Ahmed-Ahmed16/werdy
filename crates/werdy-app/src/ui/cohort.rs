@@ -201,9 +201,9 @@ fn settle_error(
 pub struct SupportUi {
     /// The chosen cohort's id. An id, not a place in the list: a reload may
     /// add or remove cohorts.
-    cohort: Option<String>,
+    pub(super) cohort: Option<String>,
     period: PrayerPeriod,
-    student: Option<String>,
+    pub(super) student: Option<String>,
     adding: Option<DeedScope>,
 }
 
@@ -212,6 +212,14 @@ impl SupportUi {
     pub fn open_cohort(&mut self, id: &str) {
         *self = Self::default();
         self.cohort = Some(id.to_owned());
+    }
+
+    pub(super) fn restore_cohort(&mut self, id: &str, student: Option<String>) {
+        if self.cohort.as_deref() != Some(id) {
+            self.open_cohort(id);
+        }
+        self.student = student;
+        self.adding = None;
     }
 
     /// The chosen cohort, or the first one when it is gone or none was chosen.

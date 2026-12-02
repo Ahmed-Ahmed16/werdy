@@ -1,106 +1,181 @@
-//! The phone and browser Back button on Settings pages.
-//!
-//! A Settings page pushes one history entry, so Back (in the browser, or
-//! the phone's Back, which the Android webview turns into history back)
-//! returns to the Settings list instead of leaving the app. Leaving the page
-//! any other way takes that entry off again, so Back never needs an extra
-//! press.
+//! Browser and phone history for pages reached from Settings and Support.
 
 use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
 
+use super::cohort::SupportUi;
 use super::context::use_actions;
 use crate::state::{AppState, Screen, SettingsPage};
 
-/// Where Back goes from this screen, or None when it leaves the app.
-pub fn back_target(screen: Screen) -> Option<Screen> {
-    match screen {
-        Screen::SettingsPage(_) => Some(Screen::Settings),
-        _ => None,
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Entry {
+    Settings(SettingsPage),
+    Cohort {
+        id: String,
+        student: Option<String>,
+        generation: u64,
+    },
+}
+
+impl Entry {
+    fn shown(app: &AppState, support: &SupportUi) -> Option<Self> {
+        match app.screen {
+            Screen::SettingsPage(page) => Some(Self::Settings(page)),
+            Screen::SupportDashboard => Some(Self::Cohort {
+                id: support.cohort.clone()?,
+                student: support.student.clone(),
+                generation: app.records_generation,
+            }),
+            _ => None,
+        }
+    }
+
+    fn parent(&self) -> Option<Self> {
+        if let Self::Cohort {
+            id,
+            student: Some(_),
+            generation,
+        } = self
+        {
+            Some(Self::Cohort {
+                id: id.clone(),
+                student: None,
+                generation: *generation,
+            })
+        } else {
+            None
+        }
+    }
+
+    fn depth(&self) -> i32 {
+        if matches!(
+            self,
+            Self::Cohort {
+                student: Some(_),
+                ..
+            }
+        ) {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn home(&self) -> Screen {
+        match self {
+            Self::Settings(_) => Screen::Settings,
+            Self::Cohort { .. } => Screen::Support,
+        }
+    }
+
+    fn restore(&self, generation: u64, support: &mut SupportUi) -> Screen {
+        match self {
+            Self::Settings(page) => Screen::SettingsPage(*page),
+            Self::Cohort {
+                id,
+                student,
+                generation: owner,
+            } if generation == *owner => {
+                support.restore_cohort(id, student.clone());
+                Screen::SupportDashboard
+            }
+            Self::Cohort { .. } => Screen::Support,
+        }
     }
 }
 
-/// What the history needs after the screen changed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HistoryStep {
-    Push(SettingsPage),
-    Pop,
-    Nothing,
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Push(Entry),
+    Replace(Entry),
+    Back(i32),
 }
 
-/// Tracks the extra history entry while a Settings page is open.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct BackHistory {
-    pushed: bool,
-    pop_pending: bool,
+impl Step {
+    fn apply(self) {
+        match self {
+            Self::Push(entry) => write_entry("pushState", &entry),
+            Self::Replace(entry) => write_entry("replaceState", &entry),
+            Self::Back(count) => {
+                let _ = document::eval(&format!("history.go(-{count})"));
+            }
+        }
+    }
+}
+
+fn write_entry(method: &str, entry: &Entry) {
+    if let Ok(entry) = serde_json::to_string(entry) {
+        let _ = document::eval(&format!("window.werdyWriteRoute?.('{method}', {entry})"));
+    }
+}
+
+#[derive(Default)]
+struct BackHistory {
+    current: Option<Entry>,
+    moving_back: bool,
 }
 
 impl BackHistory {
-    pub fn on_screen(&mut self, screen: Screen) -> HistoryStep {
-        // history.back() completes later. Pushing before popstate would
-        // let the browser land behind the newly opened page.
-        if self.pop_pending {
-            return HistoryStep::Nothing;
+    fn on_screen(&mut self, target: Option<Entry>) -> Vec<Step> {
+        if self.moving_back || self.current == target {
+            return Vec::new();
         }
-        match (screen, self.pushed) {
-            (Screen::SettingsPage(page), false) => {
-                self.pushed = true;
-                HistoryStep::Push(page)
-            }
-            (Screen::SettingsPage(_), true) | (_, false) => HistoryStep::Nothing,
-            (_, true) => {
-                self.pushed = false;
-                self.pop_pending = true;
-                HistoryStep::Pop
-            }
+        let old_depth = self.current.as_ref().map_or(0, Entry::depth);
+        let new_depth = target.as_ref().map_or(0, Entry::depth);
+        if old_depth > new_depth {
+            self.moving_back = true;
+            return vec![Step::Back(old_depth - new_depth)];
         }
-    }
-
-    pub fn on_popstate(&mut self, screen: Screen, page: Option<SettingsPage>) -> Option<Screen> {
-        let our_back = std::mem::take(&mut self.pop_pending);
-        self.pushed = page.is_some();
-        if let Some(page) = page {
-            // Browser Forward revisits a Settings entry.
-            Some(Screen::SettingsPage(page))
-        } else if our_back {
-            None
-        } else {
-            back_target(screen)
-        }
-    }
-}
-
-impl HistoryStep {
-    fn apply(self) {
-        match self {
-            Self::Push(page) => {
-                if let Ok(page) = serde_json::to_string(&page) {
-                    let _ = document::eval(&format!(
-                        "history.pushState({{werdySettings: {page}}}, '')"
-                    ));
+        let Some(entry) = target else {
+            return Vec::new();
+        };
+        let mut steps = Vec::new();
+        if new_depth > old_depth {
+            if let Some(parent) = entry.parent() {
+                if old_depth == 0 {
+                    steps.push(Step::Push(parent));
+                } else if self.current.as_ref() != Some(&parent) {
+                    steps.push(Step::Replace(parent));
                 }
             }
-            Self::Pop => {
-                let _ = document::eval("history.back()");
-            }
-            Self::Nothing => {}
+            steps.push(Step::Push(entry.clone()));
+        } else {
+            steps.push(Step::Replace(entry.clone()));
         }
+        self.current = Some(entry);
+        steps
     }
 }
 
 const LISTEN: &str = r#"
-    const back = event => dioxus.send(event.state?.werdySettings ?? null);
+    const routes = new Map();
+    // Only a key survives in browser history. Student and cohort ids stay
+    // in this document, and a new tab or reload cannot resurrect its routes.
+    const prefix = Date.now() + '-' + Math.random() + '-';
+    let next = 0;
+    window.werdyWriteRoute = (method, route) => {
+        const old = history.state?.werdyRoute;
+        const key = method === 'replaceState' && routes.has(old) ? old : prefix + next++;
+        routes.set(key, route);
+        history[method]({werdyRoute: key}, '');
+    };
+    const back = event => {
+        const legacyPage = event.state?.werdySettings;
+        dioxus.send(routes.get(event.state?.werdyRoute) ?? (legacyPage ? {Settings: legacyPage} : null));
+    };
     window.addEventListener('popstate', back);
     try {
         await dioxus.recv();
     } finally {
         window.removeEventListener('popstate', back);
+        delete window.werdyWriteRoute;
     }
 "#;
 
-/// Connects Back to the screen. Call once, in the shell.
 pub fn use_back_button() {
     let state = use_context::<Signal<AppState>>();
     let actions = use_actions();
+    let mut support = use_context::<Signal<SupportUi>>();
     let mut history = use_signal(BackHistory::default);
     let mut listener = use_hook(|| document::eval(LISTEN));
     use_drop(move || {
@@ -108,87 +183,96 @@ pub fn use_back_button() {
     });
     use_hook(move || {
         spawn(async move {
-            while let Ok(entry) = listener.recv::<serde_json::Value>().await {
-                let page = serde_json::from_value::<SettingsPage>(entry).ok();
-                let screen = state.peek().screen;
-                let target = history.write().on_popstate(screen, page);
-                if let Some(target) = target {
-                    actions.view(|state| state.show_screen(target));
-                } else {
-                    history.write().on_screen(screen).apply();
+            while let Ok(value) = listener.recv::<serde_json::Value>().await {
+                let entry = serde_json::from_value::<Option<Entry>>(value).unwrap_or_default();
+                let (internal, old) = {
+                    let mut history = history.write();
+                    (
+                        std::mem::take(&mut history.moving_back),
+                        std::mem::replace(&mut history.current, entry.clone()),
+                    )
+                };
+                if !internal {
+                    let screen = if let Some(entry) = entry {
+                        Some(entry.restore(state.peek().records_generation, &mut support.write()))
+                    } else {
+                        old.as_ref().map(Entry::home)
+                    };
+                    if let Some(screen) = screen {
+                        actions.view(|app| app.show_screen(screen));
+                    }
+                }
+                let target = Entry::shown(&state.peek(), &support.peek());
+                for step in history.write().on_screen(target) {
+                    step.apply();
                 }
             }
         })
     });
     use_effect(move || {
-        let screen = state.read().screen;
-        history.write().on_screen(screen).apply();
+        let target = Entry::shown(&state.read(), &support.read());
+        for step in history.write().on_screen(target) {
+            step.apply();
+        }
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{Screen, SettingsPage};
 
-    const PAGE: Screen = Screen::SettingsPage(SettingsPage::Account);
-
-    #[test]
-    fn back_on_a_settings_page_returns_to_the_settings_list() {
-        assert_eq!(back_target(PAGE), Some(Screen::Settings));
-        assert_eq!(back_target(Screen::Settings), None);
-        assert_eq!(back_target(Screen::Sheet), None);
+    fn cohort(student: Option<&str>) -> Entry {
+        Entry::Cohort {
+            id: "c".into(),
+            student: student.map(str::to_owned),
+            generation: 1,
+        }
     }
 
     #[test]
-    fn a_page_pushes_one_entry_and_back_returns_to_the_list() {
+    fn opening_a_student_adds_to_the_dashboard_history() {
         let mut history = BackHistory::default();
-        assert_eq!(history.on_screen(Screen::Settings), HistoryStep::Nothing);
         assert_eq!(
-            history.on_screen(PAGE),
-            HistoryStep::Push(SettingsPage::Account)
+            history.on_screen(Some(cohort(None))),
+            vec![Step::Push(cohort(None))]
         );
-        // A render of the same page pushes nothing more.
-        assert_eq!(history.on_screen(PAGE), HistoryStep::Nothing);
-        assert_eq!(history.on_popstate(PAGE, None), Some(Screen::Settings));
-        // The entry is gone already: showing the list pops nothing.
-        assert_eq!(history.on_screen(Screen::Settings), HistoryStep::Nothing);
-    }
-
-    #[test]
-    fn leaving_a_page_another_way_takes_its_entry_off() {
-        let mut history = BackHistory::default();
-        history.on_screen(PAGE);
-        // The in app back arrow, or a tab in the bottom bar.
-        assert_eq!(history.on_screen(Screen::Sheet), HistoryStep::Pop);
-        // That pop arrives later as a Back event; it must not move anything,
-        // even when a new page opened meanwhile.
-        assert_eq!(history.on_screen(PAGE), HistoryStep::Nothing);
-        assert_eq!(history.on_popstate(PAGE, None), None);
         assert_eq!(
-            history.on_screen(PAGE),
-            HistoryStep::Push(SettingsPage::Account)
+            history.on_screen(Some(cohort(Some("a")))),
+            vec![Step::Push(cohort(Some("a")))]
         );
-        // A real Back after that still works.
-        assert_eq!(history.on_popstate(PAGE, None), Some(Screen::Settings));
+        assert!(history.on_screen(Some(cohort(Some("a")))).is_empty());
+        assert_eq!(history.on_screen(None), vec![Step::Back(2)]);
+        // A fast second tap waits for the asynchronous traversal.
+        assert!(
+            history
+                .on_screen(Some(Entry::Settings(SettingsPage::Account)))
+                .is_empty()
+        );
     }
 
     #[test]
-    fn forward_restores_the_page_without_pushing_another_entry() {
+    fn changing_settings_pages_replaces_one_entry() {
         let mut history = BackHistory::default();
-        history.on_screen(PAGE);
-        history.on_popstate(PAGE, None);
+        let account = Entry::Settings(SettingsPage::Account);
+        let location = Entry::Settings(SettingsPage::Location);
         assert_eq!(
-            history.on_popstate(Screen::Settings, Some(SettingsPage::Account)),
-            Some(PAGE)
+            history.on_screen(Some(account.clone())),
+            vec![Step::Push(account)]
         );
-        assert_eq!(history.on_screen(PAGE), HistoryStep::Nothing);
-        assert_eq!(history.on_popstate(PAGE, None), Some(Screen::Settings));
+        assert_eq!(
+            history.on_screen(Some(location.clone())),
+            vec![Step::Replace(location)]
+        );
+        assert_eq!(history.on_screen(None), vec![Step::Back(1)]);
     }
 
     #[test]
-    fn back_elsewhere_does_nothing() {
-        let mut history = BackHistory::default();
-        assert_eq!(history.on_popstate(Screen::Sheet, None), None);
+    fn forward_cannot_restore_a_student_from_a_previous_account() {
+        let mut ui = SupportUi::default();
+        let entry = cohort(Some("a"));
+        assert_eq!(entry.restore(2, &mut ui), Screen::Support);
+        assert!(ui.student.is_none());
+        assert_eq!(entry.restore(1, &mut ui), Screen::SupportDashboard);
+        assert_eq!(ui.student.as_deref(), Some("a"));
     }
 }
