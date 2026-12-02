@@ -133,6 +133,8 @@ async function checkCohortNavigation(page) {
   await page.locator(".settings-list button.settings-link").first().click();
   const cohorts = page.locator(".cohort-header [role=tab]");
   await cohorts.nth(1).click();
+  const period = page.locator(".cohort-prayers [role=tab]").nth(1);
+  await period.click();
   const student = page.locator("button.cohort-student").first();
   const name = await student.locator(".cohort-student-name").innerText();
   await student.click();
@@ -143,6 +145,7 @@ async function checkCohortNavigation(page) {
   if (await cohorts.nth(1).getAttribute("aria-selected") !== "true") {
     throw new Error("Back changed the selected cohort");
   }
+  if (await period.getAttribute("aria-selected") !== "true") throw new Error("Back reset the dashboard period");
   await page.goBack();
   await follow.waitFor();
   await page.goForward();

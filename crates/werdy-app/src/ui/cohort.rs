@@ -214,6 +214,14 @@ impl SupportUi {
         self.cohort = Some(id.to_owned());
     }
 
+    pub(super) fn restore_cohort(&mut self, id: &str, student: Option<String>) {
+        if self.cohort.as_deref() != Some(id) {
+            self.open_cohort(id);
+        }
+        self.student = student;
+        self.adding = None;
+    }
+
     /// The chosen cohort, or the first one when it is gone or none was chosen.
     pub fn chosen<'a>(&self, cohorts: &'a [CohortInfo]) -> Option<&'a CohortInfo> {
         cohorts

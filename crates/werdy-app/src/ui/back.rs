@@ -76,8 +76,7 @@ impl Entry {
                 student,
                 generation: owner,
             } if generation == *owner => {
-                support.open_cohort(id);
-                support.student.clone_from(student);
+                support.restore_cohort(id, student.clone());
                 Screen::SupportDashboard
             }
             Self::Cohort { .. } => Screen::Support,
