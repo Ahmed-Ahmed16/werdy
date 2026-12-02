@@ -116,3 +116,7 @@ reports-prayer-later = Congregation, not the first
 reports-prayer-alone = Alone
 reports-history-not-due = Not due
 reports-legend-sign = Note or late mark
+reports-contents = Report sections
+reports-prayer-section = Prayers
+reports-overview = Overview
+reports-deeds = Deeds

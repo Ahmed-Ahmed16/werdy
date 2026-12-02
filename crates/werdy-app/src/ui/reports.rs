@@ -15,7 +15,7 @@ use werdy_core::{
 use werdy_store::DeedName;
 
 use super::context::{I18n, use_actions, use_i18n};
-use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, HalfIcon};
+use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, HalfIcon, LineIcon, line};
 use super::prayer_icon::PrayerIcon;
 use crate::starter::{fard_prayer_sources, sunnah_other_sources, sunnah_sources};
 use crate::state::{AppState, Screen};
@@ -36,16 +36,14 @@ const RANKED_DEEDS: usize = 3;
 pub fn ReportsScreen() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let (report, previous, period, steps_back, prayers_first, first_marked) = {
+    let (report, previous, period, steps_back, prayer_ids, first_marked) = {
         let state = state.read();
         (
             state.report(),
             state.previous_report(),
             state.report_period,
             state.report_steps_back,
-            !fard_prayer_sources(&state.data).is_empty()
-                || !sunnah_sources(&state.data).is_empty()
-                || !sunnah_other_sources(&state.data).is_empty(),
+            Rc::new(prayer_deeds(&state.data)),
             first_marked_day(state.data.marks.keys().map(|(_, day)| *day)),
         )
     };
@@ -61,22 +59,30 @@ pub fn ReportsScreen() -> Element {
                     }
                 },
                 Ok(report) => {
+                    let prayers_first = prayer_ids.iter().any(|id| report.per_deed_days.contains_key(id) || report.not_due.contains(id));
                     let report = Rc::new(report);
                     let fresh = nothing_logged(&report.days, first_marked);
                     rsx! {
+                        nav { class: "report-contents", aria_label: i18n.t("reports-contents"),
+                            if prayers_first {
+                                ReportJump { target: "report-prayer-section", label: "reports-prayer-section", icon: line::MOON }
+                            }
+                            ReportJump { target: "report-overview", label: "reports-overview", icon: line::CHART }
+                            ReportJump { target: "report-deed-section", label: "reports-deeds", icon: line::CHECKLIST }
+                        }
                         if prayers_first {
-                            div { class: "report-surface report-prayers-first",
+                            section { class: "report-surface report-prayers-first", id: "report-prayer-section", tabindex: "-1", aria_label: i18n.t("reports-prayer-section"),
                                 PrayersBlock { report: Rc::clone(&report), first_marked }
                                 SunnahBlock { report: Rc::clone(&report), fresh }
                             }
                         }
                         div { class: "report-layout",
-                            div { class: "report-surface",
+                            section { class: "report-surface", id: "report-overview", tabindex: "-1", aria_label: i18n.t("reports-overview"),
                                 Headline { report: Rc::clone(&report), previous, steps_back, fresh }
                                 DaysBlock { report: Rc::clone(&report), show_today: steps_back == 0 }
                             }
-                            div { class: "report-surface",
-                                RestTiles { report: Rc::clone(&report), first_marked }
+                            section { class: "report-surface", id: "report-deed-section", tabindex: "-1", aria_label: i18n.t("reports-deeds"),
+                                RestTiles { report: Rc::clone(&report), first_marked, skip: prayer_ids }
                                 if !fresh { RankedBlock { report: Rc::clone(&report) } }
                                 CategorySplit { report: Rc::clone(&report) }
                                 NotDue { report }
@@ -86,6 +92,23 @@ pub fn ReportsScreen() -> Element {
                 },
                 Err(_) => rsx! { p { class: "status-banner", role: "alert", {i18n.t("reports-error")} } },
             }
+        }
+    }
+}
+
+/// Move keyboard focus with the scroll, keeping the browser Back button
+/// available for leaving the app or returning from Settings.
+#[component]
+fn ReportJump(target: &'static str, label: &'static str, icon: &'static str) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        button { aria_controls: target, onclick: move |_| {
+            let _ = document::eval(&format!(
+                "const section = document.getElementById('{target}'); section?.focus({{preventScroll:true}}); section?.scrollIntoView({{block:'start'}})"
+            ));
+        },
+            LineIcon { path: icon }
+            {i18n.t(label)}
         }
     }
 }
@@ -986,28 +1009,31 @@ fn SunnahBlock(report: Rc<Report>, fresh: bool) -> Element {
     }
 }
 
+fn prayer_deeds(data: &werdy_store::OwnerData) -> BTreeSet<DeedId> {
+    let prayers = fard_prayer_sources(data)
+        .into_iter()
+        .flat_map(|source| source.on_time.into_iter().chain(source.congregation));
+    let sunnah = sunnah_sources(data)
+        .into_iter()
+        .chain(
+            sunnah_other_sources(data)
+                .into_iter()
+                .map(|(_, source)| source),
+        )
+        .flat_map(|source| source.deeds);
+    prayers.chain(sunnah).collect()
+}
+
 /// Every deed other than the prayers and the sunnah, split into done,
 /// partial and missed, as three tiles that share out the logged days. Days
 /// before the first mark are counted apart under the tiles.
 #[component]
-fn RestTiles(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
+fn RestTiles(
+    report: Rc<Report>,
+    first_marked: Option<WerdyDay>,
+    skip: Rc<BTreeSet<DeedId>>,
+) -> Element {
     let i18n = use_i18n();
-    let state = use_context::<Signal<AppState>>();
-    let skip: BTreeSet<DeedId> = {
-        let state = state.read();
-        let prayers = fard_prayer_sources(&state.data)
-            .into_iter()
-            .flat_map(|source| source.on_time.into_iter().chain(source.congregation));
-        let sunnah = sunnah_sources(&state.data)
-            .into_iter()
-            .chain(
-                sunnah_other_sources(&state.data)
-                    .into_iter()
-                    .map(|(_, source)| source),
-            )
-            .flat_map(|source| source.deeds);
-        prayers.chain(sunnah).collect()
-    };
     let split = deed_split(&report, &skip, first_marked);
     if split.due() == 0 {
         return rsx! {};
