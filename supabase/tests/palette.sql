@@ -1,0 +1,37 @@
+-- Read and write palettes through the same RPCs as the mobile app.
+begin;
+insert into auth.users(id) values ('00000000-0000-4000-8000-000000000095');
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000095';
+set local role authenticated;
+
+do $$
+declare
+    name text;
+    operation_id integer := 0;
+    operation_json jsonb;
+    receipt jsonb;
+    bad jsonb;
+begin
+    foreach name in array array['green','cream','sky','gray'] loop
+        operation_id := operation_id + 1;
+        operation_json := pg_catalog.jsonb_build_object('install','palette_test','operation',operation_id,
+            'change', pg_catalog.jsonb_build_object('Setting',pg_catalog.jsonb_build_object('Palette',name)));
+        receipt := public.werdy_sync_push(pg_catalog.jsonb_build_array(operation_json));
+        assert receipt #> '{changes,0,pending}' = operation_json;
+        assert public.werdy_sync_pull(operation_id - 1) = receipt;
+    end loop;
+
+    for bad in select pg_catalog.jsonb_array_elements('[
+        {"Palette":"purple"}, {"Palette":null}, {"Palette":"sky","Theme":"system"}
+    ]') loop
+        begin
+            perform public.werdy_sync_push(pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+                'install','palette_test','operation',5,'change',pg_catalog.jsonb_build_object('Setting',bad))));
+            raise exception 'invalid palette accepted: %', bad;
+        exception when invalid_parameter_value then null;
+        end;
+    end loop;
+    assert public.werdy_sync_pull(4) = '{"cursor":4,"changes":[]}'::jsonb;
+end $$;
+
+rollback;
