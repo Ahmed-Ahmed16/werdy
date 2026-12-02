@@ -19,6 +19,10 @@ cargo xtask <job>
       common ancestor with base. Print true when app checks are needed.
       An unavailable comparison runs the full suite.
 
+  pages can-publish <candidate> <main> <live>
+      Print true when the tested candidate can replace the live deployment.
+      Pass an empty live commit for the first publication.
+
   apk inspect <file.apk>
       Print package, version, SDK levels, CPU types and signer.
       Exits with an error when phones would refuse the APK, when the
@@ -72,6 +76,11 @@ pub enum Command {
         base: String,
         pr_head: Option<String>,
     },
+    PagesCanPublish {
+        candidate: String,
+        main: String,
+        live: String,
+    },
     ApkInspect {
         path: String,
     },
@@ -118,6 +127,11 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         ["ci-scope", base, rest @ ..] if rest.len() <= 1 => Ok(Command::CiScope {
             base: (*base).to_string(),
             pr_head: rest.first().map(|head| (*head).to_string()),
+        }),
+        ["pages", "can-publish", candidate, main, live] => Ok(Command::PagesCanPublish {
+            candidate: (*candidate).to_string(),
+            main: (*main).to_string(),
+            live: (*live).to_string(),
         }),
         ["apk", "inspect", path] => Ok(Command::ApkInspect {
             path: (*path).to_string(),
