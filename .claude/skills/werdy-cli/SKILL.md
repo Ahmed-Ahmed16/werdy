@@ -18,7 +18,7 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 | Run the CI gates before a commit or PR | `cargo xtask gates` | 1 at the first failed step |
 | Also the Android clippy and debug APK build | `cargo xtask gates --android` | same |
 | See the gate commands without running them | `cargo xtask gates --dry-run` | 0 |
-| Decide whether a PR or push needs app checks | `cargo xtask ci-scope <base>` | 0 after comparing paths or falling back to all checks |
+| Decide whether a PR or push needs app checks | `cargo xtask ci-scope <base> [pr-head]` | 0 after comparing paths or falling back to all checks |
 | Check an APK before sharing it | `cargo xtask apk inspect <file.apk>` | 1 when there is a problem |
 | Read unresolved review threads on a PR | `cargo xtask pr comments <n>` | 1 when gh fails |
 | Same, with resolved threads and whole bodies | `cargo xtask pr comments <n> --all --full` | same |
@@ -34,7 +34,7 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 ## What the output means
 
 * **gates**: prints `[k/total] command` before each step, then `All N steps passed.` The steps are the ones in `.github/workflows/ci.yml`. A unit test keeps the two the same. The headless Chrome tests are not included. On Windows, gates reports os error 5 (access denied) or 32 (file in use by another process) and runs the failed step once more. If either code appears again, gates reports that the step failed twice. Set the Windows toolchain and target folder in the owner's shell (`RUSTUP_TOOLCHAIN`, `CARGO_TARGET_DIR`) before `cargo xtask` starts.
-* **ci-scope** compares the base commit to HEAD for PR and main CI. It prints `false` for README and documentation alone, and `true` for app changes, mixed changes, or a failed Git comparison. The design tokens document is an input to a Rust test and runs the full suite.
+* **ci-scope** compares the before commit to HEAD on a push. On a PR it compares the submitted head to its common ancestor with the event base. It prints `false` for README and documentation alone, and `true` for app changes, mixed changes, or a failed Git comparison. The design tokens document is an input to a Rust test and runs the full suite.
 * **apk inspect**: prints package, version, SDK levels, CPU types, signer and certificate SHA-256, then one `PROBLEM:` line for each of: no `arm64-v8a` code (phones refuse it, #84), a signature that does not verify, the debug key, or any other key than the release key (its SHA-256 is a constant in `crates/xtask/src/apk.rs`). Needs `ANDROID_HOME`; uses the newest build tools there.
 * **pr comments**: one block per thread, `path:line`, marked `[resolved]` or `[outdated]`, with each comment's author, a three line summary and its link. The summary drops HTML and CodeRabbit's `<details>` logs; use `--full` before replying to a comment.
 * **release check-tag**: prints the version when the tag is `v` + the version in `crates/werdy-app/Cargo.toml`. The release workflow runs it first. To release, raise the version, merge, then push the tag (ask the owner first).

@@ -35,7 +35,7 @@ fn run(command: Command) -> Result<(), String> {
             Ok(())
         }
         Command::Gates { android, dry_run } => gates::run(android, dry_run),
-        Command::CiScope { base } => ci_scope::run(&base),
+        Command::CiScope { base, pr_head } => ci_scope::run(&base, pr_head.as_deref()),
         Command::ApkInspect { path } => apk::inspect(&path),
         Command::PrComments { number, options } => pr::comments(number, options),
         Command::PrWaitReview {
