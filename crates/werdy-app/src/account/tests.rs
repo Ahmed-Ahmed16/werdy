@@ -966,6 +966,35 @@ fn a_tab_open_before_sign_in_saves_edits_to_the_checkpoint() {
 }
 
 #[test]
+fn stale_screen_cannot_save_or_reload_old_edits_into_another_account() {
+    for (reload, noticed) in [(true, true), (false, true), (true, false), (false, false)] {
+        let (first, second) = two_tabs();
+        let mut screen = AppState::start(&second, day(), vec![]);
+        let mut next = session();
+        next.user_id = "00000000-0000-4000-8000-000000000024".into();
+        let mut next_records = records();
+        next_records.settings.language = "en".into();
+        first.sign_out(&records()).unwrap();
+        first.sign_in(next, &next_records).unwrap();
+        // The background task can notice the new session before the screen reloads.
+        if noticed {
+            second.load().unwrap();
+        }
+        let checkpoint = first.vault.read(File::Sync).unwrap();
+
+        screen.tap(DeedId(1), crate::state::Tap::Done);
+        if reload {
+            screen.reload_from(&second);
+        } else {
+            screen.save_to(&second);
+        }
+        assert_eq!(first.vault.read(File::Sync).unwrap(), checkpoint);
+        assert_eq!(screen.data, first.load().unwrap().unwrap());
+        assert!(!screen.has_unsaved_changes());
+    }
+}
+
+#[test]
 fn stale_screen_keeps_a_server_clear_with_an_older_revision() {
     let (first, second) = two_tabs();
     let key = (DeedId(1), day());
