@@ -209,6 +209,9 @@ impl BackHistory {
 }
 
 const LISTEN: &str = r#"
+    // Each document starts on Today, even when reloading a nested history entry.
+    const {werdyRoute, werdySettings, ...state} = history.state ?? {};
+    history.replaceState({...state, werdyTab: 'Today'}, '');
     const routes = new Map();
     // Only a key survives in browser history. Student and cohort ids stay
     // in this document, and a new tab or reload cannot resurrect its routes.
@@ -223,7 +226,7 @@ const LISTEN: &str = r#"
     const back = event => {
         const legacyPage = event.state?.werdySettings;
         dioxus.send({
-            tab: event.state?.werdyTab ?? null,
+            tab: event.state?.werdyTab ?? (legacyPage ? "Settings" : null),
             entry: routes.get(event.state?.werdyRoute) ?? (legacyPage ? {Settings: legacyPage} : null)
         });
     };

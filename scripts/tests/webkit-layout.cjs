@@ -142,6 +142,21 @@ async function checkNavigation(page) {
   await page.locator(".deeds-screen").waitFor();
   await page.goBack();
   await page.locator(".reports").waitFor();
+  await page.reload();
+  await page.locator(".sheet").waitFor();
+  await tabs.nth(1).click();
+  await page.goBack();
+  await page.locator(".sheet").waitFor();
+  await page.goForward();
+  await page.locator(".reports").waitFor();
+
+  // An existing reader can traverse entries from the older Settings navigator.
+  await page.evaluate(() => history.pushState({werdySettings: "Account"}, ""));
+  await page.goBack();
+  await page.goForward();
+  await page.locator(".settings-page-header h1").waitFor();
+  await page.goBack();
+  await page.locator(".reports").waitFor();
   for (const target of ["report-prayer-section", "report-overview", "report-deed-section"]) {
     await page.locator(`.report-contents button[aria-controls="${target}"]`).click();
     await page.waitForFunction(id => document.activeElement.id === id, target);
