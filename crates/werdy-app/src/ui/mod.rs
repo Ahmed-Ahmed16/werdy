@@ -525,6 +525,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             dir: language.dir(),
             lang: language.code(),
             "data-theme": theme,
+            "data-palette": settings.palette.code(),
             if state.read().data.first_run_complete { rail::Rail {} }
             main { class: match state.read().screen {
                 Screen::FirstRunLevel | Screen::FirstRunExtras | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",

@@ -190,6 +190,7 @@ pub struct Sync {
     next_deed: u64,
     next_operation: u64,
     bindings: Vec<Binding>,
+    #[serde(deserialize_with = "read_observed")]
     observed: Vec<Change>,
     outbox: Vec<Pending>,
     // Rows refused by server limits stay local until corrected.
@@ -199,6 +200,21 @@ pub struct Sync {
     #[serde(default)]
     held: Vec<HeldRow>,
     cursor: u64,
+}
+
+// Older engines implicitly observed green. Upgrading a second device must
+// not enqueue a green edit ahead of its first pull of the owner's palette.
+fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Change>, D::Error> {
+    let mut observed = Vec::<Change>::deserialize(input)?;
+    if !observed
+        .iter()
+        .any(|row| matches!(row, Change::Setting(Setting::Palette(_))))
+    {
+        observed.push(Change::Setting(Setting::Palette(
+            werdy_store::Palette::default(),
+        )));
+    }
+    Ok(observed)
 }
 
 impl Sync {

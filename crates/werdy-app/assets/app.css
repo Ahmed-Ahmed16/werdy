@@ -2818,6 +2818,21 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+.palette-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.palette-choice { gap: var(--gap-s); }
+.palette-choice::before {
+  content: "";
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 50%;
+  border: var(--stroke-thin) solid var(--border-strong);
+  background: var(--swatch);
+}
+
 .settings-help {
   margin: 0;
   color: var(--text-muted);

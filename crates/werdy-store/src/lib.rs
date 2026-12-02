@@ -142,6 +142,28 @@ pub enum Theme {
     Dark,
 }
 
+/// Colour family, independent of the light or dark theme.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Palette {
+    #[default]
+    Green,
+    Cream,
+    Sky,
+    Gray,
+}
+
+impl Palette {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Green => "green",
+            Self::Cream => "cream",
+            Self::Sky => "sky",
+            Self::Gray => "gray",
+        }
+    }
+}
+
 /// Digits used for all numbers shown in the interface.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -158,6 +180,8 @@ pub struct Settings {
     pub language: String,
     /// Colour theme.
     pub theme: Theme,
+    #[serde(default)]
+    pub palette: Palette,
     /// Display digits, independent of language.
     #[serde(default)]
     pub digits: Digits,
@@ -180,6 +204,7 @@ impl Default for Settings {
         Self {
             language: "ar".to_owned(),
             theme: Theme::System,
+            palette: Palette::default(),
             digits: Digits::Western,
             calendar: default_calendar(),
             location: None,
@@ -855,6 +880,7 @@ impl From<LegacySettings> for Settings {
         Self {
             language: old.language,
             theme: old.theme,
+            palette: Palette::default(),
             digits: Digits::Western,
             calendar: CalendarSettings::new(old.hijri_offset),
             location: None,
