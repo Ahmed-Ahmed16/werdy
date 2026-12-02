@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/readme/werdy.svg" width="760" alt="werdy · وِردي"></h1>
 
-**A Friday deed belongs on Friday.** werdy helps you keep a daily Islamic practice, from the five prayers to a few pages of Quran. Give each deed a time and a schedule. When you look back, your report counts the days it was actually due.
+**Keep track of your prayers, Quran reading and daily deeds.** Give each deed a schedule and mark how much you did. A deed you schedule for Fridays only counts on Fridays in your reports.
 
 **[Open werdy](https://ahmed-ahmed16.github.io/werdy/)** · **[Try the demo](https://ahmed-ahmed16.github.io/werdy/?demo)**
 
@@ -26,7 +26,8 @@ These are two views of the same demo on the mobile web. Open either image for a 
 
 On **iPhone**, open werdy in Safari, tap **Share**, then **Add to Home Screen**. On **Android**, open it in Chrome and choose **Install app** or **Add to Home screen** from the browser menu.
 
-## Run it locally
+<details>
+<summary>For contributors · Run werdy locally</summary>
 
 werdy is written in Rust and uses Dioxus. From a checkout, install the web tools and start the app.
 
@@ -40,6 +41,8 @@ dx serve --platform web
 Open the local address printed by the server. Add `?demo` for sample records. Run `cargo test --workspace` for the tests, or `dx build --platform web` from the app crate for a static build in `target/dx/werdy-app/debug/web/public`.
 
 [App build guide](crates/werdy-app/README.md) · [Original project plan](https://github.com/Ahmed-Ahmed16/werdy/issues/1)
+
+</details>
 
 ## License
 
