@@ -310,23 +310,6 @@ pub fn SupportScreen() -> Element {
             picked.set(Some(SupportTab::FollowingMe));
         }
     });
-    // An accepted link may add a student or a co mentor: reload cohorts. The
-    // effect runs again when cohort data changes, so a load skipped while
-    // another was busy starts once it is free.
-    let reload_cohorts = cohorts.clone();
-    use_effect(move || {
-        let due = sharing.read().cohort_reload_due;
-        let _ = reload_cohorts.loaded();
-        if due
-            && super::cohort_live::try_run(
-                reload_cohorts.clone(),
-                crate::cohort::live::Request::Load,
-            )
-        {
-            let mut sharing = sharing;
-            sharing.write().cohort_reload_due = false;
-        }
-    });
     // New requests from others arrive only with a list load: load the lists
     // each time the tab opens, and offer Refresh.
     // Links made on someone else's device change cohort data too: reload it
@@ -407,6 +390,7 @@ pub fn SupportScreen() -> Element {
                     {i18n.t("support-tab-i-follow")}
                 }
             }
+            super::cohort_live::LiveStatus {}
             if tab == SupportTab::FollowingMe {
                 FollowingMe { on_add: move |_| sheet.set(Some(Sheet::Share)) }
             } else {
@@ -1490,7 +1474,7 @@ mod tests {
 
     #[component]
     #[allow(clippy::unwrap_used)]
-    fn Harness(language: String, cohort: String) -> Element {
+    fn Harness(language: String, cohort: String, refresh_failed: bool) -> Element {
         use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
         let memory = Rc::new(MemoryStore::default());
         let state = use_signal(|| {
@@ -1511,15 +1495,28 @@ mod tests {
             false,
         ));
         use_context_provider(|| AccountHandle(account));
-        use_context_provider(|| {
+        let status = use_context_provider(|| {
             Signal::new(AccountView {
+                generation: Some(1),
                 signed_in: true,
                 ..AccountView::default()
             })
         });
         let version = use_signal(|| 0_u32);
         use_context_provider(|| {
-            super::super::cohort::CohortHandle::new(crate::cohort::FakeCohorts::empty(), version)
+            if refresh_failed {
+                let handle = super::super::cohort::CohortHandle::real(version, status);
+                let live = handle.live.as_ref().unwrap();
+                live.borrow_mut().set_generation(Some(1));
+                live.borrow_mut().loaded = true;
+                live.borrow_mut().error = Some("support-refresh-failed");
+                handle
+            } else {
+                super::super::cohort::CohortHandle::new(
+                    crate::cohort::FakeCohorts::empty(),
+                    version,
+                )
+            }
         });
         use_context_provider(|| Signal::new(super::super::cohort::SupportUi::default()));
         let mut sharing = Sharing::default();
@@ -1564,10 +1561,27 @@ mod tests {
             HarnessProps {
                 language: language.to_owned(),
                 cohort: cohort.to_owned(),
+                refresh_failed: false,
             },
         );
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn support_shows_a_failed_cohort_refresh_and_retry_after_it_loaded() {
+        let mut dom = VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                language: "en".into(),
+                cohort: "Cohort 2".into(),
+                refresh_failed: true,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("Could not refresh cohorts"), "{html}");
+        assert!(html.contains("Try again"), "{html}");
     }
 
     /// Stored names like "Cohort 2" read in the interface language, as they

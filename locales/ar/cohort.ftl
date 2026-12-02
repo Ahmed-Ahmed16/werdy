@@ -144,6 +144,7 @@ support-note-draft-deleted = حذف الطالب هذه الملاحظة. نصّ
 support-note-draft-as-new = احفظه ملاحظة جديدة
 support-note-draft-both-changed = غيّر الطالب أيضًا ما غيّرته في هذه الملاحظة. راجعها قبل الحفظ.
 
+support-load-failed = تعذّر تحميل بيانات الدفعات. حاول مرة أخرى.
 support-refresh-failed = تعذر تحديث الدفعات. تظهر آخر بيانات تم تحميلها.
 support-students-incomplete = تعذر تحميل بعض السجلات. حدّث قائمة الطلاب وحاول مرة أخرى.
 support-student-unavailable = سجلات الطالب غير متاحة

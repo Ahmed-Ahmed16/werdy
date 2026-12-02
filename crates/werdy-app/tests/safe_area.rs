@@ -67,6 +67,7 @@ fn the_page_clears_the_notch_in_portrait_and_landscape() {
 #[test]
 fn sticky_navigation_and_scroll_targets_clear_the_top() {
     for (selector, property) in [
+        (".reports .report-surface", "scroll-margin-block-start"),
         (".slot-strip", "inset-block-start"),
         (".slot-heading", "inset-block-start"),
         (".slot", "scroll-margin-block-start"),

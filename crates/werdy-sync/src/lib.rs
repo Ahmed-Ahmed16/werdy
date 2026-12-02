@@ -64,6 +64,8 @@ pub enum SyncError {
     Invalid(String),
     Exhausted,
     WatchRequestLimit,
+    CohortAccessDenied,
+    StudentAlreadyInCohort,
     /// The deed or rule was added by a cohort watcher and is locked for the student.
     Locked,
     OperationReused,
@@ -81,6 +83,10 @@ impl std::fmt::Display for SyncError {
             }
             Self::Exhausted => formatter.write_str("sync counter exhausted"),
             Self::WatchRequestLimit => formatter.write_str("watch request limit reached"),
+            Self::CohortAccessDenied => formatter.write_str("cohort access denied"),
+            Self::StudentAlreadyInCohort => {
+                formatter.write_str("student already belongs to a cohort")
+            }
             Self::Locked => formatter.write_str("deed is locked by a cohort watcher"),
         }
     }

@@ -415,3 +415,49 @@ fn a_locked_deed_gets_its_own_error() {
         Err(SyncError::Http(403))
     );
 }
+
+#[test]
+fn support_refusals_are_specific_to_function_status_code_and_message() {
+    let member = br#"{"code":"22023","message":"student already belongs to a cohort"}"#;
+    let denied = br#"{"code":"42501","message":"cohort access denied"}"#;
+    for (function, status, body, message) in [
+        (
+            "werdy_request_answer",
+            StatusCode::BAD_REQUEST,
+            member.as_slice(),
+            "student already belongs to a cohort",
+        ),
+        (
+            "werdy_request_answer",
+            StatusCode::FORBIDDEN,
+            denied.as_slice(),
+            "cohort access denied",
+        ),
+        (
+            "werdy_code_request",
+            StatusCode::FORBIDDEN,
+            denied.as_slice(),
+            "cohort access denied",
+        ),
+    ] {
+        assert_eq!(
+            check_rpc_status(function, status, body)
+                .unwrap_err()
+                .to_string(),
+            message
+        );
+        assert!(matches!(
+            check_rpc_status("werdy_sync_push", status, body),
+            Err(SyncError::Http(_))
+        ));
+    }
+    for body in [
+        br#"{"code":"22023","message":"invalid answer"}"#.as_slice(),
+        br#"{"code":"P0001","message":"student already belongs to a cohort"}"#,
+    ] {
+        assert!(matches!(
+            check_rpc_status("werdy_request_answer", StatusCode::BAD_REQUEST, body),
+            Err(SyncError::Http(400))
+        ));
+    }
+}

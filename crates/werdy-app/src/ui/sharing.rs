@@ -28,8 +28,7 @@ pub struct Sharing {
     pub all_outgoing: Vec<SentWatchRequest>,
     request_email: String,
     pub(super) request_sent: bool,
-    /// An accepted link may add a student or a co mentor. The Support tab
-    /// reloads cohort data and clears this once that load has started.
+    /// An accepted link may change the roster. Clear this when its reload starts.
     pub cohort_reload_due: bool,
     /// A request by personal code went out; the Follow sheet says so.
     pub code_sent: bool,
@@ -220,15 +219,19 @@ impl Sharing {
                 }
                 return true;
             }
-            // The server can not apply this answer, for example a student
-            // already in a cohort. Retrying will not help.
-            Err(SyncError::Invalid(_) | SyncError::Http(400))
-                if matches!(request, Request::Answer(..)) =>
+            Err(SyncError::CohortAccessDenied) if matches!(request, Request::FollowByCode(..)) => {
+                self.error = Some("support-send-cohort-denied");
+            }
+            Err(error @ (SyncError::StudentAlreadyInCohort | SyncError::CohortAccessDenied))
+                if let Request::Answer(id, ..) = request =>
             {
-                if let Request::Answer(id, ..) = request {
-                    self.failed_request = Some((id.clone(), "support-answer-refused"));
-                }
-                self.error = Some("support-answer-refused");
+                let key = if matches!(error, SyncError::StudentAlreadyInCohort) {
+                    "support-answer-refused"
+                } else {
+                    "support-answer-cohort-denied"
+                };
+                self.failed_request = Some((id.clone(), key));
+                self.error = Some(key);
             }
             Err(_)
                 if matches!(
@@ -872,11 +875,44 @@ mod tests {
             Some(werdy_sync::LinkRole::Student),
             Some("c".into()),
         );
-        sharing.receive(&answer, Err(SyncError::Http(400)));
+        sharing.receive(&answer, Err(SyncError::StudentAlreadyInCohort));
         assert_eq!(sharing.card_error("r1"), Some("support-answer-refused"));
         assert_eq!(sharing.card_error("r2"), None);
         sharing.receive(&answer, Err(SyncError::Http(503)));
         assert_eq!(sharing.card_error("r1"), Some("sharing-request-error"));
+    }
+
+    #[test]
+    fn cohort_access_denied_reaches_both_the_answer_card_and_the_follow_sheet() {
+        let mut sharing = Sharing::default();
+        let answer = Request::Answer("r".into(), None, None);
+        sharing.receive(&answer, Err(SyncError::CohortAccessDenied));
+        assert_eq!(
+            sharing.card_error("r"),
+            Some("support-answer-cohort-denied")
+        );
+        let follow = Request::FollowByCode(
+            "code".into(),
+            werdy_sync::LinkRole::Student,
+            Some("c".into()),
+        );
+        sharing.start_request(&follow);
+        sharing.receive(&follow, Err(SyncError::CohortAccessDenied));
+        assert_eq!(sharing.page_error(), Some("support-send-cohort-denied"));
+        sharing.receive(&answer, Err(SyncError::Http(403)));
+        assert_eq!(sharing.card_error("r"), Some("sharing-request-error"));
+    }
+
+    #[test]
+    fn invalid_answer_payloads_do_not_claim_the_student_is_in_a_cohort() {
+        let mut sharing = Sharing::default();
+        for error in [
+            SyncError::Http(400),
+            SyncError::Invalid("bad payload".into()),
+        ] {
+            sharing.receive(&Request::Answer("r".into(), None, None), Err(error));
+            assert_eq!(sharing.card_error("r"), Some("sharing-request-error"));
+        }
     }
 
     /// Other notes and errors (a sheet opening, a bad email) do not change
@@ -885,7 +921,7 @@ mod tests {
     fn a_card_keeps_its_own_message() {
         let mut sharing = Sharing::default();
         let answer = Request::Answer("r1".into(), None, None);
-        sharing.receive(&answer, Err(SyncError::Http(400)));
+        sharing.receive(&answer, Err(SyncError::StudentAlreadyInCohort));
         sharing.sheet_opened();
         sharing.error = Some("sharing-email-invalid");
         assert_eq!(sharing.card_error("r1"), Some("support-answer-refused"));
