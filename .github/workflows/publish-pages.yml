@@ -1,0 +1,61 @@
+name: Publish the tested Pages build
+
+on:
+  workflow_call:
+
+jobs:
+  eligible:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      publish: ${{ steps.order.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: scope
+          cache-workspace-crates: true
+      - id: order
+        name: Compare the tested commit with main and the live site
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/pages-main
+          live=$(gh api graphql --paginate \
+            -F owner='{owner}' -F name='{repo}' \
+            -f query='query($owner:String!, $name:String!, $endCursor:String) {
+              repository(owner:$owner, name:$name) {
+                deployments(environments:["github-pages"], first:100, after:$endCursor, orderBy:{field:CREATED_AT,direction:DESC}) {
+                  nodes { commitOid state }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }' | jq -rs '[.[].data.repository.deployments.nodes[] | select(.state=="ACTIVE") | .commitOid] | first // ""')
+          if [[ -n "$live" ]] && ! git cat-file -e "$live^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$live"
+          fi
+          publish=$(cargo xtask pages can-publish "$GITHUB_SHA" refs/remotes/origin/pages-main "$live")
+          echo "Candidate $GITHUB_SHA, live ${live:-none}, publish $publish"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: eligible
+    if: needs.eligible.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

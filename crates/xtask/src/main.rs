@@ -9,6 +9,7 @@ mod cli;
 mod cohort;
 mod disk;
 mod gates;
+mod pages;
 mod pr;
 mod process;
 mod release;
@@ -36,6 +37,11 @@ fn run(command: Command) -> Result<(), String> {
         }
         Command::Gates { android, dry_run } => gates::run(android, dry_run),
         Command::CiScope { base, pr_head } => ci_scope::run(&base, pr_head.as_deref()),
+        Command::PagesCanPublish {
+            candidate,
+            main,
+            live,
+        } => pages::can_publish(&candidate, &main, &live),
         Command::ApkInspect { path } => apk::inspect(&path),
         Command::PrComments { number, options } => pr::comments(number, options),
         Command::PrWaitReview {
