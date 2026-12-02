@@ -804,6 +804,18 @@ fn demo_uses_records_without_opening_or_writing_account_storage() {
 }
 
 #[test]
+fn starting_sign_out_reports_a_storage_read_failure() {
+    let store = AccountStore::open(
+        Rc::new(werdy_store::MemoryStore::default()),
+        Rc::new(storage::UnavailableVault),
+        true,
+    );
+    store.account.borrow_mut().error = None;
+    assert!(!store.begin_sign_out(0));
+    assert_eq!(runtime::view(&store).error, Some("account-storage-error"));
+}
+
+#[test]
 fn signout_cleanup_starts_once_and_only_finishes_its_session() {
     let store = store();
     let records = records();

@@ -80,7 +80,7 @@ impl Schedule {
 }
 
 /// Kept alongside the credentials in the same atomic vault write. Older
-/// installations have no sign-in ID until their next explicit sign in.
+/// installations have no sign in ID until their next explicit sign in.
 #[derive(Serialize, Deserialize)]
 struct SavedSession {
     #[serde(flatten)]
@@ -387,11 +387,11 @@ impl AccountStore {
 
     pub fn begin_sign_out(&self, generation: u64) -> bool {
         let mut account = self.account.borrow_mut();
-        if self.reread_session(&mut account).is_err()
-            || account.session.is_none()
-            || account.generation != generation
-            || account.signing_out
-        {
+        if self.reread_session(&mut account).is_err() {
+            account.error = Some("account-storage-error");
+            return false;
+        }
+        if account.session.is_none() || account.generation != generation || account.signing_out {
             return false;
         }
         account.signing_out = true;

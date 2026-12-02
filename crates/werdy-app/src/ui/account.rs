@@ -92,7 +92,11 @@ pub fn AccountSection() -> Element {
                 }
                 button { class: "settings-link", disabled: deleting || account.signing_out, onclick: move |_| {
                     let Some(generation) = generation else { return; };
-                    if sharing.is_some_and(|value| value.peek().deleting) || !signout_store.begin_sign_out(generation) { return; }
+                    if sharing.is_some_and(|value| value.peek().deleting) { return; }
+                    if !signout_store.begin_sign_out(generation) {
+                        status.set(view(&signout_store));
+                        return;
+                    }
                     confirm_delete.set(None);
                     status.set(view(&signout_store));
                     let store = signout_store.clone();
