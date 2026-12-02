@@ -18,7 +18,7 @@ function Write-Asset([string]$Path, [string]$Text) {
 }
 
 # This renderer supports the circles and polyline used by our source SVG.
-function Write-Icon([string]$Path, [int]$Size) {
+function Write-Icon([string]$Path, [int]$Size, [switch]$Opaque) {
     New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null
     $large = [System.Drawing.Bitmap]::new($Size * 4, $Size * 4)
     $graphics = [System.Drawing.Graphics]::FromImage($large)
@@ -42,6 +42,7 @@ function Write-Icon([string]$Path, [int]$Size) {
         $small = [System.Drawing.Bitmap]::new($Size, $Size)
         $output = [System.Drawing.Graphics]::FromImage($small)
         try {
+            if ($Opaque) { $output.Clear([System.Drawing.ColorTranslator]::FromHtml($background)) }
             $output.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
             $output.DrawImage($large, 0, 0, $Size, $Size)
             $small.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -49,6 +50,7 @@ function Write-Icon([string]$Path, [int]$Size) {
     } finally { $pen.Dispose(); $brush.Dispose(); $graphics.Dispose(); $large.Dispose() }
 }
 
+Write-Icon (Join-Path $app 'public/apple-touch-icon.png') 180 -Opaque
 foreach ($spec in @(@('icon-192.png', 192), @('icon-512.png', 512), @('icon-maskable-512.png', 512))) {
     Write-Icon (Join-Path $app "public/icons/$($spec[0])") $spec[1]
 }

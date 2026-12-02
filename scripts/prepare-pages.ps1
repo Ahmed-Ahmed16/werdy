@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $PublicDir).Path
-$required = @('index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png')
+$required = @('index.html', 'manifest.webmanifest', 'apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png')
 foreach ($name in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) {
         throw "Missing build file: $name"

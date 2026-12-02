@@ -235,6 +235,31 @@ async function checkOffline(page, network, server) {
   if (await page.evaluate(records) !== saved) throw new Error("offline mark lost on reload");
 }
 
+// Check the static icon Safari can discover before the app starts.
+async function checkHomeIcon(page) {
+  await page.evaluate(async () => {
+    const link = document.querySelector('link[rel~="apple-touch-icon"][sizes="180x180"]');
+    if (!link) throw new Error("Missing 180px Home Screen icon");
+    const icon = new Image();
+    icon.src = link.href;
+    await icon.decode();
+    if (icon.naturalWidth !== 180 || icon.naturalHeight !== 180) {
+      throw new Error("Home Screen icon has the wrong dimensions");
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 180;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(icon, 0, 0);
+    // The top bead, bend of the check, and solid green corner of the brand mark.
+    for (const [x, y, expected] of [[90, 53, [255, 255, 255, 255]], [87, 101, [255, 255, 255, 255]], [0, 0, [15, 92, 69, 255]]]) {
+      const pixel = ctx.getImageData(x, y, 1, 1).data;
+      if (expected.some((channel, i) => Math.abs(pixel[i] - channel) > 2)) {
+        throw new Error("Home Screen icon does not show the Werdy mark");
+      }
+    }
+  });
+}
+
 async function check(engine) {
   const network = { hanging: false };
   const server = await serve(network);
@@ -261,6 +286,7 @@ async function check(engine) {
     await page.goto(`${base}/?demo`, { waitUntil: "commit" });
     try {
       await page.waitForSelector("#main", { state: "attached" });
+      await checkHomeIcon(page);
       const initial = await page.evaluate(() => ({
         background: getComputedStyle(document.documentElement).backgroundColor,
         styles: [...document.querySelectorAll('head link[rel="stylesheet"]')].map(link => link.href),
