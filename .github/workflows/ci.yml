@@ -144,17 +144,25 @@ jobs:
       - name: Prepare the offline app
         shell: pwsh
         run: ./scripts/prepare-pages.ps1 -PublicDir target/dx/werdy-app/release/web/public
-      - name: Install Playwright with WebKit and Chromium
+      - name: Prepare the pinned Playwright image and client
+        env:
+          PLAYWRIGHT_VERSION: 1.63.0
+          # Microsoft Container Registry manifest for v1.63.0-noble.
+          IMAGE_DIGEST: sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
         run: |
-          npm install -g playwright@1.63.0
-          npx playwright@1.63.0 install --with-deps webkit chromium
+          image="mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@${IMAGE_DIGEST}"
+          docker pull "$image"
+          echo "PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/werdy-playwright" --ignore-scripts --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
       - name: Reports layout and offline saves in WebKit and Chromium
         timeout-minutes: 6
-        env:
-          ENGINES: webkit,chromium
         run: |
-          export NODE_PATH="$(npm root -g)"
-          node scripts/tests/webkit-layout.cjs target/dx/werdy-app/release/web/public
+          docker run --rm --init --pull=never --shm-size=1g \
+            --mount "type=bind,src=$RUNNER_TEMP/werdy-playwright/node_modules,dst=/test/node_modules,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/tests/webkit-layout.cjs,dst=/test/smoke.cjs,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/target/dx/werdy-app/release/web/public,dst=/public,readonly" \
+            --env ENGINES=webkit,chromium \
+            "$PLAYWRIGHT_IMAGE" node /test/smoke.cjs /public
 
       # Never deploy a build that cannot open, or save a mark, offline (#180).
       - name: Offline smoke test in Chrome
