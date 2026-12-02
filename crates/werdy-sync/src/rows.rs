@@ -5,7 +5,7 @@ use werdy_core::{
     CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, MarkEntry, NoteId,
     WerdyDay,
 };
-use werdy_store::{DeedName, Digits, OwnerData, Settings, Theme};
+use werdy_store::{DeedName, Digits, OwnerData, Palette, Settings, Theme};
 
 use crate::{Pending, Sync, SyncError, incoming::DeedDependency, invalid};
 
@@ -116,6 +116,7 @@ fn read_deed_row<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<De
 pub enum Setting {
     Language(String),
     Theme(Theme),
+    Palette(Palette),
     Digits(Digits),
     Calendar(CalendarSettings),
 }
@@ -218,6 +219,7 @@ impl Change {
                 Setting::Theme(_) => 1,
                 Setting::Digits(_) => 2,
                 Setting::Calendar(_) => 3,
+                Setting::Palette(_) => 4,
             }),
         }
     }
@@ -454,6 +456,7 @@ pub(crate) fn settings_snapshot(settings: &Settings) -> Vec<Change> {
     [
         Setting::Language(settings.language.clone()),
         Setting::Theme(settings.theme),
+        Setting::Palette(settings.palette),
         Setting::Digits(settings.digits),
         Setting::Calendar(settings.calendar.clone()),
     ]
@@ -848,6 +851,7 @@ fn apply_setting(records: &mut OwnerData, setting: &Setting) {
     match setting {
         Setting::Language(language) => records.settings.language = language.clone(),
         Setting::Theme(theme) => records.settings.theme = *theme,
+        Setting::Palette(palette) => records.settings.palette = *palette,
         Setting::Digits(digits) => records.settings.digits = *digits,
         Setting::Calendar(calendar) => records.settings.calendar = calendar.clone(),
     }

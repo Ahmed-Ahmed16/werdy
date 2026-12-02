@@ -634,6 +634,7 @@ pub(super) async fn copy_code(code: String) -> bool {
 pub fn WatchedScreen() -> Element {
     let i18n = use_i18n();
     let own = use_context::<Signal<AppState>>();
+    let palette = own.read().data.settings.palette.code();
     let theme = match own.read().data.settings.theme {
         werdy_store::Theme::System => "system",
         werdy_store::Theme::Light => "light",
@@ -653,7 +654,7 @@ pub fn WatchedScreen() -> Element {
         }
     });
     rsx! {
-        div {class:"werdy-root",dir:i18n.language.dir(),lang:i18n.language.code(),"data-theme":theme,
+        div {class:"werdy-root",dir:i18n.language.dir(),lang:i18n.language.code(),"data-theme":theme,"data-palette":palette,
         main {class:"page-content",
             div {class:"demo-banner",role:"note",
                 span { {i18n.t("sharing-readonly")} " " {data.selected.and_then(|p|p.email).unwrap_or_default()} }

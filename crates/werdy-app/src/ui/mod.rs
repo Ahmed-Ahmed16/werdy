@@ -508,18 +508,26 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     let settings = &state.read().data.settings;
     let language = Language::from_code(&settings.language);
     let texts = use_context::<Rc<Texts>>();
-    if sharing.read().selected.is_some() {
-        return rsx! { sharing::WatchedScreen {} };
-    }
-    let demo_banner = texts.get(language, "demo-banner", &[]);
-    let demo_reset = texts.get(language, "demo-reset", &[]);
-    let demo_leave = texts.get(language, "demo-leave", &[]);
     let theme = match settings.theme {
         Theme::System => "system",
         Theme::Light => "light",
         Theme::Dark => "dark",
     };
 
+    let palette = settings.palette.code();
+    // The browser paints the document behind the app during overscroll.
+    // Use the same tokens there whenever the owner's preference changes.
+    use_effect(use_reactive((&theme, &palette), |(theme, palette)| {
+        let _ = document::eval(&format!(
+            "Object.assign(document.documentElement.dataset, {{ theme: '{theme}', palette: '{palette}' }});"
+        ));
+    }));
+    if sharing.read().selected.is_some() {
+        return rsx! { sharing::WatchedScreen {} };
+    }
+    let demo_banner = texts.get(language, "demo-banner", &[]);
+    let demo_reset = texts.get(language, "demo-reset", &[]);
+    let demo_leave = texts.get(language, "demo-leave", &[]);
     rsx! {
         div {
             key: "{records_generation}",
@@ -527,6 +535,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             dir: language.dir(),
             lang: language.code(),
             "data-theme": theme,
+            "data-palette": palette,
             if state.read().data.first_run_complete { rail::Rail {} }
             main { class: match state.read().screen {
                 Screen::FirstRunLevel | Screen::FirstRunExtras | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
