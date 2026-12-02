@@ -9,7 +9,7 @@ use werdy_core::{
     Band, DayDot, DeedId, DeedRank, GridStep, MarkSplit, Period, PrayerDay, Report, ReportLead,
     Score, ScoreBands, SeriesEntry, SunnahSource, WerdyDay, before_logging,
     categories_weakest_first, deed_split, first_marked_day, grid_layout, nothing_logged,
-    percent_change, prayer_column_scores, prayer_grid, prayer_split, prayers_score, ranked_deeds,
+    percent_change, pooled_score, prayer_column_scores, prayer_grid, prayer_split, ranked_deeds,
     report_lead, sunnah_score,
 };
 use werdy_store::DeedName;
@@ -36,11 +36,10 @@ const RANKED_DEEDS: usize = 3;
 pub fn ReportsScreen() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let (report, previous, period, steps_back, prayer_ids, first_marked) = {
+    let (report, period, steps_back, prayer_ids, first_marked) = {
         let state = state.read();
         (
             state.report(),
-            state.previous_report(),
             state.report_period,
             state.report_steps_back,
             Rc::new(prayer_deeds(&state.data)),
@@ -50,7 +49,8 @@ pub fn ReportsScreen() -> Element {
 
     rsx! {
         section { class: "reports",
-            ReportHeader { period, steps_back, days: report.as_ref().map_or_else(|_| Vec::new(), |report| report.days.clone()) }
+            ReportHeader { period, steps_back, range: report.as_ref().ok().and_then(|report|
+                report.days.first().copied().zip(report.days.last().copied())) }
             match report {
                 Ok(report) if report.overall.due == 0 => rsx! {
                     section { class: "report-surface report-empty",
@@ -78,7 +78,7 @@ pub fn ReportsScreen() -> Element {
                         }
                         div { class: "report-layout",
                             section { class: "report-surface", id: "report-overview", tabindex: "-1", aria_label: i18n.t("reports-overview"),
-                                Headline { report: Rc::clone(&report), previous, steps_back, fresh }
+                                Headline { report: Rc::clone(&report), steps_back, fresh }
                                 DaysBlock { report: Rc::clone(&report), show_today: steps_back == 0 }
                             }
                             section { class: "report-surface", id: "report-deed-section", tabindex: "-1", aria_label: i18n.t("reports-deeds"),
@@ -114,13 +114,10 @@ fn ReportJump(target: &'static str, label: &'static str, icon: &'static str) -> 
 }
 
 #[component]
-fn ReportHeader(period: Period, steps_back: usize, days: Vec<WerdyDay>) -> Element {
+fn ReportHeader(period: Period, steps_back: usize, range: Option<(WerdyDay, WerdyDay)>) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
-    let range = days
-        .first()
-        .zip(days.last())
-        .map(|(first, last)| range_text(&i18n, *first, *last));
+    let range = range.map(|(first, last)| range_text(&i18n, first, last));
 
     rsx! {
         header { class: "report-header",
@@ -173,15 +170,10 @@ fn range_text(i18n: &I18n, first: WerdyDay, last: WerdyDay) -> String {
 
 /// The period's percent, its change from the previous period, and today.
 #[component]
-fn Headline(
-    report: Rc<Report>,
-    previous: Result<Report, werdy_core::Error>,
-    steps_back: usize,
-    fresh: bool,
-) -> Element {
+fn Headline(report: Rc<Report>, steps_back: usize, fresh: bool) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let today_counts = state.read().summary_today();
+    let today_counts = (steps_back == 0).then(|| state.read().summary_today());
     let lead = match report_lead(&report) {
         ReportLead::MostMissed(id) => i18n.t_with(
             "reports-lead-missed",
@@ -197,7 +189,8 @@ fn Headline(
         "reports-score-due",
         &[("due", FluentValue::from(report.overall.due))],
     );
-    let (trend, change) = change_line(&i18n, &report, previous.as_ref());
+    let change =
+        (!fresh).then(|| change_line(&i18n, &report.overall, state.read().previous_report_score()));
 
     rsx! {
         section { class: "report-block report-headline",
@@ -211,16 +204,16 @@ fn Headline(
                 }
                 span { class: "report-muted", "{due}" }
             }
-            if fresh {
-                p { class: "report-muted", {i18n.t("reports-nothing-logged-hint")} }
-            } else {
+            if let Some((trend, change)) = change {
                 p { class: "report-change", "data-trend": trend,
                     if let Some(sign) = trend_sign(trend) { span { aria_hidden: "true", "{sign} " } }
                     "{change}"
                 }
                 p { class: "report-lead", "{lead}" }
+            } else {
+                p { class: "report-muted", {i18n.t("reports-nothing-logged-hint")} }
             }
-            if steps_back == 0 {
+            if let Some(today_counts) = today_counts {
                 div { class: "report-today-line",
                     span { {i18n.t("reports-today")} }
                     span { {i18n.t_with("reports-today-counts", &[
@@ -239,16 +232,14 @@ fn Headline(
 /// Trend name and text for the change from the previous period.
 fn change_line(
     i18n: &I18n,
-    report: &Report,
-    previous: Result<&Report, &werdy_core::Error>,
+    current: &Score,
+    previous: Result<Score, werdy_core::Error>,
 ) -> (&'static str, String) {
     let Ok(previous) = previous else {
         return ("none", i18n.t("reports-previous-unavailable"));
     };
-    let (Some(before), Some(points)) = (
-        previous.overall.percent,
-        percent_change(&report.overall, &previous.overall),
-    ) else {
+    let (Some(before), Some(points)) = (previous.percent, percent_change(current, &previous))
+    else {
         return ("none", i18n.t("reports-previous-empty"));
     };
     let (trend, key) = match points.signum() {
@@ -661,15 +652,16 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let prayers = fard_prayer_sources(&state.read().data);
-    let (Ok(grid), Ok(scores)) = (
-        prayer_grid(&report, &prayers, &report.days),
-        prayers_score(&report, &prayers, &report.days),
-    ) else {
+    let Ok(grid) = prayer_grid(&report, &prayers, &report.days) else {
         return rsx! {};
     };
     if grid.is_empty() {
         return rsx! {};
     }
+    let scores: Vec<_> = grid.iter().map(|row| row.score).collect();
+    let Ok(total) = pooled_score(&scores) else {
+        return rsx! {};
+    };
     let fresh = nothing_logged(&report.days, first_marked);
     let splits: Vec<MarkSplit> = grid
         .iter()
@@ -732,7 +724,7 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     let rail_size = if density == "dense" { "small" } else { "large" };
     rsx! {
         section { class: "report-block report-lead-block", aria_labelledby: "reports-prayers-title",
-            ScoreHeading { id: "reports-prayers-title", title: i18n.t("reports-prayers"), percent: scores.total.percent, bands: report.bands, fresh }
+            ScoreHeading { id: "reports-prayers-title", title: i18n.t("reports-prayers"), percent: total.percent, bands: report.bands, fresh }
             if missed > 0 {
                 p { class: "report-prayer-total",
                     {i18n.t_with("reports-prayers-missed-total", &[("count", FluentValue::from(missed))])}
