@@ -49,3 +49,5 @@ Open the local address printed by the server. Add `?demo` for sample records. Ru
 Copyright © 2026 Ahmed Hossam. Choose either the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT).
 
 Unless you state otherwise, any contribution you submit for inclusion is dual licensed as above, without any additional terms.
+
+Temporary CI scope verification.
