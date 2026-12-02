@@ -78,7 +78,11 @@ pub fn use_background(mut state: Signal<AppState>) {
                                 match saved {
                                     Ok(Some(records)) => {
                                         if matches!(outcome, Attempt::Collision(_)) {
-                                            state.accept_sync(records);
+                                            if state.owner_changed(store.as_ref()) {
+                                                state.reload_from(store.as_ref());
+                                            } else {
+                                                state.accept_sync(records);
+                                            }
                                             store.account.borrow_mut().error =
                                                 Some(error_key(&SyncError::OperationReused));
                                             false
@@ -113,6 +117,9 @@ pub fn use_background(mut state: Signal<AppState>) {
                     *active.active_task.borrow_mut() = Some(task);
                 }
                 renew(&store).await;
+                if state.peek().owner_changed(store.as_ref()) {
+                    state.write().reload_from(store.as_ref());
+                }
                 let next = view(&store);
                 if *status.peek() != next {
                     status.set(next);

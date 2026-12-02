@@ -171,10 +171,10 @@ pub fn SettingsScreen() -> Element {
 pub fn SettingsPageScreen(page: SettingsPage) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
-    let title = settings_rows(true)
+    let (title, icon) = settings_rows(true)
         .into_iter()
         .find(|row| row.page == page)
-        .map_or("nav-settings", |row| row.title);
+        .map_or(("nav-settings", line::GEAR), |row| (row.title, row.icon));
 
     #[cfg(target_os = "android")]
     let reminders = rsx! { super::reminders::ReminderSettings {} };
@@ -208,7 +208,10 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
                     onclick: move |_| actions.view(|state| state.show_screen(Screen::Settings)),
                     ChevronBack {}
                 }
-                h1 { class: "day-title", {i18n.t(title)} }
+                h1 { class: "day-title settings-page-title",
+                    span { class: "place-symbol", LineIcon { path: icon } }
+                    {i18n.t(title)}
+                }
             }
             {content}
         }
