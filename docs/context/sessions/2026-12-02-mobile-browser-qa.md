@@ -17,6 +17,19 @@ Previously startup parsed four Fluent bundles. A second caller such as the demo 
 
 A separate run kept a context for 12 returning visits per build, alternated the two local origins and excluded the first visit. Median demo startup on WebKit went from 1054 to 819 ms. On Chromium it went from 184 to 219 ms. The engines ran in separate blocks for this check. These times compare builds within an engine. They do not establish parity between physical phones.
 
+## Interaction timing
+
+On the build from #330, measured from the captured click event to the second animation frame. This is a rendering opportunity, not a hardware display timestamp. Each number is the median of six demo sessions per engine. All six sessions per engine reached their destination without a page error or horizontal overflow.
+
+| Action | WebKit (ms) | Chromium (ms) |
+| --- | ---: | ---: |
+| Mark a deed done | 93 | 29 |
+| Open Reports | 272 | 79 |
+| Switch to the week | 28 | 29 |
+| Open My deeds | 185 | 41 |
+| Open Support | 94 | 30 |
+| Open Settings | 82 | 27 |
+
 ## User journeys
 
 * In a fresh tracker on both phones, completed the setup wizard, added a custom daily deed, marked it partially complete and recorded a linked note. After the service worker took control, stopped the web server and reloaded. Both profiles recovered the saved deed and note with no uncaught page errors.
