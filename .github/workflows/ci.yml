@@ -66,6 +66,9 @@ jobs:
           components: clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Reuse the wasm tooling from the former combined check job.
+          shared-key: check
       # The browser only code in werdy-app compiles for wasm alone.
       - run: cargo clippy -p werdy-app --target wasm32-unknown-unknown --all-targets -- -D warnings
       - name: Install browser test runner
