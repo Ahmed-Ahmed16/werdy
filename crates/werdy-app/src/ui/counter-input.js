@@ -9,7 +9,7 @@ if (input) {
             return;
         }
         event.preventDefault();
-        const ascii = text.replace(/[٠-٩]/gu, digit => String(digit.charCodeAt(0) - 0x0660));
+        const ascii = text.replace(/[٠-٩]/gu, digit => String(digit.charCodeAt(0) - 0x0661));
         // Number inputs do not support setRangeText. This keeps selection and emits input.
         if (!document.execCommand("insertText", false, ascii)) {
             // Some WebViews disable insertText. Number inputs hide the caret
