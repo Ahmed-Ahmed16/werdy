@@ -1490,7 +1490,7 @@ mod tests {
 
     #[component]
     #[allow(clippy::unwrap_used)]
-    fn Harness(language: String, cohort: String) -> Element {
+    fn Harness(language: String, cohort: String, refresh_failed: bool) -> Element {
         use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
         let memory = Rc::new(MemoryStore::default());
         let state = use_signal(|| {
@@ -1511,15 +1511,28 @@ mod tests {
             false,
         ));
         use_context_provider(|| AccountHandle(account));
-        use_context_provider(|| {
+        let status = use_context_provider(|| {
             Signal::new(AccountView {
+                generation: Some(1),
                 signed_in: true,
                 ..AccountView::default()
             })
         });
         let version = use_signal(|| 0_u32);
         use_context_provider(|| {
-            super::super::cohort::CohortHandle::new(crate::cohort::FakeCohorts::empty(), version)
+            if refresh_failed {
+                let handle = super::super::cohort::CohortHandle::real(version, status);
+                let live = handle.live.as_ref().unwrap();
+                live.borrow_mut().set_generation(Some(1));
+                live.borrow_mut().loaded = true;
+                live.borrow_mut().error = Some("support-refresh-failed");
+                handle
+            } else {
+                super::super::cohort::CohortHandle::new(
+                    crate::cohort::FakeCohorts::empty(),
+                    version,
+                )
+            }
         });
         use_context_provider(|| Signal::new(super::super::cohort::SupportUi::default()));
         let mut sharing = Sharing::default();
@@ -1564,10 +1577,27 @@ mod tests {
             HarnessProps {
                 language: language.to_owned(),
                 cohort: cohort.to_owned(),
+                refresh_failed: false,
             },
         );
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn support_shows_a_failed_cohort_refresh_and_retry_after_it_loaded() {
+        let mut dom = VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                language: "en".into(),
+                cohort: "Cohort 2".into(),
+                refresh_failed: true,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("Could not refresh cohorts"), "{html}");
+        assert!(html.contains("Try again"), "{html}");
     }
 
     /// Stored names like "Cohort 2" read in the interface language, as they

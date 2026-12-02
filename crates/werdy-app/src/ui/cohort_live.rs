@@ -306,6 +306,62 @@ mod tests {
         }))
     }
 
+    #[test]
+    fn the_cohort_lifecycle_consumes_a_due_reload_outside_the_support_tab() {
+        fn harness() -> Element {
+            let state = use_signal(|| {
+                let mut app = crate::state::AppState::start(
+                    &werdy_store::MemoryStore::default(),
+                    werdy_core::WerdyDay::new(2026, 12, 1).unwrap(),
+                    vec![],
+                );
+                app.screen = crate::state::Screen::SupportDashboard;
+                app
+            });
+            use_context_provider(|| state);
+            let store = use_hook(|| {
+                Rc::new(crate::account::AccountStore::open(
+                    Rc::new(werdy_store::MemoryStore::default()),
+                    Rc::new(crate::account::storage::MemoryVault::default()),
+                    false,
+                ))
+            });
+            let generation = store.account.borrow().generation;
+            use_context_provider(|| AccountHandle(store));
+            let status = use_context_provider(|| {
+                Signal::new(AccountView {
+                    generation: Some(generation),
+                    ..Default::default()
+                })
+            });
+            let version = use_signal(|| 0);
+            use_context_provider(|| {
+                let handle = CohortHandle::real(version, status);
+                handle
+                    .live
+                    .as_ref()
+                    .unwrap()
+                    .borrow_mut()
+                    .set_generation(Some(generation));
+                handle
+            });
+            use_context_provider(|| Signal::new(super::super::cohort::SupportUi::default()));
+            let sharing = use_context_provider(|| {
+                let mut sharing = super::super::sharing::Sharing::default();
+                sharing.cohort_reload_due = true;
+                Signal::new(sharing)
+            });
+            use_live_cohorts();
+            let due = sharing.read().cohort_reload_due;
+            rsx! { span { "{due}" } }
+        }
+        let mut dom = VirtualDom::new(harness);
+        dom.rebuild_in_place();
+        dom.render_immediate_to_vec();
+        dom.render_immediate_to_vec();
+        assert!(dioxus_ssr::render(&dom).contains(">false<"));
+    }
+
     fn archive_request() -> Request {
         let day = werdy_core::WerdyDay::new(2026, 11, 30).unwrap();
         let note = werdy_core::DayNote::new("Rest", werdy_core::ExcuseCredit::None, day).unwrap();

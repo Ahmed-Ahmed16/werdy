@@ -873,6 +873,18 @@ mod tests {
         assert_eq!(sharing.card_error("r1"), Some("sharing-request-error"));
     }
 
+    #[test]
+    fn invalid_answer_payloads_do_not_claim_the_student_is_in_a_cohort() {
+        let mut sharing = Sharing::default();
+        for error in [
+            SyncError::Http(400),
+            SyncError::Invalid("bad payload".into()),
+        ] {
+            sharing.receive(&Request::Answer("r".into(), None, None), Err(error));
+            assert_eq!(sharing.card_error("r"), Some("sharing-request-error"));
+        }
+    }
+
     /// Other notes and errors (a sheet opening, a bad email) do not change
     /// what a card says about its own failed answer.
     #[test]
