@@ -2,6 +2,24 @@
 <html lang="ar" dir="rtl">
   <head>
     <meta charset="utf-8">
+    <!-- Match the app canvas while the web bundle loads. -->
+    <style>
+      html:not(:has(.werdy-root)) { background: #F4F6F3; color-scheme: light; }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-start-theme="light"]):not(:has(.werdy-root)) { background: #0E1411; color-scheme: dark; }
+      }
+      html[data-start-theme="dark"]:not(:has(.werdy-root)) { background: #0E1411; color-scheme: dark; }
+    </style>
+    <script>
+      try {
+        const demo = new URLSearchParams(location.search).has("demo");
+        const records = localStorage.getItem(demo ? "werdy.demo.records" : "werdy.records");
+        const theme = records && JSON.parse(records).settings?.theme;
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.startTheme = theme;
+      } catch {
+        // If storage is unavailable the starting background follows the system.
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
       // Enable the edge to edge viewport only on iOS.

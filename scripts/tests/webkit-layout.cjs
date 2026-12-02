@@ -46,7 +46,7 @@ function isFile(file) {
 }
 
 function serve(network) {
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     if (network.hanging) return;
     try {
       const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
@@ -56,6 +56,7 @@ function serve(network) {
         response.writeHead(404).end();
         return;
       }
+      if (extname(file) === ".wasm") await network.bundleGate;
       const body = readFileSync(file);
       response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
       response.end(body);
@@ -96,11 +97,19 @@ async function gridProblems(page, days) {
   }, days);
 }
 
+async function checkFirstAppFrame(page) {
+  await page.locator(".werdy-root").waitFor();
+  if (!(await page.evaluate(() => window.firstAppFrameStyled))) {
+    throw new Error("The first frame containing app controls was unstyled");
+  }
+}
+
 async function checkOffline(page, network, server) {
   // The first visit installs the worker. A fresh navigation gives it control.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await checkFirstAppFrame(page);
   network.hanging = true;
   await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
   await page.locator(".bottom-nav button").first().waitFor();
@@ -139,8 +148,37 @@ async function check(engine) {
   const browser = await playwright[engine].launch();
   const failures = [];
   try {
-    const page = await browser.newPage(playwright.devices["iPhone 13"]);
-    await page.goto(`${base}/?demo`, { waitUntil: "domcontentloaded" });
+    const device = engine === "webkit" ? "iPhone 13" : "Pixel 7";
+    const page = await browser.newPage({ ...playwright.devices[device], colorScheme: "dark" });
+    await page.addInitScript(() => {
+      window.firstAppFrameStyled = new Promise(resolve => {
+        function sample() {
+          const root = document.querySelector(".werdy-root");
+          if (!root) return requestAnimationFrame(sample);
+          const style = getComputedStyle(root);
+          resolve(style.display === "flex" && style.backgroundColor !== "rgba(0, 0, 0, 0)");
+        }
+        requestAnimationFrame(sample);
+      });
+    });
+    // Hold the app bundle so a fast runner can inspect the initial document.
+    let resumeBundle;
+    network.bundleGate = new Promise((resolve) => { resumeBundle = resolve; });
+    await page.goto(`${base}/?demo`, { waitUntil: "commit" });
+    try {
+      await page.waitForSelector("#main", { state: "attached" });
+      const initial = await page.evaluate(() => ({
+        background: getComputedStyle(document.documentElement).backgroundColor,
+        styles: [...document.querySelectorAll('head link[rel="stylesheet"]')].map(link => link.href),
+      }));
+      if (initial.background !== "rgb(14, 20, 17)" ||
+          !["tokens", "app"].every(name => initial.styles.some(url => new URL(url).pathname.includes("/" + name + "-")))) {
+        throw new Error("The initial dark document must have its background and both stylesheets before WASM starts");
+      }
+    } finally {
+      resumeBundle();
+    }
+    await checkFirstAppFrame(page);
     const viewport = await page.evaluate(() => ({
       ios: CSS.supports("-webkit-touch-callout", "none"),
       cover: document.querySelector('meta[name="viewport"]').content.includes("viewport-fit=cover"),
