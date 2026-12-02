@@ -123,6 +123,7 @@ support-status-mid = Partial progress
 support-status-low = Needs attention
 
 support-notes-title = Student notes
+support-notes-demo = Demo students have no saved notes.
 support-notes-saved = Saved notes
 support-notes-choose = Choose a saved note
 support-note-date = Day
