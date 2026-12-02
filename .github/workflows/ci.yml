@@ -92,10 +92,22 @@ jobs:
           test -n "$CHROMEDRIVER"
           cargo test --locked -p werdy-app --bin werdy-app --target wasm32-unknown-unknown
 
+  queue-sql:
+    if: github.event_name == 'merge_group'
+    uses: ./.github/workflows/sql-tests.yml
+    permissions:
+      contents: read
+
+  queue-android:
+    if: github.event_name == 'merge_group'
+    uses: ./.github/workflows/android-debug.yml
+    permissions:
+      contents: read
+
   # Keep the status used by branch rules. A failed prerequisite must fail
   # this check, even when GitHub skips its dependent jobs.
   check:
-    needs: [scope, native, browser]
+    needs: [scope, native, browser, webkit, queue-sql, queue-android]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -105,13 +117,21 @@ jobs:
           APP: ${{ needs.scope.outputs.app }}
           NATIVE: ${{ needs.native.result }}
           BROWSER: ${{ needs.browser.result }}
+          WEBKIT: ${{ needs.webkit.result }}
+          SQL: ${{ needs.queue-sql.result }}
+          ANDROID: ${{ needs.queue-android.result }}
         run: |
           [[ "$SCOPE" == success ]]
           case "$APP" in
-            true) [[ "$NATIVE" == success && "$BROWSER" == success ]] ;;
-            false) [[ "$NATIVE" == skipped && "$BROWSER" == skipped ]] ;;
+            true) [[ "$NATIVE" == success && "$BROWSER" == success && "$WEBKIT" == success ]] ;;
+            false) [[ "$NATIVE" == skipped && "$BROWSER" == skipped && "$WEBKIT" == skipped ]] ;;
             *) exit 1 ;;
           esac
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            [[ "$APP" == true && "$SQL" == success && "$ANDROID" == success ]]
+          else
+            [[ "$SQL" == skipped && "$ANDROID" == skipped ]]
+          fi
 
   # Safari on iPhone draws some layouts differently from Chrome (#305, #307).
   # Playwright's WebKit runs on Linux and catches most of those differences.

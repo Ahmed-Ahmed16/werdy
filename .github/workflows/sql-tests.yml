@@ -3,8 +3,7 @@ name: SQL tests
 # Runs every migration on the real Supabase Postgres image (real auth schema)
 # and then every check in supabase/tests. Nothing here touches the live project.
 on:
-  merge_group:
-    types: [checks_requested]
+  workflow_call:
   pull_request:
     paths:
       - 'supabase/**'

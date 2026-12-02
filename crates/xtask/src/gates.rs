@@ -98,12 +98,10 @@ mod tests {
     #[test]
     fn merge_candidates_run_all_suites() {
         const SQL: &str = include_str!("../../../.github/workflows/sql-tests.yml");
-        for workflow in [CI, ANDROID, SQL] {
-            assert!(workflow.contains("  merge_group:\n    types: [checks_requested]"));
+        assert!(CI.contains("  merge_group:\n    types: [checks_requested]"));
+        for workflow in [ANDROID, SQL] {
+            assert!(workflow.contains("  workflow_call:"));
         }
-        assert!(
-            CI.contains("if [[ \"$GITHUB_EVENT_NAME\" == merge_group ]]; then\n            app=true")
-        );
     }
 
     #[test]
