@@ -251,6 +251,7 @@ async function check(engine) {
       }
     }
     await checkNavigation(page);
+    await checkDemoStudentTabs(page);
     await checkOffline(page, network, server);
   } finally {
     server.close();
@@ -258,6 +259,19 @@ async function check(engine) {
     await browser.close();
   }
   return failures;
+}
+
+async function checkDemoStudentTabs(page) {
+  await page.locator(".bottom-nav button").nth(3).click();
+  await page.locator(".support-tab").nth(1).click();
+  await page.locator(".settings-list button.settings-link").first().click();
+  await page.locator("button.cohort-student").first().click();
+  const tabs = page.locator(".cohort-header [role=tab]");
+  await tabs.nth(1).click();
+  await page.locator(".cohort-screen .reports .report-header").waitFor();
+  await tabs.nth(2).click();
+  await page.locator("#support-notes-title").waitFor();
+  await page.locator(".bottom-nav button").first().click();
 }
 
 async function main() {

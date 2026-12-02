@@ -129,6 +129,7 @@ support-status-mid = تقدّم جزئي
 support-status-low = يحتاج متابعة
 
 support-notes-title = ملاحظات الطالب
+support-notes-demo = لا توجد ملاحظات محفوظة لطلاب التجربة.
 support-notes-saved = الملاحظات المحفوظة
 support-notes-choose = اختر ملاحظة محفوظة
 support-note-date = اليوم

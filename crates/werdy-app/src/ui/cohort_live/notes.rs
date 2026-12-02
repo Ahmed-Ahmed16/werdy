@@ -48,7 +48,12 @@ pub(in crate::ui) fn StudentNotes(student: String, today: WerdyDay) -> Element {
     let mut date = use_signal(|| latest.clone());
     let mut editor = use_signal(|| None::<(WerdyDay, StudentNoteEdit)>);
     let Some(live) = &handle.live else {
-        return rsx! {};
+        return rsx! {
+            section { class: "cohort-card", aria_labelledby: "support-notes-title",
+                h2 { id: "support-notes-title", class: "cohort-card-title", {i18n.t("support-notes-title")} }
+                p { class: "cohort-caption", {i18n.t("support-notes-demo")} }
+            }
+        };
     };
     let live = live.borrow();
     let Some(records) = live.snapshot.records.get(&student) else {
@@ -366,6 +371,35 @@ fn StudentNoteEditor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demo_student_notes_explain_the_empty_page() {
+        fn harness() -> Element {
+            use_context_provider(|| std::rc::Rc::new(crate::i18n::Texts::load()));
+            let today = WerdyDay::new(2026, 12, 1).expect("valid date");
+            let state = use_signal(|| {
+                let mut state = crate::state::AppState::start(
+                    &werdy_store::MemoryStore::default(),
+                    today,
+                    vec![],
+                );
+                state.data.settings.language = "en".into();
+                state
+            });
+            use_context_provider(|| state);
+            let version = use_signal(|| 0);
+            use_context_provider(|| {
+                CohortHandle::new(crate::cohort::FakeCohorts::demo(today, true), version)
+            });
+            rsx! { StudentNotes { student: "student-1", today } }
+        }
+        let mut dom = VirtualDom::new(harness);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("Student notes"));
+        assert!(html.contains("Demo students have no saved notes."));
+        assert!(!html.contains("<textarea"));
+    }
 
     #[test]
     fn date_input_round_trips_real_dates_and_rejects_an_invalid_leap_day() {
