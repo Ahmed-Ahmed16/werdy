@@ -165,6 +165,10 @@ impl Actions {
         let mut state = state.write();
         let mut staged = state.clone();
         staged.reload_from(store.as_ref());
+        if state.owner_changed(store.as_ref()) {
+            *state = staged;
+            return Err(NoteError::Unavailable);
+        }
         if staged.save_status == crate::state::SaveStatus::LoadFailed {
             return Err(NoteError::Unavailable);
         }

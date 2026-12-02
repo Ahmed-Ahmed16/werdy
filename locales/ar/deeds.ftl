@@ -80,3 +80,5 @@ editor-unit-pages = صفحات
 editor-unit-rakaat = ركعات
 editor-unit-times = مرات
 editor-unit-hours = ساعات
+deeds-search = ابحث عن عمل نشط أو مجموعة
+deeds-no-matches = لا توجد أعمال نشطة تطابق بحثك.

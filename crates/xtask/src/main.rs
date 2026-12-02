@@ -3,6 +3,7 @@
 //! The skill in `.claude/skills/werdy-cli/` tells agents when to use it.
 
 mod apk;
+mod ci_scope;
 mod clean;
 mod cli;
 mod cohort;
@@ -34,6 +35,7 @@ fn run(command: Command) -> Result<(), String> {
             Ok(())
         }
         Command::Gates { android, dry_run } => gates::run(android, dry_run),
+        Command::CiScope { base } => ci_scope::run(&base),
         Command::ApkInspect { path } => apk::inspect(&path),
         Command::PrComments { number, options } => pr::comments(number, options),
         Command::PrWaitReview {

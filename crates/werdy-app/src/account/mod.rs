@@ -331,10 +331,15 @@ impl AccountStore {
         if let Ok(saved) = serde_json::from_str::<Session>(&json)
             && saved.validate().is_ok()
         {
-            if let Some(current) = account.session.as_ref() {
-                if saved.user_id != current.user_id {
-                    account.reset();
-                } else if !account.session_write_pending {
+            if account
+                .session
+                .as_ref()
+                .is_some_and(|current| current.user_id != saved.user_id)
+            {
+                account.reset();
+            }
+            if account.session.is_some() {
+                if !account.session_write_pending {
                     account.session = Some(saved);
                 }
             } else if let Some((checkpoint, json)) = read_checkpoint(self.vault.as_ref(), &saved)? {
@@ -519,6 +524,10 @@ impl AccountStore {
 }
 
 impl Store for AccountStore {
+    fn owner_generation(&self) -> u64 {
+        self.account.borrow().generation
+    }
+
     fn load(&self) -> Result<Option<OwnerData>, StoreError> {
         let mut account = self.account.borrow_mut();
         self.reread_checkpoint(&mut account)?;
@@ -528,12 +537,23 @@ impl Store for AccountStore {
         self.inner.load()
     }
     fn save(&self, records: &OwnerData) -> Result<(), StoreError> {
+        let account = self.account.borrow();
+        let expected = account.session.as_ref().map(|_| account.generation);
+        drop(account);
+        self.save_records(records, expected)
+    }
+
+    fn save_for_owner(&self, records: &OwnerData, generation: u64) -> Result<(), StoreError> {
+        self.save_records(records, Some(generation))
+    }
+}
+
+impl AccountStore {
+    fn save_records(&self, records: &OwnerData, expected: Option<u64>) -> Result<(), StoreError> {
         let mut records = records.clone();
         let mut account = self.account.borrow_mut();
-        let generation = account.generation;
-        let was_signed_in = account.session.is_some();
         self.reread_checkpoint(&mut account)?;
-        if was_signed_in && account.generation != generation {
+        if expected.is_some_and(|generation| generation != account.generation) {
             return Err(StoreError::Backend("account changed".into()));
         }
         if let Some(mut checkpoint) = account.checkpoint.clone() {

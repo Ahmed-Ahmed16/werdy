@@ -321,37 +321,48 @@ fn check_status(status: StatusCode) -> Result<(), SyncError> {
 }
 
 fn check_rpc_status(function: &str, status: StatusCode, body: &[u8]) -> Result<(), SyncError> {
-    if status == StatusCode::FORBIDDEN && function == "werdy_sync_push" {
-        #[derive(Deserialize)]
-        struct RpcError {
-            message: String,
-        }
-        if let Ok(error) = serde_json::from_slice::<RpcError>(body)
-            && error.message == "deed is locked by a cohort watcher"
-        {
-            return Err(SyncError::Locked);
-        }
+    #[derive(Deserialize)]
+    struct RpcError {
+        code: Option<String>,
+        message: String,
     }
-    if status == StatusCode::BAD_REQUEST {
-        #[derive(Deserialize)]
-        struct RpcError {
-            code: String,
-            message: String,
-        }
-        if let Ok(error) = serde_json::from_slice::<RpcError>(body) {
-            match (function, error.code.as_str(), error.message.as_str()) {
-                (
-                    "werdy_request_send" | "werdy_code_request",
-                    "P0001",
-                    "watch request limit reached",
-                ) => {
-                    return Err(SyncError::WatchRequestLimit);
-                }
-                ("werdy_sync_push", "22023", "operation id reused for different change") => {
-                    return Err(SyncError::OperationReused);
-                }
-                _ => {}
+    if matches!(status, StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN)
+        && let Ok(error) = serde_json::from_slice::<RpcError>(body)
+    {
+        match (
+            status,
+            function,
+            error.code.as_deref(),
+            error.message.as_str(),
+        ) {
+            (StatusCode::FORBIDDEN, "werdy_sync_push", _, "deed is locked by a cohort watcher") => {
+                return Err(SyncError::Locked);
             }
+            (
+                StatusCode::FORBIDDEN,
+                "werdy_request_answer" | "werdy_code_request",
+                Some("42501"),
+                "cohort access denied",
+            ) => return Err(SyncError::CohortAccessDenied),
+            (
+                StatusCode::BAD_REQUEST,
+                "werdy_request_answer",
+                Some("22023"),
+                "student already belongs to a cohort",
+            ) => return Err(SyncError::StudentAlreadyInCohort),
+            (
+                StatusCode::BAD_REQUEST,
+                "werdy_request_send" | "werdy_code_request",
+                Some("P0001"),
+                "watch request limit reached",
+            ) => return Err(SyncError::WatchRequestLimit),
+            (
+                StatusCode::BAD_REQUEST,
+                "werdy_sync_push",
+                Some("22023"),
+                "operation id reused for different change",
+            ) => return Err(SyncError::OperationReused),
+            _ => {}
         }
     }
     check_status(status)

@@ -414,7 +414,7 @@ fn SlotGroup(
                     aria_expanded: if open { "true" } else { "false" },
                     aria_controls: "slot-rows-{slot.slot.0}",
                     onclick: move |_| on_toggle.call(key.clone()),
-                    FoldChevron {}
+                    span { class: "place-symbol", LineIcon { path: super::prayer_icon::place_icon(&slot.slot.0) } }
                     span { class: "slot-name", "{name}" }
                     if !open && has_late_mark {
                         span { class: "late-sign", {i18n.t("mark-added-later")} }
@@ -423,6 +423,7 @@ fn SlotGroup(
                         if progress.complete { span { class: "chip-done", CheckIcon {} } }
                         "{count}"
                     }
+                    FoldChevron {}
                 }
             }
             if open {

@@ -500,10 +500,11 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         }
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
-    cohort_live::use_live_cohorts();
     let sharing = sharing::use_sharing();
+    cohort_live::use_live_cohorts();
     back::use_back_button();
 
+    let records_generation = state.read().records_generation;
     let settings = &state.read().data.settings;
     let language = Language::from_code(&settings.language);
     let texts = use_context::<Rc<Texts>>();
@@ -521,6 +522,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
 
     rsx! {
         div {
+            key: "{records_generation}",
             class: "werdy-root",
             dir: language.dir(),
             lang: language.code(),
@@ -580,7 +582,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 }
             }
             if state.read().data.first_run_complete { rail::BottomNav {} }
-            if let Some(open) = note_open() {
+            if let Some(open) = note_open().filter(|open| open.records_generation == records_generation) {
                 note::NoteDialog {
                     key: "{open:?}",
                     open,
