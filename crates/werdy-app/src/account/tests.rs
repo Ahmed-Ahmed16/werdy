@@ -822,6 +822,22 @@ fn signout_cleanup_starts_once_and_only_finishes_its_session() {
 }
 
 #[test]
+fn same_user_signing_in_again_in_another_tab_invalidates_old_actions() {
+    let (first, second) = two_tabs();
+    let generation = second.account.borrow().generation;
+    assert!(second.begin_sign_out(generation));
+    first.sign_out(&records()).unwrap();
+    first.sign_in(session(), &records()).unwrap();
+    second.finish_sign_out(generation, &records());
+    assert_ne!(second.account.borrow().generation, generation);
+    assert!(!second.begin_sign_out(generation));
+    second
+        .settle_delete(Ok(()), &records(), generation)
+        .unwrap();
+    assert!(restore(first.vault.as_ref()).unwrap().0.is_some());
+}
+
+#[test]
 fn confirmed_account_delete_signs_out_and_keeps_records_here() {
     let store = store();
     let records = records();
@@ -954,7 +970,7 @@ fn sharing_uses_the_session_another_tab_refreshed_without_overwriting_it() {
 
     let used = second.current_session(0).unwrap();
     let stored = restore(first.vault.as_ref()).unwrap().0.unwrap();
-    assert_eq!(stored.refresh_token, rotated.refresh_token);
+    assert_eq!(stored.session.refresh_token, rotated.refresh_token);
     assert_eq!(used.refresh_token, rotated.refresh_token);
 }
 
@@ -1229,7 +1245,12 @@ fn next_flight_retries_saving_a_rotated_refresh_token() {
     assert!(runtime::save_refresh(&store, &rotated, generation).is_err());
     store.release_flight();
     assert_eq!(
-        restore(vault.as_ref()).unwrap().0.unwrap().refresh_token,
+        restore(vault.as_ref())
+            .unwrap()
+            .0
+            .unwrap()
+            .session
+            .refresh_token,
         session().refresh_token
     );
 
@@ -1237,7 +1258,12 @@ fn next_flight_retries_saving_a_rotated_refresh_token() {
     assert_eq!(retry.refresh_token, rotated.refresh_token);
     store.current_session(generation).unwrap();
     assert_eq!(
-        restore(vault.as_ref()).unwrap().0.unwrap().refresh_token,
+        restore(vault.as_ref())
+            .unwrap()
+            .0
+            .unwrap()
+            .session
+            .refresh_token,
         rotated.refresh_token
     );
     store.release_flight();

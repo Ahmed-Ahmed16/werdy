@@ -79,11 +79,22 @@ impl Schedule {
     }
 }
 
+/// Kept alongside the credentials in the same atomic vault write. Older
+/// installations have no sign-in ID until their next explicit sign in.
+#[derive(Serialize, Deserialize)]
+struct SavedSession {
+    #[serde(flatten)]
+    session: Session,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sign_in_id: Option<String>,
+}
+
 #[derive(Default)]
 pub struct Account {
     pub sharing_busy: bool,
     pub session: Option<Session>,
     session_write_pending: bool,
+    sign_in_id: Option<String>,
     pub checkpoint: Option<Checkpoint>,
     pub schedule: Schedule,
     pub generation: u64,
@@ -137,7 +148,10 @@ impl AccountStore {
         if enabled {
             match restore(vault.as_ref()) {
                 Ok((session, checkpoint)) => {
-                    account.session = session;
+                    if let Some(saved) = session {
+                        account.sign_in_id = saved.sign_in_id;
+                        account.session = Some(saved.session);
+                    }
                     account.checkpoint = checkpoint;
                     if account.session.is_some() {
                         account.schedule.immediate();
@@ -305,18 +319,23 @@ impl AccountStore {
             }
             return Ok(());
         };
-        if let Ok(saved) = serde_json::from_str::<Session>(&json)
-            && saved.validate().is_ok()
+        if let Ok(saved) = serde_json::from_str::<SavedSession>(&json)
+            && saved.session.validate().is_ok()
         {
             if let Some(current) = account.session.as_ref() {
-                if saved.user_id != current.user_id {
+                if saved.session.user_id != current.user_id
+                    || saved.sign_in_id != account.sign_in_id
+                {
                     account.reset();
                 } else if !account.session_write_pending {
-                    account.session = Some(saved);
+                    account.session = Some(saved.session);
                 }
-            } else if let Some((checkpoint, json)) = read_checkpoint(self.vault.as_ref(), &saved)? {
+            } else if let Some((checkpoint, json)) =
+                read_checkpoint(self.vault.as_ref(), &saved.session)?
+            {
                 account.generation = account.generation.wrapping_add(1);
-                account.session = Some(saved);
+                account.sign_in_id = saved.sign_in_id;
+                account.session = Some(saved.session);
                 account.session_write_pending = false;
                 account.checkpoint = Some(checkpoint);
                 account.error = None;
@@ -344,8 +363,11 @@ impl AccountStore {
             records: to_json(&records)?,
             last_sync: None,
         };
+        // install_id is newly generated for every explicit sign in. Keep
+        // that initial value even if sync later repairs an install collision.
+        let sign_in_id = Some(checkpoint.install_id.clone());
         self.write_checkpoint(&checkpoint)?;
-        self.persist_session(&session)?;
+        self.persist_session(&session, &sign_in_id)?;
         if self.inner.save(&records).is_err() {
             dioxus::prelude::warn!("Records mirror save failed; sync checkpoint keeps the records");
         }
@@ -353,6 +375,7 @@ impl AccountStore {
         account.generation = account.generation.wrapping_add(1);
         account.session = Some(session);
         account.signing_out = false;
+        account.sign_in_id = sign_in_id;
         account.session_write_pending = false;
         account.checkpoint = Some(checkpoint);
         account.error = None;
@@ -363,7 +386,11 @@ impl AccountStore {
 
     pub fn begin_sign_out(&self, generation: u64) -> bool {
         let mut account = self.account.borrow_mut();
-        if account.session.is_none() || account.generation != generation || account.signing_out {
+        if self.reread_session(&mut account).is_err()
+            || account.session.is_none()
+            || account.generation != generation
+            || account.signing_out
+        {
             return false;
         }
         account.signing_out = true;
@@ -417,6 +444,8 @@ impl AccountStore {
         generation: u64,
     ) -> Result<(), &'static str> {
         result.map_err(|_| "account-delete-error")?;
+        self.reread_session(&mut self.account.borrow_mut())
+            .map_err(|_| "account-storage-error")?;
         if self.account.borrow().generation != generation {
             return Ok(());
         }
@@ -432,15 +461,23 @@ impl AccountStore {
         }
         let session = account.session.clone().ok_or(SyncError::Http(401))?;
         if account.session_write_pending {
-            self.persist_session(&session)
+            self.persist_session(&session, &account.sign_in_id)
                 .map_err(|_| SyncError::Backend("account storage failed".into()))?;
             account.session_write_pending = false;
         }
         Ok(session)
     }
 
-    fn persist_session(&self, session: &Session) -> Result<(), StoreError> {
-        let json = serde_json::to_string(session).map_err(|_| storage_error())?;
+    fn persist_session(
+        &self,
+        session: &Session,
+        sign_in_id: &Option<String>,
+    ) -> Result<(), StoreError> {
+        let json = serde_json::to_string(&SavedSession {
+            session: session.clone(),
+            sign_in_id: sign_in_id.clone(),
+        })
+        .map_err(|_| storage_error())?;
         self.vault.write(File::Session, &json)
     }
 
@@ -562,13 +599,13 @@ impl Store for AccountStore {
     }
 }
 
-fn restore(vault: &dyn Vault) -> Result<(Option<Session>, Option<Checkpoint>), StoreError> {
+fn restore(vault: &dyn Vault) -> Result<(Option<SavedSession>, Option<Checkpoint>), StoreError> {
     let Some(json) = vault.read(File::Session)? else {
         return Ok((None, None));
     };
-    let session: Session = serde_json::from_str(&json).map_err(|_| storage_error())?;
-    session.validate().map_err(|_| storage_error())?;
-    let (checkpoint, _) = read_checkpoint(vault, &session)?.ok_or_else(storage_error)?;
+    let session: SavedSession = serde_json::from_str(&json).map_err(|_| storage_error())?;
+    session.session.validate().map_err(|_| storage_error())?;
+    let (checkpoint, _) = read_checkpoint(vault, &session.session)?.ok_or_else(storage_error)?;
     Ok((Some(session), Some(checkpoint)))
 }
 
