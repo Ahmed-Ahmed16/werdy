@@ -30,7 +30,8 @@ declare
       {"install":"wire","operation":19,"change":{"Deed":{"id":{"install":"wire","sequence":2},"row":null}}},
       {"install":"wire","operation":20,"change":{"Deed":{"id":{"install":"wire","sequence":3},"row":{"created_on":20754,"archived_from":null,"past_archives":[],"name":{"key":"starter-fajr"},"starter_key":"fajr"}}}},
       {"install":"wire","operation":21,"change":{"Rule":{"id":{"install":"wire","sequence":3},"from_day":20757,"rule":{"schedule":"once_a_week","target":null,"category":"other","slot":"any_time"}}}},
-      {"install":"wire","operation":22,"change":{"Rule":{"id":{"install":"wire","sequence":3},"from_day":20758,"rule":{"schedule":"when_it_comes_up","target":null,"category":"other","slot":"any_time"}}}}
+      {"install":"wire","operation":22,"change":{"Rule":{"id":{"install":"wire","sequence":3},"from_day":20758,"rule":{"schedule":"when_it_comes_up","target":null,"category":"other","slot":"any_time"}}}},
+      {"install":"wire","operation":23,"change":{"Setting":{"Palette":"cream"}}}
     ]$wire$;
     operation_json jsonb;
 begin
@@ -97,6 +98,9 @@ begin
     for bad in select pg_catalog.jsonb_array_elements('[
         null, {}, [null],
         [{"install":"phone","operation":0,"change":{"Setting":{"Language":"en"}}}],
+        [{"install":"phone","operation":4,"change":{"Setting":{"Palette":"purple"}}}],
+        [{"install":"phone","operation":4,"change":{"Setting":{"Palette":null}}}],
+        [{"install":"phone","operation":4,"change":{"Setting":{"Palette":"gray","Theme":"dark"}}}],
         [{"install":"phone","operation":4,"change":{"Setting":{"Location":{"latitude":30}}}}],
         [{"install":"phone","operation":4,"change":{"Setting":{"PrayerMethod":"umm_al_qura"}}}],
         [{"install":"phone","operation":4,"change":{"Note":{"day":20754,"note":{"text":"","credit":"none","entered_on":20754}}}}],

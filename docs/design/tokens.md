@@ -35,6 +35,24 @@ UI text is not a token: it lives in Fluent files per language and feature, `loca
 
 Every mark has its own shape too (check, half filled circle, cross, dashed outline), so colour is never the only signal.
 
+## Colour palettes
+
+Green is the default. The other palettes change the canvas, surfaces, text and controls. Marks, alerts and QR colours use the shared values above. Each cell gives the light and dark values in order.
+
+| Token | Cream | Sky | Gray |
+| --- | --- | --- | --- |
+| `bg` | `#F8F3E9` / `#1B1713` | `#F1F7FC` / `#0F1922` | `#F4F4F4` / `#101010` |
+| `surface` | `#FFFBF3` / `#251E18` | `#FFFFFF` / `#162531` | `#FFFFFF` / `#191919` |
+| `surface-muted` | `#F2EADB` / `#30271F` | `#E8F2FA` / `#1D2E3C` | `#EDEDED` / `#222222` |
+| `track` | `#EAE0CF` / `#372E25` | `#DCEAF5` / `#233747` | `#E5E5E5` / `#292929` |
+| `border` | `#DDD1BB` / `#43372C` | `#D7E5F1` / `#2B4050` | `#DCDCDC` / `#303030` |
+| `border-strong` | `#C7B79A` / `#66533F` | `#AABFD1` / `#476078` | `#BFBFBF` / `#535353` |
+| `text` | `#34291F` / `#F5EBDD` | `#132D42` / `#E4F2FF` | `#191919` / `#F2F2F2` |
+| `text-muted` | `#665544` / `#C9B8A5` | `#405B70` / `#AFC6D9` | `#505050` / `#BDBDBD` |
+| `primary` | `#734B2B` / `#E7BE91` | `#175B86` / `#95CFF8` | `#303030` / `#E0E0E0` |
+| `primary-soft` | `#F3E7D6` / `#31261B` | `#E5F2FC` / `#172F42` | `#EFEFEF` / `#252525` |
+| `on-primary` | `#FFFFFF` / `#27190D` | `#FFFFFF` / `#102637` | `#FFFFFF` / `#151515` |
+
 ## Score bands
 
 | Token | Value | Meaning |

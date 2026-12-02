@@ -415,3 +415,89 @@ fn a_locked_deed_gets_its_own_error() {
         Err(SyncError::Http(403))
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(flavor = "current_thread")]
+async fn head_check_reads_only_the_signed_in_owners_sequence() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let owner = "00000000-0000-4000-8000-000000000023";
+    let server = std::thread::spawn(move || {
+        for body in ["[]", r#"[{"last_sequence":23}]"#] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut headers = BufReader::new(&socket).lines().map(Result::unwrap);
+            let line = headers.next().unwrap();
+            assert_eq!(
+                line,
+                format!(
+                    "GET /rest/v1/werdy_sync_heads?select=last_sequence&owner=eq.{owner} HTTP/1.1"
+                )
+            );
+            let headers: Vec<_> = headers.take_while(|line| !line.is_empty()).collect();
+            assert!(
+                headers
+                    .iter()
+                    .any(|h| h.eq_ignore_ascii_case("authorization: Bearer test_token"))
+            );
+            assert!(
+                headers
+                    .iter()
+                    .any(|h| h.eq_ignore_ascii_case("apikey: sb_publishable_test"))
+            );
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    let client = SupabaseBackend::new(&base, "sb_publishable_test", "test_token").unwrap();
+    assert_eq!(client.remote_head(owner).await.unwrap(), 0);
+    assert_eq!(client.remote_head(owner).await.unwrap(), 23);
+    server.join().unwrap();
+}
+
+#[test]
+fn support_refusals_are_specific_to_function_status_code_and_message() {
+    let member = br#"{"code":"22023","message":"student already belongs to a cohort"}"#;
+    let denied = br#"{"code":"42501","message":"cohort access denied"}"#;
+    for (function, status, body, message) in [
+        (
+            "werdy_request_answer",
+            StatusCode::BAD_REQUEST,
+            member.as_slice(),
+            "student already belongs to a cohort",
+        ),
+        (
+            "werdy_request_answer",
+            StatusCode::FORBIDDEN,
+            denied.as_slice(),
+            "cohort access denied",
+        ),
+        (
+            "werdy_code_request",
+            StatusCode::FORBIDDEN,
+            denied.as_slice(),
+            "cohort access denied",
+        ),
+    ] {
+        assert_eq!(
+            check_rpc_status(function, status, body)
+                .unwrap_err()
+                .to_string(),
+            message
+        );
+        assert!(matches!(
+            check_rpc_status("werdy_sync_push", status, body),
+            Err(SyncError::Http(_))
+        ));
+    }
+    for body in [
+        br#"{"code":"22023","message":"invalid answer"}"#.as_slice(),
+        br#"{"code":"P0001","message":"student already belongs to a cohort"}"#,
+    ] {
+        assert!(matches!(
+            check_rpc_status("werdy_request_answer", StatusCode::BAD_REQUEST, body),
+            Err(SyncError::Http(400))
+        ));
+    }
+}

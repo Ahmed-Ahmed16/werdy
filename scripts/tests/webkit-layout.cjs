@@ -104,6 +104,30 @@ async function checkFirstAppFrame(page) {
   }
 }
 
+// A saved palette is independent of the device mode. Keep the dedicated demo
+// store and go through the same settings controls as a reader.
+async function checkPalette(page) {
+  await page.locator(".bottom-nav button").last().click();
+  await page.getByRole("button", { name: /اللغة والمظهر/ }).click();
+  await page.locator('input[name="settings-palette"][value="cream"]').check();
+  const root = page.locator(".werdy-root");
+  const checkCanvas = (expected) => page.waitForFunction(color =>
+    [document.body, document.querySelector(".werdy-root")].every(el => el && getComputedStyle(el).backgroundColor === color), expected);
+
+  await checkCanvas("rgb(27, 23, 19)");
+  await page.locator('input[name="settings-theme"]').nth(1).check();
+  await checkCanvas("rgb(248, 243, 233)");
+  await page.waitForFunction(() => {
+    const settings = JSON.parse(localStorage.getItem("werdy.demo.records"))?.settings;
+    return settings?.palette === "cream" && settings.theme === "light";
+  });
+  await page.reload();
+  await root.waitFor();
+  await checkCanvas("rgb(248, 243, 233)");
+  const start = await page.evaluate(() => ({ ...document.documentElement.dataset }));
+  if (start.theme !== "light" || start.palette !== "cream") throw new Error("Startup did not read the saved appearance");
+}
+
 async function checkNavigation(page) {
   for (const target of ["report-prayer-section", "report-overview", "report-deed-section"]) {
     await page.locator(`.report-contents button[aria-controls="${target}"]`).click();
@@ -140,6 +164,11 @@ async function checkCohortNavigation(page) {
   await student.click();
   const title = page.locator(".cohort-student-head h1");
   if (await title.innerText() !== name) throw new Error("Wrong student opened");
+  const tabs = page.locator(".cohort-header [role=tab]");
+  await tabs.nth(1).click();
+  await page.locator(".cohort-screen .reports .report-header").waitFor();
+  await tabs.nth(2).click();
+  await page.locator("#support-notes-title").waitFor();
   await page.goBack();
   await student.waitFor();
   if (await cohorts.nth(1).getAttribute("aria-selected") !== "true") {
@@ -249,6 +278,7 @@ async function check(engine) {
       cover: document.querySelector('meta[name="viewport"]').content.includes("viewport-fit=cover"),
     }));
     if (viewport.ios !== viewport.cover) failures.push(`${engine}: unexpected viewport fit`);
+    await checkPalette(page);
     // The second bottom bar button is Reports, in every language.
     await page.locator(".bottom-nav button").nth(1).click();
     await page.locator(".period-chip").first().waitFor();

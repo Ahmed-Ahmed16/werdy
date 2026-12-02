@@ -64,6 +64,8 @@ pub enum SyncError {
     Invalid(String),
     Exhausted,
     WatchRequestLimit,
+    CohortAccessDenied,
+    StudentAlreadyInCohort,
     /// The deed or rule was added by a cohort watcher and is locked for the student.
     Locked,
     OperationReused,
@@ -81,6 +83,10 @@ impl std::fmt::Display for SyncError {
             }
             Self::Exhausted => formatter.write_str("sync counter exhausted"),
             Self::WatchRequestLimit => formatter.write_str("watch request limit reached"),
+            Self::CohortAccessDenied => formatter.write_str("cohort access denied"),
+            Self::StudentAlreadyInCohort => {
+                formatter.write_str("student already belongs to a cohort")
+            }
             Self::Locked => formatter.write_str("deed is locked by a cohort watcher"),
         }
     }
@@ -190,6 +196,7 @@ pub struct Sync {
     next_deed: u64,
     next_operation: u64,
     bindings: Vec<Binding>,
+    #[serde(deserialize_with = "read_observed")]
     observed: Vec<Change>,
     outbox: Vec<Pending>,
     // Rows refused by server limits stay local until corrected.
@@ -199,6 +206,21 @@ pub struct Sync {
     #[serde(default)]
     held: Vec<HeldRow>,
     cursor: u64,
+}
+
+// Older engines implicitly observed green. Upgrading a second device must
+// not enqueue a green edit ahead of its first pull of the owner's palette.
+fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Change>, D::Error> {
+    let mut observed = Vec::<Change>::deserialize(input)?;
+    if !observed
+        .iter()
+        .any(|row| matches!(row, Change::Setting(Setting::Palette(_))))
+    {
+        observed.push(Change::Setting(Setting::Palette(
+            werdy_store::Palette::default(),
+        )));
+    }
+    Ok(observed)
 }
 
 impl Sync {
@@ -218,6 +240,11 @@ impl Sync {
             held: Vec::new(),
             cursor: 0,
         })
+    }
+
+    /// Last server sequence applied to this owner record.
+    pub fn cursor(&self) -> u64 {
+        self.cursor
     }
 
     /// Moves queued operations to a fresh id supplied by the caller.

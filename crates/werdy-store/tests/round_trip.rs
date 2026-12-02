@@ -105,6 +105,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         settings: Settings {
             language: "ar".to_owned(),
             theme: Theme::Dark,
+            palette: werdy_store::Palette::Cream,
             digits: Digits::ArabicIndic,
             calendar: CalendarSettings::new(HijriOffset::PLUS_ONE),
             location: werdy_store::Location::new(
@@ -127,6 +128,19 @@ fn save_then_load_returns_identical_data() -> TestResult {
     store.save(&data)?;
 
     assert_eq!(store.load()?, Some(data));
+    Ok(())
+}
+
+#[test]
+fn records_without_a_palette_keep_their_mode_and_use_green() -> TestResult {
+    let mut original = sample()?;
+    let mut json: serde_json::Value = serde_json::from_str(&to_json(&original)?)?;
+    json["settings"]
+        .as_object_mut()
+        .ok_or("settings missing")?
+        .remove("palette");
+    original.settings.palette = werdy_store::Palette::Green;
+    assert_eq!(from_json(&json.to_string())?, original);
     Ok(())
 }
 

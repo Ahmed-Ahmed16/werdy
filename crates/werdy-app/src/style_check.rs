@@ -60,6 +60,41 @@ fn text_and_background_token_pairs_pass_contrast_in_both_themes() {
         .into_iter()
         .map(|(name, light, dark)| (name, (light, dark)))
         .collect();
+    check_palette_contrast("green", &tokens);
+    let table = TOKENS_MD
+        .split("## Colour palettes")
+        .nth(1)
+        .expect("palette table");
+    for (column, name) in ["cream", "sky", "gray"].into_iter().enumerate() {
+        let mut colours = tokens.clone();
+        let css =
+            rule_body(TOKENS_CSS, &format!(r#"[data-palette="{name}"]"#)).expect("palette rule");
+        for row in table.lines().take_while(|line| !line.starts_with("## ")) {
+            let cells: Vec<_> = row.split('|').map(str::trim).collect();
+            let Some(token) = cells
+                .get(1)
+                .and_then(|value| value.strip_prefix('`'))
+                .and_then(|value| value.strip_suffix('`'))
+            else {
+                continue;
+            };
+            let (light, dark) = cells[column + 2].split_once(" / ").expect("palette pair");
+            let pair = (
+                light.trim_matches('`').to_owned(),
+                dark.trim_matches('`').to_owned(),
+            );
+            assert!(has_declaration(css, &format!("--{token}"), &pair.0));
+            assert!(has_declaration(css, &format!("--dark-{token}"), &pair.1));
+            colours.insert(token.to_owned(), pair);
+        }
+        check_palette_contrast(name, &colours);
+    }
+}
+
+fn check_palette_contrast(
+    palette: &str,
+    tokens: &std::collections::BTreeMap<String, (String, String)>,
+) {
     let surfaces = ["bg", "surface", "surface-muted", "track", "primary-soft"];
     let mut pairs = Vec::new();
     for foreground in ["text", "text-muted", "primary"] {
@@ -83,7 +118,7 @@ fn text_and_background_token_pairs_pass_contrast_in_both_themes() {
             let ratio = contrast(first, second).expect("valid hex colours");
             assert!(
                 ratio >= 4.5,
-                "{theme} {foreground} on {background}: {ratio:.2}"
+                "{palette} {theme} {foreground} on {background}: {ratio:.2}"
             );
         }
     }
@@ -114,27 +149,25 @@ fn every_colour_token_has_its_light_and_dark_value_in_css() {
     let tokens = colour_tokens();
     assert_eq!(tokens.len(), 22, "colour table rows in tokens.md");
     for (name, light, dark) in tokens {
-        let light_rule = format!("--{name}: {light};");
-        let dark_rule = format!("--{name}: {dark};");
-        if light == dark {
-            // Same in both themes (the share QR): set once, dark inherits it.
-            assert_eq!(
-                TOKENS_CSS.matches(&light_rule).count(),
-                1,
-                "{light_rule} once for both themes"
-            );
-            continue;
+        let property = format!("--{name}");
+        assert!(has_declaration(
+            rule_body(TOKENS_CSS, r#"[data-theme="light"]"#).expect("light rule"),
+            &property,
+            &light
+        ));
+        if light != dark {
+            assert!(has_declaration(
+                rule_body(TOKENS_CSS, r#"[data-theme="dark"]"#).expect("dark rule"),
+                &property,
+                &dark
+            ));
+            assert!(media_rule_has(
+                TOKENS_CSS,
+                "(prefers-color-scheme: dark)",
+                r#"[data-theme="system"]"#,
+                (&property, &dark)
+            ));
         }
-        assert_eq!(
-            TOKENS_CSS.matches(&light_rule).count(),
-            1,
-            "{light_rule} once"
-        );
-        assert_eq!(
-            TOKENS_CSS.matches(&dark_rule).count(),
-            2,
-            "{dark_rule} twice"
-        );
     }
 }
 

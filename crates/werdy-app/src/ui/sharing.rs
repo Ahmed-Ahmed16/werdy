@@ -28,8 +28,7 @@ pub struct Sharing {
     pub all_outgoing: Vec<SentWatchRequest>,
     request_email: String,
     pub(super) request_sent: bool,
-    /// An accepted link may add a student or a co mentor. The Support tab
-    /// reloads cohort data and clears this once that load has started.
+    /// An accepted link may change the roster. Clear this when its reload starts.
     pub cohort_reload_due: bool,
     /// A request by personal code went out; the Follow sheet says so.
     pub code_sent: bool,
@@ -220,15 +219,19 @@ impl Sharing {
                 }
                 return true;
             }
-            // The server can not apply this answer, for example a student
-            // already in a cohort. Retrying will not help.
-            Err(SyncError::Invalid(_) | SyncError::Http(400))
-                if matches!(request, Request::Answer(..)) =>
+            Err(SyncError::CohortAccessDenied) if matches!(request, Request::FollowByCode(..)) => {
+                self.error = Some("support-send-cohort-denied");
+            }
+            Err(error @ (SyncError::StudentAlreadyInCohort | SyncError::CohortAccessDenied))
+                if let Request::Answer(id, ..) = request =>
             {
-                if let Request::Answer(id, ..) = request {
-                    self.failed_request = Some((id.clone(), "support-answer-refused"));
-                }
-                self.error = Some("support-answer-refused");
+                let key = if matches!(error, SyncError::StudentAlreadyInCohort) {
+                    "support-answer-refused"
+                } else {
+                    "support-answer-cohort-denied"
+                };
+                self.failed_request = Some((id.clone(), key));
+                self.error = Some(key);
             }
             Err(_)
                 if matches!(
@@ -631,6 +634,7 @@ pub(super) async fn copy_code(code: String) -> bool {
 pub fn WatchedScreen() -> Element {
     let i18n = use_i18n();
     let own = use_context::<Signal<AppState>>();
+    let palette = own.read().data.settings.palette.code();
     let theme = match own.read().data.settings.theme {
         werdy_store::Theme::System => "system",
         werdy_store::Theme::Light => "light",
@@ -650,7 +654,7 @@ pub fn WatchedScreen() -> Element {
         }
     });
     rsx! {
-        div {class:"werdy-root",dir:i18n.language.dir(),lang:i18n.language.code(),"data-theme":theme,
+        div {class:"werdy-root",dir:i18n.language.dir(),lang:i18n.language.code(),"data-theme":theme,"data-palette":palette,
         main {class:"page-content",
             div {class:"demo-banner",role:"note",
                 span { {i18n.t("sharing-readonly")} " " {data.selected.and_then(|p|p.email).unwrap_or_default()} }
@@ -678,10 +682,16 @@ pub(super) fn ReadOnlyRecords(
     records: werdy_store::OwnerData,
     language: String,
     today: werdy_core::WerdyDay,
+    #[props(default)] start_on_reports: bool,
 ) -> Element {
     let memory = use_hook(|| Rc::new(MemoryStore::default()));
-    let mut state =
-        use_signal(|| AppState::start(memory.as_ref(), today, crate::starter::slot_order()));
+    let mut state = use_signal(|| {
+        let mut app = AppState::start(memory.as_ref(), today, crate::starter::slot_order());
+        if start_on_reports {
+            app.show_screen(Screen::Reports);
+        }
+        app
+    });
     let store = use_signal(|| {
         let store: Rc<dyn Store> = memory;
         store
@@ -740,6 +750,27 @@ pub(super) fn ReadOnlyRecords(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn family_shares_open_the_sheet_and_cohort_reports_open_the_report() {
+        #[component]
+        fn Harness(report: bool) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            use_context_provider(|| Signal::new("morning"));
+            let today = werdy_core::WerdyDay::new(2026, 12, 1).expect("valid date");
+            rsx! { ReadOnlyRecords {
+                records: werdy_store::OwnerData::default(), language: "en", today,
+                start_on_reports: report,
+            } }
+        }
+        for report in [true, false] {
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { report });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert_eq!(html.contains("class=\"report-header\""), report);
+            assert_eq!(html.contains("class=\"day-header\""), !report);
+        }
+    }
 
     #[test]
     fn only_a_refused_code_says_check_the_code() {
@@ -866,11 +897,44 @@ mod tests {
             Some(werdy_sync::LinkRole::Student),
             Some("c".into()),
         );
-        sharing.receive(&answer, Err(SyncError::Http(400)));
+        sharing.receive(&answer, Err(SyncError::StudentAlreadyInCohort));
         assert_eq!(sharing.card_error("r1"), Some("support-answer-refused"));
         assert_eq!(sharing.card_error("r2"), None);
         sharing.receive(&answer, Err(SyncError::Http(503)));
         assert_eq!(sharing.card_error("r1"), Some("sharing-request-error"));
+    }
+
+    #[test]
+    fn cohort_access_denied_reaches_both_the_answer_card_and_the_follow_sheet() {
+        let mut sharing = Sharing::default();
+        let answer = Request::Answer("r".into(), None, None);
+        sharing.receive(&answer, Err(SyncError::CohortAccessDenied));
+        assert_eq!(
+            sharing.card_error("r"),
+            Some("support-answer-cohort-denied")
+        );
+        let follow = Request::FollowByCode(
+            "code".into(),
+            werdy_sync::LinkRole::Student,
+            Some("c".into()),
+        );
+        sharing.start_request(&follow);
+        sharing.receive(&follow, Err(SyncError::CohortAccessDenied));
+        assert_eq!(sharing.page_error(), Some("support-send-cohort-denied"));
+        sharing.receive(&answer, Err(SyncError::Http(403)));
+        assert_eq!(sharing.card_error("r"), Some("sharing-request-error"));
+    }
+
+    #[test]
+    fn invalid_answer_payloads_do_not_claim_the_student_is_in_a_cohort() {
+        let mut sharing = Sharing::default();
+        for error in [
+            SyncError::Http(400),
+            SyncError::Invalid("bad payload".into()),
+        ] {
+            sharing.receive(&Request::Answer("r".into(), None, None), Err(error));
+            assert_eq!(sharing.card_error("r"), Some("sharing-request-error"));
+        }
     }
 
     /// Other notes and errors (a sheet opening, a bad email) do not change
@@ -879,7 +943,7 @@ mod tests {
     fn a_card_keeps_its_own_message() {
         let mut sharing = Sharing::default();
         let answer = Request::Answer("r1".into(), None, None);
-        sharing.receive(&answer, Err(SyncError::Http(400)));
+        sharing.receive(&answer, Err(SyncError::StudentAlreadyInCohort));
         sharing.sheet_opened();
         sharing.error = Some("sharing-email-invalid");
         assert_eq!(sharing.card_error("r1"), Some("support-answer-refused"));

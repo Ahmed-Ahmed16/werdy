@@ -1,7 +1,9 @@
 //! UI text from Fluent files (ADR 0025). Code asks for keys, never for text.
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use unic_langid::LanguageIdentifier;
 use werdy_core::{HijriRange, Schedule, Weekday};
 use werdy_store::Digits;
@@ -96,12 +98,15 @@ const ENGLISH: &[&str] = &[
     include_str!("../../../locales/en/cohort.ftl"),
 ];
 
-/// All translations, loaded once at start.
-pub struct Texts {
-    arabic: FluentBundle<FluentResource>,
-    english: FluentBundle<FluentResource>,
-    arabic_indic: FluentBundle<FluentResource>,
-    english_indic: FluentBundle<FluentResource>,
+/// Translations shared by the UI, demo and reminders on this thread.
+pub struct Texts(Rc<Catalog>);
+
+#[derive(Default)]
+struct Catalog {
+    arabic: OnceCell<FluentBundle<FluentResource>>,
+    english: OnceCell<FluentBundle<FluentResource>>,
+    arabic_indic: OnceCell<FluentBundle<FluentResource>>,
+    english_indic: OnceCell<FluentBundle<FluentResource>>,
 }
 
 /// Reads a schedule back as one sentence in the selected language.
@@ -221,25 +226,18 @@ pub fn weekday_key(day: Weekday) -> &'static str {
 }
 
 impl Texts {
-    /// Loads every Fluent file. A file with a syntax error still loads the
-    /// messages that parsed; a test makes sure there are no such errors.
+    /// Parse each language and digit combination on first use.
     pub fn load() -> Self {
-        Self {
-            arabic: bundle(Language::Arabic, ARABIC, Digits::Western),
-            english: bundle(Language::English, ENGLISH, Digits::Western),
-            arabic_indic: bundle(Language::Arabic, ARABIC, Digits::ArabicIndic),
-            english_indic: bundle(Language::English, ENGLISH, Digits::ArabicIndic),
+        thread_local! {
+            static CATALOG: Rc<Catalog> = Rc::default();
         }
+        Self(CATALOG.with(Rc::clone))
     }
 
     /// Returns the text for a key. A missing key shows the key itself, so a
     /// gap is visible and never a crash.
     pub fn get(&self, language: Language, key: &str, args: &[(&str, FluentValue<'_>)]) -> String {
-        let bundle = match language {
-            Language::Arabic => &self.arabic,
-            Language::English => &self.english,
-        };
-        Self::format(bundle, key, args)
+        self.get_with_digits(language, Digits::Western, key, args)
     }
 
     /// Formats number arguments with chosen digits while preserving text arguments.
@@ -250,13 +248,21 @@ impl Texts {
         key: &str,
         args: &[(&str, FluentValue<'_>)],
     ) -> String {
-        let bundle = match (language, digits) {
-            (Language::Arabic, Digits::Western) => &self.arabic,
-            (Language::English, Digits::Western) => &self.english,
-            (Language::Arabic, Digits::ArabicIndic) => &self.arabic_indic,
-            (Language::English, Digits::ArabicIndic) => &self.english_indic,
+        let entry = match (language, digits) {
+            (Language::Arabic, Digits::Western) => &self.0.arabic,
+            (Language::English, Digits::Western) => &self.0.english,
+            (Language::Arabic, Digits::ArabicIndic) => &self.0.arabic_indic,
+            (Language::English, Digits::ArabicIndic) => &self.0.english_indic,
         };
-        Self::format(bundle, key, args)
+        let sources = match language {
+            Language::Arabic => ARABIC,
+            Language::English => ENGLISH,
+        };
+        Self::format(
+            entry.get_or_init(|| bundle(language, sources, digits)),
+            key,
+            args,
+        )
     }
 
     fn format(
@@ -307,6 +313,17 @@ mod tests {
 
     use super::{ARABIC, ENGLISH, Language, Texts};
     use werdy_store::Digits;
+
+    #[test]
+    fn a_lookup_only_loads_the_requested_translation_bundle() {
+        let texts = Texts(std::rc::Rc::default());
+        assert!(texts.0.arabic.get().is_none());
+        assert_ne!(texts.get(Language::Arabic, "app-name", &[]), "app-name");
+        assert!(texts.0.arabic.get().is_some());
+        assert!(texts.0.arabic_indic.get().is_none());
+        assert!(texts.0.english.get().is_none());
+        assert!(texts.0.english_indic.get().is_none());
+    }
 
     #[test]
     fn digits_convert_ascii_fluent_and_existing_arabic_glyphs() {
