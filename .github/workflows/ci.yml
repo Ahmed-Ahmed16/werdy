@@ -5,21 +5,67 @@ on:
     branches: [main]
   pull_request:
 
+# A superseded PR does not need to finish. Each push to main keeps its
+# own run, so a README edit cannot cancel an earlier app deployment.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      app: ${{ steps.changes.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: node --test scripts/tests/ci-scope.test.mjs
+      - id: changes
+        name: Check which files changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A push may contain more commits than the shallow checkout.
+          if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE" || {
+              echo "Comparison unavailable. Running the full suite."
+              echo 'app=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            }
+          fi
+          app=$(node scripts/ci-scope.mjs "$BASE")
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+
+  native:
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       # The service worker decides what opens offline (#180).
       - run: node --test --test-timeout=5000 scripts/tests/service-worker.test.mjs
+  browser:
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
       # The browser only code in werdy-app compiles for wasm alone.
       - run: cargo clippy -p werdy-app --target wasm32-unknown-unknown --all-targets -- -D warnings
       - name: Install browser test runner
@@ -36,9 +82,32 @@ jobs:
           test -n "$CHROMEDRIVER"
           cargo test --locked -p werdy-app --bin werdy-app --target wasm32-unknown-unknown
 
+  # Keep the status used by branch rules. A failed prerequisite must fail
+  # this check, even when GitHub skips its dependent jobs.
+  check:
+    needs: [scope, native, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the expected gates ran
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          APP: ${{ needs.scope.outputs.app }}
+          NATIVE: ${{ needs.native.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          [[ "$SCOPE" == success ]]
+          case "$APP" in
+            true) [[ "$NATIVE" == success && "$BROWSER" == success ]] ;;
+            false) [[ "$NATIVE" == skipped && "$BROWSER" == skipped ]] ;;
+            *) exit 1 ;;
+          esac
+
   # Safari on iPhone draws some layouts differently from Chrome (#305, #307).
   # Playwright's WebKit runs on Linux and catches most of those differences.
   webkit:
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
