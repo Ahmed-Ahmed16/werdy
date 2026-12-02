@@ -93,6 +93,30 @@ pub struct Account {
 }
 
 impl Account {
+    /// A read of the server head is useful only between successful full runs.
+    /// A pending save, manual request or error retry already has its own deadline.
+    fn probe_generation(&self) -> Option<u64> {
+        (self.session.is_some()
+            && self.checkpoint.is_some()
+            && self.schedule.periodic.is_some()
+            && !self.schedule.running
+            && !self.schedule.requested
+            && self.schedule.due.is_none()
+            && !self.sharing_busy)
+            .then_some(self.generation)
+    }
+
+    fn observed_remote_head(&mut self, generation: u64, cursor: u64) {
+        if self.probe_generation() == Some(generation)
+            && self
+                .checkpoint
+                .as_ref()
+                .is_some_and(|c| c.engine.cursor() < cursor)
+        {
+            self.schedule.sync_now();
+        }
+    }
+
     fn reset(&mut self) {
         *self = Self {
             generation: self.generation.wrapping_add(1),

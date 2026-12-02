@@ -415,3 +415,43 @@ fn a_locked_deed_gets_its_own_error() {
         Err(SyncError::Http(403))
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(flavor = "current_thread")]
+async fn head_check_reads_only_the_signed_in_owners_sequence() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let owner = "00000000-0000-4000-8000-000000000023";
+    let server = std::thread::spawn(move || {
+        for body in ["[]", r#"[{"last_sequence":23}]"#] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut headers = BufReader::new(&socket).lines().map(Result::unwrap);
+            let line = headers.next().unwrap();
+            assert_eq!(
+                line,
+                format!(
+                    "GET /rest/v1/werdy_sync_heads?select=last_sequence&owner=eq.{owner} HTTP/1.1"
+                )
+            );
+            let headers: Vec<_> = headers.take_while(|line| !line.is_empty()).collect();
+            assert!(
+                headers
+                    .iter()
+                    .any(|h| h.eq_ignore_ascii_case("authorization: Bearer test_token"))
+            );
+            assert!(
+                headers
+                    .iter()
+                    .any(|h| h.eq_ignore_ascii_case("apikey: sb_publishable_test"))
+            );
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    let client = SupabaseBackend::new(&base, "sb_publishable_test", "test_token").unwrap();
+    assert_eq!(client.remote_head(owner).await.unwrap(), 0);
+    assert_eq!(client.remote_head(owner).await.unwrap(), 23);
+    server.join().unwrap();
+}

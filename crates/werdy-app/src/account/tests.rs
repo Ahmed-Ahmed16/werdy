@@ -1417,19 +1417,23 @@ fn visible_phone_discovers_a_pc_edit_before_its_periodic_sync() {
     let mut account = phone.account.borrow_mut();
     assert!(account.schedule.start(0));
     account.schedule.finish(0, true);
-    assert!(account.probe_generation(false).is_none());
-    let generation = account.probe_generation(true).unwrap();
+    let generation = account.probe_generation().unwrap();
     account.observed_remote_head(generation, run(backend.pull(0)).unwrap().cursor);
     assert!(!account.schedule.start(15_000));
 
-    pc_data.set_mark(DeedId(1), day(), Some(MarkEntry::new(Mark::Done, day())), 2000);
+    pc_data.set_mark(
+        DeedId(1),
+        day(),
+        Some(MarkEntry::new(Mark::Done, day())),
+        2000,
+    );
     run(pc.sync(&mut backend, &mut pc_data, || 2000)).unwrap();
     let remote = run(backend.pull(0)).unwrap().cursor;
     account.observed_remote_head(generation + 1, remote);
     assert!(!account.schedule.start(15_000));
     account.observed_remote_head(generation, remote);
     assert!(account.schedule.start(15_000));
-    assert!(account.probe_generation(true).is_none());
+    assert!(account.probe_generation().is_none());
     drop(account);
     let pulled = flight(&phone, &mut backend);
     let received = phone.complete(&pulled, 1, 16_000).unwrap().unwrap();

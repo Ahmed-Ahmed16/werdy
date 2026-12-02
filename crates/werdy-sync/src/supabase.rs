@@ -139,6 +139,37 @@ impl SupabaseBackend {
         Ok(())
     }
 
+    /// Reads only the signed in owner's stream position. An owner without
+    /// a stream has no changes yet. Row level security also limits this read.
+    pub async fn remote_head(&self, owner: &str) -> Result<u64, SyncError> {
+        #[derive(Deserialize)]
+        struct Head {
+            last_sequence: u64,
+        }
+
+        let url = self
+            .rpc_url
+            .join("../werdy_sync_heads")
+            .map_err(|_| invalid("invalid sync URL"))?;
+        let request = self
+            .client
+            .get(url)
+            .query(&[
+                ("select", "last_sequence"),
+                ("owner", &format!("eq.{owner}")),
+            ])
+            .header("apikey", self.publishable_key.clone())
+            .header(AUTHORIZATION, self.authorization.clone())
+            .timeout(Duration::from_secs(10));
+        #[cfg(target_arch = "wasm32")]
+        let request = request.fetch_cache_no_store();
+        let response = request.send().await.map_err(|_| transport_error())?;
+        check_status(response.status())?;
+        let rows: Vec<Head> =
+            parse_response(&response.bytes().await.map_err(|_| transport_error())?)?;
+        Ok(rows.first().map_or(0, |row| row.last_sequence))
+    }
+
     /// Deletes the caller's server copy, shares and account. Records on the
     /// device are the caller's to keep.
     pub async fn delete_account(&self) -> Result<(), SyncError> {

@@ -45,6 +45,22 @@ pub fn use_background(mut state: Signal<AppState>) {
         let store = handle.0.clone();
         move || crate::platform::web_reminders::register(store)
     });
+    let probe_store = handle.0.clone();
+    let mut listener = use_hook(|| document::eval(include_str!("watch-sync.js")));
+    use_drop(move || {
+        let _ = listener.send("stop");
+    });
+    use_future(move || {
+        let store = probe_store.clone();
+        async move {
+            while listener.recv::<()>().await.is_ok() {
+                probe_remote_head(&store).await;
+                if listener.send("ready").is_err() {
+                    break;
+                }
+            }
+        }
+    });
     let initial = handle.0.clone();
     let mut status = use_signal(|| view(&initial));
     use_context_provider(|| status);
@@ -119,6 +135,35 @@ pub fn use_background(mut state: Signal<AppState>) {
             }
         }
     });
+}
+
+/// A stalled probe must never hold the sync lease or delay a local edit.
+async fn probe_remote_head(store: &AccountStore) {
+    let generation = store.account.borrow().probe_generation();
+    let Some(generation) = generation else { return };
+    let Ok(session) = store.current_session(generation) else {
+        return;
+    };
+    let Ok(backend) = SupabaseBackend::new(
+        config::SUPABASE_URL,
+        config::SUPABASE_KEY,
+        &session.access_token,
+    ) else {
+        return;
+    };
+    match backend.remote_head(&session.user_id).await {
+        Ok(cursor) => store
+            .account
+            .borrow_mut()
+            .observed_remote_head(generation, cursor),
+        Err(SyncError::Http(401)) => {
+            let mut account = store.account.borrow_mut();
+            if account.probe_generation() == Some(generation) {
+                account.schedule.sync_now();
+            }
+        }
+        Err(_) => {}
+    }
 }
 
 /// Another copy of the app on this device may be syncing; this copy then
