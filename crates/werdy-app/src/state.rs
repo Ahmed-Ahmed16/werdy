@@ -494,6 +494,7 @@ pub struct AppState {
     unmarked_day: Option<WerdyDay>,
     kept_days_cache: RefCell<Option<(WerdyDay, usize)>>,
     last_saved_data: OwnerData,
+    pub(crate) records_generation: u64,
     pending_settings: PendingSettings,
     sets_dirty: bool,
     first_run_dirty: bool,
@@ -523,7 +524,11 @@ impl AppState {
         store: &dyn Store,
         held_deed_ids: &BTreeSet<DeedId>,
     ) {
-        self.accept_sync(records);
+        if self.owner_changed(store) {
+            self.replace_owner(Some(records), store.owner_generation());
+        } else {
+            self.accept_sync(records);
+        }
         if !self.checked_level_group_move_after_sync {
             self.checked_level_group_move_after_sync = true;
             self.move_level_deeds_to_groups(store, held_deed_ids);
@@ -532,7 +537,17 @@ impl AppState {
 
     /// Loads saved data. Empty storage opens setup. Unreadable data is never overwritten.
     pub fn start(store: &dyn Store, today: WerdyDay, slot_order: Vec<SlotKey>) -> Self {
-        let (mut data, save_status) = match store.load() {
+        let loaded = store.load();
+        Self::from_loaded(loaded, store.owner_generation(), today, slot_order)
+    }
+
+    fn from_loaded(
+        loaded: Result<Option<OwnerData>, werdy_store::StoreError>,
+        records_generation: u64,
+        today: WerdyDay,
+        slot_order: Vec<SlotKey>,
+    ) -> Self {
+        let (mut data, save_status) = match loaded {
             Ok(Some(data)) => (data, SaveStatus::Saved),
             Ok(None) => (OwnerData::default(), SaveStatus::Saved),
             Err(_) => (OwnerData::default(), SaveStatus::LoadFailed),
@@ -561,6 +576,7 @@ impl AppState {
             unmarked_day: None,
             kept_days_cache: RefCell::new(None),
             last_saved_data,
+            records_generation,
             pending_settings: PendingSettings::default(),
             sets_dirty: migrated,
             first_run_dirty: false,
@@ -2215,6 +2231,38 @@ impl AppState {
         local
     }
 
+    pub(crate) fn owner_changed(&self, store: &dyn Store) -> bool {
+        self.records_generation != store.owner_generation()
+    }
+
+    fn replace_owner(&mut self, stored: Option<OwnerData>, generation: u64) {
+        // Keep the request counter so a reply from the former account cannot
+        // complete a fresh location request with the same number.
+        let screen = self.screen;
+        let mut location_request = self.location_request;
+        location_request.cancel();
+        *self = Self::from_loaded(
+            Ok(stored),
+            generation,
+            self.today,
+            std::mem::take(&mut self.slot_order),
+        );
+        self.location_request = location_request;
+        if self.data.first_run_complete
+            && matches!(
+                screen,
+                Screen::Sheet
+                    | Screen::Reports
+                    | Screen::Deeds
+                    | Screen::Support
+                    | Screen::Settings
+                    | Screen::SettingsPage(_)
+            )
+        {
+            self.screen = screen;
+        }
+    }
+
     /// Saves the data, unless saved data could not be read at start.
     pub fn save_to(&mut self, store: &dyn Store) {
         if self.save_status == SaveStatus::LoadFailed {
@@ -2222,6 +2270,10 @@ impl AppState {
         }
         self.save_status = match store.load() {
             Ok(stored) => {
+                if self.owner_changed(store) {
+                    self.replace_owner(stored, store.owner_generation());
+                    return;
+                }
                 if stored
                     .as_ref()
                     .is_some_and(|data| self.adopt_demo_reset(data))
@@ -2267,7 +2319,7 @@ impl AppState {
                     || merged.deed_notes != self.data.deed_notes
                     || merged.deeds != self.data.deeds
                     || merged.settings.calendar != self.data.settings.calendar;
-                match store.save(&merged) {
+                match store.save_for_owner(&merged, self.records_generation) {
                     Ok(()) => {
                         let adopt_first_run = !self.first_run_dirty;
                         if history_changed {
@@ -2298,6 +2350,9 @@ impl AppState {
             return;
         }
         match store.load() {
+            Ok(stored) if self.owner_changed(store) => {
+                self.replace_owner(stored, store.owner_generation());
+            }
             Ok(Some(stored)) => {
                 if !self.data.first_run_complete
                     && (stored.first_run_complete
