@@ -310,23 +310,6 @@ pub fn SupportScreen() -> Element {
             picked.set(Some(SupportTab::FollowingMe));
         }
     });
-    // An accepted link may add a student or a co mentor: reload cohorts. The
-    // effect runs again when cohort data changes, so a load skipped while
-    // another was busy starts once it is free.
-    let reload_cohorts = cohorts.clone();
-    use_effect(move || {
-        let due = sharing.read().cohort_reload_due;
-        let _ = reload_cohorts.loaded();
-        if due
-            && super::cohort_live::try_run(
-                reload_cohorts.clone(),
-                crate::cohort::live::Request::Load,
-            )
-        {
-            let mut sharing = sharing;
-            sharing.write().cohort_reload_due = false;
-        }
-    });
     // New requests from others arrive only with a list load: load the lists
     // each time the tab opens, and offer Refresh.
     // Links made on someone else's device change cohort data too: reload it
@@ -407,6 +390,7 @@ pub fn SupportScreen() -> Element {
                     {i18n.t("support-tab-i-follow")}
                 }
             }
+            super::cohort_live::LiveStatus {}
             if tab == SupportTab::FollowingMe {
                 FollowingMe { on_add: move |_| sheet.set(Some(Sheet::Share)) }
             } else {

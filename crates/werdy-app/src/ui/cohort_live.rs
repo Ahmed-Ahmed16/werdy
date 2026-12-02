@@ -21,6 +21,19 @@ pub fn use_live_cohorts() {
     let handle = use_context::<CohortHandle>();
     let account = use_context::<AccountHandle>();
     let status = use_context::<Signal<AccountView>>();
+    let mut sharing = use_context::<Signal<super::sharing::Sharing>>();
+    let reload_handle = handle.clone();
+    use_effect(move || {
+        // A request prompt can be answered on any screen. Keep the reload
+        // due through a busy request or a pending write.
+        let due = sharing.read().cohort_reload_due;
+        if due {
+            reload_handle.subscribe();
+            if try_run(reload_handle.clone(), Request::Load) {
+                sharing.write().cohort_reload_due = false;
+            }
+        }
+    });
     let mut support_ui = use_context::<Signal<super::cohort::SupportUi>>();
     let mut state = use_context::<Signal<crate::state::AppState>>();
     use_effect(move || {
@@ -186,8 +199,13 @@ fn receive(
             if matches!(error, SyncError::Http(401 | 403)) {
                 live.snapshot = Snapshot::default();
                 live.loaded = false;
-            } else if matches!(request, Request::Load) && !live.snapshot.cohorts.is_empty() {
-                live.error = Some("support-refresh-failed");
+            }
+            if matches!(request, Request::Load) {
+                live.error = Some(if live.loaded {
+                    "support-refresh-failed"
+                } else {
+                    "support-load-failed"
+                });
             }
         }
         _ => {
@@ -539,6 +557,7 @@ mod tests {
     fn failed_refresh_keeps_the_roster_until_a_successful_refresh() {
         let live = live();
         let request = Request::Load;
+        live.borrow_mut().loaded = true;
         live.borrow_mut().pending = Some(request.clone());
 
         assert!(!receive(&live, 7, &request, Err(SyncError::Http(503))));
@@ -554,6 +573,17 @@ mod tests {
         ));
         assert!(live.borrow().snapshot.cohorts.is_empty());
         assert!(live.borrow().error.is_none());
+    }
+
+    #[test]
+    fn a_failed_first_load_and_a_failed_refresh_of_an_empty_roster_are_distinct() {
+        let live = live();
+        live.borrow_mut().snapshot = Snapshot::default();
+        receive(&live, 7, &Request::Load, Err(SyncError::Http(503)));
+        assert_eq!(live.borrow().error, Some("support-load-failed"));
+        live.borrow_mut().loaded = true;
+        receive(&live, 7, &Request::Load, Err(SyncError::Http(503)));
+        assert_eq!(live.borrow().error, Some("support-refresh-failed"));
     }
 
     #[test]

@@ -137,6 +137,7 @@ support-note-draft-deleted = The student deleted this note. Your text is kept, a
 support-note-draft-as-new = Save as a new note
 support-note-draft-both-changed = The student also changed what you changed in this note. Check it before saving.
 
+support-load-failed = Could not load cohort data. Try again.
 support-refresh-failed = Could not refresh cohorts. Showing the last loaded data.
 support-students-incomplete = Some records could not load. Refresh students to try again.
 support-student-unavailable = Student records unavailable

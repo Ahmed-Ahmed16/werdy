@@ -500,8 +500,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         }
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
-    cohort_live::use_live_cohorts();
     let sharing = sharing::use_sharing();
+    cohort_live::use_live_cohorts();
     back::use_back_button();
 
     let settings = &state.read().data.settings;
