@@ -38,6 +38,19 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Open the start page from the same release as the installed bundle.
+  // The browser activates the next worker after its full precache succeeds.
+  if (request.mode === "navigate" &&
+      (url.pathname === APP_ROOT || url.pathname === APP_ROOT + "index.html")) {
+    event.respondWith(
+      caches.open(CACHE_NAME)
+        .then((cache) => cache.match(APP_ROOT + "index.html"))
+        .catch(() => undefined)
+        .then((cached) => cached || fetch(request))
+    );
+    return;
+  }
+
   if (request.mode === "navigate") {
     event.respondWith(
       withTimeout(fetch(request), NETWORK_TIMEOUT_MS)

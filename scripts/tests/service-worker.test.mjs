@@ -48,6 +48,7 @@ function loadWorker(version, stores, cacheOptions) {
   const network = { mode: "online" };
   const caches = fakeCaches(stores, cacheOptions);
   const fetch = (request) => {
+    network.requests = (network.requests ?? 0) + 1;
     if (network.mode === "offline") return Promise.reject(new TypeError("Load failed"));
     if (network.mode === "hanging") return new Promise(() => {});
     return Promise.resolve(new Response(`network ${request.url ?? request}`));
@@ -107,9 +108,29 @@ test("a network that never answers still opens the cached app shell", async () =
   assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
 });
 
-test("online, opening the app loads the newest page", async () => {
+test("the installed start page and query variants open without a network request", async () => {
   const worker = await installed();
-  assert.equal(await body(worker, "/werdy/", "navigate"), `network ${ORIGIN}/werdy/`);
+  for (const path of ["/werdy/", "/werdy/?demo", "/werdy/index.html"]) {
+    assert.equal(await body(worker, path, "navigate"), "cached /werdy/index.html");
+  }
+  assert.equal(worker.network.requests ?? 0, 0);
+});
+
+test("a waiting update cannot supply the active worker's start page", async () => {
+  const stores = new Map();
+  const first = await installed("one", stores);
+  const next = loadWorker("two", stores);
+  await dispatch(next, "install");
+  const cache = await next.caches.open("werdy-two");
+  await cache.put("/werdy/index.html", new Response("updated shell"));
+  assert.equal(await body(first, "/werdy/", "navigate"), "cached /werdy/index.html");
+  await dispatch(next, "activate");
+  assert.equal(await body(next, "/werdy/", "navigate"), "updated shell");
+});
+
+test("a separate document still opens its own page", async () => {
+  const worker = await installed();
+  assert.equal(await body(worker, "/werdy/privacy.html", "navigate"), `network ${ORIGIN}/werdy/privacy.html`);
 });
 
 test("the font stylesheet seen online is served offline", async () => {
