@@ -12,8 +12,8 @@ use werdy_core::{
     welcome_after_gap,
 };
 use werdy_store::{
-    ClockTime, DeedName, Digits, Location, OwnerData, PrayerMethod, Settings, SlotReminder, Store,
-    Theme, merge_records,
+    ClockTime, DeedName, Digits, Location, OwnerData, Palette, PrayerMethod, Settings,
+    SlotReminder, Store, Theme, merge_records,
 };
 
 /// Keeps the owner's past day in view, or follows today when today moves.
@@ -405,6 +405,7 @@ struct PendingSettings {
     language: Option<String>,
     digits: Option<Digits>,
     theme: Option<Theme>,
+    palette: Option<Palette>,
     location: Option<Option<Location>>,
     prayer_method: Option<PrayerMethod>,
     offsets: BTreeMap<WerdyDay, HijriOffset>,
@@ -422,6 +423,9 @@ impl PendingSettings {
         }
         if let Some(theme) = self.theme {
             settings.theme = theme;
+        }
+        if let Some(palette) = self.palette {
+            settings.palette = palette;
         }
         if let Some(location) = &self.location {
             settings.location.clone_from(location);
@@ -1967,6 +1971,11 @@ impl AppState {
         self.pending_settings.digits = Some(digits);
     }
 
+    pub fn set_palette(&mut self, palette: Palette) {
+        self.data.settings.palette = palette;
+        self.pending_settings.palette = Some(palette);
+    }
+
     pub fn set_theme(&mut self, theme: Theme) {
         self.data.settings.theme = theme;
         self.pending_settings.theme = Some(theme);
@@ -2780,6 +2789,7 @@ mod tests {
         state.set_language("en");
         state.set_digits(Digits::ArabicIndic);
         state.set_theme(Theme::Dark);
+        state.set_palette(werdy_store::Palette::Cream);
         state.set_location(
             Location::new(
                 Some("cairo".to_owned()),
@@ -2796,6 +2806,7 @@ mod tests {
         assert_eq!(again.data.settings.language, "en");
         assert_eq!(again.data.settings.digits, Digits::ArabicIndic);
         assert_eq!(again.data.settings.theme, Theme::Dark);
+        assert_eq!(again.data.settings.palette, werdy_store::Palette::Cream);
         assert_eq!(again.data.settings.location, state.data.settings.location);
         assert_eq!(
             again.data.settings.prayer_method,

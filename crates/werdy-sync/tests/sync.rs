@@ -514,6 +514,7 @@ fn two_phones_converge_and_keep_different_rule_edits() {
     other.deeds[0].change_rule(later, rule("evening")).unwrap();
     account.settings.language = "en".to_owned();
     other.settings.theme = werdy_store::Theme::Dark;
+    account.settings.palette = werdy_store::Palette::Sky;
     sync(&mut first, &mut backend, &mut account);
     sync(&mut second, &mut backend, &mut other);
     sync(&mut first, &mut backend, &mut account);
@@ -529,6 +530,32 @@ fn two_phones_converge_and_keep_different_rule_edits() {
     );
     assert_eq!(account.settings.language, "en");
     assert_eq!(account.settings.theme, werdy_store::Theme::Dark);
+    assert_eq!(account.settings.palette, werdy_store::Palette::Sky);
+}
+
+#[test]
+fn upgrading_an_existing_install_does_not_push_a_default_over_the_account_palette() {
+    let mut backend = FakeBackend::new(1000);
+    let mut first = Sync::new("first").unwrap();
+    let mut account = OwnerData::default();
+    account.settings.palette = werdy_store::Palette::Cream;
+    sync(&mut first, &mut backend, &mut account);
+
+    let mut saved = serde_json::to_value(Sync::new("older").unwrap()).unwrap();
+    saved["observed"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["Setting"].get("Palette").is_none());
+    let mut older: Sync = serde_json::from_value(saved).unwrap();
+    let mut records = OwnerData::default();
+    sync(&mut older, &mut backend, &mut records);
+    assert_eq!(records.settings.palette, werdy_store::Palette::Cream);
+    assert_eq!(run(backend.pull(0)).unwrap().changes.len(), 1);
+
+    records.settings.palette = werdy_store::Palette::Green;
+    sync(&mut older, &mut backend, &mut records);
+    sync(&mut first, &mut backend, &mut account);
+    assert_eq!(account.settings.palette, werdy_store::Palette::Green);
 }
 
 #[test]

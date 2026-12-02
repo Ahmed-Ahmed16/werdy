@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::HijriOffset;
-use werdy_store::{Digits, PrayerMethod, Theme};
+use werdy_store::{Digits, Palette, PrayerMethod, Theme};
 
 use super::context::{use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward, LineIcon, line};
@@ -221,6 +221,7 @@ fn AppearanceSettings() -> Element {
     let language = i18n.language;
     let digits = settings.digits;
     let theme = settings.theme;
+    let palette = settings.palette;
 
     rsx! {
             div { class: "settings-card",
@@ -264,6 +265,25 @@ fn AppearanceSettings() -> Element {
                         label { class: "settings-choice",
                             input { r#type: "radio", name: "settings-theme", checked: theme == Theme::Dark, onchange: move |_| actions.change(|state| state.set_theme(Theme::Dark)) }
                             span { {i18n.t("settings-dark")} }
+                        }
+                    }
+                }
+                fieldset { class: "settings-row",
+                    legend { {i18n.t("settings-palette")} }
+                    div { class: "settings-options palette-options",
+                        for (choice, label) in [
+                            (Palette::Green, "settings-palette-green"),
+                            (Palette::Cream, "settings-palette-cream"),
+                            (Palette::Sky, "settings-palette-sky"),
+                            (Palette::Gray, "settings-palette-gray"),
+                        ] {
+                            label { class: "settings-choice", key: "{label}",
+                                input { r#type: "radio", name: "settings-palette", value: choice.code(),
+                                    checked: palette == choice,
+                                    onchange: move |_| actions.change(|state| state.set_palette(choice))
+                                }
+                                span { class: "palette-choice", "data-sample": choice.code(), {i18n.t(label)} }
+                            }
                         }
                     }
                 }
