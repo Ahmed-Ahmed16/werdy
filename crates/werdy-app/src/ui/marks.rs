@@ -64,6 +64,10 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(String::new);
     let mut invalid = use_signal(|| false);
+    // Whether anything was typed since the field opened. A number field reports
+    // text it cannot read as empty, so an empty draft alone does not mean the
+    // person typed nothing.
+    let mut typed = use_signal(|| false);
     // The mark when the field opened. A done or missed tap changes the mark,
     // and then the field and its error give way to the new mark (#352).
     let mut opened_with = use_signal(|| mark);
@@ -82,7 +86,7 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
         if !field_open(editing(), opened_with(), mark) {
             return;
         }
-        if closing(&draft()) == Closing::Cancel {
+        if closing(typed()) == Closing::Cancel {
             editing.set(false);
             invalid.set(false);
             return;
@@ -106,7 +110,10 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
                     aria_describedby: "count-progress-{deed_id.0}",
                     value: "{draft}",
                     onmounted: move |_| select_count_input(deed_id),
-                    oninput: move |event| draft.set(event.value()),
+                    oninput: move |event| {
+                        typed.set(true);
+                        draft.set(event.value());
+                    },
                     onblur: move |_| save(),
                     onkeydown: move |event| match event.key() {
                         Key::Enter => { event.prevent_default(); save(); }
@@ -126,6 +133,7 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
                     onclick: move |_| {
                         draft.set(if count == 0 { String::new() } else { count.to_string() });
                         invalid.set(false);
+                        typed.set(false);
                         opened_with.set(mark);
                         editing.set(true);
                     },
@@ -160,20 +168,21 @@ pub fn CountTag(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
     }
 }
 
-/// What leaving the count field does with the typed text.
+/// What leaving the count field does with the draft.
 #[derive(Debug, PartialEq, Eq)]
 enum Closing {
     /// Nothing was typed, so the field closes and the mark stays as it was.
     Cancel,
-    /// The text is checked and saved, or kept open with an error if invalid.
+    /// The draft is checked and saved, or kept open with an error if invalid.
+    /// Text cleared by hand still shows the error, since clearing is not a count.
     Save,
 }
 
-fn closing(draft: &str) -> Closing {
-    if draft.trim().is_empty() {
-        Closing::Cancel
-    } else {
+fn closing(typed: bool) -> Closing {
+    if typed {
         Closing::Save
+    } else {
+        Closing::Cancel
     }
 }
 
@@ -208,13 +217,13 @@ mod tests {
     use werdy_core::Mark;
 
     #[test]
-    fn leaving_an_empty_count_field_closes_it_without_an_error() {
-        // #352: an empty field used to fail the save and stay open with an error.
-        assert_eq!(closing(""), Closing::Cancel);
-        assert_eq!(closing("   "), Closing::Cancel);
-        for text in ["0", "7", " 12 ", "-1", "1.5"] {
-            assert_eq!(closing(text), Closing::Save, "{text:?}");
-        }
+    fn leaving_the_count_field_untouched_closes_it_without_an_error() {
+        // #352: opening the field and leaving it untouched used to fail the
+        // save and keep the field open with an error.
+        assert_eq!(closing(false), Closing::Cancel);
+        // Anything typed is checked, even text the number field reports as
+        // empty, so a bad entry still shows the error.
+        assert_eq!(closing(true), Closing::Save);
     }
 
     #[test]
