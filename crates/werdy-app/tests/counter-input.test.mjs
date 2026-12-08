@@ -121,23 +121,42 @@ test("moving focus outside by keyboard submits once and cleans up document liste
     assert.equal(documentListeners.pointerdown, undefined);
     assert.equal(documentListeners.pointerup, undefined);
     assert.equal(documentListeners.pointercancel, undefined);
+    assert.equal(documentListeners.click, undefined);
 });
 
-test("tapping outside defers submit until pointer completes and submits once", () => {
-    const { outsideNode, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
-    // Pressing outside must not collapse layout before pointerup and click finish.
+test("clicking an outside control saves synchronously in capture click before unmount and submits once", () => {
+    const { stepper, outsideNode, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
+    // Pressing outside must not collapse layout before pointerup resolves the click target.
     documentListeners.pointerdown({ target: outsideNode });
     assert.deepEqual(submitted, []);
-    // Focus leaving during the outside gesture must not trigger an early or duplicate submit.
     stepperListeners.focusout({ relatedTarget: outsideNode });
     assert.deepEqual(submitted, []);
     documentListeners.pointerup({ target: outsideNode });
+    assert.deepEqual(submitted, []);
+    // Capture click submits synchronously before the target click handler changes the day and unmounts the stepper.
+    documentListeners.click({ target: outsideNode });
+    assert.deepEqual(submitted, ["submit"]);
+    stepper.isConnected = false;
+    flushTimers();
+    assert.deepEqual(submitted, ["submit"]);
+    assert.equal(documentListeners.pointerdown, undefined);
+    assert.equal(documentListeners.pointerup, undefined);
+    assert.equal(documentListeners.pointercancel, undefined);
+    assert.equal(documentListeners.click, undefined);
+});
+
+test("pointer outside without a click falls back to deferred submit once", () => {
+    const { outsideNode, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
+    documentListeners.pointerdown({ target: outsideNode });
+    stepperListeners.focusout({ relatedTarget: outsideNode });
+    documentListeners.pointercancel({ target: outsideNode });
     assert.deepEqual(submitted, []);
     flushTimers();
     assert.deepEqual(submitted, ["submit"]);
     assert.equal(documentListeners.pointerdown, undefined);
     assert.equal(documentListeners.pointerup, undefined);
     assert.equal(documentListeners.pointercancel, undefined);
+    assert.equal(documentListeners.click, undefined);
 });
 
 test("cancelling with Escape or submitting the form cleans up outside listeners", () => {
@@ -148,6 +167,7 @@ test("cancelling with Escape or submitting the form cleans up outside listeners"
     assert.equal(first.documentListeners.pointerdown, undefined);
     assert.equal(first.documentListeners.pointerup, undefined);
     assert.equal(first.documentListeners.pointercancel, undefined);
+    assert.equal(first.documentListeners.click, undefined);
 
     const second = createStepperHarness();
     assert.equal(typeof second.documentListeners.pointerdown, "function");
@@ -155,6 +175,7 @@ test("cancelling with Escape or submitting the form cleans up outside listeners"
     assert.equal(second.documentListeners.pointerdown, undefined);
     assert.equal(second.documentListeners.pointerup, undefined);
     assert.equal(second.documentListeners.pointercancel, undefined);
+    assert.equal(second.documentListeners.click, undefined);
 });
 
 test("disconnected steppers remove their outside pointer listeners", () => {
@@ -162,10 +183,12 @@ test("disconnected steppers remove their outside pointer listeners", () => {
     assert.equal(typeof documentListeners.pointerdown, "function");
     assert.equal(typeof documentListeners.pointerup, "function");
     assert.equal(typeof documentListeners.pointercancel, "function");
+    assert.equal(typeof documentListeners.click, "function");
     stepper.isConnected = false;
     documentListeners.pointerdown({ target: outsideNode });
     assert.equal(documentListeners.pointerdown, undefined);
     assert.equal(documentListeners.pointerup, undefined);
     assert.equal(documentListeners.pointercancel, undefined);
+    assert.equal(documentListeners.click, undefined);
     assert.deepEqual(submitted, []);
 });

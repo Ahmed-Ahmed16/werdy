@@ -45,6 +45,7 @@ if (input) {
                 document.removeEventListener("pointerdown", onOutsidePointerDown, true);
                 document.removeEventListener("pointerup", onOutsidePointerFinish, true);
                 document.removeEventListener("pointercancel", onOutsidePointerFinish, true);
+                document.removeEventListener("click", onOutsideClick, true);
             }
         };
         const attachOutside = () => {
@@ -55,14 +56,18 @@ if (input) {
             document.addEventListener("pointerdown", onOutsidePointerDown, true);
             document.addEventListener("pointerup", onOutsidePointerFinish, true);
             document.addEventListener("pointercancel", onOutsidePointerFinish, true);
+            document.addEventListener("click", onOutsideClick, true);
         };
         const submitStepper = () => {
+            outsidePending = false;
+            closingOutside = false;
             cleanupOutside();
             stepper.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
         };
         const onStepperPointerDown = event => {
             pointerInside = true;
             outsidePending = false;
+            closingOutside = false;
             replace = false;
             // Keep focus on the input when clicking a stepper button so blur does not close the stepper.
             if (event.type === "mousedown" && typeof event.target?.closest === "function" && event.target.closest("button")) {
@@ -77,13 +82,27 @@ if (input) {
             if (isInside(event.target)) {
                 return;
             }
-            // Wait until the pointer gesture finishes so layout stays still before click lands.
+            // Wait until pointerup and capture click so layout stays still before the tap target is resolved.
             pointerInside = false;
             outsidePending = true;
+        };
+        const onOutsideClick = event => {
+            if (stepper.isConnected === false) {
+                outsidePending = false;
+                closingOutside = false;
+                cleanupOutside();
+                return;
+            }
+            if ((!outsidePending && !closingOutside) || isInside(event.target)) {
+                return;
+            }
+            // Save synchronously in capture click before a day switch or tab button unmounts the stepper.
+            submitStepper();
         };
         const onOutsidePointerFinish = () => {
             if (stepper.isConnected === false) {
                 outsidePending = false;
+                closingOutside = false;
                 cleanupOutside();
                 return;
             }
@@ -92,7 +111,11 @@ if (input) {
             }
             outsidePending = false;
             closingOutside = true;
+            // Fallback when a pointer gesture ends without a click, such as a drag or cancel.
             defer(() => {
+                if (!closingOutside) {
+                    return;
+                }
                 closingOutside = false;
                 if (stepper.isConnected === false) {
                     cleanupOutside();

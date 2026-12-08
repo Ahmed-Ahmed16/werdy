@@ -344,7 +344,7 @@ async function check(engine) {
         background: getComputedStyle(document.documentElement).backgroundColor,
         styles: [...document.querySelectorAll('head link[rel="stylesheet"]')].map(link => link.href),
       }));
-      if (initial.background !== "rgb(14, 20, 17)" ||
+      if (initial.background !== "rgb(16, 19, 24)" ||
           !["tokens", "app"].every(name => initial.styles.some(url => new URL(url).pathname.includes("/" + name + "-")))) {
         throw new Error("The initial dark document must have its background and both stylesheets before WASM starts");
       }
