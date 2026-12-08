@@ -120,3 +120,7 @@ reports-contents = Report sections
 reports-prayer-section = Prayers
 reports-overview = Overview
 reports-deeds = Deeds
+reports-open-day = Open this day
+reports-close-day = Close day details
+reports-day-strip-label = Selected day details
+reports-prayer-status = { $prayer }: { $status }

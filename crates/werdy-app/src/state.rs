@@ -1830,12 +1830,19 @@ impl AppState {
         }
     }
 
+    /// Moves to a specific day on the sheet, clamped so viewing never passes
+    /// today. Dismisses any pending note prompt when the day changes.
+    pub fn select_day(&mut self, day: WerdyDay) {
+        let clamped = day.min(self.today);
+        if self.viewing != clamped {
+            self.viewing = clamped;
+            self.dismiss_note_prompt();
+        }
+    }
+
     /// Jumps back to today.
     pub fn show_today(&mut self) {
-        if self.viewing != self.today {
-            self.pending_note_prompt = None;
-        }
-        self.viewing = self.today;
+        self.select_day(self.today);
     }
 
     /// Reads a fresh day without moving a past day the owner chose.
@@ -5905,6 +5912,39 @@ mod reminder_tests {
         );
         assert!(!loaded.data.settings.reminders.deeds.contains_key(&first_id));
         assert!(loaded.data.settings.reminders.slots.contains_key(&slot));
+        Ok(())
+    }
+
+    #[test]
+    fn select_day_clamps_to_today_and_dismisses_pending_note_prompt() -> TestResult {
+        let store = MemoryStore::default();
+        let today = WerdyDay::new(2026, 12, 9)?;
+        let past = WerdyDay::new(2026, 12, 5)?;
+        let future = WerdyDay::new(2026, 12, 12)?;
+        let mut app = AppState::start(&store, today, Vec::new());
+        app.pending_note_prompt = Some(NotePrompt {
+            day: today,
+            deed: DeedId(1),
+        });
+
+        // Selecting the day already on screen leaves the prompt alone.
+        app.select_day(today);
+        assert_eq!(app.viewing, today);
+        assert!(app.pending_note_prompt.is_some());
+
+        // Selecting a past day moves viewing and dismisses the pending prompt.
+        app.select_day(past);
+        assert_eq!(app.viewing, past);
+        assert!(app.pending_note_prompt.is_none());
+
+        // Selecting a future day clamps to today and dismisses any prompt.
+        app.pending_note_prompt = Some(NotePrompt {
+            day: past,
+            deed: DeedId(1),
+        });
+        app.select_day(future);
+        assert_eq!(app.viewing, today);
+        assert!(app.pending_note_prompt.is_none());
         Ok(())
     }
 }

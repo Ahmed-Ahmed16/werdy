@@ -2,6 +2,9 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0058 (2026-12-09): Golden horizon default theme and palette indicator dots
+Golden horizon (`gold`) is now the default colour palette: warm light gold canvas with sky blue accents in light mode, and deep slate surfaces with warm gold accents and calm grey ink in dark mode (`docs/design/tokens.md`). Fajr mist (`fajr`) is added as a selectable palette option, and Forest green (`green`) stays selectable alongside Warm cream, Clear sky and Calm gray. Each palette choice in settings shows three signature colour dots drawn from that palette's accent and light surface tokens so a person can compare palettes before tapping. Why: the warm gold and sky blue look gives the daily sheet a calmer identity while keeping dark mode easy on the eyes at night and preserving Forest green for people who prefer it. Revisit if contrast or readability issues show up on real phones in bright daylight or dim rooms.
+
 ## 0057 (2026-12-01): Co mentors join with a personal code, not a cohort invite code (revises 0053)
 The settings redesign (`docs/design/settings-redesign/README.md`, "Co mentors") drops the cohort invite codes of 0053. A mentor adds a co mentor with that person's personal code from the Follow sheet: a request to follow in the co mentor role, which the other person accepts. The app no longer makes or redeems cohort invite codes. Why: one kind of code for every link is easier to explain than two, and the personal code already carries the role and the cohort. The server functions for invite codes stay until no released app calls them (#303).
 
@@ -64,6 +67,8 @@ Known cost: because a note covers yellow deeds only (Q1), a day with illness and
 Open, written as `___` until the owner decides: whether one day has a cap on the number of notes (the spec assumes none beyond the text limit of 8 KB per note, as sync has today); the wording of the prompt in Arabic and English.
 
 Revisit: with #218 (red deeds in a note), or if the prompt after a yellow mark feels noisy.
+
+Revisit (2026-12-09): the prompt after a deed turns yellow on a day that already has a note now opens as a non blocking bottom toast (`role="status"`, `aria-live="polite"`) instead of a modal dialog, so the owner can keep tapping marks on the sheet or add the deed to a note without losing flow.
 
 
 ## 0053 (2026-11-29): Cohorts, and a watcher with admin rights over a cohort's students
@@ -228,6 +233,8 @@ Revised by 0048 (2026-11-20): the block is named "The five prayers" and, for a p
 
 ## 0040 (2026-11-04): Counted deeds use done, a typed count, and missed
 A deed with a target shows three controls: done, a number button and missed. Done stores the target as the count. The number button opens a field to type the count. Missed stores Missed, and a typed 0 is also Missed. A count at or above the target shows and scores as Done, capped at 1, and the real number is kept (120 of 100 stays 120) for later use. A count below the target is partial, worth count over target. The plus and minus buttons from 0011 are removed. Why: friends found the sheet crowded, and one row of three controls matches the other deeds and the 44px touch floor. Typing is faster than many plus taps for counts like 100 tasbeeh. Approved by the owner in chat on 2026-11-04 (issue #73). Revisit: if people miss quick plus one taps for small targets.
+
+Revisit (2026-12-09): empty counted deeds now show `#` instead of `123` while keeping the accessible label, and opening the count control shows an inline quick stepper (`-10`, `-1`, direct numeric input, `+1`, `+10`) with `Half` and `Goal` presets so small and medium counts take fewer taps while keeping three controls on the row.
 
 ## 0039 (2026-10-28): Watchers see day note text
 The owner decided that a watcher sees day note text as well as marks, late signs and excuse credits, read only. The note explains late and excused days, and the owner chooses whom to share with. Sharing needs sign in for both people and can be revoked. Location and prayer method still never leave the phone (0010). Without that location a watched view uses the device's civil date for today, and says so. Revisit: if owners ask for finer control over which notes a watcher sees.

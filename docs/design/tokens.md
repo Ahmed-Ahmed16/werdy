@@ -10,17 +10,17 @@ UI text is not a token: it lives in Fluent files per language and feature, `loca
 
 | Token | Light | Dark | Used for |
 | --- | --- | --- | --- |
-| `bg` | `#F4F6F3` | `#0E1411` | Page background (dark is a deep green, not black) |
-| `surface` | `#FFFFFF` | `#17201B` | Cards, deed rows, bars |
-| `surface-muted` | `#EDF0EC` | `#222C27` | Idle mark buttons, steppers |
-| `track` | `#E6EAE6` | `#26312B` | Segmented controls, progress tracks |
-| `border` | `#E1E6E2` | `#26312B` | Card borders |
-| `border-strong` | `#C9D1CB` | `#2C3832` | Inputs, outline buttons |
-| `text` | `#16201B` | `#E7EDE9` | Main text |
-| `text-muted` | `#56625B` | `#A2AFA7` | Secondary text (passes 4.5 to 1 on `surface`) |
-| `primary` | `#0F5C45` | `#7FD3A8` | Primary buttons, links, active tab |
-| `primary-soft` | `#EAF4EE` | `#15281D` | Folded done slots, info notes |
-| `on-primary` | `#FFFFFF` | `#08140D` | Text on `primary` |
+| `bg` | `#F7F3E6` | `#101318` | Page background (warm light gold in light, deep slate in dark) |
+| `surface` | `#FBFDFF` | `#181C22` | Cards, deed rows, bars |
+| `surface-muted` | `#E6F2FA` | `#212730` | Idle mark buttons, steppers |
+| `track` | `#DAEBF7` | `#272F39` | Segmented controls, progress tracks |
+| `border` | `#E2D7B9` | `#353632` | Card borders |
+| `border-strong` | `#C5B68C` | `#544E3D` | Inputs, outline buttons |
+| `text` | `#182633` | `#CED4DB` | Main text |
+| `text-muted` | `#4A5B69` | `#969FA9` | Secondary text (passes 4.5 to 1 on `surface`) |
+| `primary` | `#135D87` | `#DFBD72` | Primary buttons, links, active tab |
+| `primary-soft` | `#F6EED6` | `#2A251B` | Folded done slots, info notes |
+| `on-primary` | `#FFFFFF` | `#171308` | Text on `primary` |
 | `mark-done` | `#1E7A4C` | `#4FB582` | Done mark, good days |
 | `on-mark-done` | `#FFFFFF` | `#08140D` | Check icon on Done |
 | `mark-partial` | `#E9A92E` | `#F0B64D` | Partial mark, middle days |
@@ -37,21 +37,21 @@ Every mark has its own shape too (check, half filled circle, cross, dashed outli
 
 ## Colour palettes
 
-Green is the default. The other palettes change the canvas, surfaces, text and controls. Marks, alerts and QR colours use the shared values above. Each cell gives the light and dark values in order.
+Golden horizon is the default. The other palettes change the canvas, surfaces, text and controls. Marks, alerts and QR colours use the shared values above. Each cell gives the light and dark values in order.
 
-| Token | Cream | Sky | Gray |
-| --- | --- | --- | --- |
-| `bg` | `#F8F3E9` / `#1B1713` | `#F1F7FC` / `#0F1922` | `#F4F4F4` / `#101010` |
-| `surface` | `#FFFBF3` / `#251E18` | `#FFFFFF` / `#162531` | `#FFFFFF` / `#191919` |
-| `surface-muted` | `#F2EADB` / `#30271F` | `#E8F2FA` / `#1D2E3C` | `#EDEDED` / `#222222` |
-| `track` | `#EAE0CF` / `#372E25` | `#DCEAF5` / `#233747` | `#E5E5E5` / `#292929` |
-| `border` | `#DDD1BB` / `#43372C` | `#D7E5F1` / `#2B4050` | `#DCDCDC` / `#303030` |
-| `border-strong` | `#C7B79A` / `#66533F` | `#AABFD1` / `#476078` | `#BFBFBF` / `#535353` |
-| `text` | `#34291F` / `#F5EBDD` | `#132D42` / `#E4F2FF` | `#191919` / `#F2F2F2` |
-| `text-muted` | `#665544` / `#C9B8A5` | `#405B70` / `#AFC6D9` | `#505050` / `#BDBDBD` |
-| `primary` | `#734B2B` / `#E7BE91` | `#175B86` / `#95CFF8` | `#303030` / `#E0E0E0` |
-| `primary-soft` | `#F3E7D6` / `#31261B` | `#E5F2FC` / `#172F42` | `#EFEFEF` / `#252525` |
-| `on-primary` | `#FFFFFF` / `#27190D` | `#FFFFFF` / `#102637` | `#FFFFFF` / `#151515` |
+| Token | Fajr | Green | Cream | Sky | Gray |
+| --- | --- | --- | --- | --- | --- |
+| `bg` | `#EEF6FC` / `#11151A` | `#F4F6F3` / `#0E1411` | `#F8F3E9` / `#1B1713` | `#F1F7FC` / `#0F1922` | `#F4F4F4` / `#101010` |
+| `surface` | `#FFFDF8` / `#191F26` | `#FFFFFF` / `#17201B` | `#FFFBF3` / `#251E18` | `#FFFFFF` / `#162531` | `#FFFFFF` / `#191919` |
+| `surface-muted` | `#E4EFF8` / `#222A33` | `#EDF0EC` / `#222C27` | `#F2EADB` / `#30271F` | `#E8F2FA` / `#1D2E3C` | `#EDEDED` / `#222222` |
+| `track` | `#DCEAF5` / `#29323D` | `#E6EAE6` / `#26312B` | `#EAE0CF` / `#372E25` | `#DCEAF5` / `#233747` | `#E5E5E5` / `#292929` |
+| `border` | `#E4D7B7` / `#343C44` | `#E1E6E2` / `#26312B` | `#DDD1BB` / `#43372C` | `#D7E5F1` / `#2B4050` | `#DCDCDC` / `#303030` |
+| `border-strong` | `#CBB684` / `#524A38` | `#C9D1CB` / `#2C3832` | `#C7B79A` / `#66533F` | `#AABFD1` / `#476078` | `#BFBFBF` / `#535353` |
+| `text` | `#172533` / `#D3D8DE` | `#16201B` / `#E7EDE9` | `#34291F` / `#F5EBDD` | `#132D42` / `#E4F2FF` | `#191919` / `#F2F2F2` |
+| `text-muted` | `#495A69` / `#99A3AD` | `#56625B` / `#A2AFA7` | `#665544` / `#C9B8A5` | `#405B70` / `#AFC6D9` | `#505050` / `#BDBDBD` |
+| `primary` | `#75550E` / `#DFBE76` | `#0F5C45` / `#7FD3A8` | `#734B2B` / `#E7BE91` | `#175B86` / `#95CFF8` | `#303030` / `#E0E0E0` |
+| `primary-soft` | `#F7EFE0` / `#2B261C` | `#EAF4EE` / `#15281D` | `#F3E7D6` / `#31261B` | `#E5F2FC` / `#172F42` | `#EFEFEF` / `#252525` |
+| `on-primary` | `#FFFFFF` / `#16120A` | `#FFFFFF` / `#08140D` | `#FFFFFF` / `#27190D` | `#FFFFFF` / `#102637` | `#FFFFFF` / `#151515` |
 
 ## Score bands
 

@@ -6,7 +6,7 @@ use werdy_core::{DeedId, Mark};
 
 use super::context::{use_actions, use_i18n};
 use super::icons::{CheckIcon, CrossIcon, HalfIcon};
-use crate::state::{Tap, is_on, is_on_counted, shown_count};
+use crate::state::{AppState, Tap, is_on, is_on_counted, parse_count, shown_count};
 
 /// One mark button, drawn small inside a full finger sized tap area.
 /// A second tap on a button that is on clears the mark. With a target, done
@@ -48,12 +48,14 @@ pub fn MarkButton(deed_id: DeedId, tap: Tap, mark: Option<Mark>, target: Option<
     }
 }
 
-/// The middle control of a counted deed: a number button that opens a field
-/// to type the count (ADR 0040). It sits where partial sits on other deeds.
+/// The middle control of a counted deed: a number button that opens an inline
+/// quick stepper and numeric field to enter the count (ADR 0040). It sits where
+/// partial sits on other deeds.
 #[component]
 pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
+    let read_only = super::sharing::read_only();
     let count = shown_count(mark);
     let kind = count_kind(mark, target);
     let face = if matches!(mark, Some(Mark::Count(_))) {
@@ -98,27 +100,46 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
             editing.set(false);
         }
     };
+    let mut apply_count = move |next: u32| {
+        if super::sharing::read_only() {
+            return;
+        }
+        let mut applied = None;
+        actions.change(|state| applied = apply_stepper_count(state, deed_id, next));
+        if let Some((next_mark, text)) = applied {
+            // Keep the inline stepper open after a quick step or preset tap,
+            // while external done or missed taps still close it (#352).
+            opened_with.set(next_mark);
+            draft.set(text);
+            invalid.set(false);
+            typed.set(false);
+        }
+    };
 
     rsx! {
-        div { class: "count-entry", dir: i18n.language.dir(),
+        div {
+            class: "count-entry",
+            "data-open": if open { "true" } else { "false" },
+            dir: i18n.language.dir(),
             if open {
-                input {
-                    id: "count-input-{deed_id.0}",
-                    class: "count-input",
-                    r#type: "number", inputmode: "numeric", min: "0", max: "{u32::MAX}", step: "1",
-                    aria_label: i18n.t("count-edit"),
-                    aria_describedby: "count-progress-{deed_id.0}",
-                    value: "{draft}",
-                    onmounted: move |_| select_count_input(deed_id),
-                    oninput: move |event| {
+                CountStepper {
+                    deed_id,
+                    target,
+                    draft: draft(),
+                    read_only,
+                    on_input: move |value| {
                         typed.set(true);
-                        draft.set(event.value());
+                        draft.set(value);
                     },
-                    onblur: move |_| save(),
-                    onkeydown: move |event| match event.key() {
-                        Key::Enter => { event.prevent_default(); save(); }
-                        Key::Escape => { event.prevent_default(); editing.set(false); invalid.set(false); }
-                        _ => {}
+                    on_step: move |delta| {
+                        let base = stepper_base(&draft.peek(), mark);
+                        apply_count(step_count(base, delta));
+                    },
+                    on_preset: apply_count,
+                    on_save: move |_| save(),
+                    on_cancel: move |_| {
+                        editing.set(false);
+                        invalid.set(false);
                     },
                 }
             } else {
@@ -126,7 +147,7 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
                     class: "mark-button count-button",
                     "data-kind": "partial",
                     aria_pressed: if kind == "partial" { "true" } else { "false" },
-                    disabled: super::sharing::read_only(),
+                    disabled: read_only,
                     aria_label: i18n.t("count-edit"),
                     aria_describedby: "count-progress-{deed_id.0}",
                     title: i18n.t("count-edit"),
@@ -143,6 +164,128 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
             if open && invalid() {
                 span { class: "count-error", role: "alert",
                     {i18n.t_with("count-invalid", &[("max", FluentValue::from(u32::MAX))])}
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn CountStepper(
+    deed_id: DeedId,
+    target: u32,
+    draft: String,
+    read_only: bool,
+    on_input: EventHandler<String>,
+    on_step: EventHandler<i32>,
+    on_preset: EventHandler<u32>,
+    on_save: EventHandler<()>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    let i18n = use_i18n();
+    let half = half_target(target);
+    let half_label = i18n.t_with(
+        "count-preset-half-label",
+        &[("count", FluentValue::from(half))],
+    );
+    let goal_label = i18n.t_with(
+        "count-preset-goal-label",
+        &[("count", FluentValue::from(target))],
+    );
+
+    rsx! {
+        form {
+            id: "count-stepper-{deed_id.0}",
+            class: "count-stepper",
+            "data-count-stepper": "true",
+            aria_label: i18n.t("count-edit"),
+            onsubmit: move |event| {
+                event.prevent_default();
+                on_save.call(());
+            },
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    event.prevent_default();
+                    on_cancel.call(());
+                }
+            },
+            div { class: "count-stepper-row", dir: "ltr",
+                button {
+                    r#type: "button",
+                    class: "count-step-button",
+                    "data-step": "-10",
+                    disabled: read_only,
+                    aria_label: i18n.t("count-step-minus-10"),
+                    title: i18n.t("count-step-minus-10"),
+                    onclick: move |_| on_step.call(-10),
+                    {i18n.num("-10")}
+                }
+                button {
+                    r#type: "button",
+                    class: "count-step-button",
+                    "data-step": "-1",
+                    disabled: read_only,
+                    aria_label: i18n.t("count-step-minus-1"),
+                    title: i18n.t("count-step-minus-1"),
+                    onclick: move |_| on_step.call(-1),
+                    {i18n.num("-1")}
+                }
+                input {
+                    id: "count-input-{deed_id.0}",
+                    class: "count-input",
+                    r#type: "number", inputmode: "numeric", min: "0", max: "{u32::MAX}", step: "1",
+                    aria_label: i18n.t("count-edit"),
+                    aria_describedby: "count-progress-{deed_id.0}",
+                    value: "{draft}",
+                    onmounted: move |_| select_count_input(deed_id),
+                    oninput: move |event| on_input.call(event.value()),
+                    onkeydown: move |event| match event.key() {
+                        Key::Enter => { event.prevent_default(); on_save.call(()); }
+                        Key::Escape => { event.prevent_default(); on_cancel.call(()); }
+                        _ => {}
+                    },
+                }
+                button {
+                    r#type: "button",
+                    class: "count-step-button",
+                    "data-step": "+1",
+                    disabled: read_only,
+                    aria_label: i18n.t("count-step-plus-1"),
+                    title: i18n.t("count-step-plus-1"),
+                    onclick: move |_| on_step.call(1),
+                    {i18n.num("+1")}
+                }
+                button {
+                    r#type: "button",
+                    class: "count-step-button",
+                    "data-step": "+10",
+                    disabled: read_only,
+                    aria_label: i18n.t("count-step-plus-10"),
+                    title: i18n.t("count-step-plus-10"),
+                    onclick: move |_| on_step.call(10),
+                    {i18n.num("+10")}
+                }
+            }
+            div { class: "count-preset-row", dir: i18n.language.dir(),
+                button {
+                    r#type: "button",
+                    class: "count-preset-button",
+                    "data-preset": "half",
+                    disabled: read_only,
+                    aria_label: half_label.clone(),
+                    title: half_label,
+                    onclick: move |_| on_preset.call(half),
+                    {i18n.t("count-preset-half")}
+                }
+                button {
+                    r#type: "button",
+                    class: "count-preset-button",
+                    "data-preset": "goal",
+                    disabled: read_only,
+                    aria_label: goal_label.clone(),
+                    title: goal_label,
+                    onclick: move |_| on_preset.call(target),
+                    {i18n.t("count-preset-goal")}
                 }
             }
         }
@@ -166,6 +309,41 @@ pub fn CountTag(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
     rsx! {
         span { id: "count-progress-{deed_id.0}", class: "count-tag", aria_live: "polite", "{text}" }
     }
+}
+
+/// Adds a signed step to a count, clamped between 0 and `u32::MAX`.
+/// Counts above the target stay allowed (ADR 0040).
+pub(crate) fn step_count(current: u32, delta: i32) -> u32 {
+    if delta >= 0 {
+        current.saturating_add(delta.unsigned_abs())
+    } else {
+        current.saturating_sub(delta.unsigned_abs())
+    }
+}
+
+/// Half preset for a counted deed: exact half for even targets, rounded half up
+/// for odd targets so the preset reaches at least half of the goal, and 0 for 0.
+pub(crate) fn half_target(target: u32) -> u32 {
+    target.div_ceil(2)
+}
+
+/// Applies a quick step or preset count and returns the updated mark and draft
+/// text so the inline stepper stays open while external taps still close it.
+fn apply_stepper_count(
+    state: &mut AppState,
+    deed_id: DeedId,
+    next: u32,
+) -> Option<(Option<Mark>, String)> {
+    let text = next.to_string();
+    state
+        .type_count(deed_id, &text)
+        .then(|| (state.mark(deed_id), text))
+}
+
+/// Starting count for a quick step: the typed draft when valid, otherwise
+/// the saved count on the mark.
+pub(crate) fn stepper_base(draft: &str, mark: Option<Mark>) -> u32 {
+    parse_count(draft).unwrap_or_else(|| shown_count(mark))
 }
 
 /// What leaving the count field does with the draft.
@@ -213,8 +391,18 @@ fn select_count_input(deed_id: DeedId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Closing, closing, count_kind, field_open};
-    use werdy_core::Mark;
+    use std::rc::Rc;
+
+    use dioxus::prelude::*;
+    use werdy_core::{DeedId, Mark, WerdyDay};
+    use werdy_store::{MemoryStore, Store};
+
+    use super::{
+        Closing, CountEntry, CountStepper, apply_stepper_count, closing, count_kind, field_open,
+        half_target, step_count, stepper_base,
+    };
+    use crate::state::{AppState, Tap};
+    use crate::ui::context::Actions;
 
     #[test]
     fn leaving_the_count_field_untouched_closes_it_without_an_error() {
@@ -259,5 +447,184 @@ mod tests {
         ] {
             assert_eq!(count_kind(Some(Mark::Count(count)), 100), expected);
         }
+    }
+
+    #[test]
+    fn step_count_clamps_to_zero_and_u32_max_without_panicking() {
+        assert_eq!(step_count(0, -1), 0);
+        assert_eq!(step_count(0, -10), 0);
+        assert_eq!(step_count(5, -10), 0);
+        assert_eq!(step_count(10, -10), 0);
+        assert_eq!(step_count(15, -1), 14);
+        assert_eq!(step_count(0, 1), 1);
+        assert_eq!(step_count(0, 10), 10);
+        assert_eq!(step_count(100, 10), 110);
+        assert_eq!(step_count(u32::MAX - 5, 10), u32::MAX);
+        assert_eq!(step_count(u32::MAX, i32::MAX), u32::MAX);
+        assert_eq!(step_count(10, i32::MIN), 0);
+    }
+
+    #[test]
+    fn half_target_rounds_sensibly_without_panicking() {
+        for (target, expected_half) in [
+            (0, 0),
+            (1, 1),
+            (2, 1),
+            (3, 2),
+            (5, 3),
+            (10, 5),
+            (33, 17),
+            (100, 50),
+            (u32::MAX, 2_147_483_648),
+        ] {
+            assert_eq!(half_target(target), expected_half, "target={target}");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn apply_stepper_count_keeps_stepper_open_for_zero_and_positive_until_external_tap() {
+        use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey, Target};
+        use werdy_store::OwnerData;
+
+        let day = WerdyDay::new(2026, 12, 9).unwrap();
+        let store = MemoryStore::default();
+        let mut records = OwnerData::default();
+        records.deeds.push(Deed::new(
+            DeedId(1),
+            day,
+            DeedRule {
+                schedule: Schedule::EveryDay,
+                target: Some(Target::new(10, "pages").unwrap()),
+                category: CategoryKey::new("worship"),
+                slot: SlotKey::new("fajr"),
+            },
+        ));
+        store.save(&records).unwrap();
+        let mut app = AppState::start(&store, day, vec![SlotKey::new("fajr")]);
+
+        // Positive step updates opened_with so the inline stepper stays open.
+        let (opened_with, draft) = apply_stepper_count(&mut app, DeedId(1), 5).unwrap();
+        assert_eq!(opened_with, Some(Mark::Count(5)));
+        assert_eq!(draft, "5");
+        assert!(field_open(true, opened_with, app.mark(DeedId(1))));
+
+        // Stepping down to zero also updates opened_with and keeps the stepper open.
+        let (opened_with, draft) = apply_stepper_count(&mut app, DeedId(1), 0).unwrap();
+        assert_eq!(opened_with, Some(Mark::Count(0)));
+        assert_eq!(draft, "0");
+        assert!(field_open(true, opened_with, app.mark(DeedId(1))));
+
+        // An external done tap changes the mark away from opened_with and closes the stepper.
+        app.tap_counted(DeedId(1), Tap::Done, 10);
+        assert!(!field_open(true, opened_with, app.mark(DeedId(1))));
+
+        // Stepping again reanchors opened_with, and an external missed tap closes it.
+        let (opened_with, _) = apply_stepper_count(&mut app, DeedId(1), 5).unwrap();
+        assert!(field_open(true, opened_with, app.mark(DeedId(1))));
+        app.tap_counted(DeedId(1), Tap::Missed, 10);
+        assert!(!field_open(true, opened_with, app.mark(DeedId(1))));
+    }
+
+    #[test]
+    fn stepper_base_prefers_valid_draft_and_falls_back_to_mark() {
+        assert_eq!(stepper_base("25", None), 25);
+        assert_eq!(stepper_base("٢٥", Some(Mark::Count(4))), 25);
+        assert_eq!(stepper_base("", Some(Mark::Count(12))), 12);
+        assert_eq!(stepper_base("bad", Some(Mark::Count(12))), 12);
+        assert_eq!(stepper_base("", None), 0);
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Fixture {
+        Empty,
+        Filled,
+        OpenStepper,
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn render_in_app(language: &'static str, fixture: Fixture) -> String {
+        #[component]
+        fn Root(language: &'static str, fixture: Fixture) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let state = use_signal(|| {
+                let mut app = AppState::start(
+                    store.read().as_ref(),
+                    WerdyDay::new(2026, 12, 9).unwrap(),
+                    Vec::new(),
+                );
+                app.data.settings.language = language.into();
+                app
+            });
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            match fixture {
+                Fixture::Empty => {
+                    rsx! { CountEntry { deed_id: DeedId(7), mark: None, target: 100 } }
+                }
+                Fixture::Filled => {
+                    rsx! { CountEntry { deed_id: DeedId(7), mark: Some(Mark::Count(12)), target: 100 } }
+                }
+                Fixture::OpenStepper => rsx! {
+                    CountStepper {
+                        deed_id: DeedId(3),
+                        target: 33,
+                        draft: "10".to_owned(),
+                        read_only: false,
+                        on_input: |_| {},
+                        on_step: |_| {},
+                        on_preset: |_| {},
+                        on_save: |_| {},
+                        on_cancel: |_| {},
+                    }
+                },
+            }
+        }
+        let mut dom = VirtualDom::new_with_props(Root, RootProps { language, fixture });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    #[test]
+    fn empty_counted_face_shows_hash_with_accessible_label_in_both_languages() {
+        let en = render_in_app("en", Fixture::Empty);
+        assert!(en.contains(">#<"), "{en}");
+        assert!(en.contains("aria-label=\"Enter count\""), "{en}");
+        assert!(!en.contains(">123<"), "{en}");
+
+        let ar = render_in_app("ar", Fixture::Empty);
+        assert!(ar.contains(">#<"), "{ar}");
+        assert!(ar.contains("aria-label=\"أدخل العدد\""), "{ar}");
+        assert!(!ar.contains(">١٢٣<"), "{ar}");
+
+        let filled_html = render_in_app("en", Fixture::Filled);
+        assert!(filled_html.contains(">12<"), "{filled_html}");
+        assert!(!filled_html.contains(">#<"), "{filled_html}");
+    }
+
+    #[test]
+    fn inline_stepper_renders_quick_steps_input_and_presets() {
+        let html = render_in_app("en", Fixture::OpenStepper);
+        assert!(html.contains("class=\"count-stepper\""), "{html}");
+        assert!(html.contains("id=\"count-input-3\""), "{html}");
+        for expected in [
+            "data-step=\"-10\"",
+            "data-step=\"-1\"",
+            "data-step=\"+1\"",
+            "data-step=\"+10\"",
+            "data-preset=\"half\"",
+            "data-preset=\"goal\"",
+            ">Half<",
+            ">Goal<",
+            "Set count to half, 17",
+            "Set count to goal, 33",
+        ] {
+            assert!(html.contains(expected), "missing {expected} in {html}");
+        }
+
+        let ar = render_in_app("ar", Fixture::OpenStepper);
+        assert!(ar.contains(">نصف<"), "{ar}");
+        assert!(ar.contains(">الهدف<"), "{ar}");
     }
 }

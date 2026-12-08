@@ -12,7 +12,7 @@ declare
     receipt jsonb;
     bad jsonb;
 begin
-    foreach name in array array['green','cream','sky','gray'] loop
+    foreach name in array array['gold','fajr','green','cream','sky','gray'] loop
         operation_id := operation_id + 1;
         operation_json := pg_catalog.jsonb_build_object('install','palette_test','operation',operation_id,
             'change', pg_catalog.jsonb_build_object('Setting',pg_catalog.jsonb_build_object('Palette',name)));
@@ -26,12 +26,12 @@ begin
     ]') loop
         begin
             perform public.werdy_sync_push(pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-                'install','palette_test','operation',5,'change',pg_catalog.jsonb_build_object('Setting',bad))));
+                'install','palette_test','operation',operation_id + 1,'change',pg_catalog.jsonb_build_object('Setting',bad))));
             raise exception 'invalid palette accepted: %', bad;
         exception when invalid_parameter_value then null;
         end;
     end loop;
-    assert public.werdy_sync_pull(4) = '{"cursor":4,"changes":[]}'::jsonb;
+    assert public.werdy_sync_pull(operation_id) = pg_catalog.jsonb_build_object('cursor',operation_id,'changes','[]'::jsonb);
 end $$;
 
 rollback;

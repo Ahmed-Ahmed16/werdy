@@ -208,8 +208,9 @@ pub struct Sync {
     cursor: u64,
 }
 
-// Older engines implicitly observed green. Upgrading a second device must
-// not enqueue a green edit ahead of its first pull of the owner's palette.
+// Older engines did not record a palette row and fell back to Palette::default().
+// Upgrading a second device seeds that default as already observed so it does not
+// enqueue a default palette edit ahead of its first pull of the owner's palette.
 fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Change>, D::Error> {
     let mut observed = Vec::<Change>::deserialize(input)?;
     if !observed

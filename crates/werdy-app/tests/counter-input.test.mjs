@@ -52,3 +52,120 @@ test("Arabic digits still reach the input when insertText is unavailable", () =>
     assert.equal(input.value, "12");
     assert.deepEqual(events, ["input", "input"]);
 });
+
+function createStepperHarness() {
+    const inputListeners = {};
+    const stepperListeners = {};
+    const documentListeners = {};
+    const submitted = [];
+    const stepButton = { closest: selector => (selector === "button" ? stepButton : null) };
+    const outsideNode = { closest: () => null };
+    const stepper = {
+        isConnected: true,
+        contains: node => node === input || node === stepButton || node === stepper,
+        addEventListener(kind, listener) { stepperListeners[kind] = listener; },
+        dispatchEvent(event) { submitted.push(event.type); return true; }
+    };
+    const input = {
+        value: "10",
+        focus() {},
+        select() {},
+        closest: selector => (selector === ".count-stepper" ? stepper : null),
+        addEventListener(kind, listener) { inputListeners[kind] = listener; },
+        dispatchEvent() { return true; }
+    };
+    const document = {
+        getElementById: () => input,
+        execCommand: () => true,
+        addEventListener(kind, listener) { documentListeners[kind] = listener; },
+        removeEventListener(kind, listener) {
+            if (documentListeners[kind] === listener) {
+                delete documentListeners[kind];
+            }
+        }
+    };
+    const timers = [];
+    vm.runInNewContext(script, {
+        inputId: "count-input-1",
+        Event: class { constructor(type, options) { this.type = type; this.bubbles = options?.bubbles; this.cancelable = options?.cancelable; } },
+        setTimeout(fn) { timers.push(fn); },
+        document
+    });
+    const flushTimers = () => {
+        while (timers.length > 0) {
+            timers.shift()();
+        }
+    };
+    return { input, stepper, stepButton, outsideNode, stepperListeners, documentListeners, submitted, flushTimers };
+}
+
+test("tapping a stepper button keeps the inline stepper open", () => {
+    const { stepButton, stepperListeners, submitted, flushTimers } = createStepperHarness();
+    let mousedownPrevented = false;
+    stepperListeners.pointerdown({ type: "pointerdown", target: stepButton });
+    stepperListeners.mousedown({ type: "mousedown", target: stepButton, preventDefault() { mousedownPrevented = true; } });
+    assert.equal(mousedownPrevented, true);
+    // Focus leaving the input for null or an inside button during a stepper tap must not close it.
+    stepperListeners.focusout({ relatedTarget: null });
+    stepperListeners.focusout({ relatedTarget: stepButton });
+    stepperListeners.pointerup({});
+    stepperListeners.click({});
+    flushTimers();
+    assert.deepEqual(submitted, []);
+});
+
+test("moving focus outside by keyboard submits once and cleans up document listeners", () => {
+    const { outsideNode, stepperListeners, documentListeners, submitted } = createStepperHarness();
+    stepperListeners.focusout({ relatedTarget: outsideNode });
+    assert.deepEqual(submitted, ["submit"]);
+    assert.equal(documentListeners.pointerdown, undefined);
+    assert.equal(documentListeners.pointerup, undefined);
+    assert.equal(documentListeners.pointercancel, undefined);
+});
+
+test("tapping outside defers submit until pointer completes and submits once", () => {
+    const { outsideNode, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
+    // Pressing outside must not collapse layout before pointerup and click finish.
+    documentListeners.pointerdown({ target: outsideNode });
+    assert.deepEqual(submitted, []);
+    // Focus leaving during the outside gesture must not trigger an early or duplicate submit.
+    stepperListeners.focusout({ relatedTarget: outsideNode });
+    assert.deepEqual(submitted, []);
+    documentListeners.pointerup({ target: outsideNode });
+    assert.deepEqual(submitted, []);
+    flushTimers();
+    assert.deepEqual(submitted, ["submit"]);
+    assert.equal(documentListeners.pointerdown, undefined);
+    assert.equal(documentListeners.pointerup, undefined);
+    assert.equal(documentListeners.pointercancel, undefined);
+});
+
+test("cancelling with Escape or submitting the form cleans up outside listeners", () => {
+    const first = createStepperHarness();
+    assert.equal(typeof first.documentListeners.pointerdown, "function");
+    first.stepperListeners.keydown({ key: "Escape" });
+    assert.deepEqual(first.submitted, []);
+    assert.equal(first.documentListeners.pointerdown, undefined);
+    assert.equal(first.documentListeners.pointerup, undefined);
+    assert.equal(first.documentListeners.pointercancel, undefined);
+
+    const second = createStepperHarness();
+    assert.equal(typeof second.documentListeners.pointerdown, "function");
+    second.stepperListeners.submit({});
+    assert.equal(second.documentListeners.pointerdown, undefined);
+    assert.equal(second.documentListeners.pointerup, undefined);
+    assert.equal(second.documentListeners.pointercancel, undefined);
+});
+
+test("disconnected steppers remove their outside pointer listeners", () => {
+    const { stepper, outsideNode, documentListeners, submitted } = createStepperHarness();
+    assert.equal(typeof documentListeners.pointerdown, "function");
+    assert.equal(typeof documentListeners.pointerup, "function");
+    assert.equal(typeof documentListeners.pointercancel, "function");
+    stepper.isConnected = false;
+    documentListeners.pointerdown({ target: outsideNode });
+    assert.equal(documentListeners.pointerdown, undefined);
+    assert.equal(documentListeners.pointerup, undefined);
+    assert.equal(documentListeners.pointercancel, undefined);
+    assert.deepEqual(submitted, []);
+});

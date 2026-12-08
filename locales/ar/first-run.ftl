@@ -1,4 +1,6 @@
 first-run-title = أهلًا بك. جهّز سجلك
+first-run-lang-toggle = English
+first-run-lang-toggle-label = التبديل إلى الإنجليزية
 first-run-level-title = اختر مستواك في الأكاديمية
 first-run-level-help = نضع لك أعمال ورقة مستواك. يمكنك تغييرها لاحقًا.
 first-run-level-count =

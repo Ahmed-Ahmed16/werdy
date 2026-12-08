@@ -147,6 +147,8 @@ pub enum Theme {
 #[serde(rename_all = "snake_case")]
 pub enum Palette {
     #[default]
+    Gold,
+    Fajr,
     Green,
     Cream,
     Sky,
@@ -156,6 +158,8 @@ pub enum Palette {
 impl Palette {
     pub fn code(self) -> &'static str {
         match self {
+            Self::Gold => "gold",
+            Self::Fajr => "fajr",
             Self::Green => "green",
             Self::Cream => "cream",
             Self::Sky => "sky",
