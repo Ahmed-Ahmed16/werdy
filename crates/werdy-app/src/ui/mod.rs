@@ -45,7 +45,9 @@ const APP_CSS: Asset = asset!(
     "/assets/app.css",
     AssetOptions::css().with_static_head(true)
 );
-const FONT_CSS: &str = "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap";
+// Keep local font files in the asset bundle for offline web and Android builds.
+#[used]
+static FONT_FILES: Asset = asset!("/assets/fonts", AssetOptions::folder());
 
 fn demo_today() -> Result<werdy_core::WerdyDay, String> {
     let settings = demo::demo_settings().map_err(|error| error.to_string())?;
@@ -387,9 +389,6 @@ pub fn App() -> Element {
 
     rsx! {
         document::Title { "werdy" }
-        document::Link { rel: "preconnect", href: "https://fonts.googleapis.com" }
-        document::Link { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" }
-        document::Stylesheet { href: FONT_CSS }
         // The web build puts these links in index.html before the first paint.
         if !cfg!(target_arch = "wasm32") {
             document::Stylesheet { href: TOKENS_CSS }
@@ -607,7 +606,6 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 note_prompt::NotePromptDialog {
                     key: "{prompt:?}", prompt,
                     on_close: move |_| {
-                        platform::close_note_dialog();
                         state.write().dismiss_note_prompt();
                     }
                 }

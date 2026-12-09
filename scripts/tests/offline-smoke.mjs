@@ -4,7 +4,7 @@
 // Then the server stops answering (a weak signal: requests hang) and the app
 // must still open and save a mark. Then the server stops entirely (airplane
 // mode: requests fail at once) and the mark must still be there. Every host except localhost is unreachable for the
-// whole run, so Google Fonts never load, as on a phone with no signal.
+// whole run, matching a phone with no signal, while bundled fonts load locally from the app bundle.
 //
 // Run after `dx build --platform web --release --base-path werdy` and
 // `scripts/prepare-pages.ps1`:
@@ -28,7 +28,7 @@ const BASE = "/werdy/";
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
   ".wasm": "application/wasm", ".json": "application/json", ".webmanifest": "application/manifest+json",
-  ".png": "image/png", ".svg": "image/svg+xml",
+  ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2",
 };
 
 // A full run takes well under a minute; anything near these limits is a hang.

@@ -272,8 +272,36 @@ const PERIODS: [PrayerPeriod; 4] = [
     PrayerPeriod::Month,
 ];
 
+/// Clamps a prayer completion percentage to the 0 to 100 bar range.
+/// Returns None when nothing was due so the track stays empty.
+fn prayer_bar_percent(percent: Option<u8>) -> Option<u8> {
+    percent.map(|value| value.min(100))
+}
+
+/// Visual state for one proportional prayer bar on the Yesterday view.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct YesterdayPrayerBar {
+    percent: Option<u8>,
+    tone: Tone,
+}
+
+impl YesterdayPrayerBar {
+    fn from_percent(percent: Option<u8>) -> Self {
+        let clamped = prayer_bar_percent(percent);
+        Self {
+            percent: clamped,
+            tone: Tone::of(clamped),
+        }
+    }
+
+    fn width_style(self) -> Option<String> {
+        self.percent.map(|value| format!("width: {value}%"))
+    }
+}
+
 /// The prayers card, first on the dashboard and on a student's page: a switch
-/// of period, a percent and a row of day squares per prayer, then the sunnah.
+/// of period, a proportional bar for yesterday or day squares for longer
+/// periods, then the sunnah.
 #[component]
 fn PrayersCard(
     block: PrayerBlock,
@@ -327,8 +355,9 @@ fn PrayersCard(
             div { class: "cohort-lines",
                 for line in block.lines {
                     {let name = i18n.t(&format!("slot-{}", line.slot.0));
-                    let tone = Tone::of(line.percent);
-                    let percent = percent_text(&i18n, line.percent);
+                    let bar = YesterdayPrayerBar::from_percent(line.percent);
+                    let tone = bar.tone;
+                    let percent = percent_text(&i18n, bar.percent);
                     let label = i18n.t_with(
                         "support-prayer-percent",
                         &[("prayer", FluentValue::from(name)), ("percent", FluentValue::from(percent.clone()))],
@@ -336,9 +365,35 @@ fn PrayersCard(
                     rsx! {
                         div { class: "cohort-line", key: "{line.slot.0}",
                             PrayerIcon { slot: line.slot.0.clone(), tone: tone.name(), size: "large" }
-                            div { class: "cohort-cells", role: "img", aria_label: label, style: "--cells: {days}",
-                                for (index, cell) in line.cells.iter().enumerate() {
-                                    span { key: "{index}", class: "cohort-cell", "data-tone": Tone::of(*cell).name() }
+                            if period == PrayerPeriod::Yesterday {
+                                if let (Some(value), Some(width_style)) = (bar.percent, bar.width_style()) {
+                                    div {
+                                        class: "cohort-bar-track",
+                                        role: "progressbar",
+                                        aria_label: label,
+                                        aria_valuemin: "0",
+                                        aria_valuemax: "100",
+                                        aria_valuenow: "{value}",
+                                        "data-tone": tone.name(),
+                                        span {
+                                            class: "cohort-bar-fill",
+                                            "data-tone": tone.name(),
+                                            style: "{width_style}",
+                                        }
+                                    }
+                                } else {
+                                    div {
+                                        class: "cohort-bar-track",
+                                        role: "img",
+                                        aria_label: label,
+                                        "data-tone": tone.name(),
+                                    }
+                                }
+                            } else {
+                                div { class: "cohort-cells", role: "img", aria_label: label, style: "--cells: {days}",
+                                    for (index, cell) in line.cells.iter().enumerate() {
+                                        span { key: "{index}", class: "cohort-cell", "data-tone": Tone::of(*cell).name() }
+                                    }
                                 }
                             }
                             strong { class: "cohort-percent", "data-tone": tone.name(), "{percent}" }
@@ -1303,5 +1358,124 @@ mod tests {
                 assert_eq!(visible, by_support, "{key} visibility");
             }
         }
+    }
+
+    #[test]
+    fn yesterday_prayer_bar_percent_clamps_range_and_keeps_empty() {
+        assert_eq!(prayer_bar_percent(None), None);
+        assert_eq!(prayer_bar_percent(Some(0)), Some(0));
+        assert_eq!(prayer_bar_percent(Some(42)), Some(42));
+        assert_eq!(prayer_bar_percent(Some(100)), Some(100));
+        assert_eq!(prayer_bar_percent(Some(101)), Some(100));
+        assert_eq!(prayer_bar_percent(Some(u8::MAX)), Some(100));
+
+        let empty = YesterdayPrayerBar::from_percent(None);
+        assert_eq!(empty.tone, Tone::Empty);
+        assert_eq!(empty.width_style(), None);
+
+        let zero = YesterdayPrayerBar::from_percent(Some(0));
+        assert_eq!(zero.tone, Tone::Low);
+        assert_eq!(zero.width_style().as_deref(), Some("width: 0%"));
+
+        let partial = YesterdayPrayerBar::from_percent(Some(42));
+        assert_eq!(partial.tone, Tone::Low);
+        assert_eq!(partial.width_style().as_deref(), Some("width: 42%"));
+
+        let mid = YesterdayPrayerBar::from_percent(Some(65));
+        assert_eq!(mid.tone, Tone::Mid);
+        assert_eq!(mid.width_style().as_deref(), Some("width: 65%"));
+
+        let full = YesterdayPrayerBar::from_percent(Some(100));
+        assert_eq!(full.tone, Tone::Good);
+        assert_eq!(full.width_style().as_deref(), Some("width: 100%"));
+
+        let clamped = YesterdayPrayerBar::from_percent(Some(180));
+        assert_eq!(clamped.percent, Some(100));
+        assert_eq!(clamped.tone, Tone::Good);
+        assert_eq!(clamped.width_style().as_deref(), Some("width: 100%"));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn prayers_card_renders_proportional_bars_for_yesterday_and_cells_for_week() {
+        #[component]
+        fn Harness(period: PrayerPeriod) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let mut app = AppState::start(
+                    &MemoryStore::default(),
+                    WerdyDay::new(2026, 11, 30).unwrap(),
+                    Vec::new(),
+                );
+                app.data.settings.language = "en".to_owned();
+                app
+            });
+            use_context_provider(|| state);
+            let ui = use_signal(|| SupportUi {
+                period,
+                ..SupportUi::default()
+            });
+            use_context_provider(|| ui);
+            let block = PrayerBlock {
+                lines: vec![
+                    crate::cohort::PrayerLine {
+                        slot: SlotKey::new("fajr"),
+                        percent: Some(0),
+                        cells: vec![Some(0)],
+                    },
+                    crate::cohort::PrayerLine {
+                        slot: SlotKey::new("dhuhr"),
+                        percent: Some(42),
+                        cells: vec![Some(42)],
+                    },
+                    crate::cohort::PrayerLine {
+                        slot: SlotKey::new("asr"),
+                        percent: Some(100),
+                        cells: vec![Some(100)],
+                    },
+                    crate::cohort::PrayerLine {
+                        slot: SlotKey::new("maghrib"),
+                        percent: None,
+                        cells: vec![None],
+                    },
+                ],
+                total: Some(47),
+                sunnah: Some(50),
+            };
+            rsx! { PrayersCard { block, cohort: true } }
+        }
+
+        let mut yesterday_dom = VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                period: PrayerPeriod::Yesterday,
+            },
+        );
+        yesterday_dom.rebuild_in_place();
+        let yesterday_html = dioxus_ssr::render(&yesterday_dom);
+        assert!(yesterday_html.contains("class=\"cohort-bar-track\" role=\"progressbar\""));
+        assert!(yesterday_html.contains("aria-valuenow=\"0\""));
+        assert!(yesterday_html.contains("style=\"width: 0%\""));
+        assert!(yesterday_html.contains("aria-valuenow=\"42\""));
+        assert!(yesterday_html.contains("style=\"width: 42%\""));
+        assert!(yesterday_html.contains("aria-valuenow=\"100\""));
+        assert!(yesterday_html.contains("style=\"width: 100%\""));
+        assert_eq!(
+            yesterday_html.matches("class=\"cohort-bar-fill\"").count(),
+            3
+        );
+        assert!(yesterday_html.contains("class=\"cohort-bar-track\" role=\"img\""));
+        assert!(!yesterday_html.contains("class=\"cohort-cells\""));
+
+        let mut week_dom = VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                period: PrayerPeriod::Week,
+            },
+        );
+        week_dom.rebuild_in_place();
+        let week_html = dioxus_ssr::render(&week_dom);
+        assert!(week_html.contains("class=\"cohort-cells\""));
+        assert!(!week_html.contains("class=\"cohort-bar-track\""));
     }
 }

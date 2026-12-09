@@ -280,6 +280,8 @@ fn AppearanceSettings() -> Element {
                     legend { {i18n.t("settings-palette")} }
                     div { class: "settings-options palette-options",
                         for (choice, label) in [
+                            (Palette::Gold, "settings-palette-gold"),
+                            (Palette::Fajr, "settings-palette-fajr"),
                             (Palette::Green, "settings-palette-green"),
                             (Palette::Cream, "settings-palette-cream"),
                             (Palette::Sky, "settings-palette-sky"),
@@ -290,7 +292,14 @@ fn AppearanceSettings() -> Element {
                                     checked: palette == choice,
                                     onchange: move |_| actions.change(|state| state.set_palette(choice))
                                 }
-                                span { class: "palette-choice", "data-sample": choice.code(), {i18n.t(label)} }
+                                span { class: "palette-choice", "data-sample": choice.code(),
+                                    span { class: "palette-label", {i18n.t(label)} }
+                                    span { class: "palette-dots", aria_hidden: "true",
+                                        span { class: "palette-dot palette-dot-1" }
+                                        span { class: "palette-dot palette-dot-2" }
+                                        span { class: "palette-dot palette-dot-3" }
+                                    }
+                                }
                             }
                         }
                     }
@@ -476,6 +485,20 @@ mod tests {
                 texts.get(language, "settings-page-back", &[]),
                 "settings-page-back"
             );
+            for key in [
+                "settings-palette-gold",
+                "settings-palette-fajr",
+                "settings-palette-green",
+                "settings-palette-cream",
+                "settings-palette-sky",
+                "settings-palette-gray",
+            ] {
+                assert_ne!(
+                    texts.get(language, key, &[]),
+                    key,
+                    "{key} missing in {language:?}"
+                );
+            }
         }
     }
 }

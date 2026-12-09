@@ -7,18 +7,51 @@
  * "system" follows prefers-color-scheme.
  */
 
+/* Local IBM Plex Sans Arabic faces, SIL Open Font License 1.1 (assets/fonts/LICENSE.txt). */
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/IBMPlexSansArabic-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/IBMPlexSansArabic-Medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/IBMPlexSansArabic-SemiBold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/IBMPlexSansArabic-Bold.woff2") format("woff2");
+}
+
 :root,
 [data-theme="light"] {
-  --bg: #F4F6F3;
-  --surface: #FFFFFF;
-  --surface-muted: #EDF0EC;
-  --track: #E6EAE6;
-  --border: #E1E6E2;
-  --border-strong: #C9D1CB;
-  --text: #16201B;
-  --text-muted: #56625B;
-  --primary: #0F5C45;
-  --primary-soft: #EAF4EE;
+  --bg: #F7F3E6;
+  --surface: #FBFDFF;
+  --surface-muted: #E6F2FA;
+  --track: #DAEBF7;
+  --border: #E2D7B9;
+  --border-strong: #C5B68C;
+  --text: #182633;
+  --text-muted: #4A5B69;
+  --primary: #135D87;
+  --primary-soft: #F6EED6;
   --on-primary: #FFFFFF;
   --mark-done: #1E7A4C;
   --on-mark-done: #FFFFFF;
@@ -36,17 +69,17 @@
 }
 
 [data-theme="dark"] {
-  --bg: #0E1411;
-  --surface: #17201B;
-  --surface-muted: #222C27;
-  --track: #26312B;
-  --border: #26312B;
-  --border-strong: #2C3832;
-  --text: #E7EDE9;
-  --text-muted: #A2AFA7;
-  --primary: #7FD3A8;
-  --primary-soft: #15281D;
-  --on-primary: #08140D;
+  --bg: #101318;
+  --surface: #181C22;
+  --surface-muted: #212730;
+  --track: #272F39;
+  --border: #353632;
+  --border-strong: #544E3D;
+  --text: #CED4DB;
+  --text-muted: #969FA9;
+  --primary: #DFBD72;
+  --primary-soft: #2A251B;
+  --on-primary: #171308;
   --mark-done: #4FB582;
   --on-mark-done: #08140D;
   --mark-partial: #F0B64D;
@@ -63,17 +96,17 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]),
   [data-theme="system"] {
-    --bg: #0E1411;
-    --surface: #17201B;
-    --surface-muted: #222C27;
-    --track: #26312B;
-    --border: #26312B;
-    --border-strong: #2C3832;
-    --text: #E7EDE9;
-    --text-muted: #A2AFA7;
-    --primary: #7FD3A8;
-    --primary-soft: #15281D;
-    --on-primary: #08140D;
+    --bg: #101318;
+    --surface: #181C22;
+    --surface-muted: #212730;
+    --track: #272F39;
+    --border: #353632;
+    --border-strong: #544E3D;
+    --text: #CED4DB;
+    --text-muted: #969FA9;
+    --primary: #DFBD72;
+    --primary-soft: #2A251B;
+    --on-primary: #171308;
     --mark-done: #4FB582;
     --on-mark-done: #08140D;
     --mark-partial: #F0B64D;
@@ -148,6 +181,56 @@
 
 /* Colour palettes replace surfaces and controls. Marks, warnings and QR codes
    retain their shared semantic colours. */
+[data-palette="fajr"] {
+  --bg: #EEF6FC;
+  --dark-bg: #11151A;
+  --surface: #FFFDF8;
+  --dark-surface: #191F26;
+  --surface-muted: #E4EFF8;
+  --dark-surface-muted: #222A33;
+  --track: #DCEAF5;
+  --dark-track: #29323D;
+  --border: #E4D7B7;
+  --dark-border: #343C44;
+  --border-strong: #CBB684;
+  --dark-border-strong: #524A38;
+  --text: #172533;
+  --dark-text: #D3D8DE;
+  --text-muted: #495A69;
+  --dark-text-muted: #99A3AD;
+  --primary: #75550E;
+  --dark-primary: #DFBE76;
+  --primary-soft: #F7EFE0;
+  --dark-primary-soft: #2B261C;
+  --on-primary: #FFFFFF;
+  --dark-on-primary: #16120A;
+}
+
+[data-palette="green"] {
+  --bg: #F4F6F3;
+  --dark-bg: #0E1411;
+  --surface: #FFFFFF;
+  --dark-surface: #17201B;
+  --surface-muted: #EDF0EC;
+  --dark-surface-muted: #222C27;
+  --track: #E6EAE6;
+  --dark-track: #26312B;
+  --border: #E1E6E2;
+  --dark-border: #26312B;
+  --border-strong: #C9D1CB;
+  --dark-border-strong: #2C3832;
+  --text: #16201B;
+  --dark-text: #E7EDE9;
+  --text-muted: #56625B;
+  --dark-text-muted: #A2AFA7;
+  --primary: #0F5C45;
+  --dark-primary: #7FD3A8;
+  --primary-soft: #EAF4EE;
+  --dark-primary-soft: #15281D;
+  --on-primary: #FFFFFF;
+  --dark-on-primary: #08140D;
+}
+
 [data-palette="cream"] {
   --bg: #F8F3E9;
   --dark-bg: #1B1713;
@@ -223,7 +306,7 @@
   --dark-on-primary: #151515;
 }
 
-[data-theme="dark"][data-palette]:not([data-palette="green"]) {
+[data-theme="dark"][data-palette]:not([data-palette="gold"]) {
   --bg: var(--dark-bg);
   --surface: var(--dark-surface);
   --surface-muted: var(--dark-surface-muted);
@@ -238,7 +321,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  [data-theme="system"][data-palette]:not([data-palette="green"]) {
+  :root:not([data-theme])[data-palette]:not([data-palette="gold"]),
+  [data-theme="system"][data-palette]:not([data-palette="gold"]) {
     --bg: var(--dark-bg);
     --surface: var(--dark-surface);
     --surface-muted: var(--dark-surface-muted);
@@ -253,7 +337,9 @@
   }
 }
 
-[data-sample="green"] { --swatch: #0F5C45; }
-[data-sample="cream"] { --swatch: #734B2B; }
-[data-sample="sky"] { --swatch: #175B86; }
-[data-sample="gray"] { --swatch: #303030; }
+.palette-choice[data-sample="gold"] { --swatch-1: #DFBD72; --swatch-2: #135D87; --swatch-3: #F7F3E6; }
+.palette-choice[data-sample="fajr"] { --swatch-1: #DCEAF5; --swatch-2: #75550E; --swatch-3: #FFFDF8; }
+.palette-choice[data-sample="green"] { --swatch-1: #0F5C45; --swatch-2: #7FD3A8; --swatch-3: #EAF4EE; }
+.palette-choice[data-sample="cream"] { --swatch-1: #734B2B; --swatch-2: #E7BE91; --swatch-3: #F8F3E9; }
+.palette-choice[data-sample="sky"] { --swatch-1: #175B86; --swatch-2: #95CFF8; --swatch-3: #E8F2FA; }
+.palette-choice[data-sample="gray"] { --swatch-1: #303030; --swatch-2: #BFBFBF; --swatch-3: #EDEDED; }

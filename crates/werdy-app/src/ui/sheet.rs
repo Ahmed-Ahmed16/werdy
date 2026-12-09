@@ -2,11 +2,11 @@
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{RowTag, SheetRow, SheetSlot, SlotKey, WerdyDay};
+use werdy_core::{DeedId, RowTag, SheetRow, SheetSlot, SlotKey, WerdyDay};
 use werdy_store::DeedName;
 
 use super::context::{use_actions, use_i18n};
-use super::icons::{CheckIcon, FoldChevron, LineIcon, NoteIcon, line};
+use super::icons::{CheckIcon, CrossIcon, FoldChevron, LineIcon, NoteIcon, line};
 use super::marks::{CountEntry, CountTag, MarkButton};
 use crate::platform;
 use crate::sheet_view::{
@@ -159,11 +159,21 @@ pub fn Sheet() -> Element {
                 }
             }
             if let Some(level) = milestone {
-                div { class: "sheet-notice sheet-milestone",
-                    p { {i18n.t_with("sheet-milestone", &[("days", FluentValue::from(level))])} }
-                    button { class: "notice-dismiss", aria_label: i18n.t("sheet-dismiss-milestone"),
+                div {
+                    class: "milestone-chip",
+                    role: "status",
+                    title: i18n.t_with("sheet-milestone", &[("days", FluentValue::from(level))]),
+                    span {
+                        class: "milestone-chip-text",
+                        {i18n.t_with("sheet-milestone-chip", &[("days", FluentValue::from(level))])}
+                    }
+                    button {
+                        r#type: "button",
+                        class: "milestone-chip-dismiss",
+                        aria_label: i18n.t("sheet-dismiss-milestone"),
+                        title: i18n.t("sheet-dismiss-milestone"),
                         onclick: move |_| actions.change(|app| app.dismiss_milestone(level)),
-                        {i18n.t("sheet-dismiss-milestone")}
+                        CrossIcon {}
                     }
                 }
             }
@@ -216,6 +226,7 @@ pub fn Sheet() -> Element {
                     for (section, open) in sections.into_iter().zip(opens) {
                         SlotGroup {
                             key: "{viewed_day:?}-{section.slot.slot.0}",
+                            viewed_day,
                             slot: section.slot,
                             progress: section.progress,
                             open,
@@ -383,16 +394,51 @@ fn SlotChip(
     }
 }
 
+/// Returns the deed ids and optional count targets for unmarked due deeds in
+/// a slot. Skips already marked deeds (Done, Partial, Missed, Count) and
+/// unmarked when it comes up deeds that are not due unless marked.
+fn unmarked_slot_deed_ids(rows: &[SheetRow]) -> Vec<(DeedId, Option<u32>)> {
+    rows.iter()
+        .filter(|row| row.mark.is_none() && row.counts_in_section())
+        .map(|row| {
+            (
+                row.deed_id,
+                row.target.as_ref().map(|target| target.amount()),
+            )
+        })
+        .collect()
+}
+
+/// Marks only currently unmarked deeds from the target list as Done on
+/// `expected_day`, leaving any already marked deed untouched and ignoring the
+/// tap if the viewed day changed before it ran.
+fn mark_rest_done(state: &mut AppState, expected_day: WerdyDay, targets: &[(DeedId, Option<u32>)]) {
+    if state.viewing != expected_day {
+        return;
+    }
+    for &(deed_id, target) in targets {
+        if state.mark(deed_id).is_some() {
+            continue;
+        }
+        match target {
+            Some(amount) => state.tap_counted(deed_id, Tap::Done, amount),
+            None => state.tap(deed_id, Tap::Done),
+        }
+    }
+}
+
 /// One place on the sheet, a time slot or a group (0045): a thin heading
 /// that stays in view, and its deed rows.
 #[component]
 fn SlotGroup(
+    viewed_day: WerdyDay,
     slot: SheetSlot,
     progress: SlotProgress,
     open: bool,
     on_toggle: EventHandler<SlotKey>,
 ) -> Element {
     let i18n = use_i18n();
+    let actions = use_actions();
     let name = i18n.t(&place_name_key(&slot.slot.0));
     let count = i18n.t_with(
         "slot-count",
@@ -402,28 +448,46 @@ fn SlotGroup(
         ],
     );
     let has_late_mark = slot.rows.iter().any(|row| row.added_later);
+    let unmarked = unmarked_slot_deed_ids(&slot.rows);
+    let show_done_rest = open && !unmarked.is_empty() && !super::sharing::read_only();
     let key = slot.slot.clone();
 
     rsx! {
         div { class: "slot",
             id: "slot-{slot.slot.0}",
             "data-open": if open { "true" } else { "false" },
-            h2 { class: "slot-heading",
-                button {
-                    class: "slot-toggle",
-                    aria_expanded: if open { "true" } else { "false" },
-                    aria_controls: "slot-rows-{slot.slot.0}",
-                    onclick: move |_| on_toggle.call(key.clone()),
-                    span { class: "place-symbol", LineIcon { path: super::prayer_icon::place_icon(&slot.slot.0) } }
-                    span { class: "slot-name", "{name}" }
-                    if !open && has_late_mark {
-                        span { class: "late-sign", {i18n.t("mark-added-later")} }
+            div { class: "slot-heading",
+                h2 { class: "slot-heading-title",
+                    button {
+                        r#type: "button",
+                        class: "slot-toggle",
+                        aria_expanded: if open { "true" } else { "false" },
+                        aria_controls: "slot-rows-{slot.slot.0}",
+                        onclick: move |_| on_toggle.call(key.clone()),
+                        span { class: "place-symbol", LineIcon { path: super::prayer_icon::place_icon(&slot.slot.0) } }
+                        span { class: "slot-name", "{name}" }
+                        if !open && has_late_mark {
+                            span { class: "late-sign", {i18n.t("mark-added-later")} }
+                        }
+                        span { class: "slot-count",
+                            if progress.complete { span { class: "chip-done", CheckIcon {} } }
+                            "{count}"
+                        }
+                        FoldChevron {}
                     }
-                    span { class: "slot-count",
-                        if progress.complete { span { class: "chip-done", CheckIcon {} } }
-                        "{count}"
+                }
+                if show_done_rest {
+                    button {
+                        r#type: "button",
+                        class: "slot-done-rest",
+                        aria_label: i18n.t_with("slot-done-rest-label", &[("slot", FluentValue::from(name.clone()))]),
+                        onclick: move |event: Event<MouseData>| {
+                            event.stop_propagation();
+                            let targets = unmarked.clone();
+                            actions.change(move |app| mark_rest_done(app, viewed_day, &targets));
+                        },
+                        {i18n.t("slot-done-rest")}
                     }
-                    FoldChevron {}
                 }
             }
             if open {
@@ -636,5 +700,265 @@ mod tests {
         assert!(!should_scroll_to_slot(true, true, true));
         assert!(!should_scroll_to_slot(false, false, false));
         assert!(should_scroll_to_slot(true, false, false));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn unmarked_slot_deed_ids_skips_marked_and_non_due_rows() {
+        use werdy_core::{DeedId, Mark, RowTag, SheetRow, Target};
+
+        let make_row =
+            |id: u64, mark: Option<Mark>, target: Option<u32>, tag: Option<RowTag>| SheetRow {
+                deed_id: DeedId(id),
+                mark,
+                added_later: false,
+                target: target.map(|amount| Target::new(amount, "pages").unwrap()),
+                tag,
+            };
+
+        assert!(super::unmarked_slot_deed_ids(&[]).is_empty());
+
+        let all_marked = [
+            make_row(1, Some(Mark::Done), None, None),
+            make_row(2, Some(Mark::partial_without_target()), None, None),
+            make_row(3, Some(Mark::Missed), None, None),
+            make_row(4, Some(Mark::Count(0)), Some(5), None),
+        ];
+        assert!(super::unmarked_slot_deed_ids(&all_marked).is_empty());
+
+        let mixed = [
+            make_row(1, Some(Mark::Done), None, None),
+            make_row(2, None, None, None),
+            make_row(3, Some(Mark::partial_without_target()), None, None),
+            make_row(4, Some(Mark::Missed), None, None),
+            make_row(5, None, Some(10), None),
+            make_row(6, None, None, Some(RowTag::WhenItComesUp)),
+            make_row(7, None, None, Some(RowTag::ThisWeek)),
+        ];
+        assert_eq!(
+            super::unmarked_slot_deed_ids(&mixed),
+            vec![(DeedId(2), None), (DeedId(5), Some(10)), (DeedId(7), None)]
+        );
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn mark_rest_done_marks_only_unmarked_deeds_without_overwriting_existing_marks() {
+        use werdy_core::{
+            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
+        };
+        use werdy_store::{MemoryStore, OwnerData, Store};
+
+        let day = WerdyDay::new(2026, 12, 9).unwrap();
+        let store = MemoryStore::default();
+        let mut records = OwnerData::default();
+        let make_deed = |id: u64, target: Option<u32>| {
+            Deed::new(
+                DeedId(id),
+                day,
+                DeedRule {
+                    schedule: Schedule::EveryDay,
+                    target: target.map(|amount| Target::new(amount, "pages").unwrap()),
+                    category: CategoryKey::new("worship"),
+                    slot: SlotKey::new("fajr"),
+                },
+            )
+        };
+        records.deeds = vec![
+            make_deed(1, None),
+            make_deed(2, None),
+            make_deed(3, None),
+            make_deed(4, None),
+            make_deed(5, Some(10)),
+        ];
+        store.save(&records).unwrap();
+        let mut state = super::AppState::start(&store, day, vec![SlotKey::new("fajr")]);
+        state.tap(DeedId(1), super::Tap::Done);
+        state.tap(DeedId(2), super::Tap::Partial);
+        state.tap(DeedId(3), super::Tap::Missed);
+
+        super::mark_rest_done(
+            &mut state,
+            day,
+            &[
+                (DeedId(1), None),
+                (DeedId(2), None),
+                (DeedId(3), None),
+                (DeedId(4), None),
+                (DeedId(5), Some(10)),
+            ],
+        );
+
+        assert_eq!(state.mark(DeedId(1)), Some(Mark::Done));
+        assert_eq!(state.mark(DeedId(2)), Some(Mark::partial_without_target()));
+        assert_eq!(state.mark(DeedId(3)), Some(Mark::Missed));
+        assert_eq!(state.mark(DeedId(4)), Some(Mark::Done));
+        assert_eq!(state.mark(DeedId(5)), Some(Mark::Count(10)));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn mark_rest_done_ignores_tap_when_viewed_day_changed() {
+        use werdy_core::{
+            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
+        };
+        use werdy_store::{MemoryStore, OwnerData, Store};
+
+        let day = WerdyDay::new(2026, 12, 9).unwrap();
+        let next_day = day.next().unwrap();
+        let store = MemoryStore::default();
+        let records = OwnerData {
+            deeds: vec![
+                Deed::new(
+                    DeedId(1),
+                    day,
+                    DeedRule {
+                        schedule: Schedule::EveryDay,
+                        target: None,
+                        category: CategoryKey::new("worship"),
+                        slot: SlotKey::new("fajr"),
+                    },
+                ),
+                Deed::new(
+                    DeedId(2),
+                    day,
+                    DeedRule {
+                        schedule: Schedule::EveryDay,
+                        target: Some(Target::new(10, "pages").unwrap()),
+                        category: CategoryKey::new("worship"),
+                        slot: SlotKey::new("fajr"),
+                    },
+                ),
+            ],
+            ..OwnerData::default()
+        };
+        store.save(&records).unwrap();
+        let mut state = super::AppState::start(&store, day, vec![SlotKey::new("fajr")]);
+        state.today = next_day;
+        state.viewing = next_day;
+
+        let targets = [(DeedId(1), None), (DeedId(2), Some(10))];
+        super::mark_rest_done(&mut state, day, &targets);
+        assert_eq!(state.mark(DeedId(1)), None);
+        assert_eq!(state.mark(DeedId(2)), None);
+        assert!(state.data.marks.is_empty());
+
+        super::mark_rest_done(&mut state, next_day, &targets);
+        assert_eq!(state.mark(DeedId(1)), Some(Mark::Done));
+        assert_eq!(state.mark(DeedId(2)), Some(Mark::Count(10)));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn slot_done_rest_pill_shows_only_when_open_editable_and_unmarked() {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::{DeedId, Mark, SheetRow, SheetSlot, SlotKey, WerdyDay};
+        use werdy_store::{MemoryStore, Store};
+
+        use super::{AppState, SlotGroup};
+        use crate::sheet_view::SlotProgress;
+        use crate::ui::context::Actions;
+        use crate::ui::sharing::ReadOnly;
+
+        fn render_slot(open: bool, read_only: bool, rows: Vec<SheetRow>) -> String {
+            #[component]
+            fn Harness(open: bool, read_only: bool, rows: Vec<SheetRow>) -> Element {
+                use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+                let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+                let day = WerdyDay::new(2026, 12, 9).unwrap();
+                let state = use_signal(|| {
+                    let mut app = AppState::start(store.as_ref(), day, Vec::new());
+                    app.data.settings.language = "en".into();
+                    app
+                });
+                let store_signal = use_signal(|| store);
+                use_context_provider(|| state);
+                use_context_provider(|| Actions::new(state, store_signal));
+                if read_only {
+                    use_context_provider(|| ReadOnly(true));
+                }
+                let marked = rows.iter().filter(|row| row.mark.is_some()).count();
+                let total = rows.len();
+                let slot = SheetSlot {
+                    slot: SlotKey::new("fajr"),
+                    rows,
+                    complete: marked == total,
+                    all_entered: marked == total,
+                };
+                rsx! {
+                    SlotGroup {
+                        viewed_day: day,
+                        slot,
+                        progress: SlotProgress { marked, total, complete: marked == total },
+                        open,
+                        on_toggle: |_| {},
+                    }
+                }
+            }
+            let mut dom = VirtualDom::new_with_props(
+                Harness,
+                HarnessProps {
+                    open,
+                    read_only,
+                    rows,
+                },
+            );
+            dom.rebuild_in_place();
+            dioxus_ssr::render(&dom)
+        }
+
+        let unmarked_rows = vec![SheetRow {
+            deed_id: DeedId(1),
+            mark: None,
+            added_later: false,
+            target: None,
+            tag: None,
+        }];
+        let marked_rows = vec![SheetRow {
+            deed_id: DeedId(1),
+            mark: Some(Mark::Done),
+            added_later: false,
+            target: None,
+            tag: None,
+        }];
+
+        let open_html = render_slot(true, false, unmarked_rows.clone());
+        assert!(open_html.contains("class=\"slot-done-rest\""));
+        assert!(open_html.contains("Done rest"));
+
+        assert!(!render_slot(false, false, unmarked_rows.clone()).contains("slot-done-rest"));
+        assert!(!render_slot(true, true, unmarked_rows).contains("slot-done-rest"));
+        assert!(!render_slot(true, false, marked_rows).contains("slot-done-rest"));
+    }
+
+    #[test]
+    fn milestone_chip_text_formats_both_languages() {
+        let texts = crate::i18n::Texts::load();
+        let en_one = texts
+            .get(
+                crate::i18n::Language::English,
+                "sheet-milestone-chip",
+                &[("days", fluent_bundle::FluentValue::from(1))],
+            )
+            .replace(['\u{2068}', '\u{2069}'], "");
+        let en_seven = texts
+            .get(
+                crate::i18n::Language::English,
+                "sheet-milestone-chip",
+                &[("days", fluent_bundle::FluentValue::from(7))],
+            )
+            .replace(['\u{2068}', '\u{2069}'], "");
+        let ar_seven = texts
+            .get(
+                crate::i18n::Language::Arabic,
+                "sheet-milestone-chip",
+                &[("days", fluent_bundle::FluentValue::from(7))],
+            )
+            .replace(['\u{2068}', '\u{2069}'], "");
+        assert_eq!(en_one, "1 day kept");
+        assert_eq!(en_seven, "7 days kept");
+        assert_eq!(ar_seven, "7 أيام من التدوين");
     }
 }

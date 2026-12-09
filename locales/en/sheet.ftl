@@ -46,6 +46,8 @@ slot-count = { $marked } of { $total }
 slot-chip-name = { $slot }
 slot-chip-fraction = { $marked }/{ $total }
 slot-chip-label = { $slot }, { $marked } of { $total } marked
+slot-done-rest = Done rest
+slot-done-rest-label = Mark remaining deeds in { $slot } as done
 sheet-slots = Slots of the day
 sheet-fold-all = Fold all
 sheet-open-all = Open all
@@ -62,9 +64,17 @@ sheet-this-week = This week
 sheet-when-it-comes-up = When it comes up
 count-progress = { $count } of { $target }
 count-edit = Enter count
-count-empty = 123
+count-empty = #
 count-goal = Goal { $target }
 count-invalid = Enter a whole number from 0 to { $max }.
+count-step-minus-10 = Decrease count by 10
+count-step-minus-1 = Decrease count by 1
+count-step-plus-1 = Increase count by 1
+count-step-plus-10 = Increase count by 10
+count-preset-half = Half
+count-preset-half-label = Set count to half, { $count }
+count-preset-goal = Goal
+count-preset-goal-label = Set count to goal, { $count }
 
 note-button = Note
 note-sign = Note on this day
@@ -97,6 +107,7 @@ note-deed-credit-half = Each selected deed counts for at least half.
 note-deed-credit-full = Each selected deed counts in full.
 note-prompt-title = Add { $deed } to a note?
 note-prompt-choose = Choose which note should cover this deed.
+note-prompt-choose-button = Choose note
 note-prompt-add = Add to this note
 note-prompt-no = No, keep the mark
 note-hijri-day = { $weekday } { $hijri }
@@ -139,6 +150,11 @@ sheet-milestone =
         [one] You kept a record on { $days } day. Thank you for coming back to it.
        *[other] You kept a record on { $days } days. Thank you for coming back to it.
     }
+sheet-milestone-chip =
+    { $days ->
+        [one] { $days } day kept
+       *[other] { $days } days kept
+    }
 sheet-dismiss-milestone = Dismiss
 consistency-line =
     { $due ->
@@ -148,3 +164,13 @@ consistency-line =
 consistency-no-due = No finished due days yet.
 summary-last-week = Last 7 days
 summary-open-reports = Full report
+weekday-short-monday = Mon
+weekday-short-tuesday = Tue
+weekday-short-wednesday = Wed
+weekday-short-thursday = Thu
+weekday-short-friday = Fri
+weekday-short-saturday = Sat
+weekday-short-sunday = Sun
+week-ribbon-day-score = { $weekday } { $day }, { $percent }%
+week-ribbon-day-open = { $weekday } { $day }, no score
+week-ribbon-today = Today, { $weekday } { $day }

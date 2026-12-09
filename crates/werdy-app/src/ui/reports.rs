@@ -307,9 +307,313 @@ fn DaysBlock(report: Rc<Report>, show_today: bool) -> Element {
     }
 }
 
+/// Selected prayer cell in the daily prayer grid.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SelectedPrayerCell {
+    slot: String,
+    day: WerdyDay,
+}
+
+/// Content rendered inside the compact inline day strip of a report card.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct InlineDayStripContent {
+    day: WerdyDay,
+    date_label: String,
+    score_text: Option<String>,
+    band: Option<Band>,
+    detail: String,
+    prayer_status: Option<String>,
+    prayer_kind: Option<&'static str>,
+    open_label: String,
+}
+
+/// Toggles a selected day bar. Tapping the already selected day clears it.
+fn toggle_day_selection(current: Option<WerdyDay>, tapped: WerdyDay) -> Option<WerdyDay> {
+    if current == Some(tapped) {
+        None
+    } else {
+        Some(tapped)
+    }
+}
+
+/// Toggles a selected prayer cell. Tapping the same prayer and day clears it;
+/// tapping another prayer or day moves selection there.
+fn toggle_prayer_selection(
+    current: Option<SelectedPrayerCell>,
+    slot: &str,
+    day: WerdyDay,
+) -> Option<SelectedPrayerCell> {
+    if current
+        .as_ref()
+        .is_some_and(|selected| selected.day == day && selected.slot == slot)
+    {
+        None
+    } else {
+        Some(SelectedPrayerCell {
+            slot: slot.to_owned(),
+            day,
+        })
+    }
+}
+
+fn day_in_bounds(
+    day: WerdyDay,
+    first: Option<WerdyDay>,
+    last: Option<WerdyDay>,
+    today: Option<WerdyDay>,
+) -> bool {
+    let in_period = first
+        .zip(last)
+        .is_some_and(|(start, end)| day >= start && day <= end);
+    in_period || today == Some(day)
+}
+
+/// Keeps a selected day only while it stays inside the active report period.
+fn retain_selected_day(
+    selected: Option<WerdyDay>,
+    days: &[WerdyDay],
+    today: Option<WerdyDay>,
+) -> Option<WerdyDay> {
+    selected.filter(|day| days.contains(day) || today == Some(*day))
+}
+
+/// Keeps a selected prayer cell only while the grid shows single days and
+/// both the day and prayer remain in the active report.
+fn retain_selected_prayer(
+    selected: Option<&SelectedPrayerCell>,
+    by_day: bool,
+    days: &[WerdyDay],
+    slots: &[String],
+) -> Option<SelectedPrayerCell> {
+    if !by_day {
+        return None;
+    }
+    selected
+        .filter(|choice| {
+            days.contains(&choice.day) && slots.iter().any(|slot| slot == &choice.slot)
+        })
+        .cloned()
+}
+
+/// Finds one day's score and band from the report series.
+fn day_entry(report: &Report, day: WerdyDay) -> Option<(Score, Option<Band>)> {
+    report.series.iter().find_map(|entry| match entry {
+        SeriesEntry::Day {
+            day: entry_day,
+            score,
+            band,
+        } if *entry_day == day => Some((*score, *band)),
+        _ => None,
+    })
+}
+
+fn find_prayer_cell<'a>(
+    day_rows: &'a [(String, Vec<PrayerDay>)],
+    selected: &SelectedPrayerCell,
+) -> Option<&'a PrayerDay> {
+    day_rows
+        .iter()
+        .find(|(slot, _)| slot == &selected.slot)
+        .and_then(|(_, cells)| cells.iter().find(|cell| cell.day == selected.day))
+}
+
+/// Navigates to the chosen day on the Sheet, clamped so viewing never passes today.
+fn jump_to_day(state: &mut AppState, day: WerdyDay) {
+    state.select_day(day);
+    state.show_screen(Screen::Sheet);
+}
+
+fn append_detail(i18n: &I18n, base: String, extra: &str) -> String {
+    if base.is_empty() {
+        extra.to_owned()
+    } else {
+        detail_label(i18n, &base, extra)
+    }
+}
+
+/// Builds the inline day strip content for a tapped bar in the daily chart.
+fn day_bar_strip(
+    i18n: &I18n,
+    state: &AppState,
+    report: &Report,
+    day: WerdyDay,
+    show_today: bool,
+) -> Option<InlineDayStripContent> {
+    if show_today && day == state.today {
+        let counts = state.summary_today();
+        let counts_text = i18n.t_with(
+            "reports-today-counts",
+            &[
+                ("done", FluentValue::from(counts.done)),
+                ("partial", FluentValue::from(counts.partial)),
+                ("open", FluentValue::from(counts.open)),
+                ("missed", FluentValue::from(counts.missed)),
+            ],
+        );
+        let detail = detail_label(i18n, &i18n.t("reports-today"), &counts_text);
+        return Some(InlineDayStripContent {
+            day,
+            date_label: i18n.t("reports-today-short"),
+            score_text: None,
+            band: None,
+            detail,
+            prayer_status: None,
+            prayer_kind: None,
+            open_label: i18n.t("reports-open-today"),
+        });
+    }
+    let (score, band) = day_entry(report, day)?;
+    let score_text = score
+        .percent
+        .map_or_else(|| i18n.t("reports-no-score"), |pct| percent_text(i18n, pct));
+    let mut detail = if score.percent.is_some() {
+        i18n.t_with(
+            "reports-score-due",
+            &[("due", FluentValue::from(score.due))],
+        )
+    } else {
+        String::new()
+    };
+    if report.noted_days.contains(&day) {
+        detail = append_detail(i18n, detail, &i18n.t("reports-note"));
+    }
+    if report.late_noted_days.contains(&day) {
+        detail = append_detail(i18n, detail, &i18n.t("mark-added-later"));
+    }
+    Some(InlineDayStripContent {
+        day,
+        date_label: short_date(i18n, day),
+        score_text: Some(score_text),
+        band,
+        detail,
+        prayer_status: None,
+        prayer_kind: None,
+        open_label: i18n.t("reports-open-day"),
+    })
+}
+
+/// Builds the inline day strip content for a tapped cell in the prayer grid.
+fn prayer_cell_strip(
+    i18n: &I18n,
+    report: &Report,
+    slot: &str,
+    cell: &PrayerDay,
+    first_marked: Option<WerdyDay>,
+) -> InlineDayStripContent {
+    let before = cell.unmarked && before_logging(cell.day, first_marked);
+    let (kind, status_key) = prayer_dot_style(cell.dot, cell.unmarked, cell.congregation, before);
+    let prayer_name = i18n.t(&format!("slot-{slot}"));
+    let prayer_status = i18n.t_with(
+        "reports-prayer-status",
+        &[
+            ("prayer", FluentValue::from(prayer_name)),
+            ("status", FluentValue::from(i18n.t(status_key))),
+        ],
+    );
+    let (score_text, band) = match day_entry(report, cell.day) {
+        Some((score, band)) => (
+            Some(
+                score
+                    .percent
+                    .map_or_else(|| i18n.t("reports-no-score"), |pct| percent_text(i18n, pct)),
+            ),
+            band,
+        ),
+        None => (None, None),
+    };
+    let mut detail = String::new();
+    if cell.noted || report.noted_days.contains(&cell.day) {
+        detail = append_detail(i18n, detail, &i18n.t("reports-note"));
+    }
+    if cell.added_later || report.late_noted_days.contains(&cell.day) {
+        detail = append_detail(i18n, detail, &i18n.t("mark-added-later"));
+    }
+    InlineDayStripContent {
+        day: cell.day,
+        date_label: short_date(i18n, cell.day),
+        score_text,
+        band,
+        detail,
+        prayer_status: Some(prayer_status),
+        prayer_kind: Some(kind),
+        open_label: i18n.t("reports-open-day"),
+    }
+}
+
+#[component]
+fn InlineDayStrip(content: InlineDayStripContent, on_close: EventHandler) -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let day = content.day;
+    rsx! {
+        div {
+            class: "report-day-strip",
+            role: "region",
+            aria_label: i18n.t("reports-day-strip-label"),
+            div { class: "report-day-strip-info",
+                div { class: "report-day-strip-head",
+                    strong { class: "report-day-strip-date", "{content.date_label}" }
+                    if let Some(score_text) = content.score_text {
+                        span {
+                            class: "report-day-strip-score",
+                            "data-band": band_name(content.band),
+                            "{score_text}"
+                        }
+                    }
+                }
+                if let Some(prayer_status) = content.prayer_status {
+                    span {
+                        class: "report-day-strip-prayer",
+                        "data-kind": content.prayer_kind.unwrap_or("none"),
+                        "{prayer_status}"
+                    }
+                }
+                if !content.detail.is_empty() {
+                    span { class: "report-day-strip-detail report-muted", "{content.detail}" }
+                }
+            }
+            div { class: "report-day-strip-actions",
+                button {
+                    r#type: "button",
+                    class: "report-day-strip-jump",
+                    onclick: move |_| actions.view(move |state| jump_to_day(state, day)),
+                    "{content.open_label}"
+                }
+                button {
+                    r#type: "button",
+                    class: "icon-button report-day-strip-close",
+                    aria_label: i18n.t("reports-close-day"),
+                    onclick: move |_| on_close.call(()),
+                    CrossIcon {}
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn DayBars(report: Rc<Report>, show_today: bool) -> Element {
     let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let mut selected = use_signal(|| None::<WerdyDay>);
+    let today = state.read().today;
+    let today_in_range = show_today.then_some(today);
+    let first_day = report.days.first().copied();
+    let last_day = report.days.last().copied();
+    use_effect(use_reactive(
+        (&first_day, &last_day, &today_in_range),
+        move |(first, last, today_opt)| {
+            let stale = selected
+                .peek()
+                .is_some_and(|current| !day_in_bounds(current, first, last, today_opt));
+            if stale {
+                selected.set(None);
+            }
+        },
+    ));
+    let active = retain_selected_day(selected(), &report.days, today_in_range);
+    let strip =
+        active.and_then(|day| day_bar_strip(&i18n, &state.read(), &report, day, show_today));
     let first = report.days.first().map(|day| short_date(&i18n, *day));
     let last = if show_today {
         Some(i18n.t("reports-today-short"))
@@ -317,26 +621,54 @@ fn DayBars(report: Rc<Report>, show_today: bool) -> Element {
         report.days.last().map(|day| short_date(&i18n, *day))
     };
     rsx! {
-        div { class: "report-bars", role: "list",
+        div { class: "report-bars", role: "group", aria_label: i18n.t("reports-series"),
             for (index, entry) in report.series.iter().enumerate() {
                 if let SeriesEntry::Day { day, score, band } = entry {
-                    div { key: "{index}", class: "report-day-bar", role: "listitem",
-                        "data-sign": report.noted_days.contains(day),
-                        aria_label: entry_label(&i18n, entry, &report.noted_days, &report.late_noted_days),
-                        title: entry_label(&i18n, entry, &report.noted_days, &report.late_noted_days),
-                        if let Some(percent) = score.percent {
-                            div { class: "report-day-fill", "data-band": band_name(*band), style: "block-size: {percent}%" }
+                    {let bar_day = *day;
+                    let is_selected = active == Some(bar_day);
+                    let label = entry_label(&i18n, entry, &report.noted_days, &report.late_noted_days);
+                    rsx! {
+                        button {
+                            key: "{index}",
+                            r#type: "button",
+                            class: "report-day-bar",
+                            "data-sign": report.noted_days.contains(day),
+                            "data-selected": if is_selected { "true" } else { "false" },
+                            aria_pressed: if is_selected { "true" } else { "false" },
+                            aria_label: label.clone(),
+                            title: label,
+                            onclick: move |_| selected.set(toggle_day_selection(active, bar_day)),
+                            if let Some(percent) = score.percent {
+                                span { class: "report-day-fill", "data-band": band_name(*band), style: "block-size: {percent}%" }
+                            }
                         }
-                    }
+                    }}
                 }
             }
             if show_today {
-                div { class: "report-day-bar report-today-bar", role: "listitem", aria_label: i18n.t("reports-today"), title: i18n.t("reports-today") }
+                {let is_selected = active == Some(today);
+                rsx! {
+                    button {
+                        r#type: "button",
+                        class: "report-day-bar report-today-bar",
+                        "data-selected": if is_selected { "true" } else { "false" },
+                        aria_pressed: if is_selected { "true" } else { "false" },
+                        aria_label: i18n.t("reports-today"),
+                        title: i18n.t("reports-today"),
+                        onclick: move |_| selected.set(toggle_day_selection(active, today)),
+                    }
+                }}
             }
         }
         div { class: "report-axis", aria_hidden: "true",
             if let Some(first) = first { span { "{first}" } }
             if let Some(last) = last { span { "{last}" } }
+        }
+        if let Some(content) = strip {
+            InlineDayStrip {
+                content,
+                on_close: move |()| selected.set(None),
+            }
         }
     }
 }
@@ -651,6 +983,23 @@ fn RankedBlock(report: Rc<Report>) -> Element {
 fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
+    let mut selected = use_signal(|| None::<SelectedPrayerCell>);
+    let layout_for_effect = grid_layout(&report.days);
+    let by_day_for_effect = layout_for_effect.step == GridStep::Day;
+    let first_day = report.days.first().copied();
+    let last_day = report.days.last().copied();
+    use_effect(use_reactive(
+        (&by_day_for_effect, &first_day, &last_day),
+        move |(daily, first, last)| {
+            let stale = selected
+                .peek()
+                .as_ref()
+                .is_some_and(|choice| !(daily && day_in_bounds(choice.day, first, last, None)));
+            if stale {
+                selected.set(None);
+            }
+        },
+    ));
     let prayers = fard_prayer_sources(&state.read().data);
     let Ok(grid) = prayer_grid(&report, &prayers, &report.days) else {
         return rsx! {};
@@ -671,8 +1020,8 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
         .iter()
         .map(|split| split.missed)
         .fold(0, usize::saturating_add);
-    let layout = grid_layout(&report.days);
-    let by_day = layout.step == GridStep::Day;
+    let layout = layout_for_effect;
+    let by_day = by_day_for_effect;
     let column_days: Vec<Vec<WerdyDay>> = layout
         .columns
         .iter()
@@ -705,6 +1054,12 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     } else {
         Vec::new()
     };
+    let slots: Vec<String> = day_rows.iter().map(|(slot, _)| slot.clone()).collect();
+    let active = retain_selected_prayer(selected.read().as_ref(), by_day, &report.days, &slots);
+    let strip = active.as_ref().and_then(|choice| {
+        find_prayer_cell(&day_rows, choice)
+            .map(|cell| prayer_cell_strip(&i18n, &report, &choice.slot, cell, first_marked))
+    });
     let cells = || grid.iter().flat_map(|row| row.days.iter());
     let congregation = cells().any(|cell| cell.congregation);
     let before = cells().any(|cell| cell.unmarked && before_logging(cell.day, first_marked));
@@ -740,7 +1095,26 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
                 for (slot, cells) in day_rows {
                     GridRail { key: "rail-{slot}", slot: slot.clone(), size: rail_size }
                     for cell in cells {
-                        PrayerDot { key: "{slot}-{cell.day:?}", cell, before: cell.unmarked && before_logging(cell.day, first_marked) }
+                        {let slot_for_tap = slot.clone();
+                        let active_for_tap = active.clone();
+                        let is_selected = active
+                            .as_ref()
+                            .is_some_and(|choice| choice.slot == slot && choice.day == cell.day);
+                        rsx! {
+                            PrayerDot {
+                                key: "{slot}-{cell.day:?}",
+                                cell,
+                                before: cell.unmarked && before_logging(cell.day, first_marked),
+                                selected: is_selected,
+                                on_select: move |day| {
+                                    selected.set(toggle_prayer_selection(
+                                        active_for_tap.clone(),
+                                        &slot_for_tap,
+                                        day,
+                                    ));
+                                },
+                            }
+                        }}
                     }
                 }
                 for (slot, cells) in share_rows {
@@ -750,6 +1124,12 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
                             aria_label: cell.label.clone(), title: cell.label
                         }
                     }
+                }
+            }
+            if let Some(content) = strip {
+                InlineDayStrip {
+                    content,
+                    on_close: move |()| selected.set(None),
                 }
             }
             if let Some(range) = range {
@@ -1164,7 +1544,12 @@ fn PrayerLegend(congregation: bool, before: bool, unmarked: bool) -> Element {
 }
 
 #[component]
-fn PrayerDot(cell: PrayerDay, before: bool) -> Element {
+fn PrayerDot(
+    cell: PrayerDay,
+    before: bool,
+    selected: bool,
+    on_select: EventHandler<WerdyDay>,
+) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let (kind, key) = prayer_dot_style(cell.dot, cell.unmarked, cell.congregation, before);
@@ -1184,10 +1569,18 @@ fn PrayerDot(cell: PrayerDay, before: bool) -> Element {
     if cell.added_later {
         label = detail_label(&i18n, &label, &i18n.t("mark-added-later"));
     }
+    let day = cell.day;
     rsx! {
-        span { class: "report-dot", role: "img", "data-kind": kind,
+        button {
+            r#type: "button",
+            class: "report-dot report-dot-button",
+            "data-kind": kind,
             "data-sign": cell.noted || cell.added_later,
-            aria_label: label.clone(), title: label,
+            "data-selected": if selected { "true" } else { "false" },
+            aria_pressed: if selected { "true" } else { "false" },
+            aria_label: label.clone(),
+            title: label,
+            onclick: move |_| on_select.call(day),
             {prayer_dot_glyph(cell.dot, cell.unmarked)}
         }
     }
@@ -1503,5 +1896,331 @@ mod tests {
         assert!(text.starts_with('\u{2068}'), "{text:?}");
         assert!(text.ends_with('\u{2069}'), "{text:?}");
         assert!(text.trim_matches(['\u{2068}', '\u{2069}']).ends_with('%'));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn day_and_prayer_selection_toggle_and_clear_when_out_of_range() {
+        let day_a = WerdyDay::new(2026, 11, 24).unwrap();
+        let day_b = WerdyDay::new(2026, 11, 25).unwrap();
+        let outside = WerdyDay::new(2026, 11, 10).unwrap();
+        let today = WerdyDay::new(2026, 11, 30).unwrap();
+
+        assert_eq!(toggle_day_selection(None, day_a), Some(day_a));
+        assert_eq!(toggle_day_selection(Some(day_a), day_b), Some(day_b));
+        assert_eq!(toggle_day_selection(Some(day_b), day_b), None);
+
+        let days = [day_a, day_b];
+        assert_eq!(retain_selected_day(Some(day_a), &days, None), Some(day_a));
+        assert_eq!(retain_selected_day(Some(outside), &days, None), None);
+        assert_eq!(
+            retain_selected_day(Some(today), &days, Some(today)),
+            Some(today)
+        );
+        assert_eq!(retain_selected_day(Some(today), &days, None), None);
+
+        let fajr_a = toggle_prayer_selection(None, "fajr", day_a);
+        assert_eq!(
+            fajr_a,
+            Some(SelectedPrayerCell {
+                slot: "fajr".to_owned(),
+                day: day_a,
+            })
+        );
+        let dhuhr_a = toggle_prayer_selection(fajr_a.clone(), "dhuhr", day_a);
+        assert_eq!(
+            dhuhr_a,
+            Some(SelectedPrayerCell {
+                slot: "dhuhr".to_owned(),
+                day: day_a,
+            })
+        );
+        assert_eq!(
+            toggle_prayer_selection(dhuhr_a.clone(), "dhuhr", day_a),
+            None
+        );
+
+        let slots = vec!["fajr".to_owned(), "dhuhr".to_owned()];
+        assert_eq!(
+            retain_selected_prayer(fajr_a.as_ref(), true, &days, &slots),
+            fajr_a
+        );
+        assert_eq!(
+            retain_selected_prayer(fajr_a.as_ref(), false, &days, &slots),
+            None
+        );
+        assert_eq!(
+            retain_selected_prayer(
+                Some(&SelectedPrayerCell {
+                    slot: "fajr".to_owned(),
+                    day: outside,
+                }),
+                true,
+                &days,
+                &slots,
+            ),
+            None
+        );
+        assert_eq!(
+            retain_selected_prayer(
+                Some(&SelectedPrayerCell {
+                    slot: "isha".to_owned(),
+                    day: day_a,
+                }),
+                true,
+                &days,
+                &slots,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn jump_to_day_selects_the_day_clamped_to_today_and_opens_the_sheet() {
+        let today = WerdyDay::new(2026, 11, 30).unwrap();
+        let past = WerdyDay::new(2026, 11, 24).unwrap();
+        let future = WerdyDay::new(2026, 12, 2).unwrap();
+        let mut app = AppState::start(&MemoryStore::default(), today, Vec::new());
+        app.show_screen(Screen::Reports);
+
+        jump_to_day(&mut app, past);
+        assert_eq!(app.viewing, past);
+        assert_eq!(app.screen, Screen::Sheet);
+
+        app.show_screen(Screen::Reports);
+        jump_to_day(&mut app, future);
+        assert_eq!(app.viewing, today);
+        assert_eq!(app.screen, Screen::Sheet);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn day_bar_and_prayer_cell_strips_format_date_score_and_status() {
+        let start = WerdyDay::new(2026, 11, 20).unwrap();
+        let marked_day = WerdyDay::new(2026, 11, 25).unwrap();
+        let today = WerdyDay::new(2026, 11, 30).unwrap();
+        let mut app = AppState::start(&MemoryStore::default(), start, Vec::new());
+        app.toggle_set("five_prayers").unwrap();
+        let ids: Vec<_> = app.data.deeds.iter().map(|deed| deed.id).collect();
+        for id in ids {
+            app.data
+                .marks
+                .insert((id, marked_day), MarkEntry::new(Mark::Done, marked_day));
+        }
+        app.today = today;
+        app.report_period = Period::Week;
+        let report = app.report().unwrap();
+        let texts = Rc::new(crate::i18n::Texts::load());
+
+        for (language, expected_open, expected_today_open) in [
+            (
+                crate::i18n::Language::English,
+                "Open this day",
+                "Open Today",
+            ),
+            (
+                crate::i18n::Language::Arabic,
+                "افتح هذا اليوم",
+                "افتح اليوم",
+            ),
+        ] {
+            let i18n = I18n::for_tests(Rc::clone(&texts), language);
+            let bar = day_bar_strip(&i18n, &app, &report, marked_day, true).unwrap();
+            assert_eq!(bar.day, marked_day);
+            assert!(
+                bar.score_text
+                    .as_deref()
+                    .unwrap()
+                    .replace(['\u{2068}', '\u{2069}'], "")
+                    .contains("100%")
+            );
+            assert_eq!(bar.band, Some(Band::Good));
+            assert_eq!(bar.open_label, expected_open);
+
+            let today_bar = day_bar_strip(&i18n, &app, &report, today, true).unwrap();
+            assert_eq!(today_bar.day, today);
+            assert_eq!(today_bar.score_text, None);
+            assert_eq!(today_bar.open_label, expected_today_open);
+
+            let cell = PrayerDay {
+                day: marked_day,
+                dot: DayDot::Done,
+                unmarked: false,
+                congregation: false,
+                noted: false,
+                added_later: false,
+                deed_id: None,
+            };
+            let prayer = prayer_cell_strip(&i18n, &report, "fajr", &cell, Some(marked_day));
+            assert_eq!(prayer.day, marked_day);
+            assert!(prayer.prayer_status.is_some());
+            assert_eq!(prayer.prayer_kind, Some("done"));
+            assert!(
+                prayer
+                    .score_text
+                    .as_deref()
+                    .unwrap()
+                    .replace(['\u{2068}', '\u{2069}'], "")
+                    .contains("100%")
+            );
+            assert_eq!(prayer.open_label, expected_open);
+        }
+    }
+
+    #[test]
+    fn day_bars_and_daily_prayer_cells_render_as_tappable_buttons() {
+        let week_html = rendered_for(&["five_prayers", "quran"], "en", Some(25), Period::Week);
+        assert!(week_html.contains("<button type=\"button\" class=\"report-day-bar\""));
+        assert!(
+            week_html.contains("<button type=\"button\" class=\"report-day-bar report-today-bar\"")
+        );
+        assert!(
+            week_html.contains("<button type=\"button\" class=\"report-dot report-dot-button\"")
+        );
+        assert!(week_html.contains("aria-pressed=\"false\""));
+
+        let month_html = rendered_for(&["five_prayers"], "en", Some(25), Period::Month);
+        assert!(month_html.contains("<button type=\"button\" class=\"report-day-bar\""));
+        assert!(
+            month_html.contains("<button type=\"button\" class=\"report-dot report-dot-button\"")
+        );
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn find_prayer_cell_returns_matching_prayer_cell_and_strip_across_prayers_and_days() {
+        let start = WerdyDay::new(2026, 11, 20).unwrap();
+        let day_a = WerdyDay::new(2026, 11, 24).unwrap();
+        let day_b = WerdyDay::new(2026, 11, 25).unwrap();
+        let today = WerdyDay::new(2026, 11, 30).unwrap();
+        let mut app = AppState::start(&MemoryStore::default(), start, Vec::new());
+        app.toggle_set("five_prayers").unwrap();
+        let deed_for = |slot: &str| {
+            app.data
+                .deeds
+                .iter()
+                .find(|deed| deed.rule_on(day_a).is_some_and(|rule| rule.slot.0 == slot))
+                .unwrap()
+                .id
+        };
+        let fajr_id = deed_for("fajr");
+        let dhuhr_id = deed_for("dhuhr");
+        app.data
+            .marks
+            .insert((fajr_id, day_a), MarkEntry::new(Mark::Done, day_a));
+        app.data.marks.insert(
+            (fajr_id, day_b),
+            MarkEntry::new(Mark::partial_without_target(), day_b),
+        );
+        app.data
+            .marks
+            .insert((dhuhr_id, day_a), MarkEntry::new(Mark::Missed, day_a));
+        app.data
+            .marks
+            .insert((dhuhr_id, day_b), MarkEntry::new(Mark::Done, day_b));
+        app.today = today;
+        app.report_period = Period::Week;
+
+        let report = app.report().unwrap();
+        let prayers = fard_prayer_sources(&app.data);
+        let grid = prayer_grid(&report, &prayers, &report.days).unwrap();
+        let day_rows: Vec<(String, Vec<PrayerDay>)> = grid
+            .iter()
+            .map(|row| (row.prayer.0.clone(), row.days.clone()))
+            .collect();
+        let texts = Rc::new(crate::i18n::Texts::load());
+        let i18n = I18n::for_tests(texts, crate::i18n::Language::English);
+        let first_marked = Some(day_a);
+
+        let fajr_a_choice = SelectedPrayerCell {
+            slot: "fajr".to_owned(),
+            day: day_a,
+        };
+        let fajr_a_cell = find_prayer_cell(&day_rows, &fajr_a_choice).unwrap();
+        assert_eq!(fajr_a_cell.day, day_a);
+        assert_eq!(fajr_a_cell.dot, DayDot::Done);
+        let fajr_a_strip = prayer_cell_strip(
+            &i18n,
+            &report,
+            &fajr_a_choice.slot,
+            fajr_a_cell,
+            first_marked,
+        );
+        assert_eq!(fajr_a_strip.prayer_kind, Some("done"));
+        assert!(
+            fajr_a_strip
+                .prayer_status
+                .as_deref()
+                .unwrap()
+                .contains("Fajr")
+        );
+
+        let dhuhr_a_choice = SelectedPrayerCell {
+            slot: "dhuhr".to_owned(),
+            day: day_a,
+        };
+        let dhuhr_a_cell = find_prayer_cell(&day_rows, &dhuhr_a_choice).unwrap();
+        assert_eq!(dhuhr_a_cell.day, day_a);
+        assert_eq!(dhuhr_a_cell.dot, DayDot::Missed);
+        let dhuhr_a_strip = prayer_cell_strip(
+            &i18n,
+            &report,
+            &dhuhr_a_choice.slot,
+            dhuhr_a_cell,
+            first_marked,
+        );
+        assert_eq!(dhuhr_a_strip.prayer_kind, Some("missed"));
+        assert!(
+            dhuhr_a_strip
+                .prayer_status
+                .as_deref()
+                .unwrap()
+                .contains("Dhuhr")
+        );
+
+        let fajr_b_choice = SelectedPrayerCell {
+            slot: "fajr".to_owned(),
+            day: day_b,
+        };
+        let fajr_b_cell = find_prayer_cell(&day_rows, &fajr_b_choice).unwrap();
+        assert_eq!(fajr_b_cell.day, day_b);
+        assert_eq!(fajr_b_cell.dot, DayDot::Partial);
+        let fajr_b_strip = prayer_cell_strip(
+            &i18n,
+            &report,
+            &fajr_b_choice.slot,
+            fajr_b_cell,
+            first_marked,
+        );
+        assert_eq!(fajr_b_strip.prayer_kind, Some("partial"));
+        assert!(
+            fajr_b_strip
+                .prayer_status
+                .as_deref()
+                .unwrap()
+                .contains("Fajr")
+        );
+
+        assert_eq!(
+            find_prayer_cell(
+                &day_rows,
+                &SelectedPrayerCell {
+                    slot: "unknown".to_owned(),
+                    day: day_a,
+                },
+            ),
+            None
+        );
+        assert_eq!(
+            find_prayer_cell(
+                &day_rows,
+                &SelectedPrayerCell {
+                    slot: "fajr".to_owned(),
+                    day: start,
+                },
+            ),
+            None
+        );
     }
 }

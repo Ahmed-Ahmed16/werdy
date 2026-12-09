@@ -46,6 +46,8 @@ slot-count = { $marked } من { $total }
 slot-chip-name = { $slot }
 slot-chip-fraction = { $marked }/{ $total }
 slot-chip-label = { $slot }، عُلّم { $marked } من { $total }
+slot-done-rest = تم للباقي
+slot-done-rest-label = تعليم الباقي في { $slot } بأنه تم
 sheet-slots = أوقات اليوم
 sheet-fold-all = طي الكل
 sheet-open-all = فتح الكل
@@ -62,9 +64,17 @@ sheet-this-week = هذا الأسبوع
 sheet-when-it-comes-up = عند الحاجة
 count-progress = { $count } من { $target }
 count-edit = أدخل العدد
-count-empty = ١٢٣
+count-empty = #
 count-goal = الهدف { $target }
 count-invalid = أدخل عددًا صحيحًا من 0 إلى { $max }.
+count-step-minus-10 = إنقاص العدد بمقدار 10
+count-step-minus-1 = إنقاص العدد بمقدار 1
+count-step-plus-1 = زيادة العدد بمقدار 1
+count-step-plus-10 = زيادة العدد بمقدار 10
+count-preset-half = نصف
+count-preset-half-label = ضبط العدد على النصف، { $count }
+count-preset-goal = الهدف
+count-preset-goal-label = ضبط العدد على الهدف، { $count }
 
 note-button = ملاحظة
 note-sign = توجد ملاحظة لهذا اليوم
@@ -97,6 +107,7 @@ note-deed-credit-half = يُحسب كل عمل محدد بنصفه على الأ
 note-deed-credit-full = يُحسب كل عمل محدد كاملًا.
 note-prompt-title = هل تريد إضافة { $deed } إلى ملاحظة؟
 note-prompt-choose = اختر الملاحظة التي تريد إضافة هذا العمل إليها.
+note-prompt-choose-button = اختر ملاحظة
 note-prompt-add = أضف إلى هذه الملاحظة
 note-prompt-no = لا، اترك العلامة كما هي
 note-hijri-day = { $weekday } { $hijri }
@@ -148,6 +159,14 @@ sheet-milestone =
         [many] دوّنت ما فعلت في { $days } يومًا. شكرًا لعودتك إلى التدوين.
        *[other] دوّنت ما فعلت في { $days } يوم. شكرًا لعودتك إلى التدوين.
     }
+sheet-milestone-chip =
+    { $days ->
+        [one] يوم واحد من التدوين
+        [two] يومان من التدوين
+        [few] { $days } أيام من التدوين
+        [many] { $days } يومًا من التدوين
+       *[other] { $days } يوم من التدوين
+    }
 sheet-dismiss-milestone = إخفاء
 consistency-line =
     { $due ->
@@ -160,3 +179,13 @@ consistency-line =
 consistency-no-due = لا توجد أيام مستحقة منتهية بعد.
 summary-last-week = آخر 7 أيام
 summary-open-reports = التقرير كاملًا
+weekday-short-monday = اثنين
+weekday-short-tuesday = ثلاثاء
+weekday-short-wednesday = أربعاء
+weekday-short-thursday = خميس
+weekday-short-friday = جمعة
+weekday-short-saturday = سبت
+weekday-short-sunday = أحد
+week-ribbon-day-score = { $weekday } { $day }، { $percent }%
+week-ribbon-day-open = { $weekday } { $day }، بلا نسبة
+week-ribbon-today = اليوم، { $weekday } { $day }

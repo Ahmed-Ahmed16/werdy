@@ -60,12 +60,15 @@ fn text_and_background_token_pairs_pass_contrast_in_both_themes() {
         .into_iter()
         .map(|(name, light, dark)| (name, (light, dark)))
         .collect();
-    check_palette_contrast("green", &tokens);
+    check_palette_contrast("gold", &tokens);
     let table = TOKENS_MD
         .split("## Colour palettes")
         .nth(1)
         .expect("palette table");
-    for (column, name) in ["cream", "sky", "gray"].into_iter().enumerate() {
+    for (column, name) in ["fajr", "green", "cream", "sky", "gray"]
+        .into_iter()
+        .enumerate()
+    {
         let mut colours = tokens.clone();
         let css =
             rule_body(TOKENS_CSS, &format!(r#"[data-palette="{name}"]"#)).expect("palette rule");
@@ -89,6 +92,29 @@ fn text_and_background_token_pairs_pass_contrast_in_both_themes() {
         }
         check_palette_contrast(name, &colours);
     }
+    for name in ["gold", "fajr", "green", "cream", "sky", "gray"] {
+        let swatch_rule = rule_body(
+            TOKENS_CSS,
+            &format!(r#".palette-choice[data-sample="{name}"]"#),
+        )
+        .expect("palette swatch rule");
+        for token in ["--swatch-1:", "--swatch-2:", "--swatch-3:"] {
+            assert!(swatch_rule.contains(token), "missing {token} for {name}");
+        }
+    }
+    assert!(
+        rule_body(
+            TOKENS_CSS,
+            r#"[data-theme="dark"][data-palette]:not([data-palette="gold"])"#
+        )
+        .is_some_and(|body| has_declaration(body, "--bg", "var(--dark-bg)"))
+    );
+    assert!(media_rule_has(
+        TOKENS_CSS,
+        "(prefers-color-scheme: dark)",
+        r#"[data-theme="system"][data-palette]:not([data-palette="gold"])"#,
+        ("--bg", "var(--dark-bg)")
+    ));
 }
 
 fn check_palette_contrast(

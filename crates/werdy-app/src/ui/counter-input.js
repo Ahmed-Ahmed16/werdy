@@ -21,6 +21,144 @@ if (input) {
     };
     input.addEventListener("beforeinput", event => insertArabicDigits(event, event.data || ""));
     input.addEventListener("paste", event => insertArabicDigits(event, event.clipboardData?.getData("text") || ""));
+
+    const stepper = typeof input.closest === "function" ? input.closest(".count-stepper") : null;
+    if (stepper) {
+        let pointerInside = false;
+        let outsidePending = false;
+        let closingOutside = false;
+        let outsideAttached = false;
+        const defer = fn => {
+            if (typeof setTimeout === "function") {
+                setTimeout(fn, 0);
+            } else {
+                fn();
+            }
+        };
+        const isInside = node => Boolean(node && typeof stepper.contains === "function" && stepper.contains(node));
+        const cleanupOutside = () => {
+            if (!outsideAttached) {
+                return;
+            }
+            outsideAttached = false;
+            if (typeof document.removeEventListener === "function") {
+                document.removeEventListener("pointerdown", onOutsidePointerDown, true);
+                document.removeEventListener("pointerup", onOutsidePointerFinish, true);
+                document.removeEventListener("pointercancel", onOutsidePointerFinish, true);
+                document.removeEventListener("click", onOutsideClick, true);
+            }
+        };
+        const attachOutside = () => {
+            if (outsideAttached || typeof document.addEventListener !== "function") {
+                return;
+            }
+            outsideAttached = true;
+            document.addEventListener("pointerdown", onOutsidePointerDown, true);
+            document.addEventListener("pointerup", onOutsidePointerFinish, true);
+            document.addEventListener("pointercancel", onOutsidePointerFinish, true);
+            document.addEventListener("click", onOutsideClick, true);
+        };
+        const submitStepper = () => {
+            outsidePending = false;
+            closingOutside = false;
+            cleanupOutside();
+            stepper.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        };
+        const onStepperPointerDown = event => {
+            pointerInside = true;
+            outsidePending = false;
+            closingOutside = false;
+            replace = false;
+            // Keep focus on the input when clicking a stepper button so blur does not close the stepper.
+            if (event.type === "mousedown" && typeof event.target?.closest === "function" && event.target.closest("button")) {
+                event.preventDefault();
+            }
+        };
+        const onOutsidePointerDown = event => {
+            if (stepper.isConnected === false) {
+                cleanupOutside();
+                return;
+            }
+            if (isInside(event.target)) {
+                return;
+            }
+            // Wait until pointerup and capture click so layout stays still before the tap target is resolved.
+            pointerInside = false;
+            outsidePending = true;
+        };
+        const onOutsideClick = event => {
+            if (stepper.isConnected === false) {
+                outsidePending = false;
+                closingOutside = false;
+                cleanupOutside();
+                return;
+            }
+            if ((!outsidePending && !closingOutside) || isInside(event.target)) {
+                return;
+            }
+            // Save synchronously in capture click before a day switch or tab button unmounts the stepper.
+            submitStepper();
+        };
+        const onOutsidePointerFinish = () => {
+            pointerInside = false;
+            if (stepper.isConnected === false) {
+                outsidePending = false;
+                closingOutside = false;
+                cleanupOutside();
+                return;
+            }
+            if (!outsidePending) {
+                return;
+            }
+            outsidePending = false;
+            closingOutside = true;
+            // Fallback when a pointer gesture ends without a click, such as a drag or cancel.
+            defer(() => {
+                if (!closingOutside) {
+                    return;
+                }
+                closingOutside = false;
+                if (stepper.isConnected === false) {
+                    cleanupOutside();
+                    return;
+                }
+                submitStepper();
+            });
+        };
+
+        stepper.addEventListener("pointerdown", onStepperPointerDown);
+        stepper.addEventListener("mousedown", onStepperPointerDown);
+        stepper.addEventListener("click", () => { pointerInside = false; });
+        stepper.addEventListener("pointerup", () => defer(() => { pointerInside = false; }));
+        stepper.addEventListener("pointercancel", () => defer(() => { pointerInside = false; }));
+        stepper.addEventListener("submit", () => {
+            outsidePending = false;
+            cleanupOutside();
+        });
+        stepper.addEventListener("keydown", event => {
+            if (event.key === "Escape") {
+                outsidePending = false;
+                cleanupOutside();
+            }
+        });
+        stepper.addEventListener("focusin", () => {
+            if (stepper.isConnected !== false) {
+                attachOutside();
+            }
+        });
+        stepper.addEventListener("focusout", event => {
+            if (stepper.isConnected === false) {
+                cleanupOutside();
+                return;
+            }
+            if (pointerInside || outsidePending || closingOutside || isInside(event.relatedTarget)) {
+                return;
+            }
+            submitStepper();
+        });
+        attachOutside();
+    }
+
     input.focus();
     input.select();
 }

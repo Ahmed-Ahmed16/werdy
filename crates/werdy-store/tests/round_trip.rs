@@ -132,15 +132,36 @@ fn save_then_load_returns_identical_data() -> TestResult {
 }
 
 #[test]
-fn records_without_a_palette_keep_their_mode_and_use_green() -> TestResult {
+fn records_without_a_palette_keep_their_mode_and_use_gold() -> TestResult {
     let mut original = sample()?;
     let mut json: serde_json::Value = serde_json::from_str(&to_json(&original)?)?;
     json["settings"]
         .as_object_mut()
         .ok_or("settings missing")?
         .remove("palette");
-    original.settings.palette = werdy_store::Palette::Green;
+    original.settings.palette = werdy_store::Palette::Gold;
     assert_eq!(from_json(&json.to_string())?, original);
+    Ok(())
+}
+
+#[test]
+fn saved_green_and_gold_palettes_round_trip_with_expected_codes() -> TestResult {
+    for (palette, code) in [
+        (werdy_store::Palette::Gold, "gold"),
+        (werdy_store::Palette::Fajr, "fajr"),
+        (werdy_store::Palette::Green, "green"),
+        (werdy_store::Palette::Cream, "cream"),
+        (werdy_store::Palette::Sky, "sky"),
+        (werdy_store::Palette::Gray, "gray"),
+    ] {
+        assert_eq!(palette.code(), code);
+        let mut data = sample()?;
+        data.settings.palette = palette;
+        let text = to_json(&data)?;
+        let json: serde_json::Value = serde_json::from_str(&text)?;
+        assert_eq!(json["settings"]["palette"], code);
+        assert_eq!(from_json(&text)?.settings.palette, palette);
+    }
     Ok(())
 }
 

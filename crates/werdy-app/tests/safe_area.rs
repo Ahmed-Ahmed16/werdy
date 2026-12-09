@@ -44,6 +44,7 @@ fn everything_at_the_bottom_edge_clears_the_home_indicator() {
         ".support-sheet",
         ".cohort-fab",
         ".note-dialog",
+        ".note-prompt-toast",
     ] {
         let rule = section_rule(selector);
         assert!(
@@ -86,7 +87,12 @@ fn sticky_navigation_and_scroll_targets_clear_the_top() {
 #[test]
 fn fixed_sheets_clear_the_sides_of_the_viewport() {
     let css = section().unwrap_or_default();
-    for selector in [".support-sheet", ".cohort-sheet", ".note-dialog"] {
+    for selector in [
+        ".support-sheet",
+        ".cohort-sheet",
+        ".note-dialog",
+        ".note-prompt-toast",
+    ] {
         assert!(
             css.split('}').any(|rule| {
                 rule.rsplit_once('{').is_some_and(|(selectors, body)| {

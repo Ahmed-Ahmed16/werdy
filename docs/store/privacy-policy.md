@@ -14,7 +14,7 @@ Each statement rests on a repo fact:
 * Location stays on the phone: ADR 0010; `Setting` in `crates/werdy-sync/src/rows.rs` has no location or prayer method.
 * Sync payload and history: `crates/werdy-sync/src/rows.rs`, `supabase/migrations/20261028000000_sync.sql`.
 * Sharing: `supabase/migrations/20261029000000_sharing.sql`, `docs/context/sharing.md`.
-* HTTPS: `crates/werdy-sync/src/supabase.rs`. Google Fonts: `crates/werdy-app/src/ui/mod.rs`.
+* HTTPS: `crates/werdy-sync/src/supabase.rs`. Bundled offline fonts: `crates/werdy-app/assets/fonts/` and `crates/werdy-app/assets/tokens.css`.
 * No analytics: no remote reporting path in the app or sync crates.
 * Backups, daily, encrypted, 30 days: `.github/workflows/backup.yml` (#25).
 * Account deletion: `supabase/migrations/20261030000000_delete_account.sql` and Settings > Account (#79).

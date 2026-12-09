@@ -56,7 +56,9 @@ purpose is established by these payloads. Provider logging remains `___`.
    install metadata. Read only prevents writes, not receipt of those values.
    Evidence: `werdy_watch_pull` in the sharing migration and
    `crates/werdy-sync/src/watch.rs`.
-4. The interface requests Google Fonts in `crates/werdy-app/src/ui/mod.rs`.
+4. Fonts ship with the app in `crates/werdy-app/assets/fonts/` and
+   `crates/werdy-app/assets/tokens.css` and are served from the app host itself,
+   with no requests to third party font services.
    Network metadata, IP handling, SDK behavior and provider retention for the
    release build: ___. Do not equate no dedicated analytics code with no data
    handled by providers. Web hosting on Pages is separate from Android hosting.

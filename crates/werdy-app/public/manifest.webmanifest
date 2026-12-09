@@ -5,8 +5,8 @@
   "start_url": "/werdy/",
   "scope": "/werdy/",
   "display": "standalone",
-  "theme_color": "#0F5C45",
-  "background_color": "#F4F6F3",
+  "theme_color": "#F7F3E6",
+  "background_color": "#F7F3E6",
   "dir": "rtl",
   "lang": "ar",
   "icons": [

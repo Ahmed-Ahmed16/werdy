@@ -208,8 +208,10 @@ pub struct Sync {
     cursor: u64,
 }
 
-// Older engines implicitly observed green. Upgrading a second device must
-// not enqueue a green edit ahead of its first pull of the owner's palette.
+// Older engines built before palette support existed implicitly observed
+// Palette::Green (the original palette before Gold became the default).
+// Seeding Palette::Green here keeps an upgrading device with saved Green from
+// pushing a Green edit over an account palette such as Cream on its first sync.
 fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Change>, D::Error> {
     let mut observed = Vec::<Change>::deserialize(input)?;
     if !observed
@@ -217,7 +219,7 @@ fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Chang
         .any(|row| matches!(row, Change::Setting(Setting::Palette(_))))
     {
         observed.push(Change::Setting(Setting::Palette(
-            werdy_store::Palette::default(),
+            werdy_store::Palette::Green,
         )));
     }
     Ok(observed)

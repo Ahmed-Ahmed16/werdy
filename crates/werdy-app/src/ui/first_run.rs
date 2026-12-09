@@ -15,6 +15,14 @@ fn fajr_clock(minutes: u16) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
+/// Returns the opposite language code for the first run quick language switch.
+fn toggled_language_code(current: crate::i18n::Language) -> &'static str {
+    match current {
+        crate::i18n::Language::Arabic => "en",
+        crate::i18n::Language::English => "ar",
+    }
+}
+
 fn place_summary(i18n: &super::context::I18n, settings: &Settings) -> Option<String> {
     let place = settings.location.as_ref()?;
     let city = place.city_key.as_ref().map_or_else(
@@ -68,11 +76,21 @@ pub fn LevelStep() -> Element {
     };
     let levels = catalog.level_sets();
     let credit = levels.first().and_then(|set| set.credit.as_deref());
+    let next_language = toggled_language_code(i18n.language);
 
     rsx! {
         section { class: "first-run-screen",
             header { class: "first-run-header",
-                span { class: "rail-brand", {i18n.t("app-name")} }
+                div { class: "first-run-topbar",
+                    span { class: "rail-brand", {i18n.t("app-name")} }
+                    button {
+                        r#type: "button",
+                        class: "first-run-lang-switch",
+                        aria_label: i18n.t("first-run-lang-toggle-label"),
+                        onclick: move |_| actions.change(move |state| state.set_language(next_language)),
+                        {i18n.t("first-run-lang-toggle")}
+                    }
+                }
                 StepIndicator { step: 1 }
                 h1 { {i18n.t("first-run-level-title")} }
                 p { {i18n.t("first-run-level-help")} }
@@ -99,7 +117,7 @@ pub fn LevelStep() -> Element {
                                     span { class: "level-count", {i18n.t_with("first-run-level-count", &[("count", FluentValue::from(deeds.len()))])} }
                                     span { class: "level-summary", {i18n.t(&level.summary)} }
                                 }
-                                button { class: "text-button level-details-toggle", aria_expanded: "{expanded}", onclick: move |_| {
+                                button { r#type: "button", class: "ghost-link level-details-toggle", aria_expanded: "{expanded}", onclick: move |_| {
                                     if expanded { open_level.set(None); } else { open_level.set(Some(set.key.clone())); }
                                 }, {i18n.t(if expanded { "first-run-level-hide" } else { "first-run-level-show" })} }
                                 if expanded {
@@ -127,18 +145,20 @@ pub fn LevelStep() -> Element {
             }
             if let Some(credit) = credit { p { class: "level-credit", {i18n.t(credit)} } }
             footer { class: "first-run-footer",
-                button { class: "primary-button", disabled: selected.is_none(), onclick: move |_| {
+                button { r#type: "button", class: "primary-button", disabled: selected.is_none(), onclick: move |_| {
                     actions.change(|state| {
                         if state.continue_first_run_level().is_err() { error.set(true); }
                     });
                 }, {i18n.t("first-run-level-next")} }
-                button { class: "text-button", onclick: move |_| {
-                    if actions.change_deed(|state| state.start_first_run_empty()).is_err() { error.set(true); }
-                }, {i18n.t("first-run-level-empty")} }
-                if watcher_step {
-                    button { class: "text-button", onclick: move |_| {
-                        if actions.change_deed(|state| state.watch_only_first_run()).is_err() { error.set(true); }
-                    }, {i18n.t("first-run-watch-only")} }
+                div { class: "first-run-secondary-links",
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| {
+                        if actions.change_deed(|state| state.start_first_run_empty()).is_err() { error.set(true); }
+                    }, {i18n.t("first-run-level-empty")} }
+                    if watcher_step {
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| {
+                            if actions.change_deed(|state| state.watch_only_first_run()).is_err() { error.set(true); }
+                        }, {i18n.t("first-run-watch-only")} }
+                    }
                 }
             }
         }
@@ -202,13 +222,15 @@ pub fn ExtrasStep() -> Element {
                 }
             }
             footer { class: "first-run-footer",
-                button { class: "primary-button", onclick: move |_| {
+                button { r#type: "button", class: "primary-button", onclick: move |_| {
                     if actions.change_deed(|state| state.continue_first_run_extras()).is_err() { error.set(true); }
                 }, {i18n.t("first-run-level-next")} }
-                button { class: "text-button", onclick: move |_| {
-                    if actions.change_deed(|state| state.skip_first_run_extras()).is_err() { error.set(true); }
-                }, {i18n.t("first-run-extras-skip")} }
-                button { class: "text-button", onclick: move |_| actions.change(|state| state.back_first_run_extras()), {i18n.t("first-run-extras-back")} }
+                div { class: "first-run-secondary-links",
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| {
+                        if actions.change_deed(|state| state.skip_first_run_extras()).is_err() { error.set(true); }
+                    }, {i18n.t("first-run-extras-skip")} }
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_extras()), {i18n.t("first-run-extras-back")} }
+                }
             }
         }
     }
@@ -276,7 +298,7 @@ pub fn OwnDeedsStep() -> Element {
                     for (id, deed_name) in own {
                         li { key: "{id:?}",
                             span { "{deed_name}" }
-                            button { class: "text-button", aria_label: i18n.t_with("first-run-own-remove", &[("name", FluentValue::from(deed_name.clone()))]), onclick: move |_| {
+                            button { r#type: "button", class: "ghost-link", aria_label: i18n.t_with("first-run-own-remove", &[("name", FluentValue::from(deed_name.clone()))]), onclick: move |_| {
                                 if let Err(problem) = actions.change_deed(|state| state.remove_first_run_deed(id)) { error.set(Some(problem)); }
                             }, {i18n.t("sets-remove")} }
                         }
@@ -284,11 +306,13 @@ pub fn OwnDeedsStep() -> Element {
                 }
             }
             footer { class: "first-run-footer",
-                button { class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-level-next")} }
-                if state.read().data.first_run.own_deed_ids.is_empty() {
-                    button { class: "text-button", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-extras-skip")} }
+                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-level-next")} }
+                div { class: "first-run-secondary-links",
+                    if state.read().data.first_run.own_deed_ids.is_empty() {
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-extras-skip")} }
+                    }
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_own_deeds()), {i18n.t("first-run-extras-back")} }
                 }
-                button { class: "text-button", onclick: move |_| actions.change(|state| state.back_first_run_own_deeds()), {i18n.t("first-run-extras-back")} }
             }
         }
     }
@@ -328,8 +352,10 @@ pub fn SummaryStep() -> Element {
                 }
             }
             footer { class: "first-run-footer",
-                button { class: "primary-button", onclick: move |_| actions.change(|state| state.finish_first_run(Screen::Sheet)), {i18n.t("first-run-summary-open")} }
-                button { class: "text-button", onclick: move |_| actions.change(|state| state.back_first_run_summary(watcher_step)), {i18n.t("first-run-extras-back")} }
+                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.finish_first_run(Screen::Sheet)), {i18n.t("first-run-summary-open")} }
+                div { class: "first-run-secondary-links",
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_summary(watcher_step)), {i18n.t("first-run-extras-back")} }
+                }
             }
         }
     }
@@ -363,12 +389,14 @@ pub fn WatcherStep() -> Element {
             }
             footer { class: "first-run-footer",
                 if !yes() {
-                    button { class: "primary-button", onclick: move |_| yes.set(true), {i18n.t("first-run-watcher-yes")} }
+                    button { r#type: "button", class: "primary-button", onclick: move |_| yes.set(true), {i18n.t("first-run-watcher-yes")} }
                 } else if account.signed_in {
-                    button { class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_watcher()), {i18n.t("first-run-level-next")} }
+                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_watcher()), {i18n.t("first-run-level-next")} }
                 }
-                button { class: "text-button", onclick: move |_| actions.change(|state| state.continue_first_run_watcher()), {i18n.t("first-run-watcher-not-now")} }
-                button { class: "text-button", onclick: move |_| actions.change(|state| state.back_first_run_watcher()), {i18n.t("first-run-extras-back")} }
+                div { class: "first-run-secondary-links",
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.continue_first_run_watcher()), {i18n.t("first-run-watcher-not-now")} }
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_watcher()), {i18n.t("first-run-extras-back")} }
+                }
             }
         }
     }
@@ -494,12 +522,16 @@ pub fn LocationStep() -> Element {
             }
             footer { class: "first-run-footer",
                 if first_run {
-                    button { class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_location(watcher_step)), {i18n.t("first-run-level-next")} }
-                    button { class: "text-button", onclick: move |_| actions.change(|state| state.skip_first_run_location(watcher_step)), {i18n.t("location-skip")} }
-                    button { class: "text-button", onclick: move |_| actions.change(|state| state.back_first_run_location()), {i18n.t("first-run-extras-back")} }
+                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_location(watcher_step)), {i18n.t("first-run-level-next")} }
+                    div { class: "first-run-secondary-links",
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.skip_first_run_location(watcher_step)), {i18n.t("location-skip")} }
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_location()), {i18n.t("first-run-extras-back")} }
+                    }
                 } else {
-                    button { class: "primary-button", onclick: move |_| actions.view(|state| state.show_screen(state.location_return)), {i18n.t(if matches!(state.read().location_return, Screen::Settings | Screen::SettingsPage(_)) { "settings-back-location" } else { "location-back-deeds" })} }
-                    button { class: "text-button", onclick: move |_| { actions.view(|state| state.location_request.cancel()); actions.change(|state| { state.clear_location(); state.show_screen(state.location_return); }); }, {i18n.t("location-remove")} }
+                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.view(|state| state.show_screen(state.location_return)), {i18n.t(if matches!(state.read().location_return, Screen::Settings | Screen::SettingsPage(_)) { "settings-back-location" } else { "location-back-deeds" })} }
+                    div { class: "first-run-secondary-links",
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| { actions.view(|state| state.location_request.cancel()); actions.change(|state| { state.clear_location(); state.show_screen(state.location_return); }); }, {i18n.t("location-remove")} }
+                    }
                 }
             }
         }
@@ -608,5 +640,62 @@ mod tests {
         for (language, separator) in [(Language::Arabic, "، "), (Language::English, ", ")] {
             assert_eq!(texts.get(language, "sets-separator", &[]), separator);
         }
+    }
+
+    #[test]
+    fn first_run_language_switch_toggles_between_arabic_and_english() {
+        assert_eq!(super::toggled_language_code(Language::Arabic), "en");
+        assert_eq!(super::toggled_language_code(Language::English), "ar");
+        let texts = Texts::load();
+        assert_eq!(
+            texts.get(Language::Arabic, "first-run-lang-toggle", &[]),
+            "English"
+        );
+        assert_eq!(
+            texts.get(Language::English, "first-run-lang-toggle", &[]),
+            "العربية"
+        );
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn level_step_renders_lang_switch_secondary_links_and_no_text_button() {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::WerdyDay;
+        use werdy_store::{MemoryStore, Store};
+
+        use crate::account::{AccountStore, runtime::AccountHandle, storage::MemoryVault};
+        use crate::state::AppState;
+        use crate::ui::context::Actions;
+
+        fn root() -> Element {
+            use_context_provider(|| Rc::new(Texts::load()));
+            let account = use_hook(|| {
+                Rc::new(AccountStore::open(
+                    Rc::new(MemoryStore::default()),
+                    Rc::new(MemoryVault::default()),
+                    true,
+                ))
+            });
+            use_context_provider(|| AccountHandle(account.clone()));
+            let store: Rc<dyn Store> = account;
+            let day = WerdyDay::new(2026, 12, 9).unwrap();
+            let state = use_signal(|| AppState::start(store.as_ref(), day, Vec::new()));
+            let store_signal = use_signal(|| store);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store_signal));
+            rsx! { super::LevelStep {} }
+        }
+        let mut dom = VirtualDom::new(root);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("class=\"first-run-topbar\""));
+        assert!(html.contains("class=\"first-run-lang-switch\""));
+        assert!(html.contains("English"));
+        assert!(html.contains("class=\"first-run-secondary-links\""));
+        assert!(html.contains("class=\"ghost-link\""));
+        assert!(!html.contains("text-button"));
     }
 }

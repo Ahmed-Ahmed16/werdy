@@ -1,4 +1,6 @@
 first-run-title = Welcome. Set up your page
+first-run-lang-toggle = العربية
+first-run-lang-toggle-label = Switch language to Arabic
 first-run-level-title = Pick your Academy level
 first-run-level-help = We fill your sheet with your level's deeds. You can change them later.
 first-run-level-count =

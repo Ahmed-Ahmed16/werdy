@@ -145,3 +145,7 @@ reports-contents = أقسام التقرير
 reports-prayer-section = الصلاة
 reports-overview = نظرة عامة
 reports-deeds = الأعمال
+reports-open-day = افتح هذا اليوم
+reports-close-day = إغلاق تفاصيل اليوم
+reports-day-strip-label = تفاصيل اليوم المحدد
+reports-prayer-status = { $prayer }: { $status }

@@ -18,8 +18,9 @@ $files = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object {
 } | Sort-Object FullName)
 if (-not ($files | Where-Object Extension -EQ '.wasm') -or
     -not ($files | Where-Object Extension -EQ '.js') -or
-    -not ($files | Where-Object Extension -EQ '.css')) {
-    throw 'Build missing wasm, js, or css'
+    -not ($files | Where-Object Extension -EQ '.css') -or
+    -not ($files | Where-Object Extension -EQ '.woff2')) {
+    throw 'Build missing wasm, js, css, or woff2'
 }
 
 $urls = @($files | ForEach-Object {
