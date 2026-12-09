@@ -274,6 +274,17 @@ test("PURGE_AND_RECACHE restores the old files when a later write fails", async 
   assert.equal(await body(worker, "/werdy/assets/app.wasm"), "cached /werdy/assets/app.wasm");
 });
 
+test("two overlapping resets run one at a time, so a failed one cannot undo a good one", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores, { failSecondPut: true });
+  const [first, second] = await Promise.all([reset(worker), reset(worker)]);
+  assert.equal(first[0].ok, false);
+  assert.deepEqual(second, [{ ok: true }]);
+  worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), `network ${ORIGIN}/werdy/index.html`);
+  assert.equal(await body(worker, "/werdy/assets/app.wasm"), `network ${ORIGIN}/werdy/assets/app.wasm`);
+});
+
 test("PURGE_AND_RECACHE keeps the offline copy when the cache write is rejected", async () => {
   const stores = new Map();
   const worker = await installed("one", stores, { rejectPut: true });

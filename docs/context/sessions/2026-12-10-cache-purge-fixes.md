@@ -15,7 +15,9 @@ All six findings held against `main` (commit `2467f12`). None was dropped.
 * **F2 (P2).** New `UpdateFeedback::Installing` with text `update-installing` in English and Arabic. It is not a busy state.
 * **D4 (P2).** `controllerchange` reloaded every tab. Only the tab that clicked Reload now reloads. Other tabs show the toast again, and their Reload button reloads when no worker is waiting.
 
-Review of the Codex diff: I removed a reset queue (`pendingReset`) it added without being asked, and replaced its dismiss and respawn wait with the plain loop. The respawn could show the toast again right after a dismiss.
+* **WebKit flake (from the orchestrator).** An update toast once covered the Settings palette radio in the WebKit CI job (PR #369, first run). I could not reproduce it locally (no Playwright or release web build here), and reading the worker and `sw_update.js` code found no path that shows the toast on a first visit with an identical worker. So no app change. `scripts/tests/webkit-layout.cjs` now registers a Playwright locator handler that dismisses `#update-toast` when it blocks a click and logs a warning, so the run is reliable and a toast on a first visit stays visible in the log. Still open: root cause, if it shows up again.
+
+Review of the Codex diff: I replaced its dismiss and respawn wait with the plain loop, because the respawn could show the toast again right after a dismiss. I first removed its reset queue as unrequested. The debate review (P2, agreed by both) then showed the queue is needed: two overlapping resets plus a failed write could restore an old shell over a fresh one. The queue is back, with a test.
 
 ## Files changed
 
@@ -26,4 +28,4 @@ Review of the Codex diff: I removed a reset queue (`pendingReset`) it added with
 * Failing tests were committed first. Then Codex (coding lane) wrote the fix, and I reviewed it.
 * `cargo xtask gates` hit the known Windows `xtask.exe` lock at step 3. I ran the steps directly: `cargo fmt --check`, workspace clippy, wasm32 clippy and `cargo test --workspace --exclude xtask` (1051 passed), plus both Node harnesses.
 * Not tested on a real iPhone or as a Home Screen app. The reload behaviour in iOS Safari relies on the same `controllerchange` and `location.reload` path as before. Worth one manual pass on the deployed site.
-* Debate review and CodeRabbit: see the pull request.
+* Debate review on the first head: 0 P0, 0 P1, 1 P2 (the overlapping resets above), fixed. CodeRabbit was rate limited and left no threads.

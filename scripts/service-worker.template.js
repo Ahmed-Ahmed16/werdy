@@ -5,6 +5,8 @@ const PRECACHE = __PRECACHE__;
 // A weak signal can keep a request open for a minute. After this long the
 // cached app opens instead.
 const NETWORK_TIMEOUT_MS = 3000;
+// Resets from two tabs must not overlap: a failed one restores old files.
+let resetQueue = Promise.resolve();
 
 function precacheRequest(url) {
   // GitHub Pages serves Cache-Control: max-age=600. Bypass the browser HTTP
@@ -85,8 +87,10 @@ self.addEventListener("message", (event) => {
   }
   if (type === "PURGE_AND_RECACHE") {
     const reply = event.ports?.[0];
+    const run = resetQueue.then(purgeAndRecache);
+    resetQueue = run.catch(() => {});
     event.waitUntil(
-      purgeAndRecache()
+      run
         .then(() => reply?.postMessage({ ok: true }))
         .catch((error) => reply?.postMessage({ ok: false, error: String(error) }))
     );
