@@ -836,7 +836,7 @@ fn SheetFrame(title: String, on_close: EventHandler<()>, children: Element) -> E
     let i18n = use_i18n();
     rsx! {
         div { class: "support-backdrop", onclick: move |_| on_close.call(()) }
-        div { class: "support-sheet", role: "dialog", aria_modal: "true", aria_label: "{title}",
+        div { class: "support-sheet", "data-reminder-draft": "true", role: "dialog", aria_modal: "true", aria_label: "{title}",
             div { class: "support-sheet-head",
                 h2 { class: "card-title", "{title}" }
                 button { class: "icon-button", aria_label: i18n.t("support-close"), onclick: move |_| on_close.call(()),

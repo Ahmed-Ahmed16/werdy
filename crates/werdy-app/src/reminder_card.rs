@@ -65,9 +65,29 @@ pub fn card_needs(context: CardContext) -> Option<CardNeeds> {
     })
 }
 
+pub fn should_backfill_dismissal(enabled: bool, dismissed: bool) -> bool {
+    enabled && !dismissed
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CardAction, CardContext, CardNeeds, card_needs};
+    use super::{CardAction, CardContext, CardNeeds, card_needs, should_backfill_dismissal};
+
+    #[test]
+    fn only_an_enabled_device_without_a_dismissal_needs_backfill() {
+        for (enabled, dismissed, expected) in [
+            (false, false, false),
+            (false, true, false),
+            (true, false, true),
+            (true, true, false),
+        ] {
+            assert_eq!(
+                should_backfill_dismissal(enabled, dismissed),
+                expected,
+                "enabled={enabled}, dismissed={dismissed}"
+            );
+        }
+    }
 
     const READY: CardContext = CardContext {
         is_today: true,

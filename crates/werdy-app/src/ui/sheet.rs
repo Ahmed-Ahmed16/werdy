@@ -8,6 +8,8 @@ use werdy_store::DeedName;
 use super::context::{use_actions, use_i18n};
 use super::icons::{CheckIcon, CrossIcon, FoldChevron, LineIcon, NoteIcon, line};
 use super::marks::{CountEntry, CountTag, MarkButton};
+#[cfg(any(test, target_arch = "wasm32"))]
+use super::reminder_open::ReminderTarget;
 use crate::platform;
 use crate::sheet_view::{
     FoldChoices, SheetJump, SlotProgress, first_sheet_jump, fold_all_opens, folds_on_its_own,
@@ -15,15 +17,6 @@ use crate::sheet_view::{
 };
 use crate::starter::place_name_key;
 use crate::state::{AppState, Tap};
-
-#[cfg(target_arch = "wasm32")]
-#[derive(Clone, Copy)]
-struct ReminderTarget(Signal<Option<SlotKey>>);
-
-#[cfg(target_arch = "wasm32")]
-pub(super) fn provide_reminder_target(target: Option<SlotKey>) {
-    use_context_provider(|| ReminderTarget(Signal::new(target)));
-}
 
 /// The day's sections in sheet order, with an optional unmarked filter.
 #[component]
@@ -33,7 +26,7 @@ pub fn Sheet() -> Element {
     let clock_slot = use_context::<Signal<&'static str>>();
     let actions = use_actions();
     let read_only = super::sharing::read_only();
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(test, target_arch = "wasm32"))]
     let reminder = try_use_context::<ReminderTarget>();
     let (sheet, full_sheet, today, open_count) = {
         let app = state.read();
@@ -122,24 +115,21 @@ pub fn Sheet() -> Element {
     use_effect(move || {
         let app = state.read();
         let day = (app.today, app.viewing);
-        if last_scroll_day() == Some(day) {
-            return;
-        }
+        let first_scroll = last_scroll_day() != Some(day);
         if !app.is_today() {
-            last_scroll_day.set(Some(day));
+            if first_scroll {
+                last_scroll_day.set(Some(day));
+            }
             return;
         }
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(test, target_arch = "wasm32"))]
         let target = reminder
             .filter(|_| !read_only)
-            .and_then(|ReminderTarget(mut target)| target.write().take());
-        #[cfg(not(target_arch = "wasm32"))]
+            .and_then(ReminderTarget::take);
+        #[cfg(not(any(test, target_arch = "wasm32")))]
         let target = None;
-        let allow_clock_jump = should_scroll_to_slot(
-            app.is_today(),
-            welcome || has_whats_new,
-            milestone.is_some(),
-        );
+        let allow_clock_jump = first_scroll
+            && should_scroll_to_slot(true, welcome || has_whats_new, milestone.is_some());
         if target.is_none() && !allow_clock_jump {
             return;
         }
@@ -718,6 +708,89 @@ mod tests {
         }
         let mut dom = VirtualDom::new(root);
         dom.rebuild_in_place();
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_warm_reminder_reopens_its_slot_after_the_same_day_clock_jump() {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey, WerdyDay};
+        use werdy_store::{MemoryStore, OwnerData, Store};
+
+        use super::{AppState, DeedId, Sheet, provide_fold_choices};
+        use crate::sheet_view::FoldChoices;
+        use crate::ui::context::Actions;
+        use crate::ui::reminder_open::{ReminderTarget, provide_reminder_target};
+
+        fn today() -> WerdyDay {
+            WerdyDay::new(2026, 12, 9).unwrap()
+        }
+
+        fn app() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let slots = [SlotKey::new("fajr"), SlotKey::new("dhuhr")];
+            let store = use_hook(|| {
+                let store = MemoryStore::default();
+                let records = OwnerData {
+                    deeds: slots
+                        .iter()
+                        .zip([DeedId(1), DeedId(2)])
+                        .map(|(slot, id)| {
+                            Deed::new(
+                                id,
+                                today(),
+                                DeedRule {
+                                    schedule: Schedule::EveryDay,
+                                    target: None,
+                                    category: CategoryKey::new("worship"),
+                                    slot: slot.clone(),
+                                },
+                            )
+                        })
+                        .collect(),
+                    first_run_complete: true,
+                    ..OwnerData::default()
+                };
+                store.save(&records).unwrap();
+                Rc::new(store) as Rc<dyn Store>
+            });
+            let state = use_signal(|| AppState::start(store.as_ref(), today(), slots.to_vec()));
+            let store = use_signal(|| store);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            use_context_provider(|| Signal::new("fajr"));
+            let mut choices = provide_fold_choices(today());
+            use_hook(|| choices.write().set(today(), today(), &slots, false));
+            provide_reminder_target(None);
+            rsx! { Sheet {} }
+        }
+
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        dom.render_immediate_to_vec();
+        let target = dom.in_scope(ScopeId::APP, consume_context::<ReminderTarget>);
+        let mut choices = dom.in_scope(ScopeId::APP, consume_context::<Signal<FoldChoices>>);
+        let dhuhr = SlotKey::new("dhuhr");
+        let dhuhr_rows = r#"id="slot-rows-dhuhr""#;
+        assert!(!dioxus_ssr::render(&dom).contains(dhuhr_rows));
+
+        for _ in 0..2 {
+            dom.in_scope(ScopeId::APP, || target.set(dhuhr.clone()));
+            dom.render_immediate_to_vec();
+            dom.render_immediate_to_vec();
+            let html = dioxus_ssr::render(&dom);
+            assert!(html.contains(dhuhr_rows));
+            assert!(!html.contains(r#"id="slot-rows-fajr""#));
+            assert_eq!(dom.in_scope(ScopeId::APP, || target.take()), None);
+
+            dom.in_scope(ScopeId::APP, || {
+                choices.write().set(today(), today(), [&dhuhr], false);
+            });
+            dom.render_immediate_to_vec();
+            assert!(!dioxus_ssr::render(&dom).contains(dhuhr_rows));
+        }
     }
 
     #[test]

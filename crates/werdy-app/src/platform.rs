@@ -23,6 +23,8 @@ mod android_warnings;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod reminder_link;
 #[cfg(target_arch = "wasm32")]
+pub(crate) use reminder_link::reminder_prayer;
+#[cfg(target_arch = "wasm32")]
 pub(crate) mod web_reminders;
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -294,6 +296,24 @@ pub fn startup_route() -> (DataMode, Option<werdy_core::SlotKey>) {
         mode_from_query(&query),
         reminder_link::reminder_from_query(&query),
     )
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn listen_reminder_clicks() -> dioxus::document::Eval {
+    dioxus::document::eval(include_str!("platform/reminder_click.js"))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn has_open_reminder_draft() -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| {
+            document
+                .query_selector("[data-reminder-draft='true']")
+                .ok()
+                .flatten()
+        })
+        .is_some()
 }
 
 /// Current app path without the demo query.

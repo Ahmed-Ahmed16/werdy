@@ -5,6 +5,28 @@ import vm from "node:vm";
 
 const script = readFileSync(new URL("../src/platform/push.js", import.meta.url), "utf8");
 
+test("open prayer messages reach the app once per tap while the listener is mounted", async () => {
+    const listener = readFileSync(new URL("../src/platform/reminder_click.js", import.meta.url), "utf8");
+    const serviceWorker = new EventTarget();
+    const prayers = [];
+    let stop;
+    const closing = new Promise(resolve => { stop = resolve; });
+    const session = vm.runInNewContext(`(async () => {${listener}\n})()`, {
+        navigator: { serviceWorker },
+        dioxus: { send: prayer => prayers.push(prayer), recv: () => closing }
+    });
+    const message = data => serviceWorker.dispatchEvent(new MessageEvent("message", { data }));
+    for (const data of [null, {}, "OPEN_PRAYER", { type: "OTHER", prayer: "isha" },
+        { type: "OPEN_PRAYER", prayer: 1 }]) message(data);
+    message({ type: "OPEN_PRAYER", prayer: "isha" });
+    message({ type: "OPEN_PRAYER", prayer: "isha" });
+    assert.deepEqual(prayers, ["isha", "isha"]);
+    stop();
+    await session;
+    message({ type: "OPEN_PRAYER", prayer: "asr" });
+    assert.deepEqual(prayers, ["isha", "isha"]);
+});
+
 function browser(registration, {
     ready = new Promise(() => {}), supported = true, hasNotification = supported,
     userAgent = "", getRegistration, permission = "granted", requestPermission = async () => permission

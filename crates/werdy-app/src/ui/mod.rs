@@ -21,6 +21,8 @@ mod prayer_icon;
 mod rail;
 #[cfg(target_arch = "wasm32")]
 mod reminder_card;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod reminder_open;
 #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
 mod reminders;
 mod reports;
@@ -427,7 +429,7 @@ pub fn App() -> Element {
     #[cfg(target_arch = "wasm32")]
     let mode = {
         let (mode, target) = use_hook(platform::startup_route);
-        sheet::provide_reminder_target(target);
+        reminder_open::provide_reminder_target(target);
         use_context_provider(|| mode)
     };
     #[cfg(not(target_arch = "wasm32"))]
@@ -582,6 +584,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
     let sharing = sharing::use_sharing();
+    #[cfg(target_arch = "wasm32")]
+    reminder_open::use_reminder_clicks(state, last_screen, note_open, sharing);
     cohort_live::use_live_cohorts();
     back::use_back_button();
     #[cfg(target_arch = "wasm32")]

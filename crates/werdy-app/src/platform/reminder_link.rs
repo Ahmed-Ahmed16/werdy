@@ -12,8 +12,15 @@ pub(super) fn reminder_from_query(query: &str) -> Option<SlotKey> {
         .split('&')
         .filter_map(reminder_value);
     let prayer = values.next()?;
-    match (prayer, values.next()) {
-        ("fajr" | "dhuhr" | "asr" | "maghrib" | "isha", None) => Some(SlotKey(prayer.to_owned())),
+    if values.next().is_some() {
+        return None;
+    }
+    reminder_prayer(prayer)
+}
+
+pub(crate) fn reminder_prayer(prayer: &str) -> Option<SlotKey> {
+    match prayer {
+        "fajr" | "dhuhr" | "asr" | "maghrib" | "isha" => Some(SlotKey(prayer.to_owned())),
         _ => None,
     }
 }

@@ -221,9 +221,15 @@ pub(super) struct WebReminderDevice {
 #[cfg(target_arch = "wasm32")]
 impl WebReminderDevice {
     fn new() -> Self {
+        let enabled = web_reminders::enabled();
+        let dismissed = web_reminders::card_dismissed();
+        let backfill = crate::reminder_card::should_backfill_dismissal(enabled, dismissed);
+        if backfill && let Err(error) = web_reminders::dismiss_card() {
+            warn!("Could not save reminder card dismissal: {error}");
+        }
         Self {
-            enabled: Signal::new(web_reminders::enabled()),
-            dismissed: Signal::new(web_reminders::card_dismissed()),
+            enabled: Signal::new(enabled),
+            dismissed: Signal::new(dismissed || backfill),
             busy: Signal::new(false),
             browser: Signal::new(None),
         }
