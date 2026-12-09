@@ -215,7 +215,10 @@ jobs:
           path: target/dx/werdy-app/release/web/public
 
   pages:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # check runs with always() while merge queue jobs are skipped outside
+    # merge_group. Check !cancelled() and both direct needs so GitHub Actions
+    # does not skip Pages because of those skipped ancestors.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.check.result == 'success' && needs.webkit.result == 'success' }}
     needs: [check, webkit]
     # Hold the lock through both the eligibility check and the publication.
     # Keep waiting builds when runners finish in a different order.

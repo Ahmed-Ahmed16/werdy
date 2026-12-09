@@ -105,6 +105,20 @@ mod tests {
     }
 
     #[test]
+    fn pages_runs_when_merge_queue_jobs_are_skipped() {
+        let pages = CI
+            .split("\n  pages:\n")
+            .nth(1)
+            .expect("ci.yml must define a pages job");
+        assert!(
+            pages.contains("!cancelled()") || pages.contains("always()"),
+            "pages needs an explicit status function so skipped merge queue ancestors do not skip publication"
+        );
+        assert!(pages.contains("needs.check.result == 'success'"));
+        assert!(pages.contains("needs.webkit.result == 'success'"));
+    }
+
+    #[test]
     fn android_gates_run_only_when_asked() {
         let mentions_android = |step: &Step| step.to_string().contains("android");
         assert!(!steps(false).iter().any(mentions_android));
