@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>werdy · Get the app</title>
+  <meta name="description" content="werdy is a free daily sheet for prayers, Quran and adhkar, with reports for your week, month and year. Open it in the browser or add it to your home screen.">
+  <meta name="theme-color" content="#F7F3E6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101318" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#get" data-i18n="skip">Skip to downloads</a>
+
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="werdy">
+      <img src="favicon.svg" alt="" width="32" height="32">
+      <span>werdy</span>
+      <span class="brand-ar" lang="ar">وِردي</span>
+    </a>
+    <nav class="topbar-links">
+      <button type="button" class="lang-toggle" id="lang-toggle" lang="ar" data-i18n="langToggle" data-i18n-label="langToggleLabel" aria-label="Switch language to Arabic">العربية</button>
+      <a class="text-link" href="https://github.com/Ahmed-Ahmed16/werdy" data-i18n="source">Source</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <p class="eyebrow" data-i18n="eyebrow">Free · Arabic and English · Works offline</p>
+        <h1 data-i18n="heroTitle">Your prayers, Quran and adhkar, one day at a time</h1>
+        <p class="lead" data-i18n="heroLead">Mark what you did, what you half did and what you missed. werdy turns your days into reports for the week, the month and the year.</p>
+        <div class="actions">
+          <a class="button primary" href="https://ahmed-ahmed16.github.io/werdy/" data-i18n="openApp">Open werdy</a>
+          <a class="button" href="https://ahmed-ahmed16.github.io/werdy/?demo" data-i18n="tryDemo">Try the demo</a>
+        </div>
+        <p class="hint" id="platform-hint" hidden></p>
+      </div>
+      <figure class="phone hero-phone">
+        <img src="img/today-en.png" data-src-ar="img/today-ar.png" width="390" height="844" alt="The Today screen, with deeds grouped from Fajr to Night and a check, half circle and cross for each one." data-i18n-alt="altToday">
+      </figure>
+    </section>
+
+    <section class="features" aria-labelledby="features-title">
+      <h2 id="features-title" data-i18n="featuresTitle">What werdy does</h2>
+      <div class="feature-grid">
+        <article class="feature">
+          <figure class="phone small"><img src="img/deeds-en.png" width="390" height="844" loading="lazy" alt=""></figure>
+          <h3 data-i18n="f1Title">Your own list of deeds</h3>
+          <p data-i18n="f1Body">Start from a ready set or add your own. Each deed has a time of day, the days it is due, and a count or pages if it has a goal.</p>
+        </article>
+        <article class="feature">
+          <figure class="phone small"><img src="img/reports-en.png" data-src-ar="img/reports-ar-dark.png" width="390" height="844" loading="lazy" alt=""></figure>
+          <h3 data-i18n="f2Title">See your weeks and months</h3>
+          <p data-i18n="f2Body">A grid of the five prayers, a score for every deed, and periods from 3 days to a year. A deed only counts on the days it is due.</p>
+        </article>
+        <article class="feature">
+          <figure class="phone small"><img src="img/cohort-ar.png" width="390" height="844" loading="lazy" alt=""></figure>
+          <h3 data-i18n="f3Title">Support from people you trust</h3>
+          <p data-i18n="f3Body">Share your code with someone you trust so they can read your reports. Teachers can follow a whole cohort. Nothing is shared until you accept.</p>
+        </article>
+      </div>
+      <ul class="facts">
+        <li data-i18n="fact1">Your records stay on your device. Sign in with Google only if you want sync.</li>
+        <li data-i18n="fact2">Works offline after the first visit.</li>
+        <li data-i18n="fact3">Arabic and English, light and dark.</li>
+        <li data-i18n="fact4">Free and open source.</li>
+      </ul>
+    </section>
+
+    <section class="get" id="get" aria-labelledby="get-title">
+      <h2 id="get-title" data-i18n="getTitle">Get werdy</h2>
+      <p class="section-lead" data-i18n="getLead">werdy runs in your browser. Add it to your home screen and it opens like an app.</p>
+      <div class="platforms">
+        <article class="platform" id="iphone" data-platform="ios">
+          <h3 data-i18n="iosTitle">iPhone and iPad</h3>
+          <ol>
+            <li data-i18n="iosStep1">Open werdy in Safari.</li>
+            <li data-i18n="iosStep2">Tap Share, then Add to Home Screen.</li>
+            <li data-i18n="iosStep3">Open werdy from the new icon. Turn on reminders from Settings if you want them.</li>
+          </ol>
+          <a class="button primary" href="https://ahmed-ahmed16.github.io/werdy/" data-i18n="iosButton">Open in Safari</a>
+          <p class="note"><span data-i18n="iosNote">There is no App Store version yet.</span> <a href="https://github.com/Ahmed-Ahmed16/werdy/blob/main/docs/context/ios-install-options.md" data-i18n="iosWhy">Why?</a></p>
+        </article>
+        <article class="platform" id="android" data-platform="android">
+          <h3 data-i18n="androidTitle">Android</h3>
+          <ol>
+            <li data-i18n="androidStep1">Open werdy in Chrome.</li>
+            <li data-i18n="androidStep2">Open the menu and choose Install app or Add to Home screen.</li>
+          </ol>
+          <a class="button primary" href="https://ahmed-ahmed16.github.io/werdy/" data-i18n="androidButton">Open in Chrome</a>
+          <div class="apk" id="apk">
+            <span class="badge" data-i18n="apkSoon">Android app: coming soon</span>
+            <p class="note" data-i18n="apkSoonNote">A stable APK will be on GitHub Releases. The web app works the same until then.</p>
+          </div>
+        </article>
+        <article class="platform" id="computer" data-platform="desktop">
+          <h3 data-i18n="desktopTitle">Computer</h3>
+          <ol>
+            <li data-i18n="desktopStep1">Open werdy in Chrome, Edge or Safari.</li>
+            <li data-i18n="desktopStep2">Chrome and Edge show an install button in the address bar.</li>
+          </ol>
+          <a class="button primary" href="https://ahmed-ahmed16.github.io/werdy/" data-i18n="desktopButton">Open werdy</a>
+          <p class="note"><span data-i18n="desktopPhone">On your phone, open this address:</span> <span class="address" dir="ltr">ahmed-ahmed16.github.io/werdy</span></p>
+        </article>
+      </div>
+    </section>
+
+    <section class="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title" data-i18n="faqTitle">Questions</h2>
+      <details>
+        <summary data-i18n="q1">Does werdy cost anything?</summary>
+        <p data-i18n="a1">No. werdy is free, with no ads, and its code is open source.</p>
+      </details>
+      <details>
+        <summary data-i18n="q2">Where are my records kept?</summary>
+        <p data-i18n="a2">On your device. If you sign in with Google, werdy also keeps a copy in its database so you can use more than one device. Only people you accept through Support can read your reports.</p>
+      </details>
+      <details>
+        <summary data-i18n="q3">Does it work without internet?</summary>
+        <p data-i18n="a3">Yes. Open werdy once while online. After that you can mark deeds offline, and it syncs when you are back online.</p>
+      </details>
+      <details>
+        <summary data-i18n="q4">Can I try it before I start?</summary>
+        <p data-i18n="a4">Yes. The demo fills werdy with four months of sample records. Your own sheet stays separate.</p>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <a href="https://github.com/Ahmed-Ahmed16/werdy" data-i18n="footerSource">Source on GitHub</a>
+    <a href="https://ahmed-ahmed16.github.io/werdy/privacy.html" data-i18n="footerPrivacy">Privacy</a>
+    <a href="https://github.com/Ahmed-Ahmed16/werdy/issues" data-i18n="footerIssues">Report a problem</a>
+    <span data-i18n="footerLicense">MIT or Apache 2.0</span>
+  </footer>
+</body>
+</html>
