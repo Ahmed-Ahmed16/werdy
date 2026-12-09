@@ -5,7 +5,10 @@ import vm from "node:vm";
 
 const script = readFileSync(new URL("../src/platform/push.js", import.meta.url), "utf8");
 
-function browser(registration, { ready = new Promise(() => {}), supported = true, getRegistration, permission = "granted", requestPermission = async () => permission } = {}) {
+function browser(registration, {
+    ready = new Promise(() => {}), supported = true, hasNotification = supported,
+    userAgent = "", getRegistration, permission = "granted", requestPermission = async () => permission
+} = {}) {
     let expire;
     let clock = 0;
     let deadline;
@@ -19,8 +22,11 @@ function browser(registration, { ready = new Promise(() => {}), supported = true
         })
     };
     const context = vm.createContext({
-        navigator: { serviceWorker, userAgent: "", maxTouchPoints: 0 },
-        window: supported ? { PushManager: class {}, Notification: class {} } : {},
+        navigator: { serviceWorker, userAgent, maxTouchPoints: 0 },
+        window: {
+            ...(supported ? { PushManager: class {} } : {}),
+            ...(hasNotification ? { Notification: class {} } : {})
+        },
         Notification: { permission, requestPermission },
         matchMedia: () => ({ matches: false }),
         atob,
@@ -47,6 +53,21 @@ test("missing service worker lets subscription lookup and removal finish", async
 
 test("unsupported browser treats removal as complete", async () => {
     assert.equal(await browser(undefined, { supported: false }).run("unsubscribe"), true);
+});
+
+test("an iPhone outside the Home Screen app still reports denied permission", async () => {
+    const page = browser(undefined, {
+        supported: false,
+        hasNotification: true,
+        userAgent: "iPhone",
+        permission: "denied"
+    });
+    assert.deepEqual({ ...await page.run("status") }, {
+        supported: false,
+        ios: true,
+        standalone: false,
+        permission: "denied"
+    });
 });
 
 test("registered subscription can be read and removed", async () => {

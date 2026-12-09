@@ -10,10 +10,20 @@ use super::icons::{CheckIcon, CrossIcon, FoldChevron, LineIcon, NoteIcon, line};
 use super::marks::{CountEntry, CountTag, MarkButton};
 use crate::platform;
 use crate::sheet_view::{
-    FoldChoices, SlotProgress, fold_all_opens, folds_on_its_own, nearest_slot, section_views,
+    FoldChoices, SheetJump, SlotProgress, first_sheet_jump, fold_all_opens, folds_on_its_own,
+    section_views,
 };
 use crate::starter::place_name_key;
 use crate::state::{AppState, Tap};
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy)]
+struct ReminderTarget(Signal<Option<SlotKey>>);
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn provide_reminder_target(target: Option<SlotKey>) {
+    use_context_provider(|| ReminderTarget(Signal::new(target)));
+}
 
 /// The day's sections in sheet order, with an optional unmarked filter.
 #[component]
@@ -22,6 +32,9 @@ pub fn Sheet() -> Element {
     let state = use_context::<Signal<AppState>>();
     let clock_slot = use_context::<Signal<&'static str>>();
     let actions = use_actions();
+    let read_only = super::sharing::read_only();
+    #[cfg(target_arch = "wasm32")]
+    let reminder = try_use_context::<ReminderTarget>();
     let (sheet, full_sheet, today, open_count) = {
         let app = state.read();
         (
@@ -40,7 +53,7 @@ pub fn Sheet() -> Element {
     });
     let (welcome, milestone, is_today) = {
         let app = state.read();
-        if app.is_today() && !super::sharing::read_only() {
+        if app.is_today() && !read_only {
             (app.welcome_visible, app.milestone_notice(), true)
         } else {
             (false, None, app.is_today())
@@ -48,7 +61,7 @@ pub fn Sheet() -> Element {
     };
     let whats_new = {
         let app = state.read();
-        if app.is_today() && !super::sharing::read_only() {
+        if app.is_today() && !read_only {
             app.whats_new.clone()
         } else {
             Vec::new()
@@ -116,25 +129,50 @@ pub fn Sheet() -> Element {
             last_scroll_day.set(Some(day));
             return;
         }
-        if !should_scroll_to_slot(
+        #[cfg(target_arch = "wasm32")]
+        let target = reminder
+            .filter(|_| !read_only)
+            .and_then(|ReminderTarget(mut target)| target.write().take());
+        #[cfg(not(target_arch = "wasm32"))]
+        let target = None;
+        let allow_clock_jump = should_scroll_to_slot(
             app.is_today(),
             welcome || has_whats_new,
             milestone.is_some(),
-        ) {
+        );
+        if target.is_none() && !allow_clock_jump {
             return;
         }
-        last_scroll_day.set(Some(day));
         let shown: Vec<SlotKey> = app
             .sheet_on_screen()
             .slots
             .into_iter()
+            .filter(|slot| !slot.rows.is_empty())
             .map(|slot| slot.slot)
             .collect();
-        let wanted = *clock_slot.peek();
-        if let Some(slot) = nearest_slot(&shown, &app.slot_order, wanted) {
-            platform::scroll_slot(&slot.0);
+        let clock_slot = allow_clock_jump.then(|| *clock_slot.peek());
+        let jump = first_sheet_jump(&shown, &app.slot_order, target.as_ref(), clock_slot);
+        if jump.is_some() || allow_clock_jump {
+            last_scroll_day.set(Some(day));
+        }
+        match jump {
+            Some(SheetJump::OpenReminder(key)) => {
+                choices.write().set(app.today, app.viewing, [key], true);
+                pending_jump.set(Some(key.clone()));
+            }
+            Some(SheetJump::Current(key)) => platform::scroll_slot(&key.0),
+            None => {}
         }
     });
+
+    #[cfg(target_arch = "wasm32")]
+    let reminder_card = rsx! {
+        if !read_only {
+            super::reminder_card::ReminderCard { is_today, welcome }
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let reminder_card = rsx! {};
 
     rsx! {
         section { class: "sheet",
@@ -158,6 +196,7 @@ pub fn Sheet() -> Element {
                     }
                 }
             }
+            {reminder_card}
             if let Some(level) = milestone {
                 div {
                     class: "milestone-chip",
@@ -209,7 +248,7 @@ pub fn Sheet() -> Element {
                     }
                 }
                 div { class: "sheet-tools",
-                    if is_today && full_sheet.is_none() && open_count > 0 && !super::sharing::read_only() {
+                    if is_today && full_sheet.is_none() && open_count > 0 && !read_only {
                         button { class: "text-button open-only",
                             onclick: move |_| actions.view(AppState::toggle_unmarked),
                             {i18n.t_with("sheet-open-only", &[("count", FluentValue::from(open_count))])}

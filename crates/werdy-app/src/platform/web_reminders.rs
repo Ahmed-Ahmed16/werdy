@@ -20,6 +20,7 @@ use crate::{
 
 const ENABLED_KEY: &str = "werdy.push.enabled";
 const WARNINGS_KEY: &str = "werdy.push.flag-warnings";
+const CARD_DISMISSED_KEY: &str = "werdy.push.card-dismissed";
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq)]
 pub struct BrowserStatus {
@@ -53,6 +54,14 @@ pub fn register(store: Rc<AccountStore>) {
 
 pub fn enabled() -> bool {
     push_enabled(ENABLED_KEY)
+}
+
+pub fn card_dismissed() -> bool {
+    push_enabled(CARD_DISMISSED_KEY)
+}
+
+pub fn dismiss_card() -> Result<(), String> {
+    set_push_enabled(CARD_DISMISSED_KEY, true)
 }
 
 pub fn flag_push_enabled() -> bool {

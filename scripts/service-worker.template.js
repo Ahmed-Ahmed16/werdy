@@ -159,18 +159,27 @@ function withTimeout(promise, milliseconds) {
   });
 }
 
-function resolveNotificationUrl(rawUrl) {
-  const fallback = new URL(APP_ROOT, self.location.origin).href;
+function resolveNotificationUrl(rawUrl, origin = self.location.origin) {
+  const fallback = new URL(APP_ROOT, origin).href;
   if (typeof rawUrl !== "string" || !rawUrl) return fallback;
   try {
-    const parsed = new URL(rawUrl, self.location.origin);
-    if (parsed.origin === self.location.origin && parsed.pathname.startsWith(APP_ROOT)) {
+    const parsed = new URL(rawUrl, origin);
+    if (parsed.origin === origin && parsed.pathname.startsWith(APP_ROOT)) {
       return parsed.href;
     }
   } catch (_error) {
     return fallback;
   }
   return fallback;
+}
+
+function resolvePushNotificationUrl(navigate, tag, origin) {
+  const appRootUrl = new URL(APP_ROOT, origin).href;
+  if ((navigate === APP_ROOT || navigate === appRootUrl) && typeof tag === "string") {
+    const prayer = /^(fajr|dhuhr|asr|maghrib|isha)-[A-Za-z0-9_-]+$/.exec(tag)?.[1];
+    if (prayer) return `${appRootUrl}?reminder=${prayer}`;
+  }
+  return resolveNotificationUrl(navigate, origin);
 }
 
 self.addEventListener("push", (event) => {
@@ -200,7 +209,7 @@ self.addEventListener("push", (event) => {
     silent: false,
     icon: APP_ROOT + "icons/icon-192.png",
     badge: APP_ROOT + "icons/icon-192.png",
-    data: { url: navigate },
+    data: { url: resolvePushNotificationUrl(navigate, tag, self.location.origin) },
   };
   if (typeof tag === "string" && tag.length > 0) {
     options.tag = tag;
