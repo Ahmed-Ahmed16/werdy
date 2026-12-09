@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use fluent_syntax::{ast, parser};
-use werdy_data::{Error, Schedule, builtin, load, parse};
+use werdy_data::{Error, Schedule, Weekday, builtin, load, parse};
 
 /// A small valid file. Tests break one part of it at a time.
 const SMALL: &str = r#"
@@ -379,16 +379,17 @@ fn repeated_name_key_is_rejected() {
 }
 
 #[test]
-fn five_prayers_set_has_five_deeds_one_per_prayer_slot() {
+fn five_prayers_set_includes_jumuah_after_dhuhr() {
     let catalog = builtin().expect("the shipped starter sets load");
     let set = catalog.set("five_prayers").expect("set exists");
     let deeds = catalog.deeds_in(set);
-    assert_eq!(deeds.len(), 5);
     let slots: Vec<&str> = deeds.iter().map(|deed| deed.place()).collect();
-    assert_eq!(slots, ["fajr", "dhuhr", "asr", "maghrib", "isha"]);
+    assert_eq!(slots, ["fajr", "dhuhr", "dhuhr", "asr", "maghrib", "isha"]);
     for deed in deeds {
         assert_eq!(deed.category, "prayer");
-        assert_eq!(deed.schedule, Schedule::EveryDay);
+        if !["dhuhr_on_time", "jumuah_prayer"].contains(&deed.key.as_str()) {
+            assert_eq!(deed.schedule, Schedule::EveryDay);
+        }
     }
 }
 
@@ -419,9 +420,8 @@ fn level_sets_come_first_with_the_sheet_counts() {
     let catalog = builtin().expect("the shipped starter sets load");
     let keys: Vec<&str> = catalog.sets.iter().map(|set| set.key.as_str()).collect();
     assert_eq!(keys[..3], ["level_1", "levels_2_3", "level_advanced"]);
-    // The advanced sheet has 113 deeds. Levels 2 and 3 add istikhara and
-    // salat al hajah to the sheet's 61, at the owner's request.
-    for (key, count) in [("level_1", 44), ("levels_2_3", 63), ("level_advanced", 113)] {
+    // Each level has two Jumuah deeds in addition to its original count.
+    for (key, count) in [("level_1", 46), ("levels_2_3", 65), ("level_advanced", 115)] {
         let set = catalog.set(key).expect("set exists");
         assert_eq!(catalog.deeds_in(set).len(), count, "{key}");
     }
@@ -473,22 +473,312 @@ fn moving_up_a_level_keeps_shared_deeds() {
 }
 
 #[test]
-fn friday_box_deeds_are_due_only_on_fridays() {
+fn friday_deeds_outside_dhuhr_share_the_jumuah_group_and_due_day() {
     let catalog = builtin().expect("the shipped starter sets load");
-    let friday = catalog
-        .deeds
-        .iter()
-        .filter(|deed| deed.key.starts_with("lv_friday_"))
-        .collect::<Vec<_>>();
-    assert_eq!(friday.len(), 13);
-    for deed in friday {
+    let friday = Schedule::Weekdays(vec![Weekday::Friday]);
+    for deed in &catalog.deeds {
+        if deed.key.starts_with("lv_friday_")
+            || catalog
+                .set("friday")
+                .expect("Friday set")
+                .deeds
+                .contains(&deed.key)
+        {
+            assert_eq!(deed.schedule, friday, "{}", deed.key);
+        }
         assert_eq!(
-            deed.schedule,
-            Schedule::Weekdays(vec![werdy_data::Weekday::Friday]),
+            deed.group.as_deref() == Some("jumuah"),
+            deed.schedule == friday && deed.slot.as_deref() != Some("dhuhr"),
             "{}",
             deed.key
         );
     }
+}
+
+#[test]
+fn jumuah_deeds_are_in_their_prayer_sets_friday_set_and_all_levels() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    for (key, set, amount) in [
+        ("jumuah_prayer", "five_prayers", None),
+        ("sunnah_after_jumuah", "sunnah_prayers", Some((4, "rakaat"))),
+    ] {
+        let deed = catalog.deed(key).expect(key);
+        assert_eq!(deed.category, "prayer");
+        assert_eq!(deed.slot.as_deref(), Some("dhuhr"));
+        assert_eq!(deed.group, None);
+        assert_eq!(deed.schedule, Schedule::Weekdays(vec![Weekday::Friday]));
+        assert_eq!(
+            deed.target
+                .as_ref()
+                .map(|target| (target.amount, target.unit.as_str())),
+            amount
+        );
+        for set in catalog
+            .level_sets()
+            .into_iter()
+            .chain([set, "friday"].map(|set| catalog.set(set).expect(set)))
+        {
+            assert!(set.deeds.contains(&deed.key), "{} lacks {key}", set.key);
+        }
+    }
+}
+
+#[test]
+fn dhuhr_report_sources_include_the_jumuah_deeds() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let dhuhr_fard = catalog
+        .fard_prayers
+        .iter()
+        .find(|row| row.slot == "dhuhr")
+        .expect("Dhuhr fard");
+    assert_eq!(dhuhr_fard.on_time, "dhuhr_on_time");
+    assert_eq!(
+        dhuhr_fard.congregation,
+        [
+            "lv_dhuhr_congregation",
+            "dhuhr_congregation",
+            "jumuah_prayer"
+        ]
+    );
+    let dhuhr_sunnah = catalog
+        .sunnah_prayers
+        .iter()
+        .find(|row| row.slot == "dhuhr")
+        .expect("Dhuhr sunnah");
+    assert_eq!(
+        dhuhr_sunnah.deeds,
+        [
+            "sunnah_before_dhuhr",
+            "lv_dhuhr_sunnah_before_four",
+            "lv_dhuhr_sunnah_before",
+            "sunnah_after_dhuhr",
+            "lv_dhuhr_sunnah_after",
+            "sunnah_after_jumuah"
+        ]
+    );
+}
+
+#[test]
+fn friday_config_rejects_unknown_deed_keys() {
+    let text = SMALL.replace(
+        "schedule = \"every_day\"",
+        "schedule = { weekdays = [\"monday\"] }",
+    );
+    for block in [
+        "[friday]\nhidden = [\"missing\"]",
+        "[friday]\nhidden = [\"fajr_on_time\"]\nadds = [{ deed = \"missing\", for = [\"fajr_on_time\"] }]",
+        "[friday]\nhidden = [\"fajr_on_time\"]\nadds = [{ deed = \"qiyam\", for = [\"missing\"] }]",
+    ] {
+        let text = format!("{text}\n{block}\n");
+        assert_eq!(
+            parse(&text),
+            Err(Error::UnknownFridayDeed {
+                deed: "missing".into()
+            }),
+            "{block}"
+        );
+    }
+}
+
+#[test]
+fn invalid_friday_placement_and_schedules_are_rejected() {
+    let shipped = include_str!("../../../data/starter-sets.toml").replace("\r\n", "\n");
+    for (original, changed, expected) in [
+        (
+            "key = \"friday_ghusl\"\nname = \"deed-friday-ghusl\"\ngroup = \"jumuah\"",
+            "key = \"friday_ghusl\"\nname = \"deed-friday-ghusl\"\nslot = \"morning\"",
+            Error::FridayDeedGroup {
+                deed: "friday_ghusl".into(),
+            },
+        ),
+        (
+            "schedule = { weekdays = [\"saturday\", \"sunday\", \"monday\", \"tuesday\", \"wednesday\", \"thursday\"] }",
+            "schedule = { weekdays = [\"monday\", \"friday\"] }",
+            Error::FridayHiddenSchedule {
+                deed: "dhuhr_on_time".into(),
+            },
+        ),
+        (
+            "    \"dhuhr\",\n    \"jumuah\",\n    \"asr\",",
+            "    \"dhuhr\",\n    \"asr\",\n    \"jumuah\",",
+            Error::JumuahOrder,
+        ),
+    ] {
+        assert!(shipped.contains(original), "{original}");
+        assert_eq!(
+            parse(&shipped.replacen(original, changed, 1)),
+            Err(expected),
+            "{changed}"
+        );
+    }
+}
+
+fn small_with_friday_replacement() -> String {
+    SMALL.replace("\"night\"", "\"dhuhr\"").replace(
+        "schedule = { hijri = \"ramadan\" }",
+        "schedule = { weekdays = [\"friday\"] }",
+    )
+}
+
+const SMALL_FRIDAY_RULE: &str = r#"
+[friday]
+hidden = []
+adds = [{ deed = "qiyam", for = ["fajr_on_time"] }]
+"#;
+
+#[test]
+fn friday_additions_are_identified_by_catalog_keys() {
+    let unlisted = small_with_friday_replacement();
+    let listed = format!("{unlisted}{SMALL_FRIDAY_RULE}");
+
+    assert!(parse(&listed).is_ok());
+    assert_eq!(
+        parse(&unlisted),
+        Err(Error::FridayDeedGroup {
+            deed: "qiyam".into(),
+        })
+    );
+}
+
+#[test]
+fn friday_additions_require_the_dhuhr_slot_and_a_friday_only_schedule() {
+    let text = small_with_friday_replacement();
+    let text = format!("{text}{SMALL_FRIDAY_RULE}");
+    for (original, changed) in [
+        ("slot = \"dhuhr\"", "slot = \"fajr\""),
+        ("slot = \"dhuhr\"", "group = \"dua\""),
+        ("\"friday\"] }", "\"thursday\", \"friday\"] }"),
+        ("\"friday\"] }", "\"thursday\"] }"),
+    ] {
+        assert!(text.contains(original));
+        assert_eq!(
+            parse(&text.replace(original, changed)),
+            Err(Error::FridayAdditionRule {
+                deed: "qiyam".into()
+            }),
+            "{changed}",
+        );
+    }
+}
+
+#[test]
+fn friday_validation_applies_without_a_friday_block() {
+    let daily_dhuhr = SMALL.replace("fajr", "dhuhr");
+    assert_eq!(
+        parse(&daily_dhuhr),
+        Err(Error::EveryDayDhuhr {
+            deed: "dhuhr_on_time".into()
+        })
+    );
+
+    let ungrouped_friday_deed = SMALL.replace(
+        "schedule = \"every_day\"",
+        "schedule = { weekdays = [\"friday\"] }",
+    );
+    assert_eq!(
+        parse(&ungrouped_friday_deed),
+        Err(Error::FridayDeedGroup {
+            deed: "fajr_on_time".into()
+        })
+    );
+}
+
+#[test]
+fn hidden_deed_may_have_any_weekdays_without_friday() {
+    let text = SMALL.replace(
+        "schedule = \"every_day\"",
+        "schedule = { weekdays = [\"monday\"] }",
+    );
+    let text = format!("{text}\n[friday]\nhidden = [\"fajr_on_time\"]\n");
+    assert!(parse(&text).is_ok());
+}
+
+#[test]
+fn all_scheduled_dhuhr_deeds_skip_friday() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let mut hidden = BTreeSet::new();
+    let additions: BTreeSet<_> = catalog
+        .friday
+        .adds
+        .iter()
+        .map(|addition| addition.deed.as_str())
+        .collect();
+    for deed in catalog
+        .deeds
+        .iter()
+        .filter(|deed| deed.slot.as_deref() == Some("dhuhr"))
+    {
+        if deed.key == "lv_dhuhr_makeup" {
+            assert_eq!(deed.schedule, Schedule::WhenItComesUp);
+        } else if !additions.contains(deed.key.as_str()) {
+            hidden.insert(deed.key.as_str());
+            assert_eq!(
+                deed.schedule,
+                Schedule::Weekdays(vec![
+                    Weekday::Saturday,
+                    Weekday::Sunday,
+                    Weekday::Monday,
+                    Weekday::Tuesday,
+                    Weekday::Wednesday,
+                    Weekday::Thursday,
+                ]),
+                "{}",
+                deed.key
+            );
+        }
+    }
+    assert_eq!(
+        catalog
+            .friday
+            .hidden
+            .iter()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>(),
+        hidden
+    );
+}
+
+#[test]
+fn friday_replacements_match_the_dhuhr_prayer_and_sunnah_deeds() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let additions: Vec<_> = catalog
+        .friday
+        .adds
+        .iter()
+        .map(|addition| {
+            (
+                addition.deed.as_str(),
+                addition
+                    .for_deeds
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        additions,
+        [
+            (
+                "jumuah_prayer",
+                vec![
+                    "dhuhr_on_time",
+                    "dhuhr_congregation",
+                    "lv_dhuhr_congregation"
+                ]
+            ),
+            (
+                "sunnah_after_jumuah",
+                vec![
+                    "sunnah_before_dhuhr",
+                    "lv_dhuhr_sunnah_before_four",
+                    "lv_dhuhr_sunnah_before",
+                    "sunnah_after_dhuhr",
+                    "lv_dhuhr_sunnah_after"
+                ]
+            ),
+        ]
+    );
 }
 
 #[test]
@@ -713,11 +1003,12 @@ fn the_sheet_order_lists_every_slot_and_group_once() {
 }
 
 #[test]
-fn the_sheet_shows_slots_then_the_six_groups_then_any_time() {
+fn the_sheet_shows_jumuah_after_dhuhr_before_the_remaining_slots() {
     let catalog = builtin().expect("the shipped starter sets load");
     assert_eq!(
         catalog.groups,
         [
+            "jumuah",
             "situational_adhkar",
             "quran",
             "dua",
@@ -732,6 +1023,7 @@ fn the_sheet_shows_slots_then_the_six_groups_then_any_time() {
             "fajr",
             "morning",
             "dhuhr",
+            "jumuah",
             "asr",
             "maghrib",
             "isha",
@@ -844,9 +1136,6 @@ fn level_deeds_sit_in_the_groups_of_decision_0045() {
             "lv_keep_wudu",
             "lv_wudu_before_sleep",
             "lv_study_or_work",
-            "lv_friday_kahf",
-            "lv_friday_salawat",
-            "lv_friday_salawat_100",
             // The advanced weekly box came with 0047, after 0045 named its
             // groups, so it stays in any time.
             "lv_visiting_graves",
@@ -856,7 +1145,7 @@ fn level_deeds_sit_in_the_groups_of_decision_0045() {
     let in_groups = catalog
         .deeds
         .iter()
-        .filter(|deed| catalog.group_of(&deed.key).is_some())
+        .filter(|deed| deed.group.as_deref().is_some_and(|group| group != "jumuah"))
         .count();
     assert_eq!(in_groups, grouped.len());
 }
@@ -889,6 +1178,12 @@ fn every_fard_prayer_has_an_on_time_deed_and_congregation_deeds() {
     for prayer in &catalog.fard_prayers {
         assert!(five.deeds.contains(&prayer.on_time), "{}", prayer.slot);
         assert!(!prayer.congregation.is_empty(), "{}", prayer.slot);
+        assert_eq!(
+            prayer.binary_congregation.as_deref(),
+            (prayer.slot == "dhuhr").then_some("jumuah_prayer"),
+            "{}",
+            prayer.slot
+        );
     }
 }
 
@@ -916,6 +1211,49 @@ fn fard_prayers_must_use_known_slots_and_deeds() {
         Err(Error::DuplicateKey {
             kind: "fard prayer",
             key: "fajr".into()
+        })
+    );
+}
+
+#[test]
+fn a_fard_prayer_can_mark_any_of_its_congregation_deeds_as_binary() {
+    let prayer = with_prayer("fajr", "\"qiyam\"");
+    let omitted = parse(&prayer).expect("the key is optional");
+    assert_eq!(omitted.fard_prayers[0].binary_congregation, None);
+
+    let text = format!("{prayer}binary_congregation = \"qiyam\"\n");
+    let named = parse(&text).expect("the deed is in this prayer's congregation list");
+    assert_eq!(
+        named.fard_prayers[0].binary_congregation.as_deref(),
+        Some("qiyam")
+    );
+}
+
+#[test]
+fn a_binary_congregation_deed_must_exist() {
+    let prayer = with_prayer("fajr", "\"qiyam\"");
+    let text = format!("{prayer}binary_congregation = \"unknown\"\n");
+    assert_eq!(
+        parse(&text),
+        Err(Error::UnknownPrayerDeed {
+            slot: "fajr".into(),
+            deed: "unknown".into(),
+        })
+    );
+}
+
+#[test]
+fn a_binary_congregation_deed_must_belong_to_that_prayer() {
+    let prayer = with_prayer("fajr", "");
+    let text = format!(
+        "{prayer}binary_congregation = \"qiyam\"\n{}",
+        &with_prayer("night", "\"qiyam\"")[SMALL.len()..],
+    );
+    assert_eq!(
+        parse(&text),
+        Err(Error::BinaryDeedOutsideCongregation {
+            slot: "fajr".into(),
+            deed: "qiyam".into(),
         })
     );
 }

@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 pub(super) fn place_icon(slot: &str) -> &'static str {
     match slot {
         "fajr" => "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z",
-        "dhuhr" => {
+        "dhuhr" | "jumuah" => {
             "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"
         }
         "asr" => "M12 7a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 19h16M12 2.5v1M4.5 6l.7.7M19.5 6l-.7.7",
@@ -41,5 +41,15 @@ pub fn PrayerIcon(slot: String, tone: &'static str, size: &'static str) -> Eleme
             "aria-hidden": "true",
             path { d: place_icon(&slot) }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place_icon;
+
+    #[test]
+    fn jumuah_uses_the_dhuhr_icon() {
+        assert_eq!(place_icon("jumuah"), place_icon("dhuhr"));
     }
 }

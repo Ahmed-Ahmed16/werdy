@@ -503,7 +503,7 @@ pub struct AppState {
     sets_dirty: bool,
     first_run_dirty: bool,
     deed_changes: BTreeMap<DeedId, DeedChange>,
-    checked_level_group_move_after_sync: bool,
+    checked_starter_rules_after_sync: bool,
 }
 
 impl AppState {
@@ -533,9 +533,10 @@ impl AppState {
         } else {
             self.accept_sync(records);
         }
-        if !self.checked_level_group_move_after_sync {
-            self.checked_level_group_move_after_sync = true;
+        if !self.checked_starter_rules_after_sync {
+            self.checked_starter_rules_after_sync = true;
             self.move_level_deeds_to_groups(store, held_deed_ids);
+            self.apply_friday_jumuah(store, held_deed_ids);
         }
     }
 
@@ -585,7 +586,7 @@ impl AppState {
             sets_dirty: migrated,
             first_run_dirty: false,
             deed_changes: BTreeMap::new(),
-            checked_level_group_move_after_sync: false,
+            checked_starter_rules_after_sync: false,
         };
         state.backfill_setup_deed_ids();
         state
@@ -1890,6 +1891,28 @@ impl AppState {
         self.save_to(store);
     }
 
+    /// Saves Friday rule edits and new Jumuah deeds for sync (decision 0059).
+    pub fn apply_friday_jumuah(&mut self, store: &dyn Store, held_deed_ids: &BTreeSet<DeedId>) {
+        if self.save_status == SaveStatus::LoadFailed {
+            return;
+        }
+        let Ok(catalog) = crate::editor_data::catalog() else {
+            return;
+        };
+        let changes =
+            crate::starter::apply_friday_jumuah(&mut self.data, catalog, self.today, held_deed_ids);
+        if changes.edited.is_empty() && changes.created.is_empty() {
+            return;
+        }
+        for id in changes.edited {
+            self.record_upsert(id);
+        }
+        for id in changes.created {
+            self.record_deed_change(id, true);
+        }
+        self.save_to(store);
+    }
+
     fn backfill_setup_deed_ids(&mut self) {
         if self.data.first_run_complete
             || !self.data.first_run.setup_deed_ids.is_empty()
@@ -1955,8 +1978,19 @@ impl AppState {
 
     /// Applies a mark button tap on the day on screen.
     pub fn tap(&mut self, deed_id: DeedId, tap: Tap) {
+        if tap == Tap::Partial && self.is_binary_congregation(deed_id) {
+            return;
+        }
         let mark = tapped(self.mark(deed_id), tap);
         self.set_mark(deed_id, mark);
+    }
+
+    /// Whether the catalog limits this deed to done and missed congregation marks.
+    pub fn is_binary_congregation(&self, id: DeedId) -> bool {
+        self.data.starter_keys.get(&id).is_some_and(|key| {
+            crate::editor_data::catalog()
+                .is_ok_and(|catalog| crate::starter::is_binary_congregation(catalog, key))
+        })
     }
 
     /// Applies a done or missed tap on a deed with a target, on the day on screen.
@@ -2054,13 +2088,17 @@ impl AppState {
     }
 
     fn record_upsert(&mut self, id: DeedId) {
+        let created = matches!(
+            self.deed_changes.get(&id),
+            Some(DeedChange::Upsert { created: true, .. })
+        );
+        self.record_deed_change(id, created);
+    }
+
+    fn record_deed_change(&mut self, id: DeedId, created: bool) {
         if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
             && let Some(name) = self.data.names.get(&id)
         {
-            let created = matches!(
-                self.deed_changes.get(&id),
-                Some(DeedChange::Upsert { created: true, .. })
-            );
             self.deed_changes.insert(
                 id,
                 DeedChange::Upsert {
@@ -2853,6 +2891,124 @@ mod tests {
         let again = started(&store)?;
         assert_eq!(again.data.settings.calendar.offset_on(yesterday), original);
         assert_eq!(again.data.settings.calendar.offset_on(today()?).days(), 0);
+        Ok(())
+    }
+
+    fn starter_id(data: &OwnerData, key: &str) -> Result<DeedId, &'static str> {
+        data.starter_keys
+            .iter()
+            .find_map(|(id, stored)| (stored == key).then_some(*id))
+            .ok_or("missing starter deed")
+    }
+
+    #[test]
+    fn friday_sheet_uses_jumuah_for_both_prayer_sources() -> TestResult {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let data = five_prayers(friday)?;
+        let dhuhr = starter_id(&data, "dhuhr_on_time")?;
+        let jumuah = starter_id(&data, "jumuah_prayer")?;
+        let due: Vec<_> = data
+            .deeds
+            .iter()
+            .filter(|d| d.is_due_on(friday, &data.settings.calendar, &data.marks))
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(due.len(), 5);
+        assert!(!due.contains(&dhuhr));
+        assert!(due.contains(&jumuah));
+        assert!(
+            crate::starter::fard_prayer_sources(&data)
+                .iter()
+                .any(|p| p.prayer.0 == "dhuhr" && p.congregation.contains(&jumuah))
+        );
+
+        let store = MemoryStore::default();
+        store.save(&data)?;
+        let mut state = AppState::start(&store, friday, slot_order());
+        state.tap(jumuah, Tap::Partial);
+        assert_eq!(state.mark(jumuah), None);
+        state.tap(jumuah, Tap::Done);
+        assert_eq!(state.mark(jumuah), Some(Mark::Done));
+        state.tap(jumuah, Tap::Missed);
+        assert_eq!(state.mark(jumuah), Some(Mark::Missed));
+        state.toggle_set("sunnah_prayers")?;
+        let sunnah = starter_id(&state.data, "sunnah_after_jumuah")?;
+        assert!(
+            crate::starter::sunnah_sources(&state.data)
+                .iter()
+                .any(|p| p.prayer.0 == "dhuhr" && p.deeds.contains(&sunnah))
+        );
+        state.toggle_set("friday")?;
+        let sheet = state.sheet();
+        let pair = sheet
+            .slots
+            .windows(2)
+            .find(|pair| pair[0].slot.0 == "dhuhr" && pair[1].slot.0 == "jumuah")
+            .ok_or("expected Jumuah group directly after Dhuhr")?;
+        assert_eq!(
+            pair[0]
+                .rows
+                .iter()
+                .map(|row| row.deed_id)
+                .collect::<Vec<_>>(),
+            [jumuah, sunnah]
+        );
+        let ghusl = starter_id(&state.data, "friday_ghusl")?;
+        assert!(pair[1].rows.iter().any(|row| row.deed_id == ghusl));
+        state.update_today(friday.next()?);
+        let sources = crate::starter::fard_prayer_sources(&state.data);
+        let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;
+        let row = grid
+            .iter()
+            .find(|row| row.prayer.0 == "dhuhr")
+            .ok_or("missing Dhuhr report row")?;
+        assert_eq!(row.days[0].deed_id, Some(jumuah));
+        assert_eq!(row.tally().missed, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn first_sync_saves_friday_edits_and_additions_only_once() -> TestResult {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let id = DeedId(1);
+        let mut old = OwnerData {
+            first_run_complete: true,
+            last_deed_id: id.0,
+            ..OwnerData::default()
+        };
+        old.deeds.push(Deed::new(
+            id,
+            friday.previous()?,
+            DeedRule {
+                schedule: Schedule::EveryDay,
+                target: None,
+                category: CategoryKey::new("prayer"),
+                slot: SlotKey::new("dhuhr"),
+            },
+        ));
+        old.names
+            .insert(id, werdy_store::DeedName::Key("deed-dhuhr-on-time".into()));
+        old.starter_keys.insert(id, "dhuhr_on_time".into());
+        let store = MemoryStore::default();
+        store.save(&old)?;
+        let mut state = AppState::start(&store, friday, slot_order());
+        state.accept_successful_sync(old.clone(), &store, &BTreeSet::new());
+        let saved = store.load()?.ok_or("missing records")?;
+        assert_eq!(saved.deeds.len(), 2);
+        assert!(!saved.deeds[0].is_due_on(friday, &saved.settings.calendar, &saved.marks));
+        let added = saved.deeds[1].id;
+        assert_eq!(saved.starter_keys[&added], "jumuah_prayer");
+        assert_eq!(
+            saved.deeds[1]
+                .rule_on(friday)
+                .ok_or("missing Jumuah rule")?
+                .slot
+                .0,
+            "dhuhr"
+        );
+        assert!(!saved.level_group_move_handled.contains(&added));
+        state.accept_successful_sync(old, &store, &BTreeSet::new());
+        assert_eq!(state.data.deeds.len(), 1);
         Ok(())
     }
 
@@ -4409,7 +4565,15 @@ mod tests {
         state.toggle_first_run_extra("five_prayers")?;
         state.continue_first_run_extras()?;
         assert_eq!(state.data.chosen_sets, BTreeSet::from(["level_1".into()]));
-        assert_eq!(state.data.deeds.len(), 44);
+        let catalog = werdy_data::builtin()?;
+        assert_eq!(
+            state.data.deeds.len(),
+            catalog
+                .set("level_1")
+                .ok_or("missing first level")?
+                .deeds
+                .len()
+        );
         assert!(
             !state
                 .data
@@ -4426,7 +4590,6 @@ mod tests {
             state.data.chosen_sets,
             BTreeSet::from(["level_1".into(), "ramadan".into()])
         );
-        let catalog = werdy_data::builtin()?;
         for deed in &catalog.set("ramadan").ok_or("missing Ramadan set")?.deeds {
             assert!(
                 state.data.starter_keys.values().any(|key| key == deed),
@@ -4622,18 +4785,14 @@ mod tests {
             BTreeSet::from(["five_prayers".into(), "ramadan".into()])
         );
         let catalog = werdy_data::builtin()?;
-        for set_key in ["five_prayers", "ramadan"] {
-            for deed in &catalog.set(set_key).ok_or("missing saved set")?.deeds {
-                assert!(state.data.starter_keys.values().any(|key| key == deed));
-            }
-        }
-        let level = catalog.set("level_1").ok_or("missing first level")?;
-        assert!(
+        assert_eq!(
             state
                 .data
                 .starter_keys
                 .values()
-                .all(|key| !level.deeds.contains(key))
+                .cloned()
+                .collect::<BTreeSet<_>>(),
+            crate::starter::selected_deeds(&catalog, &state.data.chosen_sets)
         );
         Ok(())
     }
@@ -4653,15 +4812,14 @@ mod tests {
             BTreeSet::from(["level_1".into(), "quran".into()])
         );
         let catalog = werdy_data::builtin()?;
-        let prayers = catalog
-            .set("five_prayers")
-            .ok_or("missing five prayers set")?;
-        assert!(
+        assert_eq!(
             state
                 .data
                 .starter_keys
                 .values()
-                .all(|key| !prayers.deeds.contains(key))
+                .cloned()
+                .collect::<BTreeSet<_>>(),
+            crate::starter::selected_deeds(&catalog, &state.data.chosen_sets)
         );
         assert_quran_active_on_sheet(&state)
     }
@@ -4692,7 +4850,7 @@ mod tests {
 
         let again = AppState::start(&store, today()?, slot_order());
         assert_eq!(again.screen, Screen::Sheet);
-        assert_eq!(again.data.deeds.len(), 5);
+        assert_eq!(again.data.deeds.len(), 6);
         assert!(again.data.chosen_sets.contains("five_prayers"));
         assert_eq!(again.data.settings.location, state.data.settings.location);
         Ok(())
@@ -4716,7 +4874,16 @@ mod tests {
         state.toggle_set("five_prayers")?;
         state.save_to(&store);
         assert_eq!(state.summary(), before);
-        assert_eq!(state.data.deeds.len(), 5);
+        assert_eq!(state.save_status, SaveStatus::Saved);
+        assert_eq!(
+            state
+                .sheet_on_screen()
+                .slots
+                .iter()
+                .map(|slot| slot.rows.len())
+                .sum::<usize>(),
+            5
+        );
         let mut loaded = AppState::start(&store, state.today, slot_order());
         loaded.show_previous_day();
         assert_eq!(loaded.summary(), before);
@@ -4742,8 +4909,8 @@ mod tests {
         stale.tap(prayer_id, Tap::Missed);
         stale.save_to(&store);
         let loaded = AppState::start(&store, today()?, slot_order());
-        assert_eq!(loaded.data.deeds.len(), 6);
-        assert_eq!(loaded.data.starter_keys.len(), 5);
+        assert_eq!(loaded.data.deeds.len(), 7);
+        assert_eq!(loaded.data.starter_keys.len(), 6);
         assert!(!loaded.data.starter_keys.contains_key(&custom_id));
         assert_eq!(loaded.data.marks[&(custom_id, today()?)].mark, Mark::Done);
         let rebased_prayer = loaded
@@ -4880,6 +5047,10 @@ mod tests {
     fn older_prayer_sheet_migrates_without_duplicate_deeds() -> TestResult {
         let day = today()?;
         let mut old = five_prayers(day)?;
+        old.deeds
+            .retain(|d| old.starter_keys[&d.id] != "jumuah_prayer");
+        old.names
+            .retain(|id, _| old.starter_keys[id] != "jumuah_prayer");
         old.starter_keys.clear();
         old.chosen_sets.clear();
         for name in old.names.values_mut() {
@@ -4916,7 +5087,7 @@ mod tests {
         let mut state = AppState::start(&store, later, slot_order());
         assert!(!state.data.chosen_sets.contains("five_prayers"));
         state.toggle_set("five_prayers")?;
-        assert_eq!(state.data.deeds.len(), 5);
+        assert_eq!(state.data.deeds.len(), 6);
         assert_eq!(state.data.marks[&(id, day)].mark, Mark::Done);
         assert_eq!(
             state.data.deeds[0].rule_on(later),
@@ -5056,7 +5227,7 @@ mod tests {
                 .is_some_and(|deed| deed.is_archived_on(state.today))
         );
         state.toggle_set("five_prayers")?;
-        assert_eq!(state.data.deeds.len(), 5);
+        assert_eq!(state.data.deeds.len(), 6);
         assert_eq!(state.mark(id), Some(Mark::Done));
         assert!(
             state
@@ -5204,32 +5375,27 @@ mod tests {
     #[test]
     fn edit_credit_of_one_note_leaves_the_other() -> TestResult {
         let mut state = started(&MemoryStore::default())?;
+        let dhuhr = starter_id(&state.data, "dhuhr_on_time")?;
+        let asr = starter_id(&state.data, "asr_on_time")?;
         let day = state.viewing;
-        state.tap(DeedId(2), Tap::Partial);
-        state.tap(DeedId(3), Tap::Partial);
-        let first = state.save_deed_note(
-            day,
-            None,
-            "Ill",
-            ExcuseCredit::Half,
-            vec![DeedId(2), DeedId(3)],
-        )?;
-        let second =
-            state.save_deed_note(day, None, "Travel", ExcuseCredit::None, vec![DeedId(2)])?;
-        state.tap(DeedId(3), Tap::Missed);
-        state.save_deed_note(day, Some(first), "Ill", ExcuseCredit::Full, vec![DeedId(3)])?;
+        state.tap(dhuhr, Tap::Partial);
+        state.tap(asr, Tap::Partial);
+        let first = state.save_deed_note(day, None, "Ill", ExcuseCredit::Half, vec![dhuhr, asr])?;
+        let second = state.save_deed_note(day, None, "Travel", ExcuseCredit::None, vec![dhuhr])?;
+        state.tap(asr, Tap::Missed);
+        state.save_deed_note(day, Some(first), "Ill", ExcuseCredit::Full, vec![asr])?;
         let first_note = state
             .deed_notes_on(day)
             .find(|note| note.id() == first)
             .ok_or("first note missing")?;
         assert_eq!(first_note.credit(), ExcuseCredit::Full);
-        assert_eq!(first_note.deeds(), &[DeedId(3)]);
+        assert_eq!(first_note.deeds(), &[asr]);
         let second_note = state
             .deed_notes_on(day)
             .find(|note| note.id() == second)
             .ok_or("second note missing")?;
         assert_eq!(second_note.credit(), ExcuseCredit::None);
-        assert_eq!(second_note.deeds(), &[DeedId(2)]);
+        assert_eq!(second_note.deeds(), &[dhuhr]);
         Ok(())
     }
 
@@ -5337,15 +5503,17 @@ mod tests {
     #[test]
     fn prompt_is_cleared_when_the_owner_changes_day_or_screen() -> TestResult {
         let mut state = started(&MemoryStore::default())?;
+        let dhuhr = starter_id(&state.data, "dhuhr_on_time")?;
+        let asr = starter_id(&state.data, "asr_on_time")?;
         state.update_today(today()?.next()?);
         with_prompt_note(&mut state)?;
-        state.tap(DeedId(2), Tap::Partial);
+        state.tap(dhuhr, Tap::Partial);
         assert!(state.note_prompt().is_some());
         state.show_previous_day();
         state.show_today();
         assert!(state.note_prompt().is_none(), "day change kept the prompt");
 
-        state.tap(DeedId(3), Tap::Partial);
+        state.tap(asr, Tap::Partial);
         assert!(state.note_prompt().is_some());
         state.show_screen(Screen::Reports);
         assert!(

@@ -1,0 +1,20 @@
+# 2026-12-09: Friday Jumuah replaces Dhuhr (#356)
+
+## Asked
+Implement issue #356: on Friday, Jumuah replaces Dhuhr and its sunnahs for every user, in every starter set and for existing sheets. The owner's answers (2026-12-09): one Jumuah deed in congregation (prayed or missed), the sunnah after Jumuah is a 4 rakaat deed, every Friday deed is grouped under Jumuah, and hidden Dhuhr deeds count for nothing on Friday.
+
+## Decided (decision 0059)
+* A hidden Dhuhr deed is a plain Saturday to Thursday weekday schedule. Core needed no new scoring logic, because it already scores only due deeds.
+* A new `jumuah` group sits right after Dhuhr on the sheet. Friday only deeds move into it. The two new deeds, `jumuah_prayer` and `sunnah_after_jumuah`, sit in the Dhuhr slot (request from the report views session, #359), so the Dhuhr row of the reports scores Jumuah on Fridays. A deed is in a slot or a group, never both, so these two are the one exception to "every Friday deed is in the group".
+* Existing sheets: a once only deed edit from today, run next to the level group move (signed out on open, signed in after the first sync). No Supabase migration, so nothing touches the live database. Safe to rerun by checking the rule history: a deed that ever left out Friday, or ever sat in the Jumuah group, is left alone. The Jumuah deeds are added only in a run that hides a Dhuhr deed, so a deleted one never comes back.
+* Not changed: deeds the owner made, `lv_dhuhr_makeup` (when it comes up), cohort locked deeds, Support deeds, held copies, archived deeds.
+* A red X on the five daily congregation deeds still reads "prayed alone" (owner rule, 2026-12-01). Only Jumuah reads a red X as missed, driven by a new catalog field `binary_congregation` on the Dhuhr entry of `fard_prayers`. The sheet also hides the partial button for that deed.
+
+## Changed
+`data/starter-sets.toml` (group, deeds, `[friday]` block, set and level membership, fard and sunnah lists), `crates/werdy-data` (catalog fields and checks), `crates/werdy-app` (`starter.rs` migration, `state.rs` wrapper, sheet, icon), `crates/werdy-core/src/report.rs` (one public field, `PrayerSource::binary_congregation`) and tests, locale files (ar and en), `docs/decisions.md` (0059).
+
+## Pending
+* Debate review and CodeRabbit on the PR.
+* iOS Safari and Home Screen check of the new sheet block: the Docker WebKit runner was not available when Codex ran, so CI's WebKit job is the check.
+* Known limit: if the owner edits a deed on the same day the rule was changed, the earlier rule version is replaced and the migration may run again once on a later open.
+* Not done: Dhuhr time slot reminders still exist on Fridays (not part of this change); What's New text.

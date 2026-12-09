@@ -154,11 +154,13 @@ fn column_scores_share_out_each_column_on_its_own() -> Result<(), Error> {
         prayer: SlotKey::new("fajr"),
         on_time: Some(DeedId(1)),
         congregation: Vec::new(),
+        binary_congregation: None,
     };
     let unknown = PrayerSource {
         prayer: SlotKey::new("isha"),
         on_time: Some(DeedId(9)),
         congregation: Vec::new(),
+        binary_congregation: None,
     };
     let columns = vec![days[..7].to_vec(), days[7..14].to_vec()];
     let rows = prayer_column_scores(&report, &[source, unknown], &columns)?;

@@ -43,6 +43,7 @@ set-ramadan = Ramadan
 
 deed-fajr-on-time = Fajr on time
 deed-dhuhr-on-time = Dhuhr on time
+deed-jumuah-prayer = Jumuah prayer in congregation
 deed-asr-on-time = Asr on time
 deed-maghrib-on-time = Maghrib on time
 deed-isha-on-time = Isha on time
@@ -52,6 +53,7 @@ deed-isha-on-time = Isha on time
 deed-sunnah-before-fajr = Sunnah before Fajr
 deed-sunnah-before-dhuhr = Sunnah before Dhuhr
 deed-sunnah-after-dhuhr = Sunnah after Dhuhr
+deed-sunnah-after-jumuah = Sunnah after Jumuah
 deed-sunnah-after-maghrib = Sunnah after Maghrib
 deed-sunnah-after-isha = Sunnah after Isha
 

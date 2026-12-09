@@ -54,6 +54,31 @@ pub struct Catalog {
     /// (decision 0053).
     #[serde(default)]
     pub support_picks: Vec<SupportPicks>,
+    /// Changes to apply to existing starter deeds for Friday (decision 0059).
+    #[serde(default)]
+    pub friday: Friday,
+}
+
+/// Starter deed changes for Friday.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Friday {
+    /// Deed keys that skip Friday.
+    pub hidden: Vec<String>,
+    /// Deeds added when one of the matching Dhuhr deeds skips Friday.
+    #[serde(default)]
+    pub adds: Vec<FridayAddition>,
+}
+
+/// One Friday deed and the Dhuhr deeds it can replace.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FridayAddition {
+    /// The Friday deed key. This deed sits in the Dhuhr slot.
+    pub deed: String,
+    /// Dhuhr deed keys that trigger this addition.
+    #[serde(rename = "for")]
+    pub for_deeds: Vec<String>,
 }
 
 /// One habit measured across its prayer slots.
@@ -118,6 +143,9 @@ pub struct FardPrayer {
     /// Congregation deed keys, tried in this order before the on time deed.
     #[serde(default)]
     pub congregation: Vec<String>,
+    /// An optional congregation deed reported as prayed in congregation or missed.
+    #[serde(default)]
+    pub binary_congregation: Option<String>,
 }
 
 /// A target unit such as pages or times.
@@ -360,6 +388,23 @@ pub enum Error {
     UnknownHabitDeed { habit: String, deed: String },
     /// The same deed appears more than once in the habit list.
     DeedTwiceInHabits { deed: String },
+    /// A binary congregation deed must appear in the same prayer's congregation list.
+    BinaryDeedOutsideCongregation { slot: String, deed: String },
+    /// Friday rules name a deed key that is not defined.
+    UnknownFridayDeed {
+        /// The unknown deed key.
+        deed: String,
+    },
+    /// A deed in Friday's hidden list needs a weekday schedule without Friday.
+    FridayHiddenSchedule { deed: String },
+    /// A Friday only deed outside the list of additions needs the Jumuah group.
+    FridayDeedGroup { deed: String },
+    /// A Friday addition must be due only on Friday and sit in the Dhuhr slot.
+    FridayAdditionRule { deed: String },
+    /// A Dhuhr deed cannot be due every day.
+    EveryDayDhuhr { deed: String },
+    /// The Jumuah group must be immediately after Dhuhr in sheet order.
+    JumuahOrder,
     /// A name key has no message in one locale file.
     MissingName {
         /// The locale, such as "ar" or "en".
@@ -426,6 +471,28 @@ impl fmt::Display for Error {
                 write!(f, "habit {habit} lists unknown deed {deed}")
             }
             Self::DeedTwiceInHabits { deed } => write!(f, "habit deed {deed} appears twice"),
+            Self::BinaryDeedOutsideCongregation { slot, deed } => {
+                write!(
+                    f,
+                    "fard prayer {slot} must list binary deed {deed} in congregation"
+                )
+            }
+            Self::UnknownFridayDeed { deed } => write!(f, "Friday rules name unknown deed {deed}"),
+            Self::FridayHiddenSchedule { deed } => {
+                write!(
+                    f,
+                    "Friday rules need weekday schedule without Friday for {deed}"
+                )
+            }
+            Self::FridayDeedGroup { deed } => write!(f, "Friday deed {deed} needs group jumuah"),
+            Self::FridayAdditionRule { deed } => {
+                write!(
+                    f,
+                    "Friday addition {deed} needs slot dhuhr and a Friday only schedule"
+                )
+            }
+            Self::EveryDayDhuhr { deed } => write!(f, "Dhuhr deed {deed} cannot be due every day"),
+            Self::JumuahOrder => write!(f, "sheet order must put jumuah right after dhuhr"),
             Self::MissingName { locale, name } => write!(f, "locale {locale} has no {name}"),
         }
     }
@@ -599,7 +666,9 @@ fn check_keys(catalog: &Catalog) -> Result<(), Error> {
 
     for deed in &catalog.deeds {
         check_deed(catalog, deed)?;
+        check_friday_deed(catalog, deed)?;
     }
+    check_friday(catalog)?;
     for set in &catalog.sets {
         check_set(catalog, set)?;
         if let Some(level) = &set.level {
@@ -645,6 +714,57 @@ fn unique<'a>(kind: &'static str, keys: impl Iterator<Item = &'a str>) -> Result
     Ok(())
 }
 
+fn check_friday_deed(catalog: &Catalog, deed: &Deed) -> Result<(), Error> {
+    if deed.schedule == Schedule::EveryDay && deed.slot.as_deref() == Some("dhuhr") {
+        return Err(Error::EveryDayDhuhr {
+            deed: deed.key.clone(),
+        });
+    }
+    if is_friday_only(&deed.schedule)
+        && deed.group.as_deref() != Some("jumuah")
+        && !catalog
+            .friday
+            .adds
+            .iter()
+            .any(|addition| addition.deed == deed.key)
+    {
+        return Err(Error::FridayDeedGroup {
+            deed: deed.key.clone(),
+        });
+    }
+    Ok(())
+}
+
+fn is_friday_only(schedule: &Schedule) -> bool {
+    matches!(schedule, Schedule::Weekdays(days) if !days.is_empty() && days.iter().all(|day| *day == Weekday::Friday))
+}
+
+fn check_friday(catalog: &Catalog) -> Result<(), Error> {
+    let known_deed = |key: &String| {
+        catalog
+            .deed(key)
+            .ok_or_else(|| Error::UnknownFridayDeed { deed: key.clone() })
+    };
+    for key in &catalog.friday.hidden {
+        let deed = known_deed(key)?;
+        if !matches!(&deed.schedule, Schedule::Weekdays(days) if !days.contains(&Weekday::Friday)) {
+            return Err(Error::FridayHiddenSchedule { deed: key.clone() });
+        }
+    }
+    for addition in &catalog.friday.adds {
+        let deed = known_deed(&addition.deed)?;
+        for key in &addition.for_deeds {
+            known_deed(key)?;
+        }
+        if deed.slot.as_deref() != Some("dhuhr") || !is_friday_only(&deed.schedule) {
+            return Err(Error::FridayAdditionRule {
+                deed: deed.key.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn places(catalog: &Catalog) -> impl Iterator<Item = &str> {
     catalog
         .slots
@@ -660,6 +780,14 @@ fn check_sheet_order(catalog: &Catalog) -> Result<(), Error> {
         if !known.contains(key) || !seen.insert(key) {
             return Err(Error::SheetOrder { key: key.into() });
         }
+    }
+    if catalog.groups.iter().any(|group| group == "jumuah")
+        && !catalog
+            .sheet_order
+            .windows(2)
+            .any(|pair| pair == ["dhuhr", "jumuah"])
+    {
+        return Err(Error::JumuahOrder);
     }
     match known.difference(&seen).next() {
         Some(missing) => Err(Error::SheetOrder {
@@ -729,14 +857,24 @@ fn check_prayer(catalog: &Catalog, prayer: &FardPrayer) -> Result<(), Error> {
             slot: prayer.slot.clone(),
         });
     }
-    let deeds = std::iter::once(&prayer.on_time).chain(&prayer.congregation);
-    match deeds.into_iter().find(|key| catalog.deed(key).is_none()) {
-        Some(key) => Err(Error::UnknownPrayerDeed {
+    let mut deeds = std::iter::once(&prayer.on_time)
+        .chain(&prayer.congregation)
+        .chain(&prayer.binary_congregation);
+    if let Some(key) = deeds.find(|key| catalog.deed(key).is_none()) {
+        return Err(Error::UnknownPrayerDeed {
             slot: prayer.slot.clone(),
             deed: key.clone(),
-        }),
-        None => Ok(()),
+        });
     }
+    if let Some(key) = &prayer.binary_congregation
+        && !prayer.congregation.contains(key)
+    {
+        return Err(Error::BinaryDeedOutsideCongregation {
+            slot: prayer.slot.clone(),
+            deed: key.clone(),
+        });
+    }
+    Ok(())
 }
 
 fn check_habits(catalog: &Catalog) -> Result<(), Error> {

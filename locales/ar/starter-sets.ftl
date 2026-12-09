@@ -59,6 +59,7 @@ set-ramadan = رمضان
 
 deed-fajr-on-time = صلاة الفجر في وقتها
 deed-dhuhr-on-time = صلاة الظهر في وقتها
+deed-jumuah-prayer = صلاة الجمعة في جماعة
 deed-asr-on-time = صلاة العصر في وقتها
 deed-maghrib-on-time = صلاة المغرب في وقتها
 deed-isha-on-time = صلاة العشاء في وقتها
@@ -68,6 +69,7 @@ deed-isha-on-time = صلاة العشاء في وقتها
 deed-sunnah-before-fajr = سنة الفجر
 deed-sunnah-before-dhuhr = سنة الظهر القبلية
 deed-sunnah-after-dhuhr = سنة الظهر البعدية
+deed-sunnah-after-jumuah = سنة الجمعة البعدية
 deed-sunnah-after-maghrib = سنة المغرب
 deed-sunnah-after-isha = سنة العشاء
 
