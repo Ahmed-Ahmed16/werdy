@@ -317,9 +317,10 @@ async function check(engine) {
   const network = { hanging: false };
   const server = await serve(network);
   const base = `http://localhost:${server.address().port}/werdy`;
-  const browser = await playwright[engine].launch();
+  let browser;
   const failures = [];
   try {
+    browser = await playwright[engine].launch();
     const device = engine === "webkit" ? "iPhone 13" : "Pixel 7";
     const page = await browser.newPage({ ...playwright.devices[device], colorScheme: "dark" });
     await page.addInitScript(() => {
@@ -381,33 +382,39 @@ async function check(engine) {
     await checkCohortNavigation(page);
     await checkLocation(page);
     await checkOffline(page, network, server);
+  } catch (error) {
+    failures.push(`${engine}: ${error.stack ?? error}`);
   } finally {
     server.close();
     server.closeAllConnections();
-    await browser.close();
+    await browser?.close();
   }
   return failures;
 }
 
 async function main() {
   const watchdog = setTimeout(() => {
-    console.error("webkit layout check: stopped after the time limit");
+    console.error("browser smoke: stopped after the time limit");
     process.exit(1);
   }, RUN_LIMIT_MS);
   const failures = [];
   try {
-    for (const engine of engines) failures.push(...(await check(engine)));
+    const results = await Promise.allSettled(engines.map(check));
+    for (const [index, result] of results.entries()) {
+      if (result.status === "fulfilled") failures.push(...result.value);
+      else failures.push(`${engines[index]}: ${result.reason?.stack ?? result.reason}`);
+    }
   } finally {
     clearTimeout(watchdog);
   }
   if (failures.length > 0) {
-    console.error(`webkit layout check failed:\n${failures.slice(0, 20).join("\n")}`);
+    console.error(`browser smoke failed:\n${failures.join("\n")}`);
     process.exit(1);
   }
-  console.log(`webkit layout check passed in ${engines.join(", ")}`);
+  console.log(`browser smoke passed in ${engines.join(", ")}`);
 }
 
 main().catch((error) => {
-  console.error(`webkit layout check failed: ${error.stack ?? error}`);
+  console.error(`browser smoke failed: ${error.stack ?? error}`);
   process.exit(1);
 });
