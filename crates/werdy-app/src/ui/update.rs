@@ -315,6 +315,7 @@ mod tests {
         assert_eq!(feedback_from_reply("ready"), UpdateFeedback::Ready);
         assert_eq!(feedback_from_reply("up-to-date"), UpdateFeedback::UpToDate);
         assert_eq!(feedback_from_reply("offline"), UpdateFeedback::Offline);
+        assert_eq!(feedback_from_reply("installing"), UpdateFeedback::Installing);
         assert_eq!(feedback_from_reply("reloading"), UpdateFeedback::Resetting);
         assert_eq!(feedback_from_reply("unsupported"), UpdateFeedback::Idle);
         assert_eq!(feedback_from_reply("error"), UpdateFeedback::Error);
@@ -337,6 +338,7 @@ mod tests {
         assert!(!is_busy(UpdateFeedback::Idle));
         assert!(!is_busy(UpdateFeedback::Ready));
         assert!(!is_busy(UpdateFeedback::Offline));
+        assert!(!is_busy(UpdateFeedback::Installing));
         assert!(should_show_toast(parsed.ready, false));
         assert!(!should_show_toast(parsed.ready, true));
         assert!(!should_show_toast(false, false));
@@ -356,6 +358,7 @@ mod tests {
             "update-checking",
             "update-resetting",
             "update-up-to-date",
+            "update-installing",
             "update-offline",
             "update-error",
             "update-dismiss",
@@ -374,6 +377,7 @@ mod tests {
             UpdateFeedback::Resetting,
             UpdateFeedback::UpToDate,
             UpdateFeedback::Ready,
+            UpdateFeedback::Installing,
             UpdateFeedback::Offline,
             UpdateFeedback::Error,
         ] {
