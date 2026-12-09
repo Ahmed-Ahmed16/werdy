@@ -91,8 +91,11 @@ mod tests {
         let html = rendered("en", &[(24, 24), (25, 26), (26, 25)]);
         let (_, after_days) = html.split_once("Days and months").unwrap();
         assert!(after_days.contains("Logged on time"));
-        assert!(after_days.contains("50% logged on their own day"));
-        assert!(after_days.contains("Same day: 1 · Next day: 1 · 2 days or more: 0 · Unknown: 1"));
+        assert!(after_days.contains("50% of marks with known timing were logged on their own day"));
+        assert!(
+            after_days
+                .contains("Same day: 1 · Next day: 1 · 2 days or more: 0 · Timing unknown: 1")
+        );
     }
 
     #[test]
