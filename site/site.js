@@ -9,6 +9,16 @@ const RELEASE = {
   apkUrl: null,
 };
 
+// Set `movedTo` to a full https address when werdy gets its own website. This
+// page then sends every visitor there, and old links keep working.
+const SITE = {
+  movedTo: null,
+};
+
+if (SITE.movedTo) {
+  location.replace(SITE.movedTo);
+}
+
 const STRINGS = {
   en: {
     pageTitle: "werdy · Get the app",

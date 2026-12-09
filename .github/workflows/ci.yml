@@ -209,6 +209,16 @@ jobs:
         env:
           CHROME: /usr/bin/google-chrome
         run: node scripts/tests/offline-smoke.mjs target/dx/werdy-app/release/web/public
+      # The download page goes in after prepare-pages.ps1, so it stays out of
+      # the service worker's precache and never changes the app's version.
+      - name: Add the download page at /werdy/get/
+        shell: pwsh
+        run: |
+          $public = 'target/dx/werdy-app/release/web/public'
+          ./scripts/build-site.ps1 -OutDir "$public/get"
+          if (Select-String -LiteralPath "$public/service-worker.js" -SimpleMatch '/werdy/get/' -Quiet) {
+            throw 'The download page must not be in the service worker precache'
+          }
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
