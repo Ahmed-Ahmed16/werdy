@@ -358,6 +358,13 @@ pub enum Error {
         /// The repeated deed key.
         deed: String,
     },
+    /// A set includes a Friday trigger and omits the corresponding replacement.
+    MissingFridayReplacement {
+        /// The set that includes a trigger deed.
+        set: String,
+        /// The replacement deed missing from the set.
+        deed: String,
+    },
     /// A level offers a set that is not in the catalog.
     UnknownOfferedSet { level: String, set: String },
     /// A level offers another level set.
@@ -444,6 +451,9 @@ impl fmt::Display for Error {
                 write!(f, "set {set} lists unknown deed {deed}")
             }
             Self::DeedTwiceInSet { set, deed } => write!(f, "set {set} lists deed {deed} twice"),
+            Self::MissingFridayReplacement { set, deed } => {
+                write!(f, "set {set} needs Friday replacement deed {deed}")
+            }
             Self::UnknownOfferedSet { level, set } => {
                 write!(f, "level {level} offers unknown set {set}")
             }
@@ -949,6 +959,15 @@ fn check_set(catalog: &Catalog, set: &StarterSet) -> Result<(), Error> {
             return Err(Error::DeedTwiceInSet {
                 set: set.key.clone(),
                 deed: key.clone(),
+            });
+        }
+    }
+    for addition in &catalog.friday.adds {
+        if !seen.contains(&addition.deed) && addition.for_deeds.iter().any(|key| seen.contains(key))
+        {
+            return Err(Error::MissingFridayReplacement {
+                set: set.key.clone(),
+                deed: addition.deed.clone(),
             });
         }
     }

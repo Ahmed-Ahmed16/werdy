@@ -2144,6 +2144,7 @@ deeds = [
     "fajr_opening_takbir",
     "fajr_first_row",
     "dhuhr_congregation",
+    "jumuah_prayer",
     "dhuhr_opening_takbir",
     "dhuhr_first_row",
     "asr_congregation",

@@ -627,6 +627,22 @@ adds = [{ deed = "qiyam", for = ["fajr_on_time"] }]
 "#;
 
 #[test]
+fn parse_rejects_a_set_missing_a_triggered_friday_replacement() {
+    let text = small_with_friday_replacement().replace(
+        "deeds = [\"fajr_on_time\", \"qiyam\"]",
+        "deeds = [\"fajr_on_time\"]",
+    );
+    let text = format!("{text}{SMALL_FRIDAY_RULE}");
+    assert_eq!(
+        parse(&text),
+        Err(Error::MissingFridayReplacement {
+            set: "basic".into(),
+            deed: "qiyam".into(),
+        })
+    );
+}
+
+#[test]
 fn friday_additions_are_identified_by_catalog_keys() {
     let unlisted = small_with_friday_replacement();
     let listed = format!("{unlisted}{SMALL_FRIDAY_RULE}");
@@ -735,6 +751,21 @@ fn all_scheduled_dhuhr_deeds_skip_friday() {
             .map(String::as_str)
             .collect::<BTreeSet<_>>(),
         hidden
+    );
+}
+
+#[test]
+fn mosque_prayer_set_lists_jumuah_after_dhuhr_congregation() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let mosque_prayer = catalog
+        .set("mosque_prayer")
+        .expect("the Mosque Prayer set exists");
+    assert!(
+        mosque_prayer
+            .deeds
+            .windows(2)
+            .any(|pair| pair == ["dhuhr_congregation", "jumuah_prayer"]),
+        "the Mosque Prayer set lists Jumuah directly after Dhuhr congregation"
     );
 }
 

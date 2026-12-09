@@ -503,6 +503,8 @@ pub struct AppState {
     sets_dirty: bool,
     first_run_dirty: bool,
     deed_changes: BTreeMap<DeedId, DeedChange>,
+    /// Held deeds for a Friday upgrade waiting for a successful save.
+    pending_friday_upgrade: Option<BTreeSet<DeedId>>,
     checked_starter_rules_after_sync: bool,
 }
 
@@ -536,6 +538,8 @@ impl AppState {
         if !self.checked_starter_rules_after_sync {
             self.checked_starter_rules_after_sync = true;
             self.move_level_deeds_to_groups(store, held_deed_ids);
+            self.apply_friday_jumuah(store, held_deed_ids);
+        } else if self.pending_friday_upgrade.is_some() {
             self.apply_friday_jumuah(store, held_deed_ids);
         }
     }
@@ -586,6 +590,7 @@ impl AppState {
             sets_dirty: migrated,
             first_run_dirty: false,
             deed_changes: BTreeMap::new(),
+            pending_friday_upgrade: None,
             checked_starter_rules_after_sync: false,
         };
         state.backfill_setup_deed_ids();
@@ -1896,20 +1901,7 @@ impl AppState {
         if self.save_status == SaveStatus::LoadFailed {
             return;
         }
-        let Ok(catalog) = crate::editor_data::catalog() else {
-            return;
-        };
-        let changes =
-            crate::starter::apply_friday_jumuah(&mut self.data, catalog, self.today, held_deed_ids);
-        if changes.edited.is_empty() && changes.created.is_empty() {
-            return;
-        }
-        for id in changes.edited {
-            self.record_upsert(id);
-        }
-        for id in changes.created {
-            self.record_deed_change(id, true);
-        }
+        self.pending_friday_upgrade = Some(held_deed_ids.clone());
         self.save_to(store);
     }
 
@@ -2092,10 +2084,6 @@ impl AppState {
             self.deed_changes.get(&id),
             Some(DeedChange::Upsert { created: true, .. })
         );
-        self.record_deed_change(id, created);
-    }
-
-    fn record_deed_change(&mut self, id: DeedId, created: bool) {
         if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
             && let Some(name) = self.data.names.get(&id)
         {
@@ -2259,6 +2247,7 @@ impl AppState {
             || self.first_run_dirty
             || self.sets_dirty
             || !self.deed_changes.is_empty()
+            || self.pending_friday_upgrade.is_some()
     }
 
     fn local_records_for_merge(&self) -> OwnerData {
@@ -2349,9 +2338,9 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
-                let merged = stored.map_or_else(
+                let merged = stored.as_ref().map_or_else(
                     || Ok(self.data.clone()),
-                    |data| merge_records(&data, &self.local_records_for_merge()),
+                    |data| merge_records(data, &self.local_records_for_merge()),
                 );
                 let Ok(mut merged) = merged else {
                     self.save_status = SaveStatus::SaveFailed;
@@ -2377,13 +2366,30 @@ impl AppState {
                 merged
                     .cleared_marks
                     .retain(|(id, _), _| live_ids.contains(id));
+                // Another tab may already have upgraded this sheet and edited its replacement.
+                let already_saved = if let Some(held) = &self.pending_friday_upgrade {
+                    let Ok(catalog) = crate::editor_data::catalog() else {
+                        self.save_status = SaveStatus::SaveFailed;
+                        return;
+                    };
+                    crate::starter::apply_friday_jumuah(&mut merged, catalog, self.today, held);
+                    &merged == stored.as_ref().unwrap_or(&self.last_saved_data)
+                } else {
+                    false
+                };
                 let history_changed = merged.marks != self.data.marks
                     || merged.day_notes != self.data.day_notes
                     || merged.deed_notes != self.data.deed_notes
                     || merged.deeds != self.data.deeds
                     || merged.settings.calendar != self.data.settings.calendar;
-                match store.save_for_owner(&merged, self.records_generation) {
+                let saved = if already_saved {
+                    Ok(())
+                } else {
+                    store.save_for_owner(&merged, self.records_generation)
+                };
+                match saved {
                     Ok(()) => {
+                        self.pending_friday_upgrade = None;
                         let adopt_first_run = !self.first_run_dirty;
                         if history_changed {
                             self.invalidate_kept_days();
@@ -2448,7 +2454,7 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
-                if merged == stored {
+                if merged == stored && self.pending_friday_upgrade.is_none() {
                     self.data = stored;
                     self.last_saved_data.clone_from(&self.data);
                     self.invalidate_kept_days();
@@ -2481,6 +2487,7 @@ impl AppState {
         self.report_steps_back = 0;
         self.welcome_visible = false;
         self.whats_new.clear();
+        self.pending_friday_upgrade = None;
         self.pending_settings = PendingSettings::default();
         self.sets_dirty = false;
         self.first_run_dirty = false;
@@ -2894,6 +2901,61 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn upgraded_mosque_prayer_set_restores_jumuah_when_selected_again() -> TestResult {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let dhuhr = DeedId(1);
+        let mut old = OwnerData {
+            first_run_complete: true,
+            chosen_sets: ["mosque_prayer".to_owned()].into(),
+            last_deed_id: dhuhr.0,
+            ..OwnerData::default()
+        };
+        old.deeds.push(Deed::new(
+            dhuhr,
+            friday.previous()?,
+            DeedRule {
+                schedule: Schedule::EveryDay,
+                target: None,
+                category: CategoryKey::new("prayer"),
+                slot: SlotKey::new("dhuhr"),
+            },
+        ));
+        old.names.insert(
+            dhuhr,
+            werdy_store::DeedName::Key("deed-dhuhr-congregation".into()),
+        );
+        old.starter_keys.insert(dhuhr, "dhuhr_congregation".into());
+        let store = MemoryStore::default();
+        store.save(&old)?;
+        let mut state = AppState::start(&store, friday, slot_order());
+        state.accept_successful_sync(old, &store, &BTreeSet::new());
+        let jumuah = starter_id(&state.data, "jumuah_prayer")?;
+        state.tap(jumuah, Tap::Done);
+        assert_eq!(state.mark(jumuah), Some(Mark::Done));
+
+        state.toggle_set("mosque_prayer")?;
+        assert!(
+            state
+                .sheet()
+                .slots
+                .iter()
+                .all(|slot| slot.slot.0 != "dhuhr")
+        );
+
+        state.toggle_set("mosque_prayer")?;
+        let sheet = state.sheet();
+        let row_ids: Vec<_> = sheet
+            .slots
+            .iter()
+            .filter(|slot| slot.slot.0 == "dhuhr")
+            .flat_map(|slot| slot.rows.iter().map(|row| row.deed_id))
+            .collect();
+        assert_eq!(row_ids, [jumuah]);
+        assert_eq!(state.mark(jumuah), Some(Mark::Done));
+        Ok(())
+    }
+
     fn starter_id(data: &OwnerData, key: &str) -> Result<DeedId, &'static str> {
         data.starter_keys
             .iter()
@@ -2967,9 +3029,7 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn first_sync_saves_friday_edits_and_additions_only_once() -> TestResult {
-        let friday = WerdyDay::new(2026, 12, 11)?;
+    fn old_dhuhr_sheet(start: WerdyDay) -> OwnerData {
         let id = DeedId(1);
         let mut old = OwnerData {
             first_run_complete: true,
@@ -2978,7 +3038,7 @@ mod tests {
         };
         old.deeds.push(Deed::new(
             id,
-            friday.previous()?,
+            start,
             DeedRule {
                 schedule: Schedule::EveryDay,
                 target: None,
@@ -2989,6 +3049,64 @@ mod tests {
         old.names
             .insert(id, werdy_store::DeedName::Key("deed-dhuhr-on-time".into()));
         old.starter_keys.insert(id, "dhuhr_on_time".into());
+        old
+    }
+
+    #[test]
+    fn stale_friday_upgrade_keeps_one_replacement_and_its_owner_edits() -> TestResult {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let store = MemoryStore::default();
+        store.save(&old_dhuhr_sheet(friday.previous()?))?;
+        let mut first = AppState::start(&store, friday, slot_order());
+        let mut second = AppState::start(&store, friday, slot_order());
+        first.apply_friday_jumuah(&store, &BTreeSet::new());
+        let id = starter_id(&first.data, "jumuah_prayer")?;
+        let mut draft = first.draft_for(id).ok_or("missing replacement")?;
+        draft.name = "Friday at my mosque".into();
+        first.save_deed(Some(id), &draft)?;
+        first.tap(id, Tap::Done);
+        first.save_to(&store);
+
+        second.apply_friday_jumuah(&store, &BTreeSet::new());
+        let saved = store.load()?.ok_or("missing sheet")?;
+        let due: Vec<_> = saved
+            .deeds
+            .iter()
+            .filter(|deed| deed.is_due_on(friday, &saved.settings.calendar, &saved.marks))
+            .map(|deed| deed.id)
+            .collect();
+        assert_eq!(due, [id]);
+        assert_eq!(saved.names[&id], werdy_store::DeedName::Text(draft.name));
+        assert_eq!(saved.marks[&(id, friday)].mark, Mark::Done);
+        assert_eq!(second.data, saved);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_friday_upgrade_retries_after_reloading_the_sheet() -> TestResult {
+        let day = WerdyDay::new(2026, 12, 11)?;
+        let store = FailOnceStore {
+            inner: MemoryStore::default(),
+            fail_next: Cell::new(false),
+        };
+        store.save(&old_dhuhr_sheet(day.previous()?))?;
+        let mut state = AppState::start(&store, day, slot_order());
+        store.fail_next.set(true);
+        state.apply_friday_jumuah(&store, &BTreeSet::new());
+        assert_eq!(state.save_status, SaveStatus::SaveFailed);
+
+        state.reload_from(&store);
+        assert_eq!(state.save_status, SaveStatus::Saved);
+        let saved = store.load()?.ok_or("missing sheet")?;
+        assert_eq!(saved.deeds.len(), 2);
+        assert_eq!(starter_id(&saved, "jumuah_prayer")?, saved.deeds[1].id);
+        Ok(())
+    }
+
+    #[test]
+    fn first_sync_saves_friday_edits_and_additions_only_once() -> TestResult {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let old = old_dhuhr_sheet(friday.previous()?);
         let store = MemoryStore::default();
         store.save(&old)?;
         let mut state = AppState::start(&store, friday, slot_order());
