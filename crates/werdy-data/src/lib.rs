@@ -39,6 +39,9 @@ pub struct Catalog {
     /// The five fard prayers in day order, for the reports block.
     #[serde(default)]
     pub fard_prayers: Vec<FardPrayer>,
+    /// Prayer habits in Reports order.
+    #[serde(default)]
+    pub habits: Vec<Habit>,
     /// The sunnah deeds that go with each prayer, for the sunnah score
     /// (decision 0053). `___`: to confirm with the owner.
     #[serde(default)]
@@ -51,6 +54,27 @@ pub struct Catalog {
     /// (decision 0053).
     #[serde(default)]
     pub support_picks: Vec<SupportPicks>,
+}
+
+/// One habit measured across its prayer slots.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Habit {
+    /// Stable habit key.
+    pub key: String,
+    /// Prayer slots and their deed keys.
+    #[serde(default)]
+    pub prayers: Vec<HabitPrayer>,
+}
+
+/// Deeds that count toward a habit for one prayer.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HabitPrayer {
+    /// The prayer's time slot.
+    pub slot: String,
+    /// Every deed key that counts for this prayer.
+    pub deeds: Vec<String>,
 }
 
 /// One group of ready deeds in the Support add deed sheet.
@@ -324,6 +348,18 @@ pub enum Error {
         /// The unknown deed key.
         deed: String,
     },
+    /// A habit lists no prayers.
+    EmptyHabit { habit: String },
+    /// A habit prayer lists no deeds.
+    EmptyHabitPrayer { habit: String, slot: String },
+    /// A habit uses a slot without a fard prayer.
+    UnknownHabitSlot { habit: String, slot: String },
+    /// A habit lists one prayer slot twice.
+    SlotTwiceInHabit { habit: String, slot: String },
+    /// A habit lists an unknown deed.
+    UnknownHabitDeed { habit: String, deed: String },
+    /// The same deed appears more than once in the habit list.
+    DeedTwiceInHabits { deed: String },
     /// A name key has no message in one locale file.
     MissingName {
         /// The locale, such as "ar" or "en".
@@ -376,6 +412,20 @@ impl fmt::Display for Error {
             Self::UnknownPrayerDeed { slot, deed } => {
                 write!(f, "fard prayer {slot} names unknown deed {deed}")
             }
+            Self::EmptyHabit { habit } => write!(f, "habit {habit} lists no prayers"),
+            Self::EmptyHabitPrayer { habit, slot } => {
+                write!(f, "habit {habit} lists no deeds for {slot}")
+            }
+            Self::UnknownHabitSlot { habit, slot } => {
+                write!(f, "habit {habit} uses unknown prayer slot {slot}")
+            }
+            Self::SlotTwiceInHabit { habit, slot } => {
+                write!(f, "habit {habit} lists prayer slot {slot} twice")
+            }
+            Self::UnknownHabitDeed { habit, deed } => {
+                write!(f, "habit {habit} lists unknown deed {deed}")
+            }
+            Self::DeedTwiceInHabits { deed } => write!(f, "habit deed {deed} appears twice"),
             Self::MissingName { locale, name } => write!(f, "locale {locale} has no {name}"),
         }
     }
@@ -492,6 +542,7 @@ fn check_keys(catalog: &Catalog) -> Result<(), Error> {
     for prayer in &catalog.fard_prayers {
         check_prayer(catalog, prayer)?;
     }
+    check_habits(catalog)?;
     for picks in &catalog.support_picks {
         if let Some(key) = picks.deeds.iter().find(|key| catalog.deed(key).is_none()) {
             return Err(Error::UnknownPrayerDeed {
@@ -688,6 +739,60 @@ fn check_prayer(catalog: &Catalog, prayer: &FardPrayer) -> Result<(), Error> {
     }
 }
 
+fn check_habits(catalog: &Catalog) -> Result<(), Error> {
+    unique(
+        "habit",
+        catalog.habits.iter().map(|habit| habit.key.as_str()),
+    )?;
+    let mut seen_deeds = BTreeSet::new();
+    for habit in &catalog.habits {
+        check_habit_prayers(catalog, habit)?;
+        for deed in habit.prayers.iter().flat_map(|prayer| &prayer.deeds) {
+            if catalog.deed(deed).is_none() {
+                return Err(Error::UnknownHabitDeed {
+                    habit: habit.key.clone(),
+                    deed: deed.clone(),
+                });
+            }
+            if !seen_deeds.insert(deed) {
+                return Err(Error::DeedTwiceInHabits { deed: deed.clone() });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_habit_prayers(catalog: &Catalog, habit: &Habit) -> Result<(), Error> {
+    if habit.prayers.is_empty() {
+        return Err(Error::EmptyHabit {
+            habit: habit.key.clone(),
+        });
+    }
+    let mut seen_slots = BTreeSet::new();
+    for prayer in &habit.prayers {
+        let slot = &prayer.slot;
+        if !catalog.fard_prayers.iter().any(|fard| &fard.slot == slot) {
+            return Err(Error::UnknownHabitSlot {
+                habit: habit.key.clone(),
+                slot: slot.clone(),
+            });
+        }
+        if !seen_slots.insert(slot) {
+            return Err(Error::SlotTwiceInHabit {
+                habit: habit.key.clone(),
+                slot: slot.clone(),
+            });
+        }
+        if prayer.deeds.is_empty() {
+            return Err(Error::EmptyHabitPrayer {
+                habit: habit.key.clone(),
+                slot: slot.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn check_set(catalog: &Catalog, set: &StarterSet) -> Result<(), Error> {
     if set.deeds.is_empty() {
         return Err(Error::EmptySet {
@@ -733,4 +838,156 @@ fn message_ids(ftl: &str) -> BTreeSet<&str> {
         .map(|(id, _)| id.trim())
         .filter(|id| !id.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod habit_tests {
+    use super::*;
+
+    const TEST_CATALOG: &str = r#"
+slots = ["fajr", "morning"]
+groups = []
+sheet_order = ["fajr", "morning"]
+categories = ["prayer"]
+hijri_ranges = []
+units = []
+sets = []
+
+[[deeds]]
+key = "on_time"
+name = "deed-on-time"
+slot = "fajr"
+category = "prayer"
+schedule = "every_day"
+
+[[deeds]]
+key = "congregation"
+name = "deed-congregation"
+slot = "fajr"
+category = "prayer"
+schedule = "every_day"
+
+[[fard_prayers]]
+slot = "fajr"
+on_time = "on_time"
+congregation = ["congregation"]
+"#;
+
+    const TEST_HABIT: &str = r#"
+[[habits]]
+key = "test_habit"
+
+[[habits.prayers]]
+slot = "fajr"
+deeds = ["congregation"]
+"#;
+
+    #[test]
+    fn catalog_rejects_invalid_habit_mappings() {
+        let habit = || "test_habit".to_owned();
+        for (toml, expected) in [
+            (
+                "[[habits]]\nkey = \"test_habit\"".into(),
+                Error::EmptyHabit { habit: habit() },
+            ),
+            (
+                TEST_HABIT.replace("[\"congregation\"]", "[]"),
+                Error::EmptyHabitPrayer {
+                    habit: habit(),
+                    slot: "fajr".into(),
+                },
+            ),
+            (
+                TEST_HABIT.replace("slot = \"fajr\"", "slot = \"morning\""),
+                Error::UnknownHabitSlot {
+                    habit: habit(),
+                    slot: "morning".into(),
+                },
+            ),
+            (
+                TEST_HABIT.replace("congregation", "unknown_deed"),
+                Error::UnknownHabitDeed {
+                    habit: habit(),
+                    deed: "unknown_deed".into(),
+                },
+            ),
+            (
+                format!(
+                    "{TEST_HABIT}\n[[habits.prayers]]\nslot = \"fajr\"\ndeeds = [\"on_time\"]\n"
+                ),
+                Error::SlotTwiceInHabit {
+                    habit: habit(),
+                    slot: "fajr".into(),
+                },
+            ),
+            (
+                format!(
+                    "{TEST_HABIT}{}",
+                    TEST_HABIT.replace("test_habit", "second_habit")
+                ),
+                Error::DeedTwiceInHabits {
+                    deed: "congregation".into(),
+                },
+            ),
+            (
+                format!("{TEST_HABIT}{TEST_HABIT}"),
+                Error::DuplicateKey {
+                    kind: "habit",
+                    key: habit(),
+                },
+            ),
+        ] {
+            assert_eq!(
+                parse(&format!("{TEST_CATALOG}\n{toml}")).err(),
+                Some(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn builtin_habits_include_the_required_prayers_and_deed_aliases()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalog = builtin()?;
+        let find_habit = |key| catalog.habits.iter().find(|habit| habit.key == key);
+
+        for (key, starter_suffix, level_suffix) in [
+            ("opening_takbir", "opening_takbir", "opening_takbir"),
+            ("dua_between", "dua_before_iqama", "dua_between"),
+        ] {
+            let habit = find_habit(key).ok_or_else(|| format!("missing habit {key}"))?;
+            for slot in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
+                let prayer = habit
+                    .prayers
+                    .iter()
+                    .find(|prayer| prayer.slot == slot)
+                    .ok_or_else(|| format!("habit {key} is missing prayer slot {slot}"))?;
+                for deed in [
+                    format!("{slot}_{starter_suffix}"),
+                    format!("lv_{slot}_{level_suffix}"),
+                ] {
+                    assert!(
+                        prayer.deeds.contains(&deed),
+                        "habit {key} is missing {deed}"
+                    );
+                }
+            }
+        }
+
+        let rawatib = &find_habit("rawatib")
+            .ok_or("missing habit rawatib")?
+            .prayers;
+        let slots: Vec<_> = rawatib.iter().map(|prayer| prayer.slot.as_str()).collect();
+        assert_eq!(slots, ["fajr", "dhuhr", "maghrib", "isha"]);
+        let sunnah = catalog
+            .sunnah_prayers
+            .iter()
+            .map(|prayer| (&prayer.slot, &prayer.deeds));
+        assert!(
+            rawatib
+                .iter()
+                .map(|prayer| (&prayer.slot, &prayer.deeds))
+                .eq(sunnah)
+        );
+        Ok(())
+    }
 }

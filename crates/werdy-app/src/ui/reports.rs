@@ -8,9 +8,9 @@ use fluent_bundle::FluentValue;
 use werdy_core::{
     Band, DayDot, DeedId, DeedRank, GridStep, MarkSplit, Period, PrayerDay, Report, ReportLead,
     Score, ScoreBands, SeriesEntry, SlotDeed, SlotKey, SunnahSource, WerdyDay, before_logging,
-    categories_weakest_first, deed_split, first_marked_day, grid_layout, nothing_logged,
-    percent_change, pooled_score, prayer_column_scores, prayer_grid, prayer_split, ranked_deeds,
-    report_lead, sunnah_score,
+    categories_weakest_first, deed_split, first_marked_day, grid_layout, habit_scores,
+    nothing_logged, percent_change, pooled_score, prayer_column_scores, prayer_grid, prayer_split,
+    ranked_deeds, report_lead, sunnah_score,
 };
 use werdy_store::DeedName;
 
@@ -18,7 +18,7 @@ use super::context::{I18n, use_actions, use_i18n};
 use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, HalfIcon, LineIcon, line};
 use super::logged_on_time::LoggedOnTime;
 use super::prayer_icon::PrayerIcon;
-use crate::starter::{fard_prayer_sources, sunnah_other_sources, sunnah_sources};
+use crate::starter::{fard_prayer_sources, habit_sources, sunnah_other_sources, sunnah_sources};
 use crate::state::{AppState, Screen};
 
 const PERIODS: [(Period, &str); 5] = [
@@ -87,6 +87,7 @@ pub fn ReportsScreen() -> Element {
                                 RestTiles { report: Rc::clone(&report), first_marked, skip: prayer_ids }
                                 if !fresh { RankedBlock { report: Rc::clone(&report) } }
                                 if !fresh { SlotBlock { key: "{period:?}-{steps_back}", report: Rc::clone(&report) } }
+                                if !fresh { HabitBlock { key: "habit-{period:?}-{steps_back}", report: Rc::clone(&report) } }
                                 CategorySplit { report: Rc::clone(&report) }
                                 NotDue { report }
                             }
@@ -1685,6 +1686,72 @@ fn SlotDeeds(deeds: Vec<SlotDeed>, bands: ScoreBands) -> Element {
     }
 }
 
+#[component]
+fn HabitBlock(report: Rc<Report>) -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let mut selected = use_signal(|| None::<String>);
+    let sources = habit_sources(&state.read().data);
+    let Ok(habits) = habit_scores(&report, &sources, &report.days) else {
+        return rsx! { p { class: "status-banner", role: "alert", {i18n.t("reports-error")} } };
+    };
+    if habits.is_empty() {
+        return rsx! {};
+    }
+    let bands = report.bands;
+    rsx! {
+        section { class: "report-block report-habits", aria_labelledby: "reports-habit-title",
+            h2 { class: "report-block-title", id: "reports-habit-title", {i18n.t("reports-by-habit")} }
+            for (key, habit) in habits {
+                {
+                    let expanded = selected.read().as_deref() == Some(key.as_str());
+                    let label = i18n.t(&habit_name_key(&key));
+                    let selected_key = key.clone();
+                    rsx! {
+                        div { key: "{key}", class: "report-slot",
+                            button { class: "report-slot-button", r#type: "button",
+                                aria_expanded: if expanded { "true" } else { "false" },
+                                onclick: move |_| {
+                                    let next = toggle_slot_selection(selected.peek().as_deref(), &selected_key)
+                                        .map(str::to_owned);
+                                    selected.set(next);
+                                },
+                                HabitMeterRow { label, score: habit.score, bands }
+                            }
+                            if expanded {
+                                ul { class: "report-slot-deeds",
+                                    for (prayer, score) in habit.per_prayer {
+                                        li { key: "{prayer.0}",
+                                            HabitMeterRow { label: i18n.t(&format!("slot-{}", prayer.0)), score, bands }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn habit_name_key(key: &str) -> String {
+    format!("habit-{}", key.replace('_', "-"))
+}
+
+#[component]
+fn HabitMeterRow(label: String, score: Score, bands: ScoreBands) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        MeterRow {
+            label,
+            percent: score.percent,
+            band: score.percent.map(|percent| bands.band(percent)),
+            detail: i18n.t_with("reports-cell-due", &[("due", FluentValue::from(score.due))]),
+        }
+    }
+}
+
 /// Category scores, weakest first. Groups replace categories once #107 lands.
 #[component]
 fn CategorySplit(report: Rc<Report>) -> Element {
@@ -1858,6 +1925,70 @@ mod tests {
         let dhuhr = toggle_slot_selection(fajr, "dhuhr");
         assert_eq!(dhuhr, Some("dhuhr"));
         assert_eq!(toggle_slot_selection(dhuhr, "dhuhr"), None);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn reports_show_habit_scores_in_both_languages() {
+        for (language, slot_title, habit_title, names, due) in [
+            (
+                "en",
+                "Deeds by prayer time",
+                "Habits across the prayers",
+                [
+                    "Opening takbir",
+                    "Regular sunnah prayers",
+                    "Dua between adhan and iqama",
+                ],
+                "35 due deeds",
+            ),
+            (
+                "ar",
+                "الأعمال حسب وقت الصلاة",
+                "العادات عبر الصلوات",
+                ["تكبيرة الإحرام", "السنن الرواتب", "الدعاء بين الأذان والإقامة"],
+                "35 عملًا مستحقًا",
+            ),
+        ] {
+            let html = rendered_reports(
+                &["mosque_prayer", "sunnah_prayers", "with_every_prayer"],
+                language,
+            );
+            assert!(in_order(&html, &[slot_title, habit_title]));
+            let (_, block) = html.split_once(habit_title).unwrap();
+            let (block, _) = block.split_once("</section>").unwrap();
+            let buttons: Vec<_> = block.split("<button ").skip(1).collect();
+            assert_eq!(buttons.len(), names.len());
+            for (button, name) in buttons.iter().zip(names) {
+                assert!(button.contains(&format!(">{name}<")), "{button}");
+                assert!(button.contains(">14%</strong>"), "{button}");
+                assert!(button.contains(due), "{button}");
+                assert!(button.contains("aria-expanded=\"false\""), "{button}");
+            }
+        }
+    }
+
+    #[test]
+    fn reports_hide_habits_without_sources_or_logging() {
+        let no_sources = rendered_reports(&["five_prayers"], "en");
+        assert!(!no_sources.contains("Habits across the prayers"));
+        let no_logging = rendered(&["mosque_prayer"], "en", None);
+        assert!(!no_logging.contains("Habits across the prayers"));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn every_catalog_habit_has_a_name_in_both_languages() {
+        use crate::i18n::{Language, Texts};
+
+        let catalog = crate::editor_data::catalog().unwrap();
+        let texts = Texts::load();
+        for habit in &catalog.habits {
+            let key = habit_name_key(&habit.key);
+            for language in [Language::English, Language::Arabic] {
+                assert_ne!(texts.get(language, &key, &[]), key, "{language:?}");
+            }
+        }
     }
 
     #[test]

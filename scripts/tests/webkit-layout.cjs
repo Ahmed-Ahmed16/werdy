@@ -101,21 +101,61 @@ async function gridProblems(page, days) {
   }, days);
 }
 
-async function checkSlotRows(page) {
-  const buttons = page.locator(".report-slot-button");
+async function checkReportRows(page, section) {
+  const block = page.locator(section);
+  const buttons = block.locator(".report-slot-button");
+  const expanded = block.locator('.report-slot-button[aria-expanded="true"]');
   await buttons.first().waitFor();
   if (await buttons.evaluateAll(rows => rows.some(row => {
     const box = row.getBoundingClientRect();
     return box.height < 44 || box.left < 0 || box.right > document.documentElement.clientWidth;
   }))) {
-    throw new Error("A prayer slot button is too small or outside the phone width");
+    throw new Error(`A row in ${section} is too small or outside the phone width`);
   }
-  if (await page.locator('.report-slot-button[aria-expanded="true"]').count()) {
-    throw new Error("A prayer slot stayed open when the period changed");
+  if (await expanded.count()) {
+    throw new Error(`A row in ${section} stayed open when the period changed`);
   }
   await buttons.first().tap();
-  await page.locator('.report-slot-button[aria-expanded="true"]').waitFor();
-  await page.locator(".report-slot-deeds li").first().waitFor();
+  await expanded.waitFor();
+  await block.locator(".report-slot-deeds li").first().waitFor();
+}
+
+async function checkHabitRows(browser, device, base) {
+  // Use a separate demo sheet so selecting a set only changes this check.
+  const page = await browser.newPage(playwright.devices[device]);
+  try {
+    await page.clock.setFixedTime(new Date("2026-12-08T12:00:00Z"));
+    await page.goto(`${base}/?demo`);
+    await addRawatibToDemo(page);
+    // Reports cover finished days. Open the same sheet the following day.
+    await page.clock.setFixedTime(new Date("2026-12-09T12:00:00Z"));
+    await page.reload();
+    await page.locator(".bottom-nav button").nth(1).click();
+    for (const period of PERIODS) {
+      const chip = page.locator(".period-chip").nth(period.index);
+      await chip.click();
+      await page.locator('.period-chip[aria-pressed="true"]').and(chip).waitFor();
+      await checkReportRows(page, ".report-habits");
+      const prayers = page.locator(".report-habits .report-slot-deeds li");
+      const names = ["الفجر", "الظهر", "المغرب", "العشاء"];
+      const rows = await prayers.allTextContents();
+      if (rows.length !== names.length || rows.some((row, i) => !row.includes(names[i]))) {
+        throw new Error("Expected rawatib rows for Fajr, Dhuhr, Maghrib and Isha in order");
+      }
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+async function addRawatibToDemo(page) {
+  await page.locator(".bottom-nav button").nth(2).click();
+  await page.locator(".ready-set-entry").click();
+  const card = page.locator(".set-card").filter({
+    has: page.getByRole("heading", { name: "السنن الرواتب", exact: true }),
+  });
+  await card.locator(".set-toggle").tap();
+  await card.locator('.set-toggle[aria-pressed="true"]').waitFor();
 }
 
 async function checkFirstAppFrame(page) {
@@ -394,11 +434,12 @@ async function check(engine) {
       for (const problem of await gridProblems(page, period.days)) {
         failures.push(`${engine}, ${period.name}: ${problem}`);
       }
-      await checkSlotRows(page);
+      await checkReportRows(page, ".report-slots");
     }
     await checkNavigation(page);
     await checkCohortNavigation(page);
     await checkLocation(page);
+    await checkHabitRows(browser, device, base);
     await checkOffline(page, network, server);
   } catch (error) {
     failures.push(`${engine}: ${error.stack ?? error}`);
