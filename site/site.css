@@ -1,0 +1,440 @@
+/* werdy download page. Colours, type and spacing come from tokens.css, the
+   app's own design tokens, copied next to this file when the site is built. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-family);
+  font-size: var(--size-body);
+  line-height: var(--line-height-body);
+  /* Keep content clear of the notch and the home indicator. */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+a,
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: var(--primary);
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+:focus-visible {
+  outline: var(--stroke-strong) solid var(--primary);
+  outline-offset: 3px;
+}
+
+.skip {
+  position: absolute;
+  inset-inline-start: var(--page-gutter);
+  top: -100px;
+  padding: var(--gap-s) var(--gap-m);
+  background: var(--surface);
+  border-radius: var(--radius-control);
+  z-index: 2;
+}
+
+.skip:focus {
+  top: calc(env(safe-area-inset-top) + var(--gap-s));
+}
+
+/* Top bar */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-m);
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + var(--gap-m)) var(--page-gutter) var(--gap-m);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-s);
+  color: var(--text);
+  font-weight: var(--weight-bold);
+  font-size: var(--size-title);
+  text-decoration: none;
+}
+
+.brand-ar {
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+}
+
+.topbar-links {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-m);
+}
+
+.lang-toggle {
+  min-height: var(--touch-min);
+  padding: 0 var(--gap-l);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-label);
+  cursor: pointer;
+}
+
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  font-weight: var(--weight-medium);
+}
+
+/* Shared pieces */
+
+main {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 0 var(--page-gutter);
+}
+
+section {
+  padding: var(--gap-l) 0 calc(var(--gap-l) * 3);
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  margin: 0 0 var(--gap-m);
+}
+
+h1 {
+  font-size: clamp(1.875rem, 1.2rem + 3vw, 3rem);
+}
+
+h2 {
+  font-size: var(--size-screen);
+}
+
+h3 {
+  font-size: var(--size-title);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  padding: 0 calc(var(--gap-l) * 1.25);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  text-align: center;
+}
+
+.button.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.note,
+.hint,
+.section-lead {
+  color: var(--text-muted);
+}
+
+.note {
+  font-size: var(--size-caption);
+  margin: var(--gap-m) 0 0;
+}
+
+.phone {
+  margin: 0;
+  border: 6px solid var(--text);
+  border-radius: 34px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 18px 40px -24px var(--overlay);
+}
+
+.phone img {
+  display: block;
+  width: 100%;
+}
+
+/* Hero */
+
+.hero {
+  display: grid;
+  gap: calc(var(--gap-l) * 2);
+  align-items: center;
+  padding-top: var(--gap-l);
+}
+
+.eyebrow {
+  margin: 0 0 var(--gap-s);
+  color: var(--text-muted);
+  font-size: var(--size-label);
+  font-weight: var(--weight-medium);
+}
+
+.lead {
+  font-size: var(--size-title);
+  color: var(--text-muted);
+  max-width: 34rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-m);
+  margin-top: var(--gap-l);
+}
+
+.hint {
+  margin-top: var(--gap-m);
+  font-size: var(--size-label);
+}
+
+.hero-phone {
+  width: min(280px, 72vw);
+  justify-self: center;
+}
+
+@media (min-width: 840px) {
+  .hero {
+    grid-template-columns: 1fr auto;
+    /* Fill the first screen on a computer; dvh follows the visible height on phones. */
+    min-height: calc(100vh - 6rem);
+    min-height: calc(100dvh - 6rem);
+  }
+
+  .hero-phone {
+    width: 300px;
+  }
+}
+
+/* Features */
+
+.feature-grid {
+  display: grid;
+  gap: calc(var(--gap-l) * 1.5);
+}
+
+.feature {
+  background: var(--surface);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--gap-l);
+}
+
+.feature p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.phone.small {
+  width: min(200px, 60%);
+  margin: 0 auto var(--gap-l);
+  border-width: 4px;
+  border-radius: 24px;
+  /* Show only the top of the screen in a feature card. */
+  aspect-ratio: 390 / 520;
+}
+
+.phone.small img {
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.facts {
+  display: grid;
+  gap: var(--gap-s);
+  margin: calc(var(--gap-l) * 1.5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.facts li {
+  position: relative;
+  padding-inline-start: calc(var(--gap-l) * 1.5);
+}
+
+.facts li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0.6em;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 3px;
+  background: var(--mark-done);
+}
+
+@media (min-width: 600px) {
+  .feature-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .facts {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* Platforms */
+
+.platforms {
+  display: grid;
+  gap: var(--gap-l);
+  margin-top: var(--gap-l);
+}
+
+.platform {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--gap-l);
+  /* Leave room for the top bar when a link jumps here. */
+  scroll-margin-top: var(--gap-l);
+}
+
+.platform.current {
+  border: var(--stroke-strong) solid var(--primary);
+}
+
+.platform ol {
+  margin: 0 0 var(--gap-l);
+  padding-inline-start: 1.25rem;
+}
+
+.platform li + li {
+  margin-top: var(--gap-s);
+}
+
+.platform > .button {
+  margin-top: auto;
+}
+
+.apk {
+  margin-top: var(--gap-l);
+  padding-top: var(--gap-l);
+  border-top: var(--stroke-thin) solid var(--border);
+}
+
+.badge {
+  display: inline-block;
+  padding: var(--gap-xs) var(--gap-m);
+  border-radius: var(--radius-pill);
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.address {
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 840px) {
+  .platforms {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* Questions */
+
+.faq details {
+  border-bottom: var(--stroke-thin) solid var(--border);
+}
+
+.faq summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding: var(--gap-s) 0;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  list-style: none;
+}
+
+/* WebKit draws its own marker; hide it and draw one that follows the reading direction. */
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq summary::after {
+  content: "+";
+  margin-inline-start: auto;
+  padding-inline-start: var(--gap-m);
+  color: var(--primary);
+  font-size: var(--size-title);
+}
+
+.faq details[open] summary::after {
+  content: "−";
+}
+
+.faq p {
+  margin: 0 0 var(--gap-l);
+  color: var(--text-muted);
+}
+
+/* Footer */
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s) var(--gap-l);
+  align-items: center;
+  justify-content: center;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--gap-l) var(--page-gutter) calc(var(--gap-l) * 2);
+  border-top: var(--stroke-thin) solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--size-label);
+}
+
+.footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+}
