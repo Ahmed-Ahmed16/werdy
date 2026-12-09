@@ -77,8 +77,12 @@
           location.pathname.startsWith("/werdy/")) {
         const manifest = document.querySelector('link[rel="manifest"]');
         const worker = new URL("service-worker.js", manifest.href);
-        navigator.serviceWorker.register(worker.href, { scope: "/werdy/" })
-          .catch((error) => console.warn("Service worker registration failed", error));
+        window.werdySwRegistration = navigator.serviceWorker
+          .register(worker.href, { scope: "/werdy/", updateViaCache: "none" })
+          .catch((error) => {
+            console.warn("Service worker registration failed", error);
+            return null;
+          });
       }
       // Records and the offline copy live in browser storage. Ask the browser
       // not to clear it when the device runs low on space. It may say no.

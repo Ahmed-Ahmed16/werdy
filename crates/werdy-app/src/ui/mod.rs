@@ -26,6 +26,8 @@ mod sharing;
 mod sheet;
 mod summary;
 mod support;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod update;
 
 use std::{collections::BTreeSet, rc::Rc};
 
@@ -473,6 +475,18 @@ fn install_banner() -> Element {
     }
 }
 
+/// The web update reload toast exists only on the web.
+fn update_toast() -> Element {
+    #[cfg(target_arch = "wasm32")]
+    {
+        rsx! { update::UpdateToast {} }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        rsx! {}
+    }
+}
+
 /// Store wrapper so it can be a component prop. Two handles are equal when
 /// they point at the same store.
 #[derive(Clone)]
@@ -558,6 +572,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     let sharing = sharing::use_sharing();
     cohort_live::use_live_cohorts();
     back::use_back_button();
+    #[cfg(target_arch = "wasm32")]
+    update::use_update_provider();
 
     let records_generation = state.read().records_generation;
     let settings = &state.read().data.settings;
@@ -663,6 +679,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                         state.write().dismiss_note_prompt();
                     }
                 }
+            } else {
+                {update_toast()}
             }
         }
     }

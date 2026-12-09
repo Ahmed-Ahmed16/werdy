@@ -991,6 +991,21 @@ textarea:focus-visible {
   block-size: 1rem;
 }
 
+.update-toast {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border-strong));
+  border-inline-start-color: var(--primary);
+}
+
+.update-toast .note-prompt-title .icon {
+  color: var(--primary);
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}
+
 .note-prompt-picker {
   display: flex;
   flex-direction: column;

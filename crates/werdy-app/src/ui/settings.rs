@@ -162,7 +162,20 @@ pub fn SettingsScreen() -> Element {
                     }
                 }
             }
+            {web_update_section()}
         }
+    }
+}
+
+/// The update and cache reset card exists only on the web.
+fn web_update_section() -> Element {
+    #[cfg(target_arch = "wasm32")]
+    {
+        rsx! { super::update::UpdateSection {} }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        rsx! {}
     }
 }
 
@@ -384,7 +397,7 @@ fn LocationSettings() -> Element {
 #[cfg(test)]
 mod tests {
     /// Source of every section the settings screen shows.
-    const SECTIONS: [(&str, &str); 8] = [
+    const SECTIONS: [(&str, &str); 9] = [
         ("support.rs", include_str!("support.rs")),
         ("settings.rs", include_str!("settings.rs")),
         ("account.rs", include_str!("account.rs")),
@@ -393,6 +406,7 @@ mod tests {
         ("flag_warnings.rs", include_str!("flag_warnings.rs")),
         ("cohort_live.rs", include_str!("cohort_live.rs")),
         ("sharing.rs", include_str!("sharing.rs")),
+        ("update.rs", include_str!("update.rs")),
     ];
 
     /// Each `button` or `input` element in `source`, as its line number and

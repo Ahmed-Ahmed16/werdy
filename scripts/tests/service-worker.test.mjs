@@ -10,10 +10,17 @@ import vm from "node:vm";
 const templatePath = process.env.SERVICE_WORKER ??
   fileURLToPath(new URL("../service-worker.template.js", import.meta.url));
 const ORIGIN = "https://example.test";
-const FONT_CSS = "https://fonts.googleapis.com/css2?family=Plex";
+
+class FakeRequest {
+  constructor(input, init = {}) {
+    this.url = new URL(typeof input === "string" ? input : input.url, ORIGIN).href;
+    this.cache = init.cache ?? "default";
+  }
+}
 
 function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
   const key = (request) => new URL(typeof request === "string" ? request : request.url, ORIGIN).href;
+  const added = [];
   const open = async (name) => {
     if (!stores.has(name)) stores.set(name, new Map());
     const entries = stores.get(name);
@@ -23,13 +30,18 @@ function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
         if (rejectPut) throw new Error("cache write failed");
         entries.set(key(request), response);
       },
-      addAll: async (urls) => {
-        for (const url of urls) entries.set(key(url), new Response(`cached ${url}`));
+      addAll: async (requests) => {
+        for (const request of requests) {
+          added.push(request);
+          const url = typeof request === "string" ? request : new URL(request.url).pathname;
+          entries.set(key(request), new Response(`cached ${url}`));
+        }
       },
     };
   };
   return {
     stores,
+    added,
     open,
     keys: async () => [...stores.keys()],
     delete: async (name) => stores.delete(name),
@@ -45,24 +57,29 @@ function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
 
 function loadWorker(version, stores, cacheOptions) {
   const handlers = {};
-  const network = { mode: "online" };
+  const network = { mode: "online", seen: [] };
   const caches = fakeCaches(stores, cacheOptions);
   const fetch = (request) => {
     network.requests = (network.requests ?? 0) + 1;
+    network.seen.push(request);
     if (network.mode === "offline") return Promise.reject(new TypeError("Load failed"));
     if (network.mode === "hanging") return new Promise(() => {});
+    if (network.mode === "error") return Promise.resolve(new Response("bad", { status: 503 }));
     return Promise.resolve(new Response(`network ${request.url ?? request}`));
   };
   const notifications = [];
-  const clientsState = { windows: [], opened: [] };
+  const clientsState = { windows: [], opened: [], claimed: 0 };
+  let skippedWaiting = 0;
   const self = {
     location: new URL(ORIGIN),
     addEventListener: (type, handler) => { handlers[type] = handler; },
+    skipWaiting: async () => { skippedWaiting += 1; },
     registration: {
       showNotification: async (title, options) => { notifications.push({ title, options }); },
     },
   };
   const clients = {
+    claim: async () => { clientsState.claimed += 1; },
     matchAll: async () => clientsState.windows,
     openWindow: async (url) => {
       clientsState.opened.push(url);
@@ -74,10 +91,17 @@ function loadWorker(version, stores, cacheOptions) {
     .replace("__PRECACHE__", JSON.stringify(["/werdy/index.html", "/werdy/assets/app.wasm"]))
     .replace(/NETWORK_TIMEOUT_MS = \d+/, "NETWORK_TIMEOUT_MS = 20");
   vm.runInNewContext(source, {
-    self, caches, fetch, URL, Response, Promise, Error, TypeError, setTimeout, clearTimeout,
-    clients,
+    self, caches, fetch, URL, Request: FakeRequest, Response, Promise, Error, TypeError,
+    setTimeout, clearTimeout, clients,
   });
-  return { handlers, network, caches, notifications, clients: clientsState };
+  return {
+    handlers,
+    network,
+    caches,
+    notifications,
+    clients: clientsState,
+    get skippedWaiting() { return skippedWaiting; },
+  };
 }
 
 async function dispatch(worker, type, extra = {}) {
@@ -145,26 +169,64 @@ test("a separate document still opens its own page", async () => {
   assert.equal(await body(worker, "/werdy/privacy.html", "navigate"), `network ${ORIGIN}/werdy/privacy.html`);
 });
 
-test("the font stylesheet seen online is served offline", async () => {
-  const worker = await installed();
-  assert.equal(await body(worker, FONT_CSS), `network ${FONT_CSS}`);
+test("install precaches with reload mode so HTTP disk cache cannot serve stale HTML", async () => {
+  const worker = await installed("one");
+  assert.equal(worker.caches.added.length, 2);
+  for (const request of worker.caches.added) {
+    assert.equal(request.cache, "reload");
+  }
+});
+
+test("activate purges all old caches including legacy fonts-v1 and claims clients", async () => {
+  const stores = new Map([
+    ["werdy-old", new Map()],
+    ["fonts-v1", new Map()],
+    ["stray-cache", new Map()],
+  ]);
+  const worker = await installed("two", stores);
+  assert.deepEqual([...stores.keys()], ["werdy-two"]);
+  assert.equal(worker.clients.claimed, 1);
+});
+
+test("SKIP_WAITING message activates a waiting worker", async () => {
+  const worker = loadWorker("two");
+  await dispatch(worker, "install");
+  assert.equal(worker.skippedWaiting, 0);
+  await dispatch(worker, "message", { data: { type: "SKIP_WAITING" } });
+  assert.equal(worker.skippedWaiting, 1);
+});
+
+test("PURGE_AND_RECACHE replaces all caches with fresh reload fetches", async () => {
+  const stores = new Map([["fonts-v1", new Map()]]);
+  const worker = await installed("one", stores);
+  stores.set("legacy-extra", new Map());
+  const replies = [];
+  await dispatch(worker, "message", {
+    data: { type: "PURGE_AND_RECACHE" },
+    ports: [{ postMessage: (msg) => replies.push(msg) }],
+  });
+  assert.deepEqual(structuredClone(replies), [{ ok: true }]);
+  assert.deepEqual([...stores.keys()], ["werdy-one"]);
+  assert.equal(worker.network.seen.length, 2);
+  assert.ok(worker.network.seen.every((req) => req.cache === "reload"));
   worker.network.mode = "offline";
-  assert.equal(await body(worker, FONT_CSS), `network ${FONT_CSS}`);
+  assert.equal(await body(worker, "/werdy/", "navigate"), `network ${ORIGIN}/werdy/index.html`);
 });
 
-test("a failed cache write still serves the font from the network on a cache miss", async () => {
-  const worker = await installed("one", undefined, { rejectPut: true });
-  assert.equal(await body(worker, FONT_CSS), `network ${FONT_CSS}`);
-});
-
-test("cached fonts survive an app update and the old app cache goes", async () => {
+test("PURGE_AND_RECACHE keeps the existing cache if refresh fails offline", async () => {
   const stores = new Map();
-  const first = await installed("one", stores);
-  await body(first, FONT_CSS);
-  const next = await installed("two", stores);
-  next.network.mode = "offline";
-  assert.equal(await body(next, FONT_CSS), `network ${FONT_CSS}`);
-  assert.ok(!stores.has("werdy-one"));
+  const worker = await installed("one", stores);
+  worker.network.mode = "error";
+  const replies = [];
+  await dispatch(worker, "message", {
+    data: { type: "PURGE_AND_RECACHE" },
+    ports: [{ postMessage: (msg) => replies.push(msg) }],
+  });
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].ok, false);
+  assert.ok(stores.has("werdy-one"));
+  worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
 });
 
 test("push shows notification with renotify, sound, icon, and badge", async () => {
