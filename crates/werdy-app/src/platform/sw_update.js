@@ -22,7 +22,9 @@ function getState() {
         window.__werdyUpdate = {
             attached: false,
             hadController: Boolean(navigator.serviceWorker?.controller),
+            reloadRequested: false,
             reloading: false,
+            takenOver: false,
             ready: false,
             lastCheckAt: 0,
             registration: null,
@@ -36,6 +38,26 @@ function markReady(state) {
     state.ready = true;
     window.werdyUpdateReady = true;
     window.dispatchEvent(new Event("werdyupdate"));
+}
+
+function reloadOnce(state) {
+    if (state.reloading) return;
+    state.reloading = true;
+    location.reload();
+}
+
+function activateWaiting(state, worker) {
+    if (state.reloadRequested || state.reloading) return;
+    const hadController = state.hadController;
+    state.hadController = true;
+    state.reloadRequested = true;
+    try {
+        worker.postMessage({ type: "SKIP_WAITING" });
+    } catch (error) {
+        state.hadController = hadController;
+        state.reloadRequested = false;
+        throw error;
+    }
 }
 
 function watchWorker(state, worker) {
@@ -76,9 +98,12 @@ function attach(state, registration) {
             state.hadController = true;
             return;
         }
-        if (!state.reloading) {
-            state.reloading = true;
-            location.reload();
+        if (state.reloadRequested) {
+            reloadOnce(state);
+        } else if (!state.reloading) {
+            state.takenOver = true;
+            state.ready = false;
+            markReady(state);
         }
     });
     document.addEventListener("visibilitychange", () => {
@@ -87,27 +112,27 @@ function attach(state, registration) {
     window.addEventListener("online", () => maybeCheck(state));
 }
 
-function waitForInstall(worker) {
-    if (!worker || worker.state === "installed" || worker.state === "activated" || worker.state === "redundant") {
-        return Promise.resolve();
+function isInstalling(worker) {
+    return worker?.state === "parsed" || worker?.state === "installing";
+}
+
+async function waitForInstall(registration) {
+    const worker = registration.installing;
+    if (isInstalling(worker)) {
+        await new Promise((resolve) => {
+            const finish = () => {
+                clearTimeout(timer);
+                worker.removeEventListener("statechange", onState);
+                resolve();
+            };
+            const onState = () => {
+                if (!isInstalling(worker)) finish();
+            };
+            const timer = setTimeout(finish, INSTALL_TIMEOUT_MS);
+            worker.addEventListener("statechange", onState);
+        });
     }
-    return new Promise((resolve) => {
-        let settled = false;
-        const finish = () => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            resolve();
-        };
-        const timer = setTimeout(finish, INSTALL_TIMEOUT_MS);
-        const onState = () => {
-            if (worker.state === "installed" || worker.state === "activated" || worker.state === "redundant") {
-                worker.removeEventListener?.("statechange", onState);
-                finish();
-            }
-        };
-        worker.addEventListener("statechange", onState);
-    });
+    return isInstalling(registration.installing) ? "installing" : null;
 }
 
 function sendWithReply(worker, message) {
@@ -134,6 +159,16 @@ function sendWithReply(worker, message) {
     });
 }
 
+if (operation === "wait") {
+    if (!window.werdyUpdateReady) {
+        await new Promise((resolve) => {
+            window.addEventListener("werdyupdate", resolve, { once: true });
+        });
+    }
+    window.werdyUpdateReady = false;
+    return true;
+}
+
 const registration = await getRegistration();
 const state = getState();
 if (registration) attach(state, registration);
@@ -143,9 +178,12 @@ if (operation === "init") {
 }
 
 if (operation === "apply") {
-    if (!registration?.waiting) return false;
-    state.hadController = true;
-    registration.waiting.postMessage({ type: "SKIP_WAITING" });
+    if (!registration?.waiting) {
+        if (!state.takenOver) return false;
+        reloadOnce(state);
+        return true;
+    }
+    activateWaiting(state, registration.waiting);
     return true;
 }
 
@@ -155,7 +193,8 @@ if (operation === "check") {
     try {
         state.lastCheckAt = Date.now();
         await registration.update();
-        if (registration.installing) await waitForInstall(registration.installing);
+        const installStatus = await waitForInstall(registration);
+        if (installStatus) return installStatus;
         if (registration.waiting) {
             markReady(state);
             return "ready";
@@ -172,19 +211,16 @@ if (operation === "reset") {
     try {
         state.lastCheckAt = Date.now();
         await registration.update();
-        if (registration.installing) await waitForInstall(registration.installing);
+        const installStatus = await waitForInstall(registration);
+        if (installStatus) return installStatus;
         if (registration.waiting) {
-            state.hadController = true;
-            registration.waiting.postMessage({ type: "SKIP_WAITING" });
+            activateWaiting(state, registration.waiting);
             return "reloading";
         }
         const active = registration.active || navigator.serviceWorker.controller;
         const reply = await sendWithReply(active, { type: "PURGE_AND_RECACHE" });
         if (!reply?.ok) return "error";
-        if (!state.reloading) {
-            state.reloading = true;
-            location.reload();
-        }
+        reloadOnce(state);
         return "reloading";
     } catch (_) {
         return "error";

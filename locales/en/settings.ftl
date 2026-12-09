@@ -79,6 +79,7 @@ update-reset-button = Reset app cache
 update-checking = Checking for updates…
 update-resetting = Clearing cache and reloading…
 update-up-to-date = You are on the latest version.
+update-installing = An update is still downloading. Try again in a minute. Your cached app was kept.
 update-offline = Connect to the internet first. Your cached app was kept.
 update-error = Could not refresh the app cache. Your cached app and records were kept.
 update-dismiss = Dismiss update notice

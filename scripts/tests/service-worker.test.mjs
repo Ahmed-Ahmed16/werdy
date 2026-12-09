@@ -18,7 +18,8 @@ class FakeRequest {
   }
 }
 
-function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
+function fakeCaches(stores = new Map(), { rejectPut = false, failSecondPut = false } = {}) {
+  let puts = 0;
   const key = (request) => new URL(typeof request === "string" ? request : request.url, ORIGIN).href;
   const added = [];
   const open = async (name) => {
@@ -27,7 +28,8 @@ function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
     return {
       match: async (request) => entries.get(key(request))?.clone(),
       put: async (request, response) => {
-        if (rejectPut) throw new Error("cache write failed");
+        puts += 1;
+        if (rejectPut || (failSecondPut && puts === 2)) throw new Error("cache write failed");
         // A real Cache reads the whole body, so a broken body rejects here.
         entries.set(key(request), new Response(await response.arrayBuffer()));
       },
@@ -257,6 +259,17 @@ test("PURGE_AND_RECACHE keeps the offline copy when a body breaks after good hea
   assert.equal(replies[0].ok, false);
   assert.ok(stores.has("werdy-one"));
   worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
+  assert.equal(await body(worker, "/werdy/assets/app.wasm"), "cached /werdy/assets/app.wasm");
+});
+
+test("PURGE_AND_RECACHE restores the old files when a later write fails", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores, { failSecondPut: true });
+  const replies = await reset(worker);
+  assert.equal(replies[0].ok, false);
+  worker.network.mode = "offline";
+  // The first file was already rewritten with network text, then restored.
   assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
   assert.equal(await body(worker, "/werdy/assets/app.wasm"), "cached /werdy/assets/app.wasm");
 });

@@ -1,4 +1,5 @@
-const CACHE_NAME = "werdy-__VERSION__";
+const CACHE_PREFIX = "werdy-";
+const CACHE_NAME = CACHE_PREFIX + "__VERSION__";
 const APP_ROOT = "/werdy/";
 const PRECACHE = __PRECACHE__;
 // A weak signal can keep a request open for a minute. After this long the
@@ -15,27 +16,49 @@ async function purgeOldCaches() {
   const names = await caches.keys();
   await Promise.all(
     names
-      .filter((name) => name !== CACHE_NAME)
+      .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
       .map((name) => caches.delete(name))
   );
 }
 
 async function purgeAndRecache() {
-  // Download every fresh file before removing old caches so a dropped signal
-  // never leaves an installed app without an offline copy.
+  // Read every body before writing so a dropped signal leaves the offline copy intact.
   const entries = await Promise.all(
     PRECACHE.map(async (url) => {
       const response = await fetch(precacheRequest(url));
       if (!response || !response.ok) {
         throw new Error(`failed to refresh ${url}`);
       }
-      return [url, response];
+      const body = await response.arrayBuffer();
+      const refreshed = new Response(response.body === null ? null : body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
+      return [url, refreshed];
     })
   );
-  const names = await caches.keys();
-  await Promise.all(names.map((name) => caches.delete(name)));
-  const cache = await caches.open(CACHE_NAME);
-  await Promise.all(entries.map(([url, response]) => cache.put(url, response)));
+  await replaceCacheEntries(await caches.open(CACHE_NAME), entries);
+}
+
+async function replaceCacheEntries(cache, entries) {
+  const previous = await Promise.all(entries.map(async ([url]) => [url, await cache.match(url)]));
+  let written = 0;
+  try {
+    for (const [url, response] of entries) {
+      await cache.put(url, response);
+      written += 1;
+    }
+  } catch (error) {
+    const restored = await Promise.allSettled(previous.slice(0, written).map(async ([url, response]) => {
+      if (response) await cache.put(url, response);
+    }));
+    const failedRestore = restored.find(({ status }) => status === "rejected");
+    if (failedRestore) {
+      throw new Error(`${error}. Failed to restore offline files: ${failedRestore.reason}`);
+    }
+    throw error;
+  }
 }
 
 self.addEventListener("install", (event) => {

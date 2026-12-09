@@ -24,6 +24,7 @@ pub enum UpdateFeedback {
     Idle,
     Checking,
     Resetting,
+    Installing,
     UpToDate,
     Ready,
     Offline,
@@ -33,6 +34,7 @@ pub enum UpdateFeedback {
 pub fn feedback_from_reply(reply: &str) -> UpdateFeedback {
     match reply {
         "ready" => UpdateFeedback::Ready,
+        "installing" => UpdateFeedback::Installing,
         "up-to-date" => UpdateFeedback::UpToDate,
         "offline" => UpdateFeedback::Offline,
         "reloading" => UpdateFeedback::Resetting,
@@ -46,6 +48,7 @@ pub fn feedback_key(feedback: UpdateFeedback) -> Option<&'static str> {
         UpdateFeedback::Idle => None,
         UpdateFeedback::Checking => Some("update-checking"),
         UpdateFeedback::Resetting => Some("update-resetting"),
+        UpdateFeedback::Installing => Some("update-installing"),
         UpdateFeedback::UpToDate => Some("update-up-to-date"),
         UpdateFeedback::Ready => Some("update-ready-summary"),
         UpdateFeedback::Offline => Some("update-offline"),
@@ -66,12 +69,6 @@ pub fn should_show_toast(ready: bool, dismissed: bool) -> bool {
 
 #[cfg(target_arch = "wasm32")]
 const SW_UPDATE_SCRIPT: &str = include_str!("../platform/sw_update.js");
-
-#[cfg(target_arch = "wasm32")]
-const WAIT_FOR_UPDATE: &str = r#"
-await new Promise((done) => window.addEventListener("werdyupdate", done, { once: true }));
-return true;
-"#;
 
 #[cfg(target_arch = "wasm32")]
 fn eval_script(operation: &str) -> String {
@@ -177,8 +174,11 @@ pub(super) fn use_update_provider() {
         if !initial.supported {
             return;
         }
+        // "wait" returns at once when an update became ready before this
+        // listener attached, and clears that flag, so the loop cannot spin.
+        // Later events cover a check or another tab applying an update.
         loop {
-            if dioxus::document::eval(WAIT_FOR_UPDATE).await.is_err() {
+            if dioxus::document::eval(&eval_script("wait")).await.is_err() {
                 break;
             }
             let mut next = support();
@@ -315,7 +315,10 @@ mod tests {
         assert_eq!(feedback_from_reply("ready"), UpdateFeedback::Ready);
         assert_eq!(feedback_from_reply("up-to-date"), UpdateFeedback::UpToDate);
         assert_eq!(feedback_from_reply("offline"), UpdateFeedback::Offline);
-        assert_eq!(feedback_from_reply("installing"), UpdateFeedback::Installing);
+        assert_eq!(
+            feedback_from_reply("installing"),
+            UpdateFeedback::Installing
+        );
         assert_eq!(feedback_from_reply("reloading"), UpdateFeedback::Resetting);
         assert_eq!(feedback_from_reply("unsupported"), UpdateFeedback::Idle);
         assert_eq!(feedback_from_reply("error"), UpdateFeedback::Error);
