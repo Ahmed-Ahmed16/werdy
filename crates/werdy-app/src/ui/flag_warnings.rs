@@ -209,12 +209,18 @@ fn BrowserFlagPush(enabled: bool) -> Element {
         let mut busy = use_signal(|| false);
         let mut failure = use_signal(|| false);
         let browser = use_resource(|| async { web_reminders::status().await });
-        if !browser
-            .read()
-            .as_ref()
-            .is_some_and(|status| status.supported)
-            || crate::account::config::VAPID_PUBLIC_KEY.is_empty()
-        {
+        if crate::account::config::VAPID_PUBLIC_KEY.is_empty() {
+            return rsx! {};
+        }
+        let Some(browser_status) = *browser.read() else {
+            return rsx! {};
+        };
+        if browser_status.ios && !browser_status.standalone {
+            return rsx! {
+                p { class: "settings-help", role: "status", {i18n.t("reminders-push-iphone")} }
+            };
+        }
+        if !browser_status.supported {
             return rsx! {};
         }
         rsx! {

@@ -84,19 +84,33 @@ function createStepperHarness() {
             }
         }
     };
-    const timers = [];
+    let nextTimerId = 1;
+    const timers = new Map();
     vm.runInNewContext(script, {
         inputId: "count-input-1",
         Event: class { constructor(type, options) { this.type = type; this.bubbles = options?.bubbles; this.cancelable = options?.cancelable; } },
-        setTimeout(fn) { timers.push(fn); },
+        setTimeout(fn, delay = 0) {
+            const id = nextTimerId++;
+            timers.set(id, { fn, delay });
+            return id;
+        },
+        clearTimeout(id) {
+            timers.delete(id);
+        },
         document
     });
-    const flushTimers = () => {
-        while (timers.length > 0) {
-            timers.shift()();
+    const flushTimers = (maxDelay = Infinity) => {
+        for (;;) {
+            const next = [...timers.entries()].find(([, entry]) => entry.delay <= maxDelay);
+            if (!next) {
+                break;
+            }
+            const [id, entry] = next;
+            timers.delete(id);
+            entry.fn();
         }
     };
-    return { input, stepper, stepButton, outsideNode, stepperListeners, documentListeners, submitted, flushTimers };
+    return { input, stepper, stepButton, outsideNode, stepperListeners, documentListeners, submitted, timers, flushTimers };
 }
 
 test("tapping a stepper button keeps the inline stepper open", () => {
@@ -199,6 +213,39 @@ test("pressing inside and releasing outside clears pointerInside so later focuso
     // Releasing outside fires the document capture listener without firing pointerup on the stepper.
     documentListeners.pointerup({ target: outsideNode });
     assert.deepEqual(submitted, []);
+    stepperListeners.focusout({ relatedTarget: outsideNode });
+    assert.deepEqual(submitted, ["submit"]);
+});
+
+test("iOS touch order on a stepper button keeps the stepper open across 0ms tick before focusout and click", () => {
+    const { stepButton, outsideNode, stepperListeners, documentListeners, submitted, timers, flushTimers } = createStepperHarness();
+    // On iOS Safari, pointerdown and pointerup finish before compatibility focusout(null) and click arrive.
+    documentListeners.pointerdown({ target: stepButton });
+    stepperListeners.pointerdown({ type: "pointerdown", target: stepButton });
+    documentListeners.pointerup({ target: stepButton });
+    stepperListeners.pointerup({ target: stepButton });
+    // A 0ms timer tick must not clear pointerInside before focusout runs.
+    flushTimers(0);
+    stepperListeners.focusout({ relatedTarget: null });
+    assert.deepEqual(submitted, []);
+    stepperListeners.click({ target: stepButton });
+    assert.deepEqual(submitted, []);
+    assert.equal(timers.size, 0);
+    // After click clears pointerInside, a later focusout outside still submits.
+    stepperListeners.focusout({ relatedTarget: outsideNode });
+    assert.deepEqual(submitted, ["submit"]);
+});
+
+test("cancelled inside touch falls back to clearing pointerInside after the 400ms timer", () => {
+    const { stepButton, outsideNode, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
+    documentListeners.pointerdown({ target: stepButton });
+    stepperListeners.pointerdown({ type: "pointerdown", target: stepButton });
+    documentListeners.pointercancel({ target: stepButton });
+    stepperListeners.pointercancel({ target: stepButton });
+    flushTimers(0);
+    stepperListeners.focusout({ relatedTarget: null });
+    assert.deepEqual(submitted, []);
+    flushTimers(400);
     stepperListeners.focusout({ relatedTarget: outsideNode });
     assert.deepEqual(submitted, ["submit"]);
 });

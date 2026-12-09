@@ -36,6 +36,24 @@
     </script>
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F3E6">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101318">
+    <script>
+      window.werdySyncThemeColor = (theme, palette) => {
+        const backgrounds = {
+          gold: ["#F7F3E6", "#101318"],
+          fajr: ["#EEF6FC", "#11151A"],
+          green: ["#F4F6F3", "#0E1411"],
+          cream: ["#F8F3E9", "#1B1713"],
+          sky: ["#F1F7FC", "#0F1922"],
+          gray: ["#F4F4F4", "#101010"],
+        };
+        const [lightBg, darkBg] = backgrounds[palette] || backgrounds.gold;
+        const light = theme === "dark" ? darkBg : lightBg;
+        const dark = theme === "light" ? lightBg : darkBg;
+        document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: light)"]')?.setAttribute("content", light);
+        document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: dark)"]')?.setAttribute("content", dark);
+      };
+      window.werdySyncThemeColor(document.documentElement.dataset.theme, document.documentElement.dataset.palette);
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="manifest" href="/{base_path}/manifest.webmanifest">

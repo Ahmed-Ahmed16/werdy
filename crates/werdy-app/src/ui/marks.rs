@@ -77,7 +77,9 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
     // Once the mark moves on, the old draft and error are dropped too, so a
     // second tap that restores the old mark does not bring the field back.
     use_effect(use_reactive((&mark,), move |(mark,)| {
-        if *editing.peek() && *opened_with.peek() != mark {
+        let was_editing = *editing.peek();
+        let was_opened_with = *opened_with.peek();
+        if was_editing && was_opened_with != mark {
             editing.set(false);
             invalid.set(false);
         }
@@ -100,7 +102,7 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
             editing.set(false);
         }
     };
-    let mut apply_count = move |next: u32| {
+    let apply_count = move |next: u32| {
         if super::sharing::read_only() {
             return;
         }
@@ -132,9 +134,7 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
                         draft.set(value);
                     },
                     on_step: move |delta| {
-                        if let Some(next) = next_stepper_count(mark, &draft.peek(), delta) {
-                            apply_count(next);
-                        }
+                        step_draft_signal(mark, draft, delta, apply_count);
                     },
                     on_preset: apply_count,
                     on_save: move |_| save(),
@@ -347,6 +347,20 @@ pub(crate) fn stepper_base(draft: &str, mark: Option<Mark>) -> u32 {
     parse_count(draft).unwrap_or_else(|| shown_count(mark))
 }
 
+/// Reads the draft signal and drops its borrow before applying the next step,
+/// so mutating `draft` inside `apply_count` cannot trigger a borrow panic.
+fn step_draft_signal(
+    mark: Option<Mark>,
+    draft: Signal<String>,
+    delta: i32,
+    mut apply_count: impl FnMut(u32),
+) {
+    let current_draft = draft.peek().clone();
+    if let Some(next) = next_stepper_count(mark, &current_draft, delta) {
+        apply_count(next);
+    }
+}
+
 /// Next count for a quick step, or `None` when stepping down from an unmarked
 /// deed with an empty draft so tapping minus does not turn an open deed into a
 /// miss.
@@ -410,7 +424,7 @@ mod tests {
 
     use super::{
         Closing, CountEntry, CountStepper, apply_stepper_count, closing, count_kind, field_open,
-        half_target, next_stepper_count, step_count, stepper_base,
+        half_target, next_stepper_count, step_count, step_draft_signal, stepper_base,
     };
     use crate::state::{AppState, Tap};
     use crate::ui::context::Actions;
@@ -650,5 +664,35 @@ mod tests {
         let ar = render_in_app("ar", Fixture::OpenStepper);
         assert!(ar.contains(">نصف<"), "{ar}");
         assert!(ar.contains(">الهدف<"), "{ar}");
+    }
+
+    #[test]
+    fn stepping_draft_signal_updates_draft_without_borrow_panic() {
+        let mut results = Vec::new();
+        let results_cell = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sink = results_cell.clone();
+
+        #[component]
+        fn Harness(sink: Rc<std::cell::RefCell<Vec<String>>>) -> Element {
+            let mut draft = use_signal(String::new);
+            let mut mark = use_signal(|| None::<Mark>);
+            let mut apply = move |next: u32| {
+                mark.set(Some(Mark::Count(next)));
+                draft.set(next.to_string());
+            };
+            use_hook(move || {
+                for delta in [10, 1, -1, -10] {
+                    let current_mark = *mark.peek();
+                    step_draft_signal(current_mark, draft, delta, &mut apply);
+                    sink.borrow_mut().push(draft.peek().clone());
+                }
+            });
+            rsx! {}
+        }
+
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { sink });
+        dom.rebuild_in_place();
+        results.extend(results_cell.borrow().iter().cloned());
+        assert_eq!(results, vec!["10", "11", "10", "0"]);
     }
 }

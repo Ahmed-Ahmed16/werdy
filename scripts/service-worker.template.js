@@ -107,16 +107,29 @@ function resolveNotificationUrl(rawUrl) {
 }
 
 self.addEventListener("push", (event) => {
+  const showFallback = () => event.waitUntil(
+    self.registration.showNotification("werdy", {
+      body: "",
+      icon: APP_ROOT + "icons/icon-192.png",
+      badge: APP_ROOT + "icons/icon-192.png",
+    })
+  );
   let payload;
   try {
     payload = event.data?.json();
   } catch (_error) {
+    showFallback();
     return;
   }
-  if (!payload?.notification) return;
+  if (!payload?.notification || typeof payload.notification !== "object") {
+    showFallback();
+    return;
+  }
   const { title, body, navigate, tag } = payload.notification;
+  const safeTitle = typeof title === "string" && title.trim().length > 0 ? title : "werdy";
+  const safeBody = typeof body === "string" ? body : "";
   const options = {
-    body,
+    body: safeBody,
     silent: false,
     icon: APP_ROOT + "icons/icon-192.png",
     badge: APP_ROOT + "icons/icon-192.png",
@@ -126,7 +139,7 @@ self.addEventListener("push", (event) => {
     options.tag = tag;
     options.renotify = true;
   }
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(self.registration.showNotification(safeTitle, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
