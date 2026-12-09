@@ -91,7 +91,17 @@ mod tests {
     #[test]
     fn routine_ci_does_not_build_an_apk() {
         assert!(!CI.contains("dx build --android"));
-        assert!(ANDROID.contains("\non:\n  workflow_dispatch:\n\njobs:"));
+        assert!(ANDROID.contains("  workflow_dispatch:"));
+        assert!(!ANDROID.contains("  pull_request:"));
+    }
+
+    #[test]
+    fn merge_candidates_run_all_suites() {
+        const SQL: &str = include_str!("../../../.github/workflows/sql-tests.yml");
+        assert!(CI.contains("  merge_group:\n    types: [checks_requested]"));
+        for workflow in [ANDROID, SQL] {
+            assert!(workflow.contains("  workflow_call:"));
+        }
     }
 
     #[test]
