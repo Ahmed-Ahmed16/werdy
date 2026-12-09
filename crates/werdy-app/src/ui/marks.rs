@@ -132,8 +132,9 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
                         draft.set(value);
                     },
                     on_step: move |delta| {
-                        let base = stepper_base(&draft.peek(), mark);
-                        apply_count(step_count(base, delta));
+                        if let Some(next) = next_stepper_count(mark, &draft.peek(), delta) {
+                            apply_count(next);
+                        }
                     },
                     on_preset: apply_count,
                     on_save: move |_| save(),
@@ -346,6 +347,16 @@ pub(crate) fn stepper_base(draft: &str, mark: Option<Mark>) -> u32 {
     parse_count(draft).unwrap_or_else(|| shown_count(mark))
 }
 
+/// Next count for a quick step, or `None` when stepping down from an unmarked
+/// deed with an empty draft so tapping minus does not turn an open deed into a
+/// miss.
+pub(crate) fn next_stepper_count(mark: Option<Mark>, draft: &str, delta: i32) -> Option<u32> {
+    if mark.is_none() && draft.trim().is_empty() && delta < 0 {
+        return None;
+    }
+    Some(step_count(stepper_base(draft, mark), delta))
+}
+
 /// What leaving the count field does with the draft.
 #[derive(Debug, PartialEq, Eq)]
 enum Closing {
@@ -399,7 +410,7 @@ mod tests {
 
     use super::{
         Closing, CountEntry, CountStepper, apply_stepper_count, closing, count_kind, field_open,
-        half_target, step_count, stepper_base,
+        half_target, next_stepper_count, step_count, stepper_base,
     };
     use crate::state::{AppState, Tap};
     use crate::ui::context::Actions;
@@ -533,6 +544,19 @@ mod tests {
         assert_eq!(stepper_base("", Some(Mark::Count(12))), 12);
         assert_eq!(stepper_base("bad", Some(Mark::Count(12))), 12);
         assert_eq!(stepper_base("", None), 0);
+    }
+
+    #[test]
+    fn next_stepper_count_ignores_negative_steps_on_unmarked_empty_draft() {
+        assert_eq!(next_stepper_count(None, "", -1), None);
+        assert_eq!(next_stepper_count(None, "", -10), None);
+        assert_eq!(next_stepper_count(None, "   ", -1), None);
+        assert_eq!(next_stepper_count(None, "", 1), Some(1));
+        assert_eq!(next_stepper_count(None, "", 10), Some(10));
+        assert_eq!(next_stepper_count(None, "5", -1), Some(4));
+        assert_eq!(next_stepper_count(Some(Mark::Count(0)), "", -1), Some(0));
+        assert_eq!(next_stepper_count(Some(Mark::Count(5)), "", -10), Some(0));
+        assert_eq!(next_stepper_count(Some(Mark::Count(5)), "5", -10), Some(0));
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]

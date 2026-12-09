@@ -1177,31 +1177,39 @@ textarea:focus-visible {
 }
 
 .week-ribbon-dot {
-  inline-size: 0.5rem;
-  block-size: 0.5rem;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 50%;
   background: var(--border-strong);
 }
 
 .week-ribbon-day[data-band="done"] .week-ribbon-dot,
 .week-ribbon-dot[data-band="done"] {
+  border-radius: 50%;
   background: var(--mark-done);
 }
 
 .week-ribbon-day[data-band="partial"] .week-ribbon-dot,
 .week-ribbon-dot[data-band="partial"] {
+  width: 10px;
+  height: 5px;
+  border-radius: var(--radius-pill);
   background: var(--mark-partial);
 }
 
 .week-ribbon-day[data-band="missed"] .week-ribbon-dot,
 .week-ribbon-dot[data-band="missed"] {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  transform: rotate(45deg);
   background: var(--mark-missed);
 }
 
 .week-ribbon-day[data-band="open"] .week-ribbon-dot,
 .week-ribbon-dot[data-band="open"] {
   background: transparent;
-  border: var(--stroke-thin) solid var(--mark-open);
+  border: 1.5px solid var(--border-strong);
 }
 
 @media (min-width: 840px) {
@@ -3055,7 +3063,7 @@ button.report-dot-button:focus-visible {
   gap: var(--gap-s);
 }
 .first-run-secondary-links .ghost-link {
-  min-height: var(--mark-touch);
+  min-height: var(--touch-min);
   font-size: var(--size-caption);
 }
 .ghost-link {

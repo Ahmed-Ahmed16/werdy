@@ -192,3 +192,13 @@ test("disconnected steppers remove their outside pointer listeners", () => {
     assert.equal(documentListeners.click, undefined);
     assert.deepEqual(submitted, []);
 });
+
+test("pressing inside and releasing outside clears pointerInside so later focusout submits", () => {
+    const { input, outsideNode, stepperListeners, documentListeners, submitted } = createStepperHarness();
+    stepperListeners.pointerdown({ type: "pointerdown", target: input });
+    // Releasing outside fires the document capture listener without firing pointerup on the stepper.
+    documentListeners.pointerup({ target: outsideNode });
+    assert.deepEqual(submitted, []);
+    stepperListeners.focusout({ relatedTarget: outsideNode });
+    assert.deepEqual(submitted, ["submit"]);
+});

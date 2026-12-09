@@ -226,6 +226,7 @@ pub fn Sheet() -> Element {
                     for (section, open) in sections.into_iter().zip(opens) {
                         SlotGroup {
                             key: "{viewed_day:?}-{section.slot.slot.0}",
+                            viewed_day,
                             slot: section.slot,
                             progress: section.progress,
                             open,
@@ -408,9 +409,13 @@ fn unmarked_slot_deed_ids(rows: &[SheetRow]) -> Vec<(DeedId, Option<u32>)> {
         .collect()
 }
 
-/// Marks only currently unmarked deeds from the target list as Done, leaving
-/// any already marked deed untouched.
-fn mark_rest_done(state: &mut AppState, targets: &[(DeedId, Option<u32>)]) {
+/// Marks only currently unmarked deeds from the target list as Done on
+/// `expected_day`, leaving any already marked deed untouched and ignoring the
+/// tap if the viewed day changed before it ran.
+fn mark_rest_done(state: &mut AppState, expected_day: WerdyDay, targets: &[(DeedId, Option<u32>)]) {
+    if state.viewing != expected_day {
+        return;
+    }
     for &(deed_id, target) in targets {
         if state.mark(deed_id).is_some() {
             continue;
@@ -426,6 +431,7 @@ fn mark_rest_done(state: &mut AppState, targets: &[(DeedId, Option<u32>)]) {
 /// that stays in view, and its deed rows.
 #[component]
 fn SlotGroup(
+    viewed_day: WerdyDay,
     slot: SheetSlot,
     progress: SlotProgress,
     open: bool,
@@ -478,7 +484,7 @@ fn SlotGroup(
                         onclick: move |event: Event<MouseData>| {
                             event.stop_propagation();
                             let targets = unmarked.clone();
-                            actions.change(move |app| mark_rest_done(app, &targets));
+                            actions.change(move |app| mark_rest_done(app, viewed_day, &targets));
                         },
                         {i18n.t("slot-done-rest")}
                     }
@@ -773,6 +779,7 @@ mod tests {
 
         super::mark_rest_done(
             &mut state,
+            day,
             &[
                 (DeedId(1), None),
                 (DeedId(2), None),
@@ -787,6 +794,58 @@ mod tests {
         assert_eq!(state.mark(DeedId(3)), Some(Mark::Missed));
         assert_eq!(state.mark(DeedId(4)), Some(Mark::Done));
         assert_eq!(state.mark(DeedId(5)), Some(Mark::Count(10)));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn mark_rest_done_ignores_tap_when_viewed_day_changed() {
+        use werdy_core::{
+            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
+        };
+        use werdy_store::{MemoryStore, OwnerData, Store};
+
+        let day = WerdyDay::new(2026, 12, 9).unwrap();
+        let next_day = day.next().unwrap();
+        let store = MemoryStore::default();
+        let records = OwnerData {
+            deeds: vec![
+                Deed::new(
+                    DeedId(1),
+                    day,
+                    DeedRule {
+                        schedule: Schedule::EveryDay,
+                        target: None,
+                        category: CategoryKey::new("worship"),
+                        slot: SlotKey::new("fajr"),
+                    },
+                ),
+                Deed::new(
+                    DeedId(2),
+                    day,
+                    DeedRule {
+                        schedule: Schedule::EveryDay,
+                        target: Some(Target::new(10, "pages").unwrap()),
+                        category: CategoryKey::new("worship"),
+                        slot: SlotKey::new("fajr"),
+                    },
+                ),
+            ],
+            ..OwnerData::default()
+        };
+        store.save(&records).unwrap();
+        let mut state = super::AppState::start(&store, day, vec![SlotKey::new("fajr")]);
+        state.today = next_day;
+        state.viewing = next_day;
+
+        let targets = [(DeedId(1), None), (DeedId(2), Some(10))];
+        super::mark_rest_done(&mut state, day, &targets);
+        assert_eq!(state.mark(DeedId(1)), None);
+        assert_eq!(state.mark(DeedId(2)), None);
+        assert!(state.data.marks.is_empty());
+
+        super::mark_rest_done(&mut state, next_day, &targets);
+        assert_eq!(state.mark(DeedId(1)), Some(Mark::Done));
+        assert_eq!(state.mark(DeedId(2)), Some(Mark::Count(10)));
     }
 
     #[test]
@@ -830,6 +889,7 @@ mod tests {
                 };
                 rsx! {
                     SlotGroup {
+                        viewed_day: day,
                         slot,
                         progress: SlotProgress { marked, total, complete: marked == total },
                         open,

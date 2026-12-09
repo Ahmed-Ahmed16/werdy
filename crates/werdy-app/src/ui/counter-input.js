@@ -100,6 +100,7 @@ if (input) {
             submitStepper();
         };
         const onOutsidePointerFinish = () => {
+            pointerInside = false;
             if (stepper.isConnected === false) {
                 outsidePending = false;
                 closingOutside = false;

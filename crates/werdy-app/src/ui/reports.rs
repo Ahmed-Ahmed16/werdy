@@ -2086,4 +2086,141 @@ mod tests {
             month_html.contains("<button type=\"button\" class=\"report-dot report-dot-button\"")
         );
     }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn find_prayer_cell_returns_matching_prayer_cell_and_strip_across_prayers_and_days() {
+        let start = WerdyDay::new(2026, 11, 20).unwrap();
+        let day_a = WerdyDay::new(2026, 11, 24).unwrap();
+        let day_b = WerdyDay::new(2026, 11, 25).unwrap();
+        let today = WerdyDay::new(2026, 11, 30).unwrap();
+        let mut app = AppState::start(&MemoryStore::default(), start, Vec::new());
+        app.toggle_set("five_prayers").unwrap();
+        let deed_for = |slot: &str| {
+            app.data
+                .deeds
+                .iter()
+                .find(|deed| deed.rule_on(day_a).is_some_and(|rule| rule.slot.0 == slot))
+                .unwrap()
+                .id
+        };
+        let fajr_id = deed_for("fajr");
+        let dhuhr_id = deed_for("dhuhr");
+        app.data
+            .marks
+            .insert((fajr_id, day_a), MarkEntry::new(Mark::Done, day_a));
+        app.data.marks.insert(
+            (fajr_id, day_b),
+            MarkEntry::new(Mark::partial_without_target(), day_b),
+        );
+        app.data
+            .marks
+            .insert((dhuhr_id, day_a), MarkEntry::new(Mark::Missed, day_a));
+        app.data
+            .marks
+            .insert((dhuhr_id, day_b), MarkEntry::new(Mark::Done, day_b));
+        app.today = today;
+        app.report_period = Period::Week;
+
+        let report = app.report().unwrap();
+        let prayers = fard_prayer_sources(&app.data);
+        let grid = prayer_grid(&report, &prayers, &report.days).unwrap();
+        let day_rows: Vec<(String, Vec<PrayerDay>)> = grid
+            .iter()
+            .map(|row| (row.prayer.0.clone(), row.days.clone()))
+            .collect();
+        let texts = Rc::new(crate::i18n::Texts::load());
+        let i18n = I18n::for_tests(texts, crate::i18n::Language::English);
+        let first_marked = Some(day_a);
+
+        let fajr_a_choice = SelectedPrayerCell {
+            slot: "fajr".to_owned(),
+            day: day_a,
+        };
+        let fajr_a_cell = find_prayer_cell(&day_rows, &fajr_a_choice).unwrap();
+        assert_eq!(fajr_a_cell.day, day_a);
+        assert_eq!(fajr_a_cell.dot, DayDot::Done);
+        let fajr_a_strip = prayer_cell_strip(
+            &i18n,
+            &report,
+            &fajr_a_choice.slot,
+            fajr_a_cell,
+            first_marked,
+        );
+        assert_eq!(fajr_a_strip.prayer_kind, Some("done"));
+        assert!(
+            fajr_a_strip
+                .prayer_status
+                .as_deref()
+                .unwrap()
+                .contains("Fajr")
+        );
+
+        let dhuhr_a_choice = SelectedPrayerCell {
+            slot: "dhuhr".to_owned(),
+            day: day_a,
+        };
+        let dhuhr_a_cell = find_prayer_cell(&day_rows, &dhuhr_a_choice).unwrap();
+        assert_eq!(dhuhr_a_cell.day, day_a);
+        assert_eq!(dhuhr_a_cell.dot, DayDot::Missed);
+        let dhuhr_a_strip = prayer_cell_strip(
+            &i18n,
+            &report,
+            &dhuhr_a_choice.slot,
+            dhuhr_a_cell,
+            first_marked,
+        );
+        assert_eq!(dhuhr_a_strip.prayer_kind, Some("missed"));
+        assert!(
+            dhuhr_a_strip
+                .prayer_status
+                .as_deref()
+                .unwrap()
+                .contains("Dhuhr")
+        );
+
+        let fajr_b_choice = SelectedPrayerCell {
+            slot: "fajr".to_owned(),
+            day: day_b,
+        };
+        let fajr_b_cell = find_prayer_cell(&day_rows, &fajr_b_choice).unwrap();
+        assert_eq!(fajr_b_cell.day, day_b);
+        assert_eq!(fajr_b_cell.dot, DayDot::Partial);
+        let fajr_b_strip = prayer_cell_strip(
+            &i18n,
+            &report,
+            &fajr_b_choice.slot,
+            fajr_b_cell,
+            first_marked,
+        );
+        assert_eq!(fajr_b_strip.prayer_kind, Some("partial"));
+        assert!(
+            fajr_b_strip
+                .prayer_status
+                .as_deref()
+                .unwrap()
+                .contains("Fajr")
+        );
+
+        assert_eq!(
+            find_prayer_cell(
+                &day_rows,
+                &SelectedPrayerCell {
+                    slot: "unknown".to_owned(),
+                    day: day_a,
+                },
+            ),
+            None
+        );
+        assert_eq!(
+            find_prayer_cell(
+                &day_rows,
+                &SelectedPrayerCell {
+                    slot: "fajr".to_owned(),
+                    day: start,
+                },
+            ),
+            None
+        );
+    }
 }

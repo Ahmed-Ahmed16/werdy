@@ -548,6 +548,7 @@ fn upgrading_an_existing_install_does_not_push_a_default_over_the_account_palett
         .retain(|row| row["Setting"].get("Palette").is_none());
     let mut older: Sync = serde_json::from_value(saved).unwrap();
     let mut records = OwnerData::default();
+    records.settings.palette = werdy_store::Palette::Green;
     sync(&mut older, &mut backend, &mut records);
     assert_eq!(records.settings.palette, werdy_store::Palette::Cream);
     assert_eq!(run(backend.pull(0)).unwrap().changes.len(), 1);
