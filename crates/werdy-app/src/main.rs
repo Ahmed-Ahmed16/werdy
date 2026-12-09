@@ -8,6 +8,7 @@ mod consistency_data;
 mod demo;
 mod editor_data;
 mod i18n;
+mod links;
 mod location;
 #[cfg(any(test, target_os = "android"))]
 mod phone_warnings;

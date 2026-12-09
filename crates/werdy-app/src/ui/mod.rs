@@ -10,7 +10,7 @@ mod deeds;
 mod first_run;
 mod flag_warnings;
 mod header;
-mod icons;
+pub(crate) mod icons;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod install;
 mod logged_on_time;

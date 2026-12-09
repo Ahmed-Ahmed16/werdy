@@ -54,6 +54,10 @@ textarea:focus-visible {
   transform: scaleX(-1);
 }
 
+.settings-link-external:dir(rtl) {
+  transform: scaleX(-1);
+}
+
 /* Page frame */
 
 .werdy-root {
@@ -3250,6 +3254,11 @@ button.report-dot-button:focus-visible {
   border-top: var(--stroke-thin) solid var(--border);
 }
 
+a.settings-link {
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
 .settings-link-icon {
   width: 40px;
   height: 40px;
@@ -3273,7 +3282,8 @@ button.report-dot-button:focus-visible {
   font-weight: var(--weight-semibold);
 }
 
-.settings-link > .chevron {
+.settings-link > .chevron,
+.settings-link-external {
   flex: none;
   color: var(--text-muted);
 }

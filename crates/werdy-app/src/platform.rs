@@ -16,6 +16,8 @@ mod android;
 #[cfg(target_os = "android")]
 #[allow(non_snake_case)]
 pub(crate) mod android_bridge;
+#[cfg(any(test, target_os = "android"))]
+mod android_external_links;
 #[cfg(target_os = "android")]
 mod android_reminders;
 #[cfg(target_os = "android")]
@@ -167,6 +169,12 @@ pub fn open_exact_alarm_settings() {
     if let Err(error) = android_reminders::open_exact_alarm_settings() {
         dioxus::prelude::warn!("Exact alarm settings failed: {error}");
     }
+}
+
+/// Hands an HTTPS link to Android.
+#[cfg(target_os = "android")]
+pub fn open_external_url(url: &str) -> Result<(), String> {
+    android_external_links::open(url)
 }
 
 #[cfg(any(test, target_os = "android"))]

@@ -8,6 +8,7 @@ use werdy_store::{Digits, Palette, PrayerMethod, Theme};
 use super::context::{use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward, LineIcon, line};
 use crate::i18n::Language;
+use crate::links::project_links_now;
 use crate::state::{AppState, EditorError, Screen, SettingsPage};
 
 /// A group of rows on the Settings home, in the order they show.
@@ -163,6 +164,7 @@ pub fn SettingsScreen() -> Element {
                 }
             }
             {web_update_section()}
+            SettingsProjectLinks {}
         }
     }
 }
@@ -177,6 +179,48 @@ fn web_update_section() -> Element {
     {
         rsx! {}
     }
+}
+
+#[component]
+fn SettingsProjectLinks() -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        div { class: "settings-group",
+            h2 { class: "settings-group-title", {i18n.t("settings-group-project")} }
+            div { class: "settings-list",
+                for link in project_links_now() {
+                    a { class: "settings-link", key: "{link.key}",
+                        href: link.url,
+                        target: "_blank",
+                        rel: "noopener noreferrer",
+                        ..project_link_events(link.url),
+                        span { class: "settings-link-icon", LineIcon { path: link.icon } }
+                        span { class: "settings-link-copy",
+                            strong { {i18n.t(link.title)} }
+                            span { class: "settings-help", {i18n.t(link.summary)} }
+                        }
+                        span { class: "settings-link-external", aria_hidden: "true",
+                            LineIcon { path: line::EXTERNAL_LINK }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn project_link_events(url: &'static str) -> Vec<Attribute> {
+    vec![dioxus::events::onclick(move |event: MouseEvent| {
+        event.prevent_default();
+        // Let the WebView finish this event before the main thread opens the link.
+        let _ = std::thread::Builder::new().spawn(move || crate::platform::open_external_url(url));
+    })]
+}
+
+#[cfg(not(target_os = "android"))]
+fn project_link_events(_url: &'static str) -> Vec<Attribute> {
+    Vec::new()
 }
 
 /// One Settings page: a back arrow, the title, and the sections it holds.
@@ -445,9 +489,86 @@ mod tests {
         assert!(bare.is_empty(), "unstyled elements:\n{}", bare.join("\n"));
     }
 
-    use super::{SettingsGroup, settings_rows};
+    use std::rc::Rc;
+
+    use dioxus::prelude::*;
+    use werdy_core::WerdyDay;
+    use werdy_store::{MemoryStore, Store};
+
+    use super::{SettingsGroup, SettingsScreen, settings_rows};
+    use crate::account::AccountStore;
+    use crate::account::runtime::AccountHandle;
+    use crate::account::storage::MemoryVault;
     use crate::i18n::{Language, Texts};
-    use crate::state::SettingsPage;
+    use crate::links::project_links_now;
+    use crate::state::{AppState, SettingsPage};
+    use crate::ui::context::Actions;
+
+    #[allow(clippy::expect_used)]
+    fn render_settings(language: &'static str) -> String {
+        #[component]
+        fn Harness(language: &'static str) -> Element {
+            use_context_provider(|| Rc::new(Texts::load()));
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let state = use_signal(|| {
+                let today = WerdyDay::new(2026, 12, 10).expect("valid fixture date");
+                let mut app = AppState::start(store.read().as_ref(), today, Vec::new());
+                app.data.settings.language = language.into();
+                app
+            });
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            use_context_provider(|| {
+                AccountHandle(Rc::new(AccountStore::open(
+                    store.read().clone(),
+                    Rc::new(MemoryVault::default()),
+                    true,
+                )))
+            });
+            rsx! { SettingsScreen {} }
+        }
+
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { language });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn settings_home_ends_with_the_localized_project_links() {
+        let urls = [
+            "https://github.com/Ahmed-Ahmed16/werdy",
+            "https://ahmed-ahmed16.github.io/werdy/get/",
+        ];
+        for (language, heading) in [("en", "The project"), ("ar", "المشروع")] {
+            let html = render_settings(language);
+            let project = html
+                .rsplit("class=\"settings-group\"")
+                .next()
+                .unwrap_or_default();
+            assert!(
+                project.contains(&format!(">{heading}</h2>")),
+                "{language}: last settings group must be {heading}"
+            );
+            let anchors: Vec<_> = project
+                .split("<a ")
+                .skip(1)
+                .filter_map(|anchor| anchor.split_once('>'))
+                .map(|(attributes, _)| attributes)
+                .collect();
+            assert_eq!(anchors.len(), urls.len(), "{language}: project link count");
+            for (anchor, url) in anchors.into_iter().zip(urls) {
+                assert!(
+                    anchor.contains(&format!("href=\"{url}\"")),
+                    "{language}: {anchor}"
+                );
+                assert!(anchor.contains("target=\"_blank\""), "{language}: {anchor}");
+                assert!(
+                    anchor.contains("rel=\"noopener noreferrer\""),
+                    "{language}: {anchor}"
+                );
+            }
+        }
+    }
 
     fn pages(installable: bool) -> Vec<SettingsPage> {
         settings_rows(installable)
@@ -478,6 +599,7 @@ mod tests {
     fn every_row_has_text_in_both_languages_and_its_own_icon() {
         let texts = Texts::load();
         let rows = settings_rows(true);
+        let links = project_links_now();
         for (index, row) in rows.iter().enumerate() {
             for key in [row.title, row.summary, row.group.label()] {
                 for language in [Language::Arabic, Language::English] {
@@ -494,12 +616,18 @@ mod tests {
                 row.title
             );
         }
-        for language in [Language::Arabic, Language::English] {
-            assert_ne!(
-                texts.get(language, "settings-page-back", &[]),
-                "settings-page-back"
+        for (index, link) in links.iter().enumerate() {
+            assert!(
+                rows.iter().all(|row| row.icon != link.icon)
+                    && links[..index].iter().all(|other| other.icon != link.icon),
+                "{} repeats an icon",
+                link.title
             );
+        }
+        for language in [Language::Arabic, Language::English] {
             for key in [
+                "settings-page-back",
+                "settings-group-project",
                 "settings-palette-gold",
                 "settings-palette-fajr",
                 "settings-palette-green",
