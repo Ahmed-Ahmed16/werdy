@@ -449,7 +449,7 @@ test("prayer notification click posts the prayer to an open window before focusi
   });
   const steps = [];
   const client = {
-    url: `${ORIGIN}/werdy/?demo`,
+    url: `${ORIGIN}/werdy/`,
     navigate: async () => { steps.push("navigate"); return client; },
     postMessage: (message) => { steps.push(structuredClone(message)); },
     focus: async () => {
@@ -465,6 +465,26 @@ test("prayer notification click posts the prayer to an open window before focusi
   });
   assert.deepEqual(steps, [{ type: "OPEN_PRAYER", prayer: "asr" }, "focus"]);
   assert.deepEqual(worker.clients.opened, []);
+});
+
+test("prayer notification click moves an open demo window to the real app", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const client = {
+    url: `${ORIGIN}/werdy/?demo`,
+    navigate: async (url) => { steps.push(`navigate:${url}`); return client; },
+    postMessage: (message) => { steps.push(message); },
+    focus: async () => { steps.push("focus"); },
+  };
+  worker.clients.windows = [client];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, [`navigate:${ORIGIN}/werdy/?reminder=asr`, "focus"]);
 });
 
 test("prayer notification click focuses an open window when postMessage is absent", async () => {

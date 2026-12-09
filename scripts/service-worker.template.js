@@ -234,7 +234,10 @@ self.addEventListener("notificationclick", (event) => {
       }
     });
     if (open) {
-      if (PRAYER_NAMES.has(prayer)) {
+      // A demo window leaves the demo: a reminder is about real data.
+      let inDemo = false;
+      try { inDemo = new URL(open.url).searchParams.has("demo"); } catch (_error) { inDemo = false; }
+      if (PRAYER_NAMES.has(prayer) && !inDemo) {
         if (typeof open.postMessage === "function") {
           open.postMessage({ type: "OPEN_PRAYER", prayer });
         }
