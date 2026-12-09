@@ -23,6 +23,11 @@ button {
   font: inherit;
   color: inherit;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+summary {
+  touch-action: manipulation;
 }
 
 button:disabled {
@@ -3421,7 +3426,7 @@ button.report-dot-button:focus-visible {
   bottom: 0;
   z-index: 11;
   max-width: var(--content-max);
-  max-height: 90vh;
+  max-height: 90dvh;
   margin-inline: auto;
   overflow-y: auto;
   display: grid;
@@ -3779,6 +3784,7 @@ button.report-dot-button:focus-visible {
   font-weight: 700;
   letter-spacing: 0.15em;
   overflow-wrap: anywhere;
+  -webkit-user-select: all;
   user-select: all;
 }
 
@@ -3815,6 +3821,7 @@ button.report-dot-button:focus-visible {
   align-items: center;
   gap: var(--gap-m);
   min-height: var(--touch-min);
+  padding-block: var(--gap-s);
   font-weight: var(--weight-bold);
   cursor: pointer;
   list-style: none;
@@ -3823,6 +3830,7 @@ button.report-dot-button:focus-visible {
 .release-note .fold-chevron { margin-inline-start: auto; }
 .release-note[open] .fold-chevron { transform: rotate(180deg); }
 .release-icon {
+  flex: none;
   display: grid;
   place-items: center;
   padding: var(--gap-s);
@@ -3839,7 +3847,7 @@ button.report-dot-button:focus-visible {
 }
 .release-history > summary {
   min-height: var(--touch-min);
-  align-content: center;
+  padding-block: 0.75rem;
   cursor: pointer;
 }
 .whats-new .notice-dismiss {
@@ -4127,7 +4135,7 @@ button.report-dot-button:focus-visible {
 .cohort-sheet {
   width: 100%;
   max-width: var(--dialog-max-width);
-  max-height: 92vh;
+  max-height: 92dvh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -4397,11 +4405,11 @@ button.report-dot-button:focus-visible {
     }
 
     .cohort-fab {
-      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-m) + env(safe-area-inset-bottom, 0px));
+      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-l) + env(safe-area-inset-bottom, 0px));
     }
 
     .note-prompt-toast {
-      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-m) + env(safe-area-inset-bottom, 0px));
+      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-l) + env(safe-area-inset-bottom, 0px));
     }
   }
 }

@@ -25,9 +25,11 @@ if (input) {
     const stepper = typeof input.closest === "function" ? input.closest(".count-stepper") : null;
     if (stepper) {
         let pointerInside = false;
+        let pointerInsideTimer = null;
         let outsidePending = false;
         let closingOutside = false;
         let outsideAttached = false;
+        const POINTER_INSIDE_FALLBACK_MS = 400;
         const defer = fn => {
             if (typeof setTimeout === "function") {
                 setTimeout(fn, 0);
@@ -35,8 +37,32 @@ if (input) {
                 fn();
             }
         };
+        const clearPointerInsideTimer = () => {
+            if (pointerInsideTimer !== null) {
+                if (typeof clearTimeout === "function") {
+                    clearTimeout(pointerInsideTimer);
+                }
+                pointerInsideTimer = null;
+            }
+        };
+        const resetPointerInside = () => {
+            clearPointerInsideTimer();
+            pointerInside = false;
+        };
+        const schedulePointerInsideClear = () => {
+            clearPointerInsideTimer();
+            if (typeof setTimeout === "function") {
+                pointerInsideTimer = setTimeout(() => {
+                    pointerInsideTimer = null;
+                    pointerInside = false;
+                }, POINTER_INSIDE_FALLBACK_MS);
+            } else {
+                pointerInside = false;
+            }
+        };
         const isInside = node => Boolean(node && typeof stepper.contains === "function" && stepper.contains(node));
         const cleanupOutside = () => {
+            clearPointerInsideTimer();
             if (!outsideAttached) {
                 return;
             }
@@ -59,12 +85,14 @@ if (input) {
             document.addEventListener("click", onOutsideClick, true);
         };
         const submitStepper = () => {
+            resetPointerInside();
             outsidePending = false;
             closingOutside = false;
             cleanupOutside();
             stepper.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
         };
         const onStepperPointerDown = event => {
+            clearPointerInsideTimer();
             pointerInside = true;
             outsidePending = false;
             closingOutside = false;
@@ -76,6 +104,7 @@ if (input) {
         };
         const onOutsidePointerDown = event => {
             if (stepper.isConnected === false) {
+                resetPointerInside();
                 cleanupOutside();
                 return;
             }
@@ -83,11 +112,12 @@ if (input) {
                 return;
             }
             // Wait until pointerup and capture click so layout stays still before the tap target is resolved.
-            pointerInside = false;
+            resetPointerInside();
             outsidePending = true;
         };
         const onOutsideClick = event => {
             if (stepper.isConnected === false) {
+                resetPointerInside();
                 outsidePending = false;
                 closingOutside = false;
                 cleanupOutside();
@@ -99,14 +129,18 @@ if (input) {
             // Save synchronously in capture click before a day switch or tab button unmounts the stepper.
             submitStepper();
         };
-        const onOutsidePointerFinish = () => {
-            pointerInside = false;
+        const onOutsidePointerFinish = event => {
             if (stepper.isConnected === false) {
+                resetPointerInside();
                 outsidePending = false;
                 closingOutside = false;
                 cleanupOutside();
                 return;
             }
+            if (!outsidePending && isInside(event?.target)) {
+                return;
+            }
+            resetPointerInside();
             if (!outsidePending) {
                 return;
             }
@@ -128,15 +162,17 @@ if (input) {
 
         stepper.addEventListener("pointerdown", onStepperPointerDown);
         stepper.addEventListener("mousedown", onStepperPointerDown);
-        stepper.addEventListener("click", () => { pointerInside = false; });
-        stepper.addEventListener("pointerup", () => defer(() => { pointerInside = false; }));
-        stepper.addEventListener("pointercancel", () => defer(() => { pointerInside = false; }));
+        stepper.addEventListener("click", resetPointerInside);
+        stepper.addEventListener("pointerup", schedulePointerInsideClear);
+        stepper.addEventListener("pointercancel", schedulePointerInsideClear);
         stepper.addEventListener("submit", () => {
+            resetPointerInside();
             outsidePending = false;
             cleanupOutside();
         });
         stepper.addEventListener("keydown", event => {
             if (event.key === "Escape") {
+                resetPointerInside();
                 outsidePending = false;
                 cleanupOutside();
             }

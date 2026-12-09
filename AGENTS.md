@@ -20,6 +20,7 @@ werdy is an open source, clean room tracker for daily Islamic deeds (and life wo
 4. **Never panic on input.** Code returns errors; it does not crash on bad data.
 5. **Never fabricate.** An unknown fact is written as `___` and flagged, never guessed.
 6. **One ticket at a time.** New ideas go to an issue, not into the current change.
+7. **Check iPhone and iOS Safari.** On every UI, CSS, font, input, viewport, or notification change, verify how it behaves in iOS Safari and as a Home Screen web app. Check safe areas, `dvh` viewport units, `touch-action: manipulation`, input font sizes of at least `16px`, `-webkit-` prefixes where WebKit needs them, iOS Focus and Do Not Disturb copy, dynamic `theme-color`, and WebKit CI.
 
 ## 3. Writing rules (all prose: docs, comments, commits, PRs, UI copy)
 

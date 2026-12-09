@@ -107,13 +107,24 @@ function resolveNotificationUrl(rawUrl) {
 }
 
 self.addEventListener("push", (event) => {
+  const showFallback = () => event.waitUntil(
+    self.registration.showNotification("werdy", {
+      body: "",
+      icon: APP_ROOT + "icons/icon-192.png",
+      badge: APP_ROOT + "icons/icon-192.png",
+    })
+  );
   let payload;
   try {
     payload = event.data?.json();
   } catch (_error) {
+    showFallback();
     return;
   }
-  if (!payload?.notification) return;
+  if (!payload?.notification) {
+    showFallback();
+    return;
+  }
   const { title, body, navigate, tag } = payload.notification;
   const options = {
     body,

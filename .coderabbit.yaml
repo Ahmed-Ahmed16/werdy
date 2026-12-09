@@ -27,7 +27,9 @@ reviews:
     - path: "locales/**"
       instructions: Every message key must exist in both locales/ar and locales/en with the same name. Arabic text is right to left; check plural forms in Arabic.
     - path: "crates/werdy-app/assets/**/*.css"
-      instructions: No raw colour values in app.css; use the tokens from tokens.css. Colour tokens must match docs/design/tokens.md. Touch targets use --touch-min.
+      instructions: No raw colour values in app.css; use the tokens from tokens.css. Colour tokens must match docs/design/tokens.md. Touch targets use --touch-min. Check iPhone, iOS Safari, and Home Screen web app impact: safe areas, dvh viewport units, touch-action: manipulation, input font sizes of at least 16px, and -webkit- prefixes where WebKit needs them.
+    - path: "crates/werdy-app/**"
+      instructions: On every UI, CSS, font, input, viewport, or notification change, verify iPhone, iOS Safari, and Home Screen web app impact (safe areas, dvh units, touch-action: manipulation, input font sizes of at least 16px, -webkit- prefixes, iOS Focus and Do Not Disturb copy, dynamic theme-color, and WebKit CI).
     - path: ".github/workflows/**"
       instructions: Keep permissions minimal. Secrets must never reach pull requests from forks or be printed in logs. Check that a failed step really fails the job.
     - path: "supabase/**"

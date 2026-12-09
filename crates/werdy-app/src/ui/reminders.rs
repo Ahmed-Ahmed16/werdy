@@ -53,7 +53,7 @@ fn use_window_resume(on_resume: impl FnMut() + 'static) {
 
 #[component]
 #[cfg(any(target_os = "android", target_arch = "wasm32"))]
-fn SoundAndDndCard(bypass_dnd: Option<bool>, exact_alarms: Option<bool>) -> Element {
+fn SoundAndDndCard(bypass_dnd: Option<bool>, exact_alarms: Option<bool>, ios: bool) -> Element {
     let i18n = use_i18n();
     match bypass_dnd {
         Some(bypass) => rsx! {
@@ -84,15 +84,21 @@ fn SoundAndDndCard(bypass_dnd: Option<bool>, exact_alarms: Option<bool>) -> Elem
         None => {
             #[cfg(not(target_os = "android"))]
             {
+                let help_key = if ios {
+                    "reminders-sound-dnd-ios-help"
+                } else {
+                    "reminders-sound-dnd-web-help"
+                };
                 rsx! {
                     section { class: "settings-card",
                         h2 { class: "slot-title card-title", LineIcon { path: line::MOON } {i18n.t("reminders-sound-dnd-title")} }
-                        p { class: "settings-help", {i18n.t("reminders-sound-dnd-web-help")} }
+                        p { class: "settings-help", {i18n.t(help_key)} }
                     }
                 }
             }
             #[cfg(target_os = "android")]
             {
+                let _ = ios;
                 rsx! {}
             }
         }
@@ -186,7 +192,7 @@ pub fn ReminderSettings() -> Element {
                 button { class: "settings-location", onclick: move |_| actions.view(|app| app.show_screen(crate::state::Screen::FirstRunLocation)), {i18n.t("reminders-location")} }
             }
         }
-        SoundAndDndCard { bypass_dnd: bypass_dnd(), exact_alarms: exact_alarms() }
+        SoundAndDndCard { bypass_dnd: bypass_dnd(), exact_alarms: exact_alarms(), ios: false }
         PrayerReminderRows {}
         section { class: "settings-card",
             h2 { class: "slot-title", {i18n.t("reminders-clock-group")} }
@@ -217,10 +223,10 @@ pub fn WebReminderSettings() -> Element {
     let mut busy = use_signal(|| false);
     let mut failed = use_signal(|| false);
     let mut switch_revision = use_signal(|| 0_u32);
-    let mut browser = use_signal(web_reminders::BrowserStatus::default);
+    let mut browser = use_signal(|| None::<web_reminders::BrowserStatus>);
     let refresh_browser = move || {
         spawn(async move {
-            let next = web_reminders::status().await;
+            let next = Some(web_reminders::status().await);
             if *browser.peek() != next {
                 browser.set(next);
             }
@@ -232,7 +238,7 @@ pub fn WebReminderSettings() -> Element {
     };
     use_window_resume(refresh_browser);
     use_future(move || async move {
-        browser.set(web_reminders::status().await);
+        browser.set(Some(web_reminders::status().await));
     });
     let saved_location = state.read().data.settings.location.is_some();
     let signed_in = account.read().signed_in;
@@ -241,9 +247,11 @@ pub fn WebReminderSettings() -> Element {
         && signed_in
         && (on()
             || (saved_location
-                && status.supported
-                && (!status.ios || status.standalone)
-                && status.permission != Permission::Denied));
+                && status.is_some_and(|status| {
+                    status.supported
+                        && (!status.ios || status.standalone)
+                        && status.permission != Permission::Denied
+                })));
     rsx! {
         section { class: "settings-card",
             h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-device")} }
@@ -254,12 +262,14 @@ pub fn WebReminderSettings() -> Element {
                 p { role: "status", {i18n.t("reminders-push-signed-out")} }
             } else if !saved_location {
                 button { class: "settings-location", onclick: move |_| actions.view(|app| app.show_screen(crate::state::Screen::FirstRunLocation)), {i18n.t("reminders-location")} }
-            } else if status.ios && !status.standalone {
-                p { role: "status", {i18n.t("reminders-push-iphone")} }
-            } else if !status.supported {
-                p { role: "status", {i18n.t("reminders-push-unsupported")} }
-            } else if status.permission == Permission::Denied {
-                p { role: "status", {i18n.t("reminders-push-blocked")} }
+            } else if let Some(status) = status {
+                if status.ios && !status.standalone {
+                    p { role: "status", {i18n.t("reminders-push-iphone")} }
+                } else if !status.supported {
+                    p { role: "status", {i18n.t("reminders-push-unsupported")} }
+                } else if status.permission == Permission::Denied {
+                    p { role: "status", {i18n.t(if status.ios { "reminders-push-blocked-ios" } else { "reminders-push-blocked" })} }
+                }
             }
             if available {
                 label { class: "reminder-switch",
@@ -291,7 +301,7 @@ pub fn WebReminderSettings() -> Element {
                                         warn!("Push subscription failed: {error}");
                                     }
                                 }
-                                browser.set(web_reminders::status().await);
+                                browser.set(Some(web_reminders::status().await));
                                 busy.set(false);
                             });
                         } else {
@@ -315,7 +325,13 @@ pub fn WebReminderSettings() -> Element {
             }
             if failed() { p { role: "alert", {i18n.t("reminders-device-error")} } }
         }
-        SoundAndDndCard { bypass_dnd: platform::reminder_bypass_dnd(), exact_alarms: platform::reminder_exact_alarms() }
+        if let Some(status) = status {
+            SoundAndDndCard {
+                bypass_dnd: platform::reminder_bypass_dnd(),
+                exact_alarms: platform::reminder_exact_alarms(),
+                ios: status.ios,
+            }
+        }
         PrayerReminderRows {}
     }
 }
@@ -505,6 +521,8 @@ mod tests {
             "reminders-sound-dnd-title",
             "reminders-sound-dnd-android-help",
             "reminders-sound-dnd-web-help",
+            "reminders-sound-dnd-ios-help",
+            "reminders-push-blocked-ios",
             "reminders-dnd-status-on",
             "reminders-dnd-status-off",
             "reminders-channel-settings",
@@ -520,6 +538,23 @@ mod tests {
                     "unexpected dash or hyphen in {key} ({language:?}): {value}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn ios_reminder_copy_guides_iphone_settings_without_android_references() {
+        let texts = Texts::load();
+        for key in ["reminders-sound-dnd-ios-help", "reminders-push-blocked-ios"] {
+            let en = texts.get(Language::English, key, &[]);
+            assert!(!en.to_ascii_lowercase().contains("android"), "{key}: {en}");
+            assert!(en.contains("Settings"), "{key}: {en}");
+
+            let ar = texts.get(Language::Arabic, key, &[]);
+            assert!(!ar.contains("أندرويد"), "{key}: {ar}");
+            assert!(
+                ar.contains("الإعدادات") || ar.contains("إعدادات"),
+                "{key}: {ar}"
+            );
         }
     }
 }

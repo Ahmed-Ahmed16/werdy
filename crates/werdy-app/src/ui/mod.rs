@@ -101,13 +101,46 @@ fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
     Ok(AppState::start(store, today, starter::slot_order()))
 }
 
+fn theme_color_pair(palette: &str) -> (&'static str, &'static str) {
+    match palette {
+        "fajr" => ("#EEF6FC", "#11151A"),
+        "green" => ("#F4F6F3", "#0E1411"),
+        "cream" => ("#F8F3E9", "#1B1713"),
+        "sky" => ("#F1F7FC", "#0F1922"),
+        "gray" => ("#F4F4F4", "#101010"),
+        _ => ("#F7F3E6", "#101318"),
+    }
+}
+
+fn theme_colors(theme: &str, palette: &str) -> (&'static str, &'static str) {
+    let (light, dark) = theme_color_pair(palette);
+    match theme {
+        "light" => (light, light),
+        "dark" => (dark, dark),
+        _ => (light, dark),
+    }
+}
+
+fn sync_document_theme_script(theme: &str, palette: &str) -> String {
+    let (light, dark) = theme_colors(theme, palette);
+    format!(
+        "Object.assign(document.documentElement.dataset, {{ theme: '{theme}', palette: '{palette}' }});\
+         if (window.werdySyncThemeColor) {{ window.werdySyncThemeColor('{theme}', '{palette}'); }} else {{\
+         document.querySelector('meta[name=\"theme-color\"][media=\"(prefers-color-scheme: light)\"]')?.setAttribute('content', '{light}');\
+         document.querySelector('meta[name=\"theme-color\"][media=\"(prefers-color-scheme: dark)\"]')?.setAttribute('content', '{dark}');\
+         }}"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
     use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey};
     use werdy_store::{MemoryStore, Store};
 
-    use super::{reset_demo, start_app_state};
+    use super::{
+        reset_demo, start_app_state, sync_document_theme_script, theme_color_pair, theme_colors,
+    };
     use crate::account::{AccountStore, storage::MemoryVault};
     use crate::platform::DataMode;
     use crate::state::Tap;
@@ -357,6 +390,29 @@ mod tests {
             assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected(match mode { DataMode::Normal => "support-signed-out-title", DataMode::Demo => "support-tab-i-follow" }))), "the Support tab did not mount in {mode:?}");
         }
     }
+
+    #[test]
+    fn theme_color_sync_covers_every_palette_and_manual_theme() {
+        let tokens = include_str!("../../assets/tokens.css");
+        let index_html = include_str!("../../index.html");
+        assert!(index_html.contains("window.werdySyncThemeColor"));
+        for palette in ["gold", "fajr", "green", "cream", "sky", "gray"] {
+            let (light, dark) = theme_color_pair(palette);
+            assert!(
+                tokens.contains(light),
+                "missing light {light} for {palette}"
+            );
+            assert!(tokens.contains(dark), "missing dark {dark} for {palette}");
+            assert!(index_html.contains(light), "index.html missing {light}");
+            assert!(index_html.contains(dark), "index.html missing {dark}");
+            assert_eq!(theme_colors("system", palette), (light, dark));
+            assert_eq!(theme_colors("light", palette), (light, light));
+            assert_eq!(theme_colors("dark", palette), (dark, dark));
+            let script = sync_document_theme_script("dark", palette);
+            assert!(script.contains(&format!("window.werdySyncThemeColor('dark', '{palette}')")));
+            assert!(script.contains(dark));
+        }
+    }
 }
 
 /// Root component: loads texts and data, then shows the shell.
@@ -514,12 +570,10 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     };
 
     let palette = settings.palette.code();
-    // The browser paints the document behind the app during overscroll.
-    // Use the same tokens there whenever the owner's preference changes.
+    // The browser paints the document behind the app during overscroll and
+    // reads theme-color for Safari chrome and the Home Screen status bar.
     use_effect(use_reactive((&theme, &palette), |(theme, palette)| {
-        let _ = document::eval(&format!(
-            "Object.assign(document.documentElement.dataset, {{ theme: '{theme}', palette: '{palette}' }});"
-        ));
+        let _ = document::eval(&sync_document_theme_script(theme, palette));
     }));
     if sharing.read().selected.is_some() {
         return rsx! { sharing::WatchedScreen {} };

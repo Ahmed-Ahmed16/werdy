@@ -120,3 +120,36 @@ fn every_safe_area_rule_sits_in_its_section() {
         .and_then(|(start, end)| Some(format!("{}{}", CSS.get(..start)?, CSS.get(end..)?)));
     assert!(outside.is_some_and(|css| !css.contains("safe-area-inset")));
 }
+
+#[test]
+fn ios_safari_touch_viewport_and_release_note_rules_stay_intact() {
+    let rule = |selector: &str| {
+        let body = CSS.get(CSS.find(&format!("{selector} {{"))?..)?;
+        body.get(..body.find('}')?)
+    };
+    assert!(rule("button").is_some_and(|body| body.contains("touch-action: manipulation;")));
+    assert!(rule("summary").is_some_and(|body| body.contains("touch-action: manipulation;")));
+    assert!(rule(".support-sheet").is_some_and(|body| body.contains("max-height: 90dvh;")));
+    assert!(rule(".cohort-sheet").is_some_and(|body| body.contains("max-height: 92dvh;")));
+    assert!(rule(".share-code").is_some_and(|body| {
+        let prefixed = body.find("-webkit-user-select: all;");
+        let standard = body.find("\n  user-select: all;");
+        prefixed.zip(standard).is_some_and(|(a, b)| a < b)
+    }));
+    assert!(
+        rule(".release-note summary")
+            .is_some_and(|body| body.contains("padding-block: var(--gap-s);"))
+    );
+    assert!(rule(".release-icon").is_some_and(|body| body.contains("flex: none;")));
+    assert!(rule(".release-history > summary").is_some_and(|body| {
+        body.contains("padding-block: 0.75rem;") && !body.contains("align-content: center;")
+    }));
+    for selector in [".cohort-fab", ".note-prompt-toast"] {
+        assert!(
+            section_rule(selector).is_some_and(|body| {
+                body.contains("var(--gap-l) + env(safe-area-inset-bottom, 0px)")
+            }),
+            "{selector} should keep extra bottom clearance above the navigation bar"
+        );
+    }
+}

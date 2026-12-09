@@ -217,6 +217,27 @@ test("push without a tag omits renotify so browsers accept it", async () => {
   assert.equal(worker.notifications[0].options.badge, "/werdy/icons/icon-192.png");
 });
 
+test("push with malformed or missing payload still shows a fallback notification for iOS", async () => {
+  const cases = [
+    { data: { json: () => { throw new Error("bad json"); } } },
+    { data: { json: () => ({}) } },
+    {},
+  ];
+  for (const event of cases) {
+    const worker = await installed();
+    await dispatch(worker, "push", event);
+    assert.equal(worker.notifications.length, 1);
+    assert.deepEqual(structuredClone(worker.notifications[0]), {
+      title: "werdy",
+      options: {
+        body: "",
+        icon: "/werdy/icons/icon-192.png",
+        badge: "/werdy/icons/icon-192.png",
+      },
+    });
+  }
+});
+
 test("notification click opens the target url when no app window exists", async () => {
   const worker = await installed();
   let closed = false;
