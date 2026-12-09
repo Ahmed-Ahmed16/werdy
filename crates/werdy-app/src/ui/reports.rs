@@ -16,6 +16,7 @@ use werdy_store::DeedName;
 
 use super::context::{I18n, use_actions, use_i18n};
 use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, HalfIcon, LineIcon, line};
+use super::logged_on_time::LoggedOnTime;
 use super::prayer_icon::PrayerIcon;
 use crate::starter::{fard_prayer_sources, sunnah_other_sources, sunnah_sources};
 use crate::state::{AppState, Screen};
@@ -80,6 +81,7 @@ pub fn ReportsScreen() -> Element {
                             section { class: "report-surface", id: "report-overview", tabindex: "-1", aria_label: i18n.t("reports-overview"),
                                 Headline { report: Rc::clone(&report), steps_back, fresh }
                                 DaysBlock { report: Rc::clone(&report), show_today: steps_back == 0 }
+                                LoggedOnTime { report: Rc::clone(&report) }
                             }
                             section { class: "report-surface", id: "report-deed-section", tabindex: "-1", aria_label: i18n.t("reports-deeds"),
                                 RestTiles { report: Rc::clone(&report), first_marked, skip: prayer_ids }

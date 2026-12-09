@@ -13,6 +13,7 @@ mod header;
 mod icons;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod install;
+mod logged_on_time;
 mod marks;
 mod note;
 mod note_prompt;
