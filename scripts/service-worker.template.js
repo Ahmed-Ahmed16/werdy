@@ -1,37 +1,79 @@
 const CACHE_NAME = "werdy-__VERSION__";
 const APP_ROOT = "/werdy/";
 const PRECACHE = __PRECACHE__;
-// Fonts come from Google, so they cannot be in PRECACHE. They are cached on
-// first use, under a name that survives app updates.
-const FONT_CACHE = "fonts-v1";
-const FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"];
 // A weak signal can keep a request open for a minute. After this long the
 // cached app opens instead.
 const NETWORK_TIMEOUT_MS = 3000;
 
+function precacheRequest(url) {
+  // GitHub Pages serves Cache-Control: max-age=600. Bypass the browser HTTP
+  // cache so an update never precaches stale HTML into a new release cache.
+  return typeof Request === "function" ? new Request(url, { cache: "reload" }) : url;
+}
+
+async function purgeOldCaches() {
+  const names = await caches.keys();
+  await Promise.all(
+    names
+      .filter((name) => name !== CACHE_NAME)
+      .map((name) => caches.delete(name))
+  );
+}
+
+async function purgeAndRecache() {
+  // Download every fresh file before removing old caches so a dropped signal
+  // never leaves an installed app without an offline copy.
+  const entries = await Promise.all(
+    PRECACHE.map(async (url) => {
+      const response = await fetch(precacheRequest(url));
+      if (!response || !response.ok) {
+        throw new Error(`failed to refresh ${url}`);
+      }
+      return [url, response];
+    })
+  );
+  const names = await caches.keys();
+  await Promise.all(names.map((name) => caches.delete(name)));
+  const cache = await caches.open(CACHE_NAME);
+  await Promise.all(entries.map(([url, response]) => cache.put(url, response)));
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE.map(precacheRequest)))
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys()
-      .then((names) => Promise.all(names
-        .filter((name) => name.startsWith("werdy-") && name !== CACHE_NAME)
-        .map((name) => caches.delete(name))))
+    purgeOldCaches().then(() => (
+      typeof clients?.claim === "function" ? clients.claim() : undefined
+    ))
   );
+});
+
+self.addEventListener("message", (event) => {
+  const type = event.data?.type;
+  if (type === "SKIP_WAITING") {
+    if (typeof self.skipWaiting === "function") {
+      event.waitUntil(self.skipWaiting());
+    }
+    return;
+  }
+  if (type === "PURGE_AND_RECACHE") {
+    const reply = event.ports?.[0];
+    event.waitUntil(
+      purgeAndRecache()
+        .then(() => reply?.postMessage({ ok: true }))
+        .catch((error) => reply?.postMessage({ ok: false, error: String(error) }))
+    );
+  }
 });
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET") {
-    return;
-  }
-  if (FONT_ORIGINS.includes(url.origin)) {
-    event.respondWith(fontResponse(request));
     return;
   }
   if (url.origin !== self.location.origin || !url.pathname.startsWith(APP_ROOT)) {
@@ -54,33 +96,19 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(
       withTimeout(fetch(request), NETWORK_TIMEOUT_MS)
-        .catch(() => caches.match(APP_ROOT + "index.html"))
+        .catch(() => caches.open(CACHE_NAME).then((cache) => cache.match(APP_ROOT + "index.html")))
         .then((response) => response || fetch(request))
     );
     return;
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => cached || fetch(request))
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.match(request))
+      .catch(() => undefined)
+      .then((cached) => cached || fetch(request))
   );
 });
-
-// Serves the cached font at once and refreshes it in the background.
-async function fontResponse(request) {
-  const cache = await caches.open(FONT_CACHE);
-  const cached = await cache.match(request);
-  const fresh = fetch(request).then(async (response) => {
-    if (response.ok || response.type === "opaque") {
-      await cache.put(request, response.clone()).catch(() => {});
-    }
-    return response;
-  });
-  if (cached) {
-    fresh.catch(() => {});
-    return cached;
-  }
-  return fresh;
-}
 
 function withTimeout(promise, milliseconds) {
   return new Promise((resolve, reject) => {
