@@ -281,7 +281,16 @@ internal object AlarmStore {
     private fun channel(context: Context, name: String) {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = manager(context)
-            nm.deleteNotificationChannel(LEGACY_CHANNEL)
+            val legacy = nm.getNotificationChannel(LEGACY_CHANNEL)
+            val legacyBlocked = legacy?.importance == NotificationManager.IMPORTANCE_NONE
+            if (legacy != null) {
+                nm.deleteNotificationChannel(LEGACY_CHANNEL)
+            }
+            val importance = if (legacyBlocked) {
+                NotificationManager.IMPORTANCE_NONE
+            } else {
+                NotificationManager.IMPORTANCE_HIGH
+            }
             val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             val audioAttributes = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
@@ -290,11 +299,11 @@ internal object AlarmStore {
             val channel = NotificationChannel(
                 CHANNEL,
                 name.ifEmpty { DEFAULT_CHANNEL_NAME },
-                NotificationManager.IMPORTANCE_HIGH
+                importance
             ).apply {
                 setSound(soundUri, audioAttributes)
                 enableVibration(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             nm.createNotificationChannel(channel)
         }
@@ -320,7 +329,7 @@ internal object AlarmStore {
         }
         val notification = builder.setSmallIcon(R.drawable.ic_reminder)
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentTitle(alarm.title).setContentText(alarm.body)
             .setStyle(Notification.BigTextStyle().bigText(alarm.body))
             .setContentIntent(content).setAutoCancel(true).build()

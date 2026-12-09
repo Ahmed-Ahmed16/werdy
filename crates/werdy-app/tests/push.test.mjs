@@ -152,23 +152,21 @@ test("subscribe unsubscribes a mismatched key before subscribing again", async (
     assert.deepEqual(events, ["unsubscribe", "subscribe"]);
 });
 
-test("subscribe replaces an existing subscription with no application server key", async () => {
+test("subscribe reuses an existing subscription when the browser omits applicationServerKey", async () => {
     const events = [];
-    const stale = {
+    const existing = {
         options: { applicationServerKey: null },
-        unsubscribe: async () => { events.push("unsubscribe"); return true; }
-    };
-    const fresh = {
-        toJSON: () => ({ endpoint: "https://push.example.test/replaced", keys: { p256dh: "k", auth: "a" } })
+        unsubscribe: async () => { events.push("unsubscribe"); return true; },
+        toJSON: () => ({ endpoint: "https://push.example.test/shared", keys: { p256dh: "k", auth: "a" } })
     };
     const registration = { pushManager: {
-        getSubscription: async () => stale,
-        subscribe: async () => { events.push("subscribe"); return fresh; }
+        getSubscription: async () => existing,
+        subscribe: async () => { events.push("subscribe"); throw new Error("should not resubscribe"); }
     } };
     const page = browser(registration, { ready: Promise.resolve(registration) });
     const result = await page.run("subscribe");
-    assert.deepEqual({ ...result }, { endpoint: "https://push.example.test/replaced", p256dh: "k", auth: "a" });
-    assert.deepEqual(events, ["unsubscribe", "subscribe"]);
+    assert.deepEqual({ ...result }, { endpoint: "https://push.example.test/shared", p256dh: "k", auth: "a" });
+    assert.deepEqual(events, []);
 });
 
 test("resubscribe recovers a missing subscription without prompting when permission is granted", async () => {

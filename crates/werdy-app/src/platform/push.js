@@ -41,8 +41,10 @@ try {
                 if (timedOut) return null;
                 const existing = await registration.pushManager.getSubscription?.();
                 if (timedOut) return null;
+                const existingKey = existing?.options?.applicationServerKey;
                 let subscription;
-                if (existing && keysMatch(existing.options?.applicationServerKey, applicationServerKey)) {
+                // Reuse existing subscriptions when the browser omits the key so shared features keep their endpoint.
+                if (existing && (!existingKey || keysMatch(existingKey, applicationServerKey))) {
                     subscription = existing;
                 } else {
                     if (existing) {
