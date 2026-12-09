@@ -176,6 +176,7 @@ fn report_with(entries: BTreeMap<DeedId, Vec<DeedDay>>) -> Report {
         overall: empty_score(),
         series: Vec::new(),
         by_category: BTreeMap::new(),
+        by_slot: BTreeMap::new(),
         missed: Vec::new(),
         per_deed: BTreeMap::new(),
         per_deed_days: entries,

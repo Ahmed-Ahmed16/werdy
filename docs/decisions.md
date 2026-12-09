@@ -2,6 +2,16 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0062 (2026-12-09): Score all due deeds by prayer time
+
+Reports show one score for each of the five prayer slots that has a due deed. Every due deed counts in the slot set by its rule on that day. A deed that moves from Fajr to Asr keeps its earlier days in Fajr. On Friday, only deeds due that day count. The same calculation covers groups, morning, night and any time. These slots stay out of the prayer view. A slot with no due deeds stays hidden.
+
+When at least two prayer slots appear and the lowest score is below 100 percent, the weakest slot gets a label. Tap a slot to see its deeds, weakest first, with their missed counts. Slot and category totals share one accumulation helper so weights can enter there. Decided by the owner on 2026-12-09 (#359).
+
+Why: seeing which prayer time needs attention helps a person find the deeds they missed there.
+
+Revisit when weights land (#224) or if people ask to see morning and night.
+
 ## 0060 (2026-12-09): A separate "logged on time" figure from the day of entry (#357)
 The Reports screen shows how many marks were entered on their own werdy day, the next day, or 2 or more days later, and the share entered on the same day. It reads `MarkEntry.entered_on`, which every mark has carried since the late mark sign (0021) and which already syncs and reaches watchers, so there is no new stored field, no sync change and no migration. Only the werdy day of entry is kept, never a clock time. There is no end of day submit step. The figure never feeds a score or a band. A watcher sees it read only, in the same Reports screen, as with the "added later" sign. It counts marks of deeds that were due in the period, including an explicit Missed mark; a due deed with no mark and an excuse credit are not marks and are not counted. A catch up (0055) is a next day entry, so it reads as next day. An entry day before the marked day cannot happen for a real entry; it counts as unknown, stays out of the share, and is never read as late. The share is rounded down, so 100 means every known mark was entered on its own day. The entry day is the day of the latest edit of a mark, as in 0021, so changing a mark a day later makes it a next day entry. Why: a friend asked to see whether marks are logged on their day or later, for themselves and their mentor, and the late sign alone only flags marks past the 2 day limit. Rejected: a clock time of entry (more private data for no gain), a submit step at the end of the day (extra friction), folding lateness into the score (it would punish a real catch up and change numbers people trust). Revisit if people ask for a per deed view.
 
