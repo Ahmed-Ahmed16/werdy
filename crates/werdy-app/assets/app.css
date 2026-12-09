@@ -4263,36 +4263,7 @@ button.report-dot-button:focus-visible {
   font-size: var(--size-label);
   text-align: start;
 }
-/* Quiet tactile feedback and pointer hover rings. */
-@media (prefers-reduced-motion: no-preference) {
-  .mark-button .mark-face,
-  .week-ribbon-day,
-  .report-day-bar,
-  .report-dot-button,
-  .slot-done-rest,
-  .count-step-button,
-  .count-preset-button,
-  .slot-chip,
-  .deed-row {
-    transition:
-      background-color 140ms ease,
-      border-color 140ms ease,
-      color 140ms ease,
-      transform 120ms ease;
-  }
-
-  .mark-button:active:not(:disabled) .mark-face {
-    transform: scale(0.88);
-  }
-
-  .week-ribbon-day:active,
-  .slot-done-rest:active,
-  .count-step-button:active:not(:disabled),
-  .count-preset-button:active:not(:disabled) {
-    transform: scale(0.95);
-  }
-}
-
+/* Pointer hover rings for desktop devices without tap transitions. */
 @media (hover: hover) {
   .mark-button:hover:not(:disabled) .mark-face {
     box-shadow: 0 0 0 var(--stroke-strong) color-mix(in srgb, var(--primary) 35%, transparent);

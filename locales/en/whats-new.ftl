@@ -9,6 +9,21 @@ whats-new-version = Version { $version } · { $count ->
 whats-new-close = Got it
 whats-new-region = What changed since your last visit
 
+## 0.7.0
+
+whats-new-0-7-0-theme-title = Golden horizon is the new default
+whats-new-0-7-0-theme = Golden horizon brings warm light gold and sky blue in light mode, and deep slate with warm gold in dark mode. Fajr mist joins the choices alongside Forest green, and every palette shows three color dots in Settings.
+whats-new-0-7-0-fonts-title = Fonts built into the app
+whats-new-0-7-0-fonts = Arabic and English fonts now ship inside werdy, so opening the app offline keeps the same clear type right away.
+whats-new-0-7-0-sheet-title = A cleaner daily sheet
+whats-new-0-7-0-sheet = The phone header takes less space, with a tappable 7 day strip, a quiet Done rest button inside open time slots, and gentle color edges on marked rows. The first screen also has a language switch.
+whats-new-0-7-0-stepper-title = Quick count controls and quiet note prompts
+whats-new-0-7-0-stepper = Counted deeds now open inline step buttons to change the count by 1 or 10, along with Half and Goal. After a partial mark, the note prompt appears as a non blocking bar at the bottom so you can keep marking.
+whats-new-0-7-0-reports-title = Tap any day in Reports
+whats-new-0-7-0-reports = Tap a day bar or prayer square to see that day's details right on the page and jump straight to its sheet in one tap.
+whats-new-0-7-0-support-title = Clearer cohort prayer bars
+whats-new-0-7-0-support = Yesterday's prayer bars in cohort Support now scale to each prayer's true percentage, with cleaner space above the add button on phones.
+
 ## 0.6.0
 
 whats-new-0-6-0-settings-title = Settings has its own tab
