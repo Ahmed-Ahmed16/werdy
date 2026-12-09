@@ -42,6 +42,46 @@ where
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
+async fn subscribe_and_upload<S, U, E, FutS, FutU, T>(
+    subscribe: S,
+    upload: U,
+    mark_enabled: E,
+) -> Result<bool, String>
+where
+    S: FnOnce() -> FutS,
+    FutS: std::future::Future<Output = Result<Option<T>, String>>,
+    U: FnOnce(T) -> FutU,
+    FutU: std::future::Future<Output = Result<(), String>>,
+    E: FnOnce() -> Result<(), String>,
+{
+    let Some(subscription) = subscribe().await? else {
+        return Ok(false);
+    };
+    upload(subscription).await?;
+    mark_enabled()?;
+    Ok(true)
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+async fn resolve_or_recover_subscription<C, R, FutC, FutR, T>(
+    current: C,
+    recover: R,
+) -> Result<T, String>
+where
+    C: FnOnce() -> FutC,
+    FutC: std::future::Future<Output = Result<Option<T>, String>>,
+    R: FnOnce() -> FutR,
+    FutR: std::future::Future<Output = Result<Option<T>, String>>,
+{
+    if let Some(subscription) = current().await? {
+        return Ok(subscription);
+    }
+    recover()
+        .await?
+        .ok_or_else(|| "push subscription missing".to_owned())
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
 #[derive(Clone, Copy)]
 enum ForgetIntent {
     Settings,
@@ -79,6 +119,70 @@ pub fn request_reminder_permission() {
     if let Err(error) = android_reminders::request_permission() {
         dioxus::prelude::warn!("Reminder permission failed: {error}");
     }
+}
+
+/// Reports whether Android reminders can bypass Do Not Disturb (API 26 or newer).
+#[allow(dead_code)]
+pub fn reminder_bypass_dnd() -> Option<bool> {
+    #[cfg(target_os = "android")]
+    {
+        android_reminders::bypass_dnd()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        None
+    }
+}
+
+/// Reports whether Android can schedule exact reminder alarms.
+#[allow(dead_code)]
+pub fn reminder_exact_alarms() -> Option<bool> {
+    #[cfg(target_os = "android")]
+    {
+        android_reminders::exact_alarms()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        None
+    }
+}
+
+/// Opens Android channel settings for werdy reminders. Does nothing elsewhere.
+#[allow(dead_code)]
+pub fn open_reminder_channel_settings() {
+    #[cfg(target_os = "android")]
+    if let Err(error) = android_reminders::open_channel_settings() {
+        dioxus::prelude::warn!("Reminder channel settings failed: {error}");
+    }
+}
+
+/// Opens Android exact alarm permission settings. Does nothing elsewhere.
+#[allow(dead_code)]
+pub fn open_exact_alarm_settings() {
+    #[cfg(target_os = "android")]
+    if let Err(error) = android_reminders::open_exact_alarm_settings() {
+        dioxus::prelude::warn!("Exact alarm settings failed: {error}");
+    }
+}
+
+#[cfg(any(test, target_os = "android"))]
+pub(super) const UNSET_OFFSET: i32 = i32::MIN;
+
+#[cfg(any(test, target_os = "android"))]
+pub(super) fn resolve_cached_offset(
+    lookup: Option<i32>,
+    cached: &std::sync::atomic::AtomicI32,
+) -> i32 {
+    use std::sync::atomic::Ordering;
+
+    if let Some(offset) = lookup
+        && (-720..=840).contains(&offset)
+    {
+        cached.store(offset, Ordering::Relaxed);
+        return offset;
+    }
+    let last = cached.load(Ordering::Relaxed);
+    if last != UNSET_OFFSET { last } else { 0 }
 }
 
 /// Starts the background warning check on this phone with a device token.
@@ -909,6 +1013,112 @@ mod tests {
         assert_eq!(*calls.borrow(), ["browser unsubscribe"]);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn failed_initial_push_upload_does_not_mark_push_enabled() {
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let subscribe_events = events.clone();
+        let upload_events = events.clone();
+        let enable_events = events.clone();
+        let result = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("test runtime")
+            .block_on(super::subscribe_and_upload(
+                move || async move {
+                    subscribe_events.borrow_mut().push("subscribe");
+                    Ok(Some("sub-1"))
+                },
+                move |_| async move {
+                    upload_events.borrow_mut().push("upload");
+                    Err("server offline".to_owned())
+                },
+                move || {
+                    enable_events.borrow_mut().push("enable");
+                    Ok(())
+                },
+            ));
+        assert_eq!(result, Err("server offline".to_owned()));
+        assert_eq!(*events.borrow(), ["subscribe", "upload"]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn successful_initial_push_upload_marks_push_enabled() {
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let subscribe_events = events.clone();
+        let upload_events = events.clone();
+        let enable_events = events.clone();
+        let result = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("test runtime")
+            .block_on(super::subscribe_and_upload(
+                move || async move {
+                    subscribe_events.borrow_mut().push("subscribe");
+                    Ok(Some("sub-1"))
+                },
+                move |subscription| async move {
+                    assert_eq!(subscription, "sub-1");
+                    upload_events.borrow_mut().push("upload");
+                    Ok(())
+                },
+                move || {
+                    enable_events.borrow_mut().push("enable");
+                    Ok(())
+                },
+            ));
+        assert_eq!(result, Ok(true));
+        assert_eq!(*events.borrow(), ["subscribe", "upload", "enable"]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn declined_push_permission_skips_upload_and_enable() {
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let upload_events = events.clone();
+        let enable_events = events.clone();
+        let result = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("test runtime")
+            .block_on(super::subscribe_and_upload(
+                || async { Ok(None::<&str>) },
+                move |_| async move {
+                    upload_events.borrow_mut().push("upload");
+                    Ok(())
+                },
+                move || {
+                    enable_events.borrow_mut().push("enable");
+                    Ok(())
+                },
+            ));
+        assert_eq!(result, Ok(false));
+        assert!(events.borrow().is_empty());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn missing_subscription_recovers_before_failing() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("test runtime");
+        let recovered = runtime.block_on(super::resolve_or_recover_subscription(
+            || async { Ok(None::<&str>) },
+            || async { Ok(Some("recovered-sub")) },
+        ));
+        assert_eq!(recovered, Ok("recovered-sub"));
+
+        let missing = runtime.block_on(super::resolve_or_recover_subscription(
+            || async { Ok(None::<&str>) },
+            || async { Ok(None::<&str>) },
+        ));
+        assert_eq!(missing, Err("push subscription missing".to_owned()));
+
+        let failed = runtime.block_on(super::resolve_or_recover_subscription(
+            || async { Ok(None::<&str>) },
+            || async { Err("permission revoked".to_owned()) },
+        ));
+        assert_eq!(failed, Err("permission revoked".to_owned()));
+    }
+
     #[test]
     fn failed_unsubscribe_on_sign_out_does_not_restore_push_flag() {
         assert!(!super::restore_push_flag_after_failure(
@@ -1097,6 +1307,25 @@ mod tests {
         };
         assert_eq!(super::day_for(day, 1, 0, 60, &settings)?, day);
         Ok(())
+    }
+
+    #[test]
+    fn cached_offset_preserves_last_valid_timezone_on_lookup_failure() {
+        let cache = std::sync::atomic::AtomicI32::new(super::UNSET_OFFSET);
+        assert_eq!(super::resolve_cached_offset(None, &cache), 0);
+        assert_eq!(super::resolve_cached_offset(Some(120), &cache), 120);
+        assert_eq!(super::resolve_cached_offset(None, &cache), 120);
+        assert_eq!(super::resolve_cached_offset(Some(999), &cache), 120);
+        assert_eq!(super::resolve_cached_offset(Some(180), &cache), 180);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn android_reminder_capability_helpers_return_none_off_android() {
+        assert_eq!(super::reminder_bypass_dnd(), None);
+        assert_eq!(super::reminder_exact_alarms(), None);
+        super::open_reminder_channel_settings();
+        super::open_exact_alarm_settings();
     }
 }
 

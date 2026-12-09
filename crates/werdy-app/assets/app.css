@@ -3724,6 +3724,18 @@ button.report-dot-button:focus-visible {
   outline-offset: var(--stroke-strong);
 }
 
+.reminder-status {
+  margin: 0;
+  font-weight: var(--weight-semibold);
+}
+
+.reminder-subsection {
+  display: grid;
+  gap: var(--gap-s);
+  padding-block-start: var(--gap-m);
+  border-block-start: var(--stroke-thin) solid var(--border);
+}
+
 .settings-location {
   display: flex;
   align-items: center;

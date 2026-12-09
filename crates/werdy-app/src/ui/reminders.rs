@@ -2,7 +2,7 @@
 use super::context::{use_actions, use_i18n};
 #[cfg(any(target_os = "android", target_arch = "wasm32"))]
 use super::icons::{LineIcon, line};
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_arch = "wasm32"))]
 use crate::platform;
 #[cfg(target_os = "android")]
 use crate::state::EditorDraft;
@@ -15,6 +15,90 @@ use fluent_bundle::FluentValue;
 use werdy_core::SlotKey;
 use werdy_store::{PrayerDelay, SlotReminder};
 
+const PRAYER_DELAY_CHOICES: [u8; 7] = [0, 5, 10, 15, 20, 30, 45];
+
+#[cfg(any(target_os = "android", target_arch = "wasm32"))]
+const RESUME_WATCH_SCRIPT: &str = r#"
+    const notify = () => {
+        if (document.visibilityState !== "hidden") dioxus.send(true);
+    };
+    window.addEventListener("focus", notify);
+    document.addEventListener("visibilitychange", notify);
+    try {
+        await dioxus.recv();
+    } finally {
+        window.removeEventListener("focus", notify);
+        document.removeEventListener("visibilitychange", notify);
+    }
+"#;
+
+#[cfg(any(target_os = "android", target_arch = "wasm32"))]
+fn use_window_resume(on_resume: impl FnMut() + 'static) {
+    use std::{cell::RefCell, rc::Rc};
+
+    let mut listener = use_hook(|| dioxus::document::eval(RESUME_WATCH_SCRIPT));
+    let on_resume = use_hook(|| Rc::new(RefCell::new(on_resume)));
+    use_drop(move || {
+        let _ = listener.send(());
+    });
+    use_future(move || {
+        let on_resume = on_resume.clone();
+        async move {
+            while listener.recv::<bool>().await.is_ok() {
+                (on_resume.borrow_mut())();
+            }
+        }
+    });
+}
+
+#[component]
+#[cfg(any(target_os = "android", target_arch = "wasm32"))]
+fn SoundAndDndCard(bypass_dnd: Option<bool>, exact_alarms: Option<bool>) -> Element {
+    let i18n = use_i18n();
+    match bypass_dnd {
+        Some(bypass) => rsx! {
+            section { class: "settings-card",
+                h2 { class: "slot-title card-title", LineIcon { path: line::MOON } {i18n.t("reminders-sound-dnd-title")} }
+                p { class: "settings-help", {i18n.t("reminders-sound-dnd-android-help")} }
+                p { class: "reminder-status", role: "status",
+                    {i18n.t(if bypass { "reminders-dnd-status-on" } else { "reminders-dnd-status-off" })}
+                }
+                button {
+                    class: "secondary-button",
+                    onclick: move |_| platform::open_reminder_channel_settings(),
+                    {i18n.t("reminders-channel-settings")}
+                }
+                if exact_alarms == Some(false) {
+                    div { class: "reminder-subsection",
+                        strong { {i18n.t("reminders-exact-alarms-title")} }
+                        p { class: "settings-help", {i18n.t("reminders-exact-alarms-help")} }
+                        button {
+                            class: "secondary-button",
+                            onclick: move |_| platform::open_exact_alarm_settings(),
+                            {i18n.t("reminders-exact-alarms-action")}
+                        }
+                    }
+                }
+            }
+        },
+        None => {
+            #[cfg(not(target_os = "android"))]
+            {
+                rsx! {
+                    section { class: "settings-card",
+                        h2 { class: "slot-title card-title", LineIcon { path: line::MOON } {i18n.t("reminders-sound-dnd-title")} }
+                        p { class: "settings-help", {i18n.t("reminders-sound-dnd-web-help")} }
+                    }
+                }
+            }
+            #[cfg(target_os = "android")]
+            {
+                rsx! {}
+            }
+        }
+    }
+}
+
 #[component]
 #[cfg(target_os = "android")]
 pub fn ReminderSettings() -> Element {
@@ -22,15 +106,37 @@ pub fn ReminderSettings() -> Element {
     let state = use_context::<Signal<AppState>>();
     let actions = use_actions();
     let mut device = use_signal(|| None::<(bool, bool)>);
+    let bypass_dnd = use_signal(|| None::<bool>);
+    let exact_alarms = use_signal(|| None::<bool>);
     let mut failed = use_signal(|| false);
-    use_future(move || async move {
-        loop {
-            match platform::reminder_device_status() {
-                Ok(status) => device.set(Some(status)),
-                Err(error) => {
-                    dioxus::prelude::warn!("Could not read notification permission: {error}")
+    let mut switch_revision = use_signal(|| 0_u32);
+    let refresh = move || {
+        let mut device = device;
+        let mut bypass_dnd = bypass_dnd;
+        let mut exact_alarms = exact_alarms;
+        match platform::reminder_device_status() {
+            Ok(status) => {
+                if *device.peek() != Some(status) {
+                    device.set(Some(status));
                 }
             }
+            Err(error) => {
+                dioxus::prelude::warn!("Could not read notification permission: {error}")
+            }
+        }
+        let next_dnd = platform::reminder_bypass_dnd();
+        if *bypass_dnd.peek() != next_dnd {
+            bypass_dnd.set(next_dnd);
+        }
+        let next_exact = platform::reminder_exact_alarms();
+        if *exact_alarms.peek() != next_exact {
+            exact_alarms.set(next_exact);
+        }
+    };
+    use_window_resume(refresh);
+    use_future(move || async move {
+        loop {
+            refresh();
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     });
@@ -51,7 +157,7 @@ pub fn ReminderSettings() -> Element {
             p { class: "settings-help", {i18n.t("reminders-help")} }
             if let Some((enabled, allowed)) = device() {
                 label { class: "reminder-switch",
-                    input { r#type: "checkbox", role: "switch", checked: enabled,
+                    input { key: "android-reminder-switch-{switch_revision()}", r#type: "checkbox", role: "switch", checked: enabled,
                         onchange: move |event| {
                             let desired = event.checked();
                             match platform::set_reminders_enabled(desired) {
@@ -63,6 +169,7 @@ pub fn ReminderSettings() -> Element {
                                 Err(error) => {
                                     warn!("Could not change reminder setting: {error}");
                                     failed.set(true);
+                                    switch_revision.set(switch_revision().wrapping_add(1));
                                 }
                             }
                         }
@@ -79,6 +186,7 @@ pub fn ReminderSettings() -> Element {
                 button { class: "settings-location", onclick: move |_| actions.view(|app| app.show_screen(crate::state::Screen::FirstRunLocation)), {i18n.t("reminders-location")} }
             }
         }
+        SoundAndDndCard { bypass_dnd: bypass_dnd(), exact_alarms: exact_alarms() }
         PrayerReminderRows {}
         section { class: "settings-card",
             h2 { class: "slot-title", {i18n.t("reminders-clock-group")} }
@@ -108,7 +216,21 @@ pub fn WebReminderSettings() -> Element {
     let mut on = use_signal(web_reminders::enabled);
     let mut busy = use_signal(|| false);
     let mut failed = use_signal(|| false);
+    let mut switch_revision = use_signal(|| 0_u32);
     let mut browser = use_signal(web_reminders::BrowserStatus::default);
+    let refresh_browser = move || {
+        spawn(async move {
+            let next = web_reminders::status().await;
+            if *browser.peek() != next {
+                browser.set(next);
+            }
+            let enabled = web_reminders::enabled();
+            if *on.peek() != enabled {
+                on.set(enabled);
+            }
+        });
+    };
+    use_window_resume(refresh_browser);
     use_future(move || async move {
         browser.set(web_reminders::status().await);
     });
@@ -141,21 +263,31 @@ pub fn WebReminderSettings() -> Element {
             }
             if available {
                 label { class: "reminder-switch",
-                    input { r#type: "checkbox", role: "switch", checked: on(), disabled: busy(), onchange: move |event| {
+                    input { key: "web-reminder-switch-{switch_revision()}", r#type: "checkbox", role: "switch", checked: on(), disabled: busy(), onchange: move |event| {
                         busy.set(true);
                         failed.set(false);
                         if event.checked() {
+                            let store = handle.0.clone();
+                            let generation = store.account.borrow().generation;
+                            let owner = state.read().data.clone();
                             let request = web_reminders::subscribe_from_tap();
                             spawn(async move {
-                                match web_reminders::finish_subscribe(request).await {
+                                match web_reminders::finish_subscribe(&store, generation, &owner, request).await {
                                     Ok(true) => {
                                         on.set(true);
-                                        web_reminders::enqueue(&state.read().data);
+                                        let latest = state.read().data.clone();
+                                        if latest != owner {
+                                            web_reminders::enqueue(&latest);
+                                        }
                                     }
-                                    Ok(false) => on.set(false),
+                                    Ok(false) => {
+                                        on.set(false);
+                                        switch_revision.set(switch_revision().wrapping_add(1));
+                                    }
                                     Err(error) => {
                                         on.set(false);
                                         failed.set(true);
+                                        switch_revision.set(switch_revision().wrapping_add(1));
                                         warn!("Push subscription failed: {error}");
                                     }
                                 }
@@ -170,6 +302,7 @@ pub fn WebReminderSettings() -> Element {
                                     Err(error) => {
                                         on.set(true);
                                         failed.set(true);
+                                        switch_revision.set(switch_revision().wrapping_add(1));
                                         warn!("Push reminder removal failed: {error}");
                                     }
                                 }
@@ -182,6 +315,7 @@ pub fn WebReminderSettings() -> Element {
             }
             if failed() { p { role: "alert", {i18n.t("reminders-device-error")} } }
         }
+        SoundAndDndCard { bypass_dnd: platform::reminder_bypass_dnd(), exact_alarms: platform::reminder_exact_alarms() }
         PrayerReminderRows {}
     }
 }
@@ -250,11 +384,11 @@ fn SlotReminderRow(slot: String) -> Element {
                             actions.change(|app| app.set_slot_reminder(delay_key.clone(), Some(SlotReminder::Prayer { offset_minutes: delay })));
                         }
                     },
-                        if ![0, 5, 10, 15, 30].contains(&delay_minutes) {
+                        if !PRAYER_DELAY_CHOICES.contains(&delay_minutes) {
                             option { value: "{delay_minutes}", {i18n.t_with("reminders-delay-minutes", &[("minutes", FluentValue::from(i64::from(delay_minutes)))])} }
                         }
-                        for minutes in [0, 5, 10, 15, 30] {
-                            option { value: "{minutes}", {i18n.t_with("reminders-delay-minutes", &[("minutes", FluentValue::from(minutes))])} }
+                        for minutes in PRAYER_DELAY_CHOICES {
+                            option { value: "{minutes}", {i18n.t_with("reminders-delay-minutes", &[("minutes", FluentValue::from(i64::from(minutes)))])} }
                         }
                     }
                 } else {
@@ -285,6 +419,22 @@ fn SlotReminderRow(slot: String) -> Element {
 #[cfg(target_os = "android")]
 pub fn DeedReminder(mut draft: Signal<EditorDraft>) -> Element {
     let i18n = use_i18n();
+    let device = use_signal(|| None::<(bool, bool)>);
+    let refresh = move || {
+        let mut device = device;
+        if let Ok(status) = platform::reminder_device_status()
+            && *device.peek() != Some(status)
+        {
+            device.set(Some(status));
+        }
+    };
+    use_window_resume(refresh);
+    use_future(move || async move {
+        loop {
+            refresh();
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+    });
     let reminder = draft.read().reminder;
     let time = reminder.map(time_value).unwrap_or_else(|| "09:00".into());
     rsx! {
@@ -301,6 +451,74 @@ pub fn DeedReminder(mut draft: Signal<EditorDraft>) -> Element {
                 input { id: "deed-reminder-time", class: "editor-input", r#type: "time", value: "{time}", onchange: move |event| {
                     if let Some(time) = parse_time(&event.value()) { draft.write().reminder = Some(time); }
                 } }
+                if device() == Some((true, false)) {
+                    button { class: "primary-button", r#type: "button", onclick: move |_| platform::request_reminder_permission(), {i18n.t("reminders-allow")} }
+                    p { class: "settings-help", {i18n.t("reminders-permission-help")} }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use werdy_core::SlotKey;
+    use werdy_store::{PrayerDelay, ReminderSettings, SlotReminder};
+
+    use super::PRAYER_DELAY_CHOICES;
+    use crate::i18n::{Language, Texts};
+
+    #[test]
+    fn every_default_prayer_delay_is_in_dropdown_options() {
+        assert!(
+            PRAYER_DELAY_CHOICES
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+        );
+        for minutes in PRAYER_DELAY_CHOICES {
+            assert!(PrayerDelay::try_from(minutes).is_ok());
+        }
+        assert!(PRAYER_DELAY_CHOICES.contains(&u8::from(PrayerDelay::default())));
+        for slot in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
+            let delay = u8::from(PrayerDelay::default_for(&SlotKey::new(slot)));
+            assert!(
+                PRAYER_DELAY_CHOICES.contains(&delay),
+                "missing default delay {delay} for {slot}"
+            );
+        }
+        for (slot, reminder) in ReminderSettings::default().slots {
+            if let SlotReminder::Prayer { offset_minutes } = reminder {
+                let delay = u8::from(offset_minutes);
+                assert!(
+                    PRAYER_DELAY_CHOICES.contains(&delay),
+                    "missing default setting delay {delay} for {}",
+                    slot.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sound_dnd_and_exact_alarm_keys_exist_in_arabic_and_english() {
+        let texts = Texts::load();
+        for key in [
+            "reminders-sound-dnd-title",
+            "reminders-sound-dnd-android-help",
+            "reminders-sound-dnd-web-help",
+            "reminders-dnd-status-on",
+            "reminders-dnd-status-off",
+            "reminders-channel-settings",
+            "reminders-exact-alarms-title",
+            "reminders-exact-alarms-help",
+            "reminders-exact-alarms-action",
+        ] {
+            for language in [Language::Arabic, Language::English] {
+                let value = texts.get(language, key, &[]);
+                assert_ne!(value, key, "{key} missing in {language:?}");
+                assert!(
+                    !value.contains('—') && !value.contains('–') && !value.contains('-'),
+                    "unexpected dash or hyphen in {key} ({language:?}): {value}"
+                );
             }
         }
     }

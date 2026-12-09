@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used)]
 use werdy_calendar::{Date, Method, Place};
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule, SlotKey, Weekday, WerdyDay,
+    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule, SlotKey, Target as DeedTarget,
+    Weekday, WerdyDay,
 };
 use werdy_reminders::{LocalMoment, schedule};
 use werdy_store::{ClockTime, Location, OwnerData, PrayerDelay, PrayerMethod, SlotReminder};
@@ -415,4 +416,70 @@ fn when_it_comes_up_deed_gets_no_reminder() {
     clock(&mut owner, "any_time", 13, 0);
     let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
     assert!(planned.notifications.is_empty());
+}
+
+#[test]
+fn counted_deed_suppresses_reminder_only_when_count_reaches_target() {
+    let mut owner = OwnerData::default();
+    owner.settings.location = Location::new(None, None, 30.04, 31.24);
+    owner.deeds.push(Deed::new(
+        DeedId(1),
+        day().previous().unwrap(),
+        DeedRule {
+            schedule: Schedule::EveryDay,
+            target: Some(DeedTarget::new(10, "pages").unwrap()),
+            category: CategoryKey::new("quran"),
+            slot: SlotKey::new("morning"),
+        },
+    ));
+    clock(&mut owner, "morning", 9, 0);
+    owner
+        .settings
+        .reminders
+        .deeds
+        .insert(DeedId(1), ClockTime::new(12, 0).unwrap());
+
+    // Unmarked counted deed triggers both slot and deed reminders.
+    let unmarked = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
+    assert_eq!(unmarked.notifications.len(), 2);
+
+    // Counts below target still trigger reminders.
+    for count in [0, 5, 9] {
+        owner.marks.insert(
+            (DeedId(1), day()),
+            MarkEntry::new(Mark::Count(count), day()),
+        );
+        let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
+        assert_eq!(
+            planned.notifications.len(),
+            2,
+            "count {count} should remind"
+        );
+    }
+
+    // Counts meeting or exceeding target suppress reminders.
+    for count in [10, 15] {
+        owner.marks.insert(
+            (DeedId(1), day()),
+            MarkEntry::new(Mark::Count(count), day()),
+        );
+        let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
+        assert!(
+            planned.notifications.is_empty(),
+            "count {count} should suppress reminder"
+        );
+    }
+}
+
+#[test]
+fn counted_mark_without_target_still_triggers_reminder() {
+    let mut owner = owner("morning");
+    owner.deeds.truncate(1);
+    clock(&mut owner, "morning", 9, 0);
+    owner
+        .marks
+        .insert((DeedId(1), day()), MarkEntry::new(Mark::Count(5), day()));
+    let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
+    assert_eq!(planned.notifications.len(), 1);
+    assert_eq!(planned.notifications[0].deeds, vec![DeedId(1)]);
 }

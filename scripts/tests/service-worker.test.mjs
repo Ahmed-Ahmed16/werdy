@@ -53,9 +53,21 @@ function loadWorker(version, stores, cacheOptions) {
     if (network.mode === "hanging") return new Promise(() => {});
     return Promise.resolve(new Response(`network ${request.url ?? request}`));
   };
+  const notifications = [];
+  const clientsState = { windows: [], opened: [] };
   const self = {
     location: new URL(ORIGIN),
     addEventListener: (type, handler) => { handlers[type] = handler; },
+    registration: {
+      showNotification: async (title, options) => { notifications.push({ title, options }); },
+    },
+  };
+  const clients = {
+    matchAll: async () => clientsState.windows,
+    openWindow: async (url) => {
+      clientsState.opened.push(url);
+      return { url };
+    },
   };
   const source = readFileSync(templatePath, "utf8")
     .replace("__VERSION__", version)
@@ -63,9 +75,9 @@ function loadWorker(version, stores, cacheOptions) {
     .replace(/NETWORK_TIMEOUT_MS = \d+/, "NETWORK_TIMEOUT_MS = 20");
   vm.runInNewContext(source, {
     self, caches, fetch, URL, Response, Promise, Error, TypeError, setTimeout, clearTimeout,
-    clients: {},
+    clients,
   });
-  return { handlers, network, caches };
+  return { handlers, network, caches, notifications, clients: clientsState };
 }
 
 async function dispatch(worker, type, extra = {}) {
@@ -153,4 +165,144 @@ test("cached fonts survive an app update and the old app cache goes", async () =
   next.network.mode = "offline";
   assert.equal(await body(next, FONT_CSS), `network ${FONT_CSS}`);
   assert.ok(!stores.has("werdy-one"));
+});
+
+test("push shows notification with renotify, sound, icon, and badge", async () => {
+  const worker = await installed();
+  await dispatch(worker, "push", {
+    data: {
+      json: () => ({
+        notification: {
+          title: "Dhuhr deeds",
+          body: "Open today's sheet",
+          navigate: "/werdy/?tab=today",
+          tag: "dhuhr-2026-12-09",
+        },
+      }),
+    },
+  });
+  assert.equal(worker.notifications.length, 1);
+  assert.deepEqual(structuredClone(worker.notifications[0]), {
+    title: "Dhuhr deeds",
+    options: {
+      body: "Open today's sheet",
+      tag: "dhuhr-2026-12-09",
+      renotify: true,
+      silent: false,
+      icon: "/werdy/icons/icon-192.png",
+      badge: "/werdy/icons/icon-192.png",
+      data: { url: "/werdy/?tab=today" },
+    },
+  });
+});
+
+test("push without a tag omits renotify so browsers accept it", async () => {
+  const worker = await installed();
+  await dispatch(worker, "push", {
+    data: {
+      json: () => ({
+        notification: {
+          title: "Reminder",
+          body: "Check in",
+          navigate: "/werdy/",
+        },
+      }),
+    },
+  });
+  assert.equal(worker.notifications.length, 1);
+  assert.equal(worker.notifications[0].options.renotify, undefined);
+  assert.equal(worker.notifications[0].options.tag, undefined);
+  assert.equal(worker.notifications[0].options.silent, false);
+  assert.equal(worker.notifications[0].options.icon, "/werdy/icons/icon-192.png");
+  assert.equal(worker.notifications[0].options.badge, "/werdy/icons/icon-192.png");
+});
+
+test("notification click opens the target url when no app window exists", async () => {
+  const worker = await installed();
+  let closed = false;
+  await dispatch(worker, "notificationclick", {
+    notification: {
+      data: { url: "/werdy/?reminder=fajr" },
+      close: () => { closed = true; },
+    },
+  });
+  assert.equal(closed, true);
+  assert.deepEqual(worker.clients.opened, [`${ORIGIN}/werdy/?reminder=fajr`]);
+});
+
+test("notification click navigates an open window before focusing when urls differ", async () => {
+  const worker = await installed();
+  const steps = [];
+  const client = {
+    url: `${ORIGIN}/werdy/`,
+    navigate: async (url) => {
+      steps.push(`navigate:${url}`);
+      return client;
+    },
+    focus: async () => {
+      steps.push("focus");
+    },
+  };
+  worker.clients.windows = [client];
+  await dispatch(worker, "notificationclick", {
+    notification: {
+      data: { url: `${ORIGIN}/werdy/?reminder=asr` },
+      close: () => {},
+    },
+  });
+  assert.deepEqual(steps, [`navigate:${ORIGIN}/werdy/?reminder=asr`, "focus"]);
+  assert.deepEqual(worker.clients.opened, []);
+});
+
+test("notification click focuses an open window without navigating when url matches or navigate is absent", async () => {
+  const worker = await installed();
+  const steps = [];
+  worker.clients.windows = [{
+    url: `${ORIGIN}/werdy/`,
+    navigate: async () => { steps.push("navigate"); },
+    focus: async () => { steps.push("focus-same"); },
+  }];
+  await dispatch(worker, "notificationclick", {
+    notification: {
+      data: { url: "/werdy/" },
+      close: () => {},
+    },
+  });
+  assert.deepEqual(steps, ["focus-same"]);
+
+  worker.clients.windows = [{
+    url: `${ORIGIN}/werdy/`,
+    focus: async () => { steps.push("focus-no-nav"); },
+  }];
+  await dispatch(worker, "notificationclick", {
+    notification: {
+      data: { url: "/werdy/?tab=stats" },
+      close: () => {},
+    },
+  });
+  assert.deepEqual(steps, ["focus-same", "focus-no-nav"]);
+});
+
+test("notification click falls back to app root for cross origin or out of scope urls", async () => {
+  const badUrls = [
+    "https://evil.test/werdy/",
+    "//evil.test/werdy/",
+    "javascript:alert(1)",
+    "/other/",
+    "/werdy-other/",
+    "/werdy/../secret",
+    "http://[::1",
+    "",
+    undefined,
+  ];
+  for (const badUrl of badUrls) {
+    const worker = await installed();
+    await dispatch(worker, "notificationclick", {
+      notification: {
+        data: { url: badUrl },
+        close: () => {},
+      },
+    });
+    assert.deepEqual(worker.clients.opened, [`${ORIGIN}/werdy/`], `rejected ${String(badUrl)}`);
+  }
 });

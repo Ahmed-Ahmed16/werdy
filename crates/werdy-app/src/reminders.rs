@@ -219,7 +219,22 @@ struct Reply {
     ok: Option<bool>,
     allowed: Option<bool>,
     enabled: Option<bool>,
+    #[serde(rename = "bypassDnd")]
+    bypass_dnd: Option<bool>,
+    #[serde(rename = "exactAlarms")]
+    exact_alarms: Option<bool>,
+    #[serde(rename = "hasChannels")]
+    has_channels: Option<bool>,
     error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(any(test, target_os = "android"))]
+pub struct DeviceCapabilities {
+    pub enabled: bool,
+    pub allowed: bool,
+    pub bypass_dnd: Option<bool>,
+    pub exact_alarms: Option<bool>,
 }
 
 #[cfg(any(test, target_os = "android"))]
@@ -241,10 +256,27 @@ pub fn ok_reply(json: &str) -> Result<(), String> {
 }
 
 #[cfg(any(test, target_os = "android"))]
-pub fn device_status_reply(json: &str) -> Result<(bool, bool), String> {
+pub fn device_capabilities_reply(json: &str) -> Result<DeviceCapabilities, String> {
     let reply = reply(json)?;
-    reply
+    let (enabled, allowed) = reply
         .enabled
         .zip(reply.allowed)
-        .ok_or_else(|| "Android did not return the reminder setting and permission".into())
+        .ok_or_else(|| "Android did not return the reminder setting and permission".to_owned())?;
+    let bypass_dnd = if reply.has_channels == Some(false) {
+        None
+    } else {
+        reply.bypass_dnd
+    };
+    Ok(DeviceCapabilities {
+        enabled,
+        allowed,
+        bypass_dnd,
+        exact_alarms: reply.exact_alarms,
+    })
+}
+
+#[cfg(any(test, target_os = "android"))]
+pub fn device_status_reply(json: &str) -> Result<(bool, bool), String> {
+    let status = device_capabilities_reply(json)?;
+    Ok((status.enabled, status.allowed))
 }

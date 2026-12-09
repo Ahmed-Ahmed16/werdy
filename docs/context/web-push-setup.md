@@ -61,7 +61,7 @@ select cron.schedule(
       )
     ),
     body := '{}'::jsonb,
-    timeout_milliseconds := 5000
+    timeout_milliseconds := 55000
   ) as request_id;
   $$
 );

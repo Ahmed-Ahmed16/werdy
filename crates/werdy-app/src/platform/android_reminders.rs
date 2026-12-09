@@ -6,6 +6,9 @@ use werdy_store::OwnerData;
 
 use super::android_bridge as bridge;
 
+/// Schedule horizon in days, matching ADR 0042.
+const SCHEDULE_DAYS: u8 = 7;
+
 pub(super) fn enqueue(owner: &OwnerData) {
     static WORKER: OnceLock<Option<mpsc::Sender<OwnerData>>> = OnceLock::new();
     if let Some(sender) = WORKER.get_or_init(start_worker)
@@ -53,14 +56,14 @@ fn replace(owner: &OwnerData, texts: &Texts) -> Result<(), String> {
     // Scheduling uses elapsed minutes from midnight, including a transition later that day.
     let mut midnights = std::collections::BTreeMap::new();
     let mut date = clock.day.previous().map_err(|error| error.to_string())?;
-    for _ in 0..3 {
+    for _ in 0..(usize::from(SCHEDULE_DAYS) + 2) {
         midnights.insert(
             date,
             super::local_time::day_start_with_lookup(date, super::android::offset_at)? / 1000,
         );
         date = date.next().map_err(|error| error.to_string())?;
     }
-    let plan = werdy_reminders::schedule(owner, now, 2, |date, minute| {
+    let plan = werdy_reminders::schedule(owner, now, SCHEDULE_DAYS, |date, minute| {
         midnights.get(&date).map_or(i32::MAX, |midnight| {
             super::android::offset_at(*midnight + i64::from(minute) * 60)
         })
@@ -73,6 +76,22 @@ fn replace(owner: &OwnerData, texts: &Texts) -> Result<(), String> {
 
 pub(super) fn device_status() -> Result<(bool, bool), String> {
     reminders::device_status_reply(&jni_reply(bridge::permission(&new_plugin()?))?)
+}
+
+fn device_capabilities() -> Result<reminders::DeviceCapabilities, String> {
+    reminders::device_capabilities_reply(&jni_reply(bridge::permission(&new_plugin()?))?)
+}
+
+pub(super) fn bypass_dnd() -> Option<bool> {
+    device_capabilities()
+        .ok()
+        .and_then(|status| status.bypass_dnd)
+}
+
+pub(super) fn exact_alarms() -> Option<bool> {
+    device_capabilities()
+        .ok()
+        .and_then(|status| status.exact_alarms)
 }
 
 pub(super) fn set_enabled(enabled: bool) -> Result<(), String> {
@@ -89,13 +108,16 @@ pub(super) fn request_permission() -> Result<(), String> {
     reminders::ok_reply(&jni_reply(bridge::requestPermission(&new_plugin()?))?)
 }
 
+pub(super) fn open_channel_settings() -> Result<(), String> {
+    reminders::ok_reply(&jni_reply(bridge::openChannelSettings(&new_plugin()?))?)
+}
+
+pub(super) fn open_exact_alarm_settings() -> Result<(), String> {
+    reminders::ok_reply(&jni_reply(bridge::openExactAlarmSettings(&new_plugin()?))?)
+}
+
 fn jni_reply(reply: Result<String, String>) -> Result<String, String> {
-    reply.inspect_err(|_| {
-        manganis::android::with_activity(|env, _| {
-            let _ = env.exception_clear();
-            Some(())
-        });
-    })
+    reply.inspect_err(|_| bridge::clear_exception())
 }
 
 fn new_plugin() -> Result<bridge::Reminders, String> {

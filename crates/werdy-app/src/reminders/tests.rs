@@ -164,6 +164,42 @@ fn android_replies_report_errors_and_clock_inputs_validate_before_saving() -> Te
 }
 
 #[test]
+fn device_capabilities_reply_parses_dnd_exact_alarms_and_legacy_payloads() -> TestResult {
+    let full = device_capabilities_reply(
+        r#"{"enabled":true,"allowed":true,"bypassDnd":true,"exactAlarms":false,"hasChannels":true}"#,
+    )?;
+    assert_eq!(
+        full,
+        DeviceCapabilities {
+            enabled: true,
+            allowed: true,
+            bypass_dnd: Some(true),
+            exact_alarms: Some(false),
+        }
+    );
+
+    let pre_channels = device_capabilities_reply(
+        r#"{"enabled":true,"allowed":true,"bypassDnd":false,"exactAlarms":true,"hasChannels":false}"#,
+    )?;
+    assert_eq!(pre_channels.bypass_dnd, None);
+    assert_eq!(pre_channels.exact_alarms, Some(true));
+
+    let legacy = device_capabilities_reply(r#"{"enabled":false,"allowed":true}"#)?;
+    assert_eq!(
+        legacy,
+        DeviceCapabilities {
+            enabled: false,
+            allowed: true,
+            bypass_dnd: None,
+            exact_alarms: None,
+        }
+    );
+
+    assert!(device_capabilities_reply(r#"{"error":"denied"}"#).is_err());
+    Ok(())
+}
+
+#[test]
 fn midnight_gap_skips_only_missing_clock_notification() -> TestResult {
     let owner = owner()?;
     let date = WerdyDay::new(2026, 4, 24)?;

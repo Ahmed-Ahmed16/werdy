@@ -11,8 +11,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,7 +28,14 @@ class Reminders(private val activity: Activity) {
     }
 
     fun permission(): String = reply {
-        JSONObject().put("allowed", AlarmStore.allowed(activity)).put("enabled", AlarmStore.enabled(activity))
+        val context = activity.applicationContext
+        AlarmStore.ensureChannel(context)
+        JSONObject()
+            .put("allowed", AlarmStore.allowed(activity))
+            .put("enabled", AlarmStore.enabled(activity))
+            .put("bypassDnd", AlarmStore.bypassDnd(activity))
+            .put("exactAlarms", AlarmStore.canScheduleExactAlarms(activity))
+            .put("hasChannels", Build.VERSION.SDK_INT >= 26)
     }
 
     fun enable(): String = setEnabled(true)
@@ -37,18 +47,97 @@ class Reminders(private val activity: Activity) {
     }
 
     fun requestPermission(): String = reply {
-        if (Build.VERSION.SDK_INT >= 33) {
-            activity.runOnUiThread {
-                try {
-                    if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2201)
+        val context = activity.applicationContext
+        activity.runOnUiThread {
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    val granted = activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        val requestedBefore = AlarmStore.wasPermissionRequested(context)
+                        val showRationale = activity.shouldShowRequestPermissionRationale(
+                            Manifest.permission.POST_NOTIFICATIONS
+                        )
+                        if (!requestedBefore || showRationale) {
+                            AlarmStore.markPermissionRequested(context)
+                            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2201)
+                        } else {
+                            openNotificationSettings(activity, channelOnly = false)
+                        }
+                    } else {
+                        AlarmStore.ensureChannel(context)
+                        val appEnabled = AlarmStore.areAppNotificationsEnabled(context)
+                        openNotificationSettings(activity, channelOnly = appEnabled)
                     }
-                } catch (error: Exception) {
-                    Log.w("werdy-reminders", "Notification permission request failed", error)
+                } else {
+                    AlarmStore.ensureChannel(context)
+                    val appEnabled = Build.VERSION.SDK_INT >= 26 && AlarmStore.areAppNotificationsEnabled(context)
+                    openNotificationSettings(activity, channelOnly = appEnabled)
                 }
+            } catch (error: Exception) {
+                Log.w("werdy-reminders", "Notification permission request failed", error)
             }
         }
         JSONObject().put("ok", true)
+    }
+
+    fun openChannelSettings(): String = reply {
+        AlarmStore.ensureChannel(activity.applicationContext)
+        activity.runOnUiThread {
+            openNotificationSettings(activity, channelOnly = true)
+        }
+        JSONObject().put("ok", true)
+    }
+
+    fun openExactAlarmSettings(): String = reply {
+        if (Build.VERSION.SDK_INT >= 31) {
+            activity.runOnUiThread {
+                val exactIntent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                    .setData(Uri.parse("package:${activity.packageName}"))
+                startWithFallback(activity, listOf(exactIntent, appDetailsIntent(activity)))
+            }
+        }
+        JSONObject().put("ok", true)
+    }
+
+    private fun openNotificationSettings(activity: Activity, channelOnly: Boolean) {
+        val intents = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= 26) {
+            if (channelOnly) {
+                intents.add(
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, AlarmStore.CHANNEL)
+                )
+            }
+            intents.add(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+            )
+        } else {
+            intents.add(
+                Intent("android.settings.APP_NOTIFICATION_SETTINGS")
+                    .putExtra("app_package", activity.packageName)
+                    .putExtra("app_uid", activity.applicationInfo.uid)
+            )
+        }
+        intents.add(appDetailsIntent(activity))
+        startWithFallback(activity, intents)
+    }
+
+    private fun appDetailsIntent(activity: Activity): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.parse("package:${activity.packageName}"))
+
+    private fun startWithFallback(activity: Activity, intents: List<Intent>) {
+        for (intent in intents) {
+            try {
+                activity.startActivity(intent)
+                return
+            } catch (error: Exception) {
+                Log.w("werdy-reminders", "Could not open settings screen ${intent.action}", error)
+            }
+        }
     }
 
     private fun reply(action: () -> JSONObject): String = try {
@@ -61,12 +150,19 @@ class Reminders(private val activity: Activity) {
 internal data class Alarm(val id: String, val epoch: Long, val title: String, val body: String)
 
 internal object AlarmStore {
-    private const val CHANNEL = "reminders"
+    const val CHANNEL = "reminders_v2"
+    private const val LEGACY_CHANNEL = "reminders"
+    private const val DEFAULT_CHANNEL_NAME = "Reminders"
     private const val PREFS = "werdy-reminders"
     private const val SAVED = "plan"
+    private const val PERMISSION_REQUESTED = "permission_requested"
 
     private fun preferences(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun enabled(context: Context) = preferences(context).getBoolean("enabled", true)
+    fun wasPermissionRequested(context: Context) = preferences(context).getBoolean(PERMISSION_REQUESTED, false)
+    fun markPermissionRequested(context: Context) {
+        preferences(context).edit().putBoolean(PERMISSION_REQUESTED, true).apply()
+    }
 
     @Synchronized
     fun setEnabled(context: Context, enabled: Boolean) {
@@ -76,6 +172,17 @@ internal object AlarmStore {
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
     private fun alarms(context: Context) = context.getSystemService(AlarmManager::class.java)
+
+    fun areAppNotificationsEnabled(context: Context): Boolean = manager(context).areNotificationsEnabled()
+
+    fun canScheduleExactAlarms(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 31 || alarms(context).canScheduleExactAlarms()
+
+    fun bypassDnd(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        ensureChannel(context)
+        return manager(context).getNotificationChannel(CHANNEL)?.canBypassDnd() == true
+    }
 
     private fun read(plan: JSONObject): List<Alarm> {
         val list = plan.getJSONArray("notifications")
@@ -91,7 +198,7 @@ internal object AlarmStore {
 
     private fun saved(context: Context): JSONObject = JSONObject(
         preferences(context).getString(SAVED, null)
-            ?: JSONObject().put("channel_name", CHANNEL).put("notifications", JSONArray()).toString()
+            ?: JSONObject().put("channel_name", DEFAULT_CHANNEL_NAME).put("notifications", JSONArray()).toString()
     )
 
     // Intent data keeps two different ids distinct even if their hash codes collide.
@@ -108,7 +215,16 @@ internal object AlarmStore {
         if (alarm.epoch <= System.currentTimeMillis()) return
         val pending = pending(context, alarm, PendingIntent.FLAG_UPDATE_CURRENT)
             ?: return
-        alarms(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.epoch, pending)
+        val alarmManager = alarms(context)
+        if (canScheduleExactAlarms(context)) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.epoch, pending)
+                return
+            } catch (error: SecurityException) {
+                Log.w("werdy-reminders", "Exact alarm permission revoked, falling back", error)
+            }
+        }
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.epoch, pending)
     }
 
     @Synchronized
@@ -138,19 +254,58 @@ internal object AlarmStore {
         val plan = saved(context)
         val entries = read(plan)
         if (entries.isEmpty()) return
-        channel(context, plan.getString("channel_name"))
+        channel(context, plan.optString("channel_name", DEFAULT_CHANNEL_NAME))
         entries.forEach { arm(context, it) }
     }
 
     fun allowed(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         if (!manager(context).areNotificationsEnabled()) return false
-        return Build.VERSION.SDK_INT < 26 || manager(context).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+        if (Build.VERSION.SDK_INT < 26) return true
+        ensureChannel(context)
+        return manager(context).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val nm = manager(context)
+        if (nm.getNotificationChannel(CHANNEL) != null && nm.getNotificationChannel(LEGACY_CHANNEL) == null) return
+        val name = try {
+            saved(context).optString("channel_name", DEFAULT_CHANNEL_NAME)
+        } catch (_: Exception) {
+            DEFAULT_CHANNEL_NAME
+        }
+        channel(context, name)
     }
 
     private fun channel(context: Context, name: String) {
         if (Build.VERSION.SDK_INT >= 26) {
-            manager(context).createNotificationChannel(NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_DEFAULT))
+            val nm = manager(context)
+            val legacy = nm.getNotificationChannel(LEGACY_CHANNEL)
+            val legacyBlocked = legacy?.importance == NotificationManager.IMPORTANCE_NONE
+            val importance = if (legacyBlocked) {
+                NotificationManager.IMPORTANCE_NONE
+            } else {
+                NotificationManager.IMPORTANCE_HIGH
+            }
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val channel = NotificationChannel(
+                CHANNEL,
+                name.ifEmpty { DEFAULT_CHANNEL_NAME },
+                importance
+            ).apply {
+                setSound(soundUri, audioAttributes)
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            nm.createNotificationChannel(channel)
+            if (legacy != null) {
+                nm.deleteNotificationChannel(LEGACY_CHANNEL)
+            }
         }
     }
 
@@ -159,12 +314,22 @@ internal object AlarmStore {
         val plan = saved(context)
         val alarm = read(plan).find { it.id == intent.getStringExtra("id") && it.epoch == intent.getLongExtra("epoch_millis", -1) } ?: return
         if (!enabled(context) || !allowed(context)) return
-        channel(context, plan.getString("channel_name"))
+        channel(context, plan.optString("channel_name", DEFAULT_CHANNEL_NAME))
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         launch.setData(Uri.parse("werdy-reminder-open:" + Uri.encode(alarm.id)))
         val content = PendingIntent.getActivity(context, alarm.id.hashCode(), launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(context, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+                .setDefaults(Notification.DEFAULT_ALL)
+                .setPriority(Notification.PRIORITY_HIGH)
+        }
         val notification = builder.setSmallIcon(R.drawable.ic_reminder)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentTitle(alarm.title).setContentText(alarm.body)
             .setStyle(Notification.BigTextStyle().bigText(alarm.body))
             .setContentIntent(content).setAutoCancel(true).build()
@@ -183,8 +348,19 @@ class ReminderReceiver : BroadcastReceiver() {
 }
 
 class BootReceiver : BroadcastReceiver() {
+    companion object {
+        private val RESTORE_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+            "android.intent.action.QUICKBOOT_POWERON"
+        )
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (intent.action !in RESTORE_ACTIONS) return
         val pending = goAsync()
         Thread {
             try {

@@ -92,6 +92,20 @@ function withTimeout(promise, milliseconds) {
   });
 }
 
+function resolveNotificationUrl(rawUrl) {
+  const fallback = new URL(APP_ROOT, self.location.origin).href;
+  if (typeof rawUrl !== "string" || !rawUrl) return fallback;
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin === self.location.origin && parsed.pathname.startsWith(APP_ROOT)) {
+      return parsed.href;
+    }
+  } catch (_error) {
+    return fallback;
+  }
+  return fallback;
+}
+
 self.addEventListener("push", (event) => {
   let payload;
   try {
@@ -101,23 +115,45 @@ self.addEventListener("push", (event) => {
   }
   if (!payload?.notification) return;
   const { title, body, navigate, tag } = payload.notification;
-  event.waitUntil(self.registration.showNotification(title, {
+  const options = {
     body,
-    tag,
+    silent: false,
+    icon: APP_ROOT + "icons/icon-192.png",
+    badge: APP_ROOT + "icons/icon-192.png",
     data: { url: navigate },
-  }));
+  };
+  if (typeof tag === "string" && tag.length > 0) {
+    options.tag = tag;
+    options.renotify = true;
+  }
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const targetUrl = resolveNotificationUrl(event.notification.data?.url);
   event.waitUntil((async () => {
     const windows = await clients.matchAll({ type: "window", includeUncontrolled: true });
     const open = windows.find((client) => {
-      const url = new URL(client.url);
-      return url.origin === self.location.origin && url.pathname.startsWith(APP_ROOT);
+      try {
+        const url = new URL(client.url);
+        return url.origin === self.location.origin && url.pathname.startsWith(APP_ROOT);
+      } catch (_error) {
+        return false;
+      }
     });
-    if (open) return open.focus();
-    return clients.openWindow(APP_ROOT);
+    if (open) {
+      let target = open;
+      if (open.url !== targetUrl && typeof open.navigate === "function") {
+        try {
+          target = (await open.navigate(targetUrl)) || open;
+        } catch (_error) {
+          target = open;
+        }
+      }
+      return target.focus();
+    }
+    return clients.openWindow(targetUrl);
   })());
 });
 

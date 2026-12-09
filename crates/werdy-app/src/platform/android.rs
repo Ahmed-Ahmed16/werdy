@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::{OnceLock, atomic::AtomicI32};
 
 use dioxus::dioxus_core::Task;
 use dioxus::prelude::spawn;
@@ -41,19 +42,40 @@ pub(super) fn clock() -> Result<Clock, Error> {
     })
 }
 
-/// Falls back to UTC if the VM or timezone lookup fails.
+static JAVA_VM: OnceLock<manganis::jni::JavaVM> = OnceLock::new();
+static LAST_OFFSET_MINUTES: AtomicI32 = AtomicI32::new(super::UNSET_OFFSET);
+
+/// Reads the device timezone offset from the JVM, caching the VM reference
+/// and the last valid offset so lookups do not depend on an active Activity.
 pub(super) fn offset_at(seconds: i64) -> i32 {
-    let Some(millis) = seconds.checked_mul(1_000) else {
-        return 0;
-    };
-    manganis::android::with_activity(|env, _| match timezone_offset(env, millis) {
-        Ok(offset) => Some(offset),
-        Err(_) => {
-            let _ = env.exception_clear();
-            None
+    let lookup = seconds.checked_mul(1_000).and_then(|millis| {
+        with_jni_env(
+            |env| match env.with_local_frame(8, |env| timezone_offset(env, millis)) {
+                Ok(offset) => Some(offset),
+                Err(_) => {
+                    let _ = env.exception_clear();
+                    None
+                }
+            },
+        )
+    });
+    if lookup.is_none() {
+        dioxus::prelude::warn!("Android timezone offset lookup failed");
+    }
+    super::resolve_cached_offset(lookup, &LAST_OFFSET_MINUTES)
+}
+
+fn with_jni_env<R>(f: impl FnOnce(&mut manganis::jni::JNIEnv<'_>) -> Option<R>) -> Option<R> {
+    if let Some(vm) = JAVA_VM.get() {
+        let mut env = vm.attach_current_thread().ok()?;
+        return f(&mut env);
+    }
+    manganis::android::with_activity(|env, _| {
+        if let Ok(vm) = env.get_java_vm() {
+            let _ = JAVA_VM.set(vm);
         }
+        f(env)
     })
-    .unwrap_or(0)
 }
 
 fn timezone_offset(
@@ -68,7 +90,6 @@ fn timezone_offset(
             &[],
         )?
         .l()?;
-    let zone = env.auto_local(zone);
     env.call_method(
         &zone,
         "getOffset",
