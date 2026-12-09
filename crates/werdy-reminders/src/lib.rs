@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use werdy_calendar::{AsrSchool, Date, LocalTime, Method, Place};
-use werdy_core::{DeedId, Mark, SlotKey, WerdyDay};
+use werdy_core::{DeedId, DeedRule, Mark, SlotKey, WerdyDay};
 use werdy_store::{OwnerData, PrayerMethod, Settings, SlotReminder};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,7 +35,7 @@ pub struct Notification {
     pub minute: u16,
     pub werdy_day: WerdyDay,
     pub target: Target,
-    /// Only deeds still due and not Done, in id order.
+    /// Only deeds still due and not completed, in id order.
     pub deeds: Vec<DeedId>,
 }
 
@@ -231,27 +231,42 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
             .deeds
             .iter()
             .filter(|deed| {
-                !self.owner.deleted_deeds.contains(&deed.id)
-                    && deed
+                if self.owner.deleted_deeds.contains(&deed.id)
+                    || !deed
                         .status_on(day, &self.owner.settings.calendar, &self.owner.marks)
                         .is_expected()
-                    && !self
-                        .owner
-                        .marks
-                        .get(&(deed.id, day))
-                        .is_some_and(|entry| entry.mark == Mark::Done)
-                    && match target {
-                        Target::Deed(id) => deed.id == *id,
-                        Target::Slot(slot) => {
-                            deed.rule_on(day).is_some_and(|rule| rule.slot == *slot)
-                        }
-                    }
+                {
+                    return false;
+                }
+                let rule = deed.rule_on(day);
+                if self
+                    .owner
+                    .marks
+                    .get(&(deed.id, day))
+                    .is_some_and(|entry| is_completed(entry.mark, rule))
+                {
+                    return false;
+                }
+                match target {
+                    Target::Deed(id) => deed.id == *id,
+                    Target::Slot(slot) => rule.is_some_and(|rule| rule.slot == *slot),
+                }
             })
             .map(|deed| deed.id)
             .collect();
         deeds.sort();
         deeds.dedup();
         deeds
+    }
+}
+
+fn is_completed(mark: Mark, rule: Option<&DeedRule>) -> bool {
+    match mark {
+        Mark::Done => true,
+        Mark::Count(count) => rule
+            .and_then(|rule| rule.target.as_ref())
+            .is_some_and(|target| count >= target.amount()),
+        Mark::Partial(_) | Mark::Missed => false,
     }
 }
 

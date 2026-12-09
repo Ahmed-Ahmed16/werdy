@@ -21,7 +21,7 @@ use crate::{
 const ENABLED_KEY: &str = "werdy.push.enabled";
 const WARNINGS_KEY: &str = "werdy.push.flag-warnings";
 
-#[derive(Clone, Copy, Default, Deserialize)]
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
 pub struct BrowserStatus {
     pub supported: bool,
     pub ios: bool,
@@ -99,16 +99,59 @@ pub fn subscribe_from_tap() -> Eval {
     browser("subscribe")
 }
 
-pub async fn finish_subscribe(request: Eval) -> Result<bool, String> {
-    let subscription = request
-        .join::<Option<PushSubscription>>()
-        .await
-        .map_err(|_| "push subscription failed".to_owned())?;
-    if subscription.is_none() {
-        return Ok(false);
+pub async fn finish_subscribe(
+    store: &AccountStore,
+    generation: u64,
+    owner: &OwnerData,
+    request: Eval,
+) -> Result<bool, String> {
+    let uploaded: RefCell<Option<(SupabaseBackend, PushSubscription)>> = RefCell::new(None);
+    let result = super::subscribe_and_upload(
+        || async move {
+            request
+                .join::<Option<PushSubscription>>()
+                .await
+                .map_err(|_| "push subscription failed".to_owned())
+        },
+        |subscription| {
+            let uploaded = &uploaded;
+            async move {
+                if !super::push_upload_allowed(super::data_mode()) {
+                    return Err("push upload disabled in demo mode".to_owned());
+                }
+                let plan = plan(owner)?;
+                let batch = reminders::web_batch(owner, &plan, &Texts::load(), |date, minute| {
+                    super::local_time::epoch_with_lookup(date, minute, offset_at)
+                })?;
+                let (backend, current_generation) = backend(store).await?;
+                if current_generation != generation {
+                    return Err("account changed".to_owned());
+                }
+                backend
+                    .push_replace(&subscription, &batch)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                if store.account.borrow().generation != generation {
+                    let _ = backend.push_forget(&subscription.endpoint).await;
+                    return Err("account changed".to_owned());
+                }
+                *uploaded.borrow_mut() = Some((backend, subscription));
+                Ok(())
+            }
+        },
+        || set_enabled(true),
+    )
+    .await;
+    if result.is_err()
+        && let Some((backend, subscription)) = uploaded.into_inner()
+    {
+        let _ = if flag_push_enabled() {
+            backend.push_stop_reminders(&subscription.endpoint).await
+        } else {
+            backend.push_forget(&subscription.endpoint).await
+        };
     }
-    set_enabled(true)?;
-    Ok(true)
+    result
 }
 
 pub async fn finish_flag_subscribe(
@@ -180,6 +223,13 @@ async fn current() -> Result<Option<PushSubscription>, String> {
         .join::<Option<PushSubscription>>()
         .await
         .map_err(|_| "push subscription lookup failed".to_owned())
+}
+
+async fn recover() -> Result<Option<PushSubscription>, String> {
+    browser("resubscribe")
+        .join::<Option<PushSubscription>>()
+        .await
+        .map_err(|_| "push subscription recovery failed".to_owned())
 }
 
 pub async fn forget(store: &AccountStore) -> Result<(), String> {
@@ -356,9 +406,7 @@ async fn replace(store: &AccountStore, owner: &OwnerData) -> Result<(), String> 
     if !enabled() {
         return Ok(());
     }
-    let subscription = current()
-        .await?
-        .ok_or_else(|| "push subscription missing".to_owned())?;
+    let subscription = super::resolve_or_recover_subscription(current, recover).await?;
     let plan = plan(owner)?;
     let batch = reminders::web_batch(owner, &plan, &Texts::load(), |date, minute| {
         super::local_time::epoch_with_lookup(date, minute, offset_at)

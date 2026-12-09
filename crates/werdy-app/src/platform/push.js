@@ -7,24 +7,53 @@ if (operation === "status") {
 }
 if (!supported) return operation === "unsubscribe" ? true : null;
 if (operation === "subscribe" && await Notification.requestPermission() !== "granted") return null;
+if (operation === "resubscribe" && Notification.permission !== "granted") return null;
+const subscribing = operation === "subscribe" || operation === "resubscribe";
 
 let timer;
 let registration;
 let timedOut = false;
 const timeoutError = new Error("push operation timed out after 10 seconds");
+const keysMatch = (existingKey, expected) => {
+    if (!existingKey) return false;
+    let bytes;
+    if (ArrayBuffer.isView(existingKey)) {
+        bytes = new Uint8Array(existingKey.buffer, existingKey.byteOffset, existingKey.byteLength);
+    } else if (typeof existingKey.byteLength === "number") {
+        bytes = new Uint8Array(existingKey);
+    } else {
+        return false;
+    }
+    if (bytes.length !== expected.length) return false;
+    for (let index = 0; index < bytes.length; index++) {
+        if (bytes[index] !== expected[index]) return false;
+    }
+    return true;
+};
 try {
     return await Promise.race([
         (async () => {
-            if (operation === "subscribe") {
+            if (subscribing) {
                 const base64 = key.replace(/-/g, "+").replace(/_/g, "/");
                 const raw = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
                 const applicationServerKey = Uint8Array.from(raw, character => character.charCodeAt(0));
                 registration = await navigator.serviceWorker.ready;
                 if (timedOut) return null;
-                const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
-                if (timedOut) {
-                    await subscription.unsubscribe();
-                    return null;
+                const existing = await registration.pushManager.getSubscription?.();
+                if (timedOut) return null;
+                let subscription;
+                if (existing && keysMatch(existing.options?.applicationServerKey, applicationServerKey)) {
+                    subscription = existing;
+                } else {
+                    if (existing) {
+                        await existing.unsubscribe();
+                        if (timedOut) return null;
+                    }
+                    subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+                    if (timedOut) {
+                        await subscription.unsubscribe();
+                        return null;
+                    }
                 }
                 const json = subscription.toJSON();
                 return { endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth };
@@ -48,8 +77,8 @@ try {
         })
     ]);
 } catch (error) {
-    if (operation === "subscribe" && error === timeoutError && registration) {
-        const subscription = await registration.pushManager.getSubscription();
+    if (subscribing && error === timeoutError && registration) {
+        const subscription = await registration.pushManager.getSubscription?.();
         if (subscription) await subscription.unsubscribe();
     }
     throw error;

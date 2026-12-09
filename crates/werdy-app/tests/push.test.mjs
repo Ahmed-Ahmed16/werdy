@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const script = readFileSync(new URL("../src/platform/push.js", import.meta.url), "utf8");
 
-function browser(registration, { ready = new Promise(() => {}), supported = true, getRegistration, requestPermission = async () => "granted" } = {}) {
+function browser(registration, { ready = new Promise(() => {}), supported = true, getRegistration, permission = "granted", requestPermission = async () => permission } = {}) {
     let expire;
     let clock = 0;
     let deadline;
@@ -21,7 +21,7 @@ function browser(registration, { ready = new Promise(() => {}), supported = true
     const context = vm.createContext({
         navigator: { serviceWorker, userAgent: "", maxTouchPoints: 0 },
         window: supported ? { PushManager: class {}, Notification: class {} } : {},
-        Notification: { permission: "granted", requestPermission },
+        Notification: { permission, requestPermission },
         matchMedia: () => ({ matches: false }),
         atob,
         setTimeout(callback, delay) { assert.equal(delay, 10_000); expire = callback; deadline = clock + delay; startTimer(); return 1; },
@@ -91,17 +91,119 @@ test("permission answered after 15 seconds still subscribes", async () => {
 });
 
 test("subscribe timeout removes a subscription created by the browser", async () => {
+    let startedSubscribe;
+    const subscribeStarted = new Promise(resolve => { startedSubscribe = resolve; });
+    let created = false;
     let removed = false;
     const subscription = { unsubscribe: async () => { removed = true; return true; } };
     const registration = { pushManager: {
-        subscribe: () => new Promise(() => {}),
-        getSubscription: async () => subscription
+        subscribe: () => { created = true; startedSubscribe(); return new Promise(() => {}); },
+        getSubscription: async () => (created ? subscription : null)
     } };
     const page = browser(registration, { ready: Promise.resolve(registration) });
     const pending = page.run("subscribe");
     await page.timerStarted;
-    await Promise.resolve();
+    await subscribeStarted;
     page.expire();
     await assert.rejects(pending, /timed out/);
     assert.equal(removed, true);
+});
+
+test("subscribe reuses an existing subscription with a matching key", async () => {
+    let unsubscribed = false;
+    let subscribed = false;
+    const existing = {
+        options: { applicationServerKey: new Uint8Array([1]).buffer },
+        toJSON: () => ({ endpoint: "https://push.example.test/existing", keys: { p256dh: "old", auth: "auth" } }),
+        unsubscribe: async () => { unsubscribed = true; return true; }
+    };
+    const registration = { pushManager: {
+        getSubscription: async () => existing,
+        subscribe: async () => { subscribed = true; throw new Error("should not subscribe"); }
+    } };
+    const page = browser(registration, { ready: Promise.resolve(registration) });
+    const result = await page.run("subscribe");
+    assert.deepEqual({ ...result }, { endpoint: "https://push.example.test/existing", p256dh: "old", auth: "auth" });
+    assert.equal(unsubscribed, false);
+    assert.equal(subscribed, false);
+});
+
+test("subscribe unsubscribes a mismatched key before subscribing again", async () => {
+    const events = [];
+    const stale = {
+        options: { applicationServerKey: new Uint8Array([2]).buffer },
+        unsubscribe: async () => { events.push("unsubscribe"); return true; }
+    };
+    const fresh = {
+        toJSON: () => ({ endpoint: "https://push.example.test/fresh", keys: { p256dh: "new", auth: "auth2" } })
+    };
+    const registration = { pushManager: {
+        getSubscription: async () => stale,
+        subscribe: async options => {
+            events.push("subscribe");
+            assert.equal(options.userVisibleOnly, true);
+            assert.deepEqual(Array.from(options.applicationServerKey), [1]);
+            return fresh;
+        }
+    } };
+    const page = browser(registration, { ready: Promise.resolve(registration) });
+    const result = await page.run("subscribe");
+    assert.deepEqual({ ...result }, { endpoint: "https://push.example.test/fresh", p256dh: "new", auth: "auth2" });
+    assert.deepEqual(events, ["unsubscribe", "subscribe"]);
+});
+
+test("subscribe replaces an existing subscription with no application server key", async () => {
+    const events = [];
+    const stale = {
+        options: { applicationServerKey: null },
+        unsubscribe: async () => { events.push("unsubscribe"); return true; }
+    };
+    const fresh = {
+        toJSON: () => ({ endpoint: "https://push.example.test/replaced", keys: { p256dh: "k", auth: "a" } })
+    };
+    const registration = { pushManager: {
+        getSubscription: async () => stale,
+        subscribe: async () => { events.push("subscribe"); return fresh; }
+    } };
+    const page = browser(registration, { ready: Promise.resolve(registration) });
+    const result = await page.run("subscribe");
+    assert.deepEqual({ ...result }, { endpoint: "https://push.example.test/replaced", p256dh: "k", auth: "a" });
+    assert.deepEqual(events, ["unsubscribe", "subscribe"]);
+});
+
+test("resubscribe recovers a missing subscription without prompting when permission is granted", async () => {
+    let prompted = false;
+    const fresh = {
+        toJSON: () => ({ endpoint: "https://push.example.test/recovered", keys: { p256dh: "k2", auth: "a2" } })
+    };
+    const registration = { pushManager: {
+        getSubscription: async () => null,
+        subscribe: async () => fresh
+    } };
+    const page = browser(registration, {
+        ready: Promise.resolve(registration),
+        permission: "granted",
+        requestPermission: async () => { prompted = true; return "granted"; }
+    });
+    const result = await page.run("resubscribe");
+    assert.deepEqual({ ...result }, { endpoint: "https://push.example.test/recovered", p256dh: "k2", auth: "a2" });
+    assert.equal(prompted, false);
+});
+
+test("resubscribe returns null without prompting when permission is not granted", async () => {
+    let prompted = false;
+    let subscribed = false;
+    const registration = { pushManager: {
+        subscribe: async () => { subscribed = true; return null; }
+    } };
+    for (const permission of ["denied", "default"]) {
+        const page = browser(registration, {
+            ready: Promise.resolve(registration),
+            permission,
+            requestPermission: async () => { prompted = true; return "granted"; }
+        });
+        assert.equal(await page.run("resubscribe"), null);
+    }
+    assert.equal(prompted, false);
+    assert.equal(subscribed, false);
 });

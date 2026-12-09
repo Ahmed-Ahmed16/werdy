@@ -12,7 +12,10 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -57,7 +60,12 @@ class FlagAlerts(private val activity: Activity) {
 // which warnings are new; the phone reports what it showed on the next poll.
 internal object PollStore {
     private const val TAG = "werdy-warnings"
-    private const val CHANNEL = "flag-warnings"
+    private const val CHANNEL = "flag-warnings-v2"
+    private const val LEGACY_CHANNEL = "flag-warnings"
+    private const val DEFAULT_CHANNEL_NAME = "Warnings"
+    private const val DEFAULT_TITLE = "werdy"
+    private const val DEFAULT_STUDENT_BODY = "Some recent days are missing marks. Check your sheet."
+    private const val DEFAULT_WATCHER_BODY = "A student is missing marks. Check Support."
     private const val PREFS = "werdy-flag-warnings"
     private const val JOB = 2238
     private const val PERIOD_MS = 30L * 60 * 1000
@@ -106,6 +114,7 @@ internal object PollStore {
             require(texts.getString(field).isNotEmpty()) { "Missing warning text $field" }
         }
         check(preferences(context).edit().putString("texts", texts.toString()).commit()) { "Could not save warning texts" }
+        channel(context, texts.getString("channel_name"))
     }
 
     fun enabled(context: Context): Boolean = preferences(context).getString("token", null) != null
@@ -113,7 +122,9 @@ internal object PollStore {
     fun allowed(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         if (!manager(context).areNotificationsEnabled()) return false
-        return Build.VERSION.SDK_INT < 26 || manager(context).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+        if (Build.VERSION.SDK_INT < 26) return true
+        ensureChannel(context)
+        return manager(context).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     private fun forgetLater(url: String, key: String, token: String) {
@@ -183,7 +194,7 @@ internal object PollStore {
             saved.edit().putString("shown", "[]").commit()
             return
         }
-        val texts = JSONObject(saved.getString("texts", null) ?: return)
+        val texts = readTexts(saved.getString("texts", null))
         channel(context, texts.getString("channel_name"))
         val posted = JSONArray()
         for (index in 0 until warnings.length()) {
@@ -196,19 +207,71 @@ internal object PollStore {
         saved.edit().putString("shown", posted.toString()).commit()
     }
 
+    private fun readTexts(raw: String?): JSONObject {
+        val parsed = if (raw != null) {
+            try {
+                JSONObject(raw)
+            } catch (error: Exception) {
+                Log.w(TAG, "Saved warning texts could not be read, using defaults", error)
+                null
+            }
+        } else {
+            null
+        }
+        return JSONObject()
+            .put("channel_name", parsed?.optString("channel_name")?.takeIf { it.isNotEmpty() } ?: DEFAULT_CHANNEL_NAME)
+            .put("title", parsed?.optString("title")?.takeIf { it.isNotEmpty() } ?: DEFAULT_TITLE)
+            .put("student", parsed?.optString("student")?.takeIf { it.isNotEmpty() } ?: DEFAULT_STUDENT_BODY)
+            .put("watcher", parsed?.optString("watcher")?.takeIf { it.isNotEmpty() } ?: DEFAULT_WATCHER_BODY)
+    }
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val nm = manager(context)
+        if (nm.getNotificationChannel(CHANNEL) != null && nm.getNotificationChannel(LEGACY_CHANNEL) == null) return
+        val name = readTexts(preferences(context).getString("texts", null)).getString("channel_name")
+        channel(context, name)
+    }
+
     private fun channel(context: Context, name: String) {
         if (Build.VERSION.SDK_INT >= 26) {
-            manager(context).createNotificationChannel(NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_DEFAULT))
+            val nm = manager(context)
+            nm.deleteNotificationChannel(LEGACY_CHANNEL)
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val channel = NotificationChannel(
+                CHANNEL,
+                name.ifEmpty { DEFAULT_CHANNEL_NAME },
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                setSound(soundUri, audioAttributes)
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(channel)
         }
     }
 
     // The warning id is the tag, so posting the same warning again replaces it.
     private fun notify(context: Context, id: String, title: String, body: String) {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         launch.setData(Uri.parse("werdy-warning-open:" + Uri.encode(id)))
         val content = PendingIntent.getActivity(context, id.hashCode(), launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(context, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+                .setDefaults(Notification.DEFAULT_ALL)
+                .setPriority(Notification.PRIORITY_HIGH)
+        }
         val notification = builder.setSmallIcon(R.drawable.ic_reminder)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentTitle(title).setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(content).setAutoCancel(true).build()
