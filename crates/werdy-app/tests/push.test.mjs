@@ -205,3 +205,31 @@ test("resubscribe returns null without prompting when permission is not granted"
     assert.equal(prompted, false);
     assert.equal(subscribed, false);
 });
+
+test("subscribe timeout during initial lookup keeps an existing shared subscription intact", async () => {
+    let lookupStarted;
+    const started = new Promise(resolve => { lookupStarted = resolve; });
+    let unsubscribed = false;
+    let calls = 0;
+    const existing = {
+        unsubscribe: async () => { unsubscribed = true; return true; }
+    };
+    const registration = { pushManager: {
+        getSubscription: () => {
+            calls += 1;
+            if (calls === 1) {
+                lookupStarted();
+                return new Promise(() => {});
+            }
+            return Promise.resolve(existing);
+        },
+        subscribe: async () => { throw new Error("should not reach subscribe"); }
+    } };
+    const page = browser(registration, { ready: Promise.resolve(registration) });
+    const pending = page.run("subscribe");
+    await page.timerStarted;
+    await started;
+    page.expire();
+    await assert.rejects(pending, /timed out/);
+    assert.equal(unsubscribed, false);
+});

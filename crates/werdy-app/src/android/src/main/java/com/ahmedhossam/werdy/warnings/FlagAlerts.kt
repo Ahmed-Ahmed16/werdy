@@ -238,9 +238,6 @@ internal object PollStore {
             val nm = manager(context)
             val legacy = nm.getNotificationChannel(LEGACY_CHANNEL)
             val legacyBlocked = legacy?.importance == NotificationManager.IMPORTANCE_NONE
-            if (legacy != null) {
-                nm.deleteNotificationChannel(LEGACY_CHANNEL)
-            }
             val importance = if (legacyBlocked) {
                 NotificationManager.IMPORTANCE_NONE
             } else {
@@ -261,6 +258,9 @@ internal object PollStore {
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             nm.createNotificationChannel(channel)
+            if (legacy != null) {
+                nm.deleteNotificationChannel(LEGACY_CHANNEL)
+            }
         }
     }
 

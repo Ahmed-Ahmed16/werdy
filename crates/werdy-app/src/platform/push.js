@@ -13,6 +13,7 @@ const subscribing = operation === "subscribe" || operation === "resubscribe";
 let timer;
 let registration;
 let timedOut = false;
+let startedSubscribe = false;
 const timeoutError = new Error("push operation timed out after 10 seconds");
 const keysMatch = (existingKey, expected) => {
     if (!existingKey) return false;
@@ -51,6 +52,7 @@ try {
                         await existing.unsubscribe();
                         if (timedOut) return null;
                     }
+                    startedSubscribe = true;
                     subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
                     if (timedOut) {
                         await subscription.unsubscribe();
@@ -79,7 +81,7 @@ try {
         })
     ]);
 } catch (error) {
-    if (subscribing && error === timeoutError && registration) {
+    if (subscribing && startedSubscribe && error === timeoutError && registration) {
         const subscription = await registration.pushManager.getSubscription?.();
         if (subscription) await subscription.unsubscribe();
     }
