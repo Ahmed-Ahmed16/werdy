@@ -80,6 +80,7 @@ mod day_boundaries;
 mod deed;
 mod flag_progress;
 mod flags;
+mod habit_score;
 mod hijri;
 mod logged_on_time;
 mod mark;
@@ -109,6 +110,7 @@ pub use flags::{
     DAY_MILLIS, FlagState, LoggedDay, estimated_finished_days, has_note, is_flagged,
     is_under_logged,
 };
+pub use habit_score::{HabitPrayer, HabitScore, HabitSource, habit_scores};
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
 pub use logged_on_time::{LoggedOnTime, logged_on_time};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};

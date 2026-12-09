@@ -2,6 +2,14 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0063 (2026-12-09): Habits group the same deed across the prayers
+
+Reports show one score for the opening takbir, one for the rawatib and one for the dua between the adhan and the iqama. Each score pools the credit earned and the number due across that habit's deeds on their due days. If a sheet has both the set deed and the level deed for one prayer, both count. Tap a habit to see its score per prayer. A prayer or habit with no due deed stays hidden.
+
+The `[[habits]]` table in the starter data groups deed keys by prayer. Existing sheets use their saved starter keys to find these groups without a migration. For now, only fixed starter habits appear. Custom deeds cannot join a habit yet. The rawatib list matches the sunnah score list. Its `___` flag for owner confirmation still stands. Weights will enter through one accumulation helper.
+
+Decided by the owner on 2026-12-09 (issue #358). Revisit when custom deeds should join a habit, when Jumuah deeds are added (#356), or when the owner confirms the sunnah list (#244).
+
 ## 0062 (2026-12-09): Score all due deeds by prayer time
 
 Reports show one score for each of the five prayer slots that has a due deed. Every due deed counts in the slot set by its rule on that day. A deed that moves from Fajr to Asr keeps its earlier days in Fajr. On Friday, only deeds due that day count. The same calculation covers groups, morning, night and any time. These slots stay out of the prayer view. A slot with no due deeds stays hidden.

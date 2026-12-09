@@ -125,6 +125,39 @@ pub fn sunnah_sources(data: &OwnerData) -> Vec<werdy_core::SunnahSource> {
         .collect()
 }
 
+/// Resolve the habit table against the starter keys already saved with this sheet.
+pub fn habit_sources(data: &OwnerData) -> Vec<werdy_core::HabitSource> {
+    let Ok(catalog) = crate::editor_data::catalog() else {
+        return Vec::new();
+    };
+    catalog
+        .habits
+        .iter()
+        .filter_map(|habit| {
+            let prayers: Vec<_> = habit
+                .prayers
+                .iter()
+                .filter_map(|prayer| {
+                    let deeds: Vec<_> = data
+                        .starter_keys
+                        .iter()
+                        .filter(|(_, key)| prayer.deeds.contains(key))
+                        .map(|(id, _)| *id)
+                        .collect();
+                    (!deeds.is_empty()).then(|| werdy_core::HabitPrayer {
+                        prayer: SlotKey::new(&prayer.slot),
+                        deeds,
+                    })
+                })
+                .collect();
+            (!prayers.is_empty()).then(|| werdy_core::HabitSource {
+                key: habit.key.clone(),
+                prayers,
+            })
+        })
+        .collect()
+}
+
 /// The other sunnah prayers this sheet has, such as witr, in data order. Each
 /// comes with the text key of its name. One with none of its deeds is left
 /// out. They do not count in the sunnah score.
@@ -318,6 +351,60 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn saved_starter_set_resolves_rawatib_in_prayer_order() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let today = werdy_core::WerdyDay::new(2026, 12, 9)?;
+        let mut app =
+            crate::state::AppState::start(&werdy_store::MemoryStore::default(), today, Vec::new());
+        app.toggle_set("sunnah_prayers")
+            .map_err(|_| "could not select sunnah prayers")?;
+        let habits = super::habit_sources(&app.data);
+        let [rawatib] = habits.as_slice() else {
+            return Err("expected rawatib alone".into());
+        };
+        assert_eq!(rawatib.key, "rawatib");
+        let prayers: Vec<_> = rawatib
+            .prayers
+            .iter()
+            .map(|prayer| {
+                let keys: Vec<_> = prayer
+                    .deeds
+                    .iter()
+                    .map(|id| app.data.starter_keys[id].as_str())
+                    .collect();
+                (prayer.prayer.0.as_str(), keys)
+            })
+            .collect();
+        assert_eq!(
+            prayers,
+            [
+                ("fajr", vec!["sunnah_before_fajr"]),
+                ("dhuhr", vec!["sunnah_before_dhuhr", "sunnah_after_dhuhr"]),
+                ("maghrib", vec!["sunnah_after_maghrib"]),
+                ("isha", vec!["sunnah_after_isha"]),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn custom_deed_in_a_prayer_slot_has_no_habit() -> Result<(), Box<dyn std::error::Error>> {
+        let today = werdy_core::WerdyDay::new(2026, 12, 9)?;
+        let catalog = werdy_data::builtin()?;
+        let rule = rule(
+            catalog
+                .deed("fajr_opening_takbir")
+                .ok_or("missing takbir")?,
+        )
+        .ok_or("missing rule")?;
+        let mut data = OwnerData::default();
+        data.deeds
+            .push(werdy_core::Deed::new(DeedId(1), today, rule));
+        assert!(super::habit_sources(&data).is_empty());
+        Ok(())
     }
 
     #[test]

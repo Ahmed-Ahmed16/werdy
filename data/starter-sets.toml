@@ -1951,7 +1951,7 @@ congregation = ["lv_isha_congregation", "isha_congregation"]
 
 # The sunnah that goes with each fard prayer, for the sunnah score (0053).
 # The twelve rakaat of the rawatib, from set 2 and from the levels. `___`:
-# the owner confirms this list.
+# the owner confirms this list. Keep it in sync with the rawatib habit below.
 [[sunnah_prayers]]
 slot = "fajr"
 deeds = ["sunnah_before_fajr", "lv_fajr_sunnah_before"]
@@ -1967,6 +1967,75 @@ deeds = ["sunnah_after_maghrib", "lv_maghrib_sunnah_after"]
 [[sunnah_prayers]]
 slot = "isha"
 deeds = ["sunnah_after_isha", "lv_isha_sunnah_after"]
+
+# Habits shown in Reports, in card order. Each prayer lists the starter
+# and Academy deed keys that count for that habit.
+[[habits]]
+key = "opening_takbir"
+
+[[habits.prayers]]
+slot = "fajr"
+deeds = ["fajr_opening_takbir", "lv_fajr_opening_takbir"]
+
+[[habits.prayers]]
+slot = "dhuhr"
+deeds = ["dhuhr_opening_takbir", "lv_dhuhr_opening_takbir"]
+
+[[habits.prayers]]
+slot = "asr"
+deeds = ["asr_opening_takbir", "lv_asr_opening_takbir"]
+
+[[habits.prayers]]
+slot = "maghrib"
+deeds = ["maghrib_opening_takbir", "lv_maghrib_opening_takbir"]
+
+[[habits.prayers]]
+slot = "isha"
+deeds = ["isha_opening_takbir", "lv_isha_opening_takbir"]
+
+# The owner still needs to confirm the rawatib deed list (`___`). This list
+# and sunnah_prayers must agree so both reports count the same deeds.
+[[habits]]
+key = "rawatib"
+
+[[habits.prayers]]
+slot = "fajr"
+deeds = ["sunnah_before_fajr", "lv_fajr_sunnah_before"]
+
+[[habits.prayers]]
+slot = "dhuhr"
+deeds = ["sunnah_before_dhuhr", "lv_dhuhr_sunnah_before_four", "lv_dhuhr_sunnah_before", "sunnah_after_dhuhr", "lv_dhuhr_sunnah_after"]
+
+[[habits.prayers]]
+slot = "maghrib"
+deeds = ["sunnah_after_maghrib", "lv_maghrib_sunnah_after"]
+
+[[habits.prayers]]
+slot = "isha"
+deeds = ["sunnah_after_isha", "lv_isha_sunnah_after"]
+
+[[habits]]
+key = "dua_between"
+
+[[habits.prayers]]
+slot = "fajr"
+deeds = ["fajr_dua_before_iqama", "lv_fajr_dua_between"]
+
+[[habits.prayers]]
+slot = "dhuhr"
+deeds = ["dhuhr_dua_before_iqama", "lv_dhuhr_dua_between"]
+
+[[habits.prayers]]
+slot = "asr"
+deeds = ["asr_dua_before_iqama", "lv_asr_dua_between"]
+
+[[habits.prayers]]
+slot = "maghrib"
+deeds = ["maghrib_dua_before_iqama", "lv_maghrib_dua_between"]
+
+[[habits.prayers]]
+slot = "isha"
+deeds = ["isha_dua_before_iqama", "lv_isha_dua_between"]
 
 # Other sunnah prayers shown under the rawatib on Reports, each with every
 # deed key that counts as it. They do not count in the sunnah score (0053).
