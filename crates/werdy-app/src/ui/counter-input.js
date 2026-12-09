@@ -55,6 +55,10 @@ if (input) {
                 pointerInsideTimer = setTimeout(() => {
                     pointerInsideTimer = null;
                     pointerInside = false;
+                    // Submit if keyboard focus moved outside the stepper while pointerInside was active.
+                    if (stepper.isConnected !== false && document.activeElement && !isInside(document.activeElement)) {
+                        submitStepper();
+                    }
                 }, POINTER_INSIDE_FALLBACK_MS);
             } else {
                 pointerInside = false;
