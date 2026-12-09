@@ -181,6 +181,68 @@ mod tests {
     }
 
     #[test]
+    fn upgrading_from_0_6_0_shows_0_7_0_and_keeps_folded_history()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let releases = load()?;
+        let shown = notes_to_show(&releases, Some("0.6.0"), CURRENT_VERSION, MAX_VERSIONS);
+        assert_eq!(
+            shown.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(),
+            vec!["0.7.0", "0.6.0", "0.5.0"]
+        );
+        assert_eq!(
+            shown[0]
+                .groups
+                .iter()
+                .map(|group| group.section)
+                .collect::<Vec<_>>(),
+            vec![
+                Section::Settings,
+                Section::Sheet,
+                Section::Reports,
+                Section::Support,
+            ]
+        );
+        assert_eq!(
+            shown[0]
+                .groups
+                .iter()
+                .map(|group| group.notes.len())
+                .sum::<usize>(),
+            6
+        );
+        assert!(notes_to_show(&releases, Some("0.7.0"), CURRENT_VERSION, MAX_VERSIONS).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn bundled_release_copy_has_no_prose_dashes_or_hyphens()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let releases = load()?;
+        let texts = crate::i18n::Texts::load();
+        for note in releases
+            .iter()
+            .flat_map(|release| &release.groups)
+            .flat_map(|group| &group.notes)
+        {
+            for key in [note.clone(), format!("{note}-title")] {
+                for language in [
+                    crate::i18n::Language::Arabic,
+                    crate::i18n::Language::English,
+                ] {
+                    let text = texts.get(language, &key, &[]);
+                    for forbidden in ['-', '\u{2013}', '\u{2014}'] {
+                        assert!(
+                            !text.contains(forbidden),
+                            "{language:?} {key} contains forbidden dash {forbidden:?}: {text}"
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn malformed_release_data_returns_error() {
         for text in [
             "bad",

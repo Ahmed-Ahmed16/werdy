@@ -1,6 +1,37 @@
 {
   "releases": [
     {
+      "version": "0.7.0",
+      "groups": [
+        {
+          "section": "settings",
+          "notes": [
+            "whats-new-0-7-0-theme",
+            "whats-new-0-7-0-fonts"
+          ]
+        },
+        {
+          "section": "sheet",
+          "notes": [
+            "whats-new-0-7-0-sheet",
+            "whats-new-0-7-0-stepper"
+          ]
+        },
+        {
+          "section": "reports",
+          "notes": [
+            "whats-new-0-7-0-reports"
+          ]
+        },
+        {
+          "section": "support",
+          "notes": [
+            "whats-new-0-7-0-support"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.6.0",
       "groups": [
         {

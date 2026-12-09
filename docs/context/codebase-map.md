@@ -19,7 +19,7 @@ The workspace is in `Cargo.toml` (edition 2024, resolver 3, `unsafe_code = "forb
 | `crates/werdy-sync` | The sync engine `Sync` (`src/lib.rs:195`), the `Backend` trait (`:156`), `FakeBackend`, `WatchView`, cohort ops (`WatcherOps`), and with feature `supabase` the network adapter `SupabaseBackend` and `SupabaseAuth` | core, store |
 | `crates/werdy-reminders` | Pure reminder planning | core, store, calendar |
 | `crates/werdy-flag-scan` | Flag rules compiled to wasm for the `flag-scan` Edge Function | core, sync |
-| `crates/werdy-app` | The Dioxus app (web and Android), version `0.6.0` | core, store, data, calendar, reminders, sync (`supabase` feature) |
+| `crates/werdy-app` | The Dioxus app (web and Android), version `0.7.0` | core, store, data, calendar, reminders, sync (`supabase` feature) |
 | `crates/xtask` | `cargo xtask` task runner (gates, apk, pr, clean, disk, cohort, release) | none |
 
 Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` and `store`; `reminders` on `core`, `store`, `calendar`; `flag-scan` on `core` and `sync`; `app` on everything except `flag-scan` and `xtask`.
@@ -367,7 +367,7 @@ Edge Functions: `supabase/functions/push-send` (web push for prayer reminders an
 
 ## 8. What's new
 
-* Data: `data/whats-new.json`, `releases` newest first, each with a version and feature groups containing locale keys. The current release is 0.6.0.
+* Data: `data/whats-new.json`, `releases` newest first, each with a version and feature groups containing locale keys. The current release is 0.7.0.
 * Text: `locales/ar/whats-new.ftl`, `locales/en/whats-new.ftl` (`whats-new-title`, `-version`, `-close`, `-region`, and `whats-new-X-Y-Z-<topic>` per note).
 * Logic: `src/whats_new.rs`: `load` (parses and rejects duplicate versions), `notes_to_show(releases, seen, current, max)` opens the card when a release newer than `last_seen_version` is available for this build. It includes up to three releases with earlier versions folded.
 * State: `AppState::show_whats_new_on_open` (`state.rs:720`, normal mode only, called from `start_app_state`), `dismiss_whats_new` (`:742`), `acknowledge_whats_new` (`:750`, never lowers a saved version). First run records the version without showing a card.

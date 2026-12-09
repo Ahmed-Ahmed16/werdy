@@ -605,8 +605,8 @@ mod tests {
             use_context_provider(|| state);
             let releases = crate::whats_new::notes_to_show(
                 &crate::whats_new::load().unwrap(),
-                Some("0.5.0"),
-                "0.6.0",
+                Some("0.6.0"),
+                "0.7.0",
                 3,
             );
             rsx! { ReleaseCard { releases, on_close: |_| {} } }
@@ -631,9 +631,9 @@ mod tests {
                 .count(),
             2
         );
+        assert!(html.contains("Golden horizon is the new default"));
         assert!(html.contains("Settings has its own tab"));
-        assert!(html.contains("A note for each deed"));
-        assert!(html.contains("3 changes"));
+        assert!(html.contains("6 changes"));
     }
 
     #[test]
