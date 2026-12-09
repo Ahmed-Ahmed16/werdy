@@ -2483,6 +2483,36 @@ button.report-day-bar:focus-visible {
   padding-block: var(--gap-xs);
 }
 
+.report-slot-button {
+  appearance: none;
+  inline-size: 100%;
+  min-block-size: var(--touch-min);
+  padding: var(--gap-s);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  text-align: start;
+}
+
+.report-slot-button[aria-expanded="true"] {
+  border-color: var(--primary);
+}
+
+.report-slot-weakest {
+  padding-inline: var(--gap-s);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: var(--size-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.report-slot-deeds {
+  margin-block: var(--gap-xs) 0;
+  padding-inline-start: var(--gap-l);
+  list-style: none;
+}
+
 .report-prayer-missed,
 .report-prayer-total {
   color: var(--mark-missed);
@@ -2513,6 +2543,7 @@ button.report-day-bar:focus-visible {
 }
 
 .report-bar {
+  display: block;
   block-size: 100%;
   border-radius: var(--radius-pill);
 }

@@ -1,8 +1,10 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::score::{due_value, score_from_totals};
 use crate::{
-    CategoryKey, DeedId, Error, Fraction, OwnerRecords, Score, ScoreValue, SlotKey, WerdyDay,
-    day_has_any_note, day_has_late_note, score,
+    CategoryKey, Deed, DeedId, DeedRule, Error, Fraction, OwnerRecords, Score, ScoreValue, SlotKey,
+    WerdyDay, day_has_any_note, day_has_late_note, score,
 };
 
 const THREE_DAYS: i64 = 3;
@@ -172,6 +174,28 @@ pub struct MissedDeed {
     pub lost: ScoreValue,
 }
 
+/// Scores for all due deeds under one dated time slot key.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SlotScore {
+    /// Score across all due deeds in the slot.
+    pub score: Score,
+    /// Due deeds ordered by lowest percent, greatest loss, then deed id.
+    pub deeds: Vec<SlotDeed>,
+}
+
+/// One deed's results on days it was due in a slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SlotDeed {
+    /// Stable deed identity.
+    pub deed_id: DeedId,
+    /// Score on due days in the slot.
+    pub score: Score,
+    /// Due days worth less than one after any credit.
+    pub days_not_done: usize,
+    /// Sum of value lost on due days in the slot.
+    pub lost: ScoreValue,
+}
+
 /// Scores and history for one rolling period.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
@@ -185,6 +209,8 @@ pub struct Report {
     pub series: Vec<SeriesEntry>,
     /// Scores under each dated category key.
     pub by_category: BTreeMap<CategoryKey, Score>,
+    /// Scores and deeds under each dated slot key with due deeds.
+    pub by_slot: BTreeMap<SlotKey, SlotScore>,
     /// Deeds with lost value, sorted by lost value then deed id.
     pub missed: Vec<MissedDeed>,
     /// Score for each deed due in this period.
@@ -217,6 +243,7 @@ pub fn build_report(
         Period::SixMonths | Period::Year => build_month_series(records, &days, today, bands)?,
     };
     let by_category = category_scores(records, &days)?;
+    let by_slot = slot_scores(records, &days)?;
     let (missed, per_deed) = deed_summaries(records, &days, today)?;
     let (per_deed_days, not_due) = deed_day_history(records, &days);
     let noted_days = days
@@ -235,6 +262,7 @@ pub fn build_report(
         overall,
         series,
         by_category,
+        by_slot,
         missed,
         per_deed,
         per_deed_days,
@@ -321,24 +349,142 @@ fn build_month_series(
         .collect()
 }
 
+#[derive(Default)]
+struct ScoreTotals {
+    earned: ScoreValue,
+    due: usize,
+}
+
+#[derive(Clone, Copy)]
+struct DueScore {
+    earned: Fraction,
+    due: usize,
+}
+
+impl DueScore {
+    fn new(records: &OwnerRecords<'_>, deed: &Deed, day: WerdyDay, rule: &DeedRule) -> Self {
+        Self {
+            earned: due_value(records, deed, day, rule),
+            due: 1,
+        }
+    }
+}
+
+impl ScoreTotals {
+    fn add(&mut self, contribution: DueScore) -> Result<(), Error> {
+        self.earned.add_fraction(contribution.earned)?;
+        self.due = self
+            .due
+            .checked_add(contribution.due)
+            .ok_or(Error::ScoreOverflow)?;
+        Ok(())
+    }
+
+    fn into_score(self) -> Score {
+        score_from_totals(self.earned, self.due)
+    }
+}
+
 fn category_scores(
     records: &OwnerRecords<'_>,
     days: &[WerdyDay],
 ) -> Result<BTreeMap<CategoryKey, Score>, Error> {
-    let mut totals: BTreeMap<CategoryKey, (ScoreValue, usize)> = BTreeMap::new();
+    let mut totals: BTreeMap<CategoryKey, ScoreTotals> = BTreeMap::new();
     for day in days {
         for deed in records.deeds {
             if let Some(rule) = deed.due_rule_on(*day, &records.calendar, records.marks) {
-                let value = crate::score::due_value(records, deed, *day, rule);
-                let category = totals.entry(rule.category.clone()).or_default();
-                category.0.add_fraction(value)?;
-                category.1 = category.1.checked_add(1).ok_or(Error::ScoreOverflow)?;
+                totals
+                    .entry(rule.category.clone())
+                    .or_default()
+                    .add(DueScore::new(records, deed, *day, rule))?;
             }
         }
     }
     Ok(totals
         .into_iter()
-        .map(|(key, (earned, due))| (key, crate::score::score_from_totals(earned, due)))
+        .map(|(key, totals)| (key, totals.into_score()))
+        .collect())
+}
+
+#[derive(Default)]
+struct SlotTotals {
+    score: ScoreTotals,
+    deeds: BTreeMap<DeedId, SlotDeedTotals>,
+}
+
+impl SlotTotals {
+    fn into_score(self) -> SlotScore {
+        let mut deeds: Vec<_> = self
+            .deeds
+            .into_iter()
+            .map(|(deed_id, totals)| SlotDeed {
+                deed_id,
+                score: totals.score.into_score(),
+                days_not_done: totals.missed.days_not_done,
+                lost: totals.missed.lost,
+            })
+            .collect();
+        deeds.sort_by_key(|deed| (deed.score.percent, Reverse(deed.lost), deed.deed_id));
+        SlotScore {
+            score: self.score.into_score(),
+            deeds,
+        }
+    }
+}
+
+#[derive(Default)]
+struct SlotDeedTotals {
+    score: ScoreTotals,
+    missed: MissedTotals,
+}
+
+impl SlotDeedTotals {
+    fn add(&mut self, contribution: DueScore) -> Result<(), Error> {
+        self.score.add(contribution)?;
+        self.missed.add(contribution.earned)
+    }
+}
+
+#[derive(Default)]
+struct MissedTotals {
+    days_not_done: usize,
+    lost: ScoreValue,
+}
+
+impl MissedTotals {
+    fn add(&mut self, earned: Fraction) -> Result<(), Error> {
+        if earned < Fraction::ONE {
+            self.days_not_done = self
+                .days_not_done
+                .checked_add(1)
+                .ok_or(Error::ScoreOverflow)?;
+            self.lost.add_fraction(earned.complement())?;
+        }
+        Ok(())
+    }
+}
+
+/// Scores due deeds on the supplied finished days under their slot keys for those days.
+/// Omits slots with no due deeds and returns `ScoreOverflow` if a total cannot fit.
+pub fn slot_scores(
+    records: &OwnerRecords<'_>,
+    days: &[WerdyDay],
+) -> Result<BTreeMap<SlotKey, SlotScore>, Error> {
+    let mut totals: BTreeMap<&SlotKey, SlotTotals> = BTreeMap::new();
+    for day in days {
+        for deed in records.deeds {
+            let Some(rule) = deed.due_rule_on(*day, &records.calendar, records.marks) else {
+                continue;
+            };
+            let contribution = DueScore::new(records, deed, *day, rule);
+            let slot = totals.entry(&rule.slot).or_default();
+            slot.score.add(contribution)?;
+            slot.deeds.entry(deed.id).or_default().add(contribution)?;
+        }
+    }
+    Ok(totals
+        .into_iter()
+        .map(|(key, totals)| (key.clone(), totals.into_score()))
         .collect())
 }
 
@@ -380,24 +526,19 @@ fn deed_summaries(
 
 fn missed_deed(
     records: &OwnerRecords<'_>,
-    deed: &crate::Deed,
+    deed: &Deed,
     days: &[WerdyDay],
 ) -> Result<Option<MissedDeed>, Error> {
-    let mut days_not_done = 0usize;
-    let mut lost = ScoreValue::ZERO;
+    let mut missed = MissedTotals::default();
     for day in days {
         if let Some(rule) = deed.due_rule_on(*day, &records.calendar, records.marks) {
-            let value = crate::score::due_value(records, deed, *day, rule);
-            if value < Fraction::ONE {
-                days_not_done = days_not_done.checked_add(1).ok_or(Error::ScoreOverflow)?;
-                lost.add_fraction(value.complement())?;
-            }
+            missed.add(due_value(records, deed, *day, rule))?;
         }
     }
-    Ok((days_not_done > 0).then_some(MissedDeed {
+    Ok((missed.days_not_done > 0).then_some(MissedDeed {
         deed_id: deed.id,
-        days_not_done,
-        lost,
+        days_not_done: missed.days_not_done,
+        lost: missed.lost,
     }))
 }
 

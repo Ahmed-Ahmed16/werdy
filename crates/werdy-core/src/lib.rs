@@ -126,9 +126,9 @@ pub use prayer_score::{
 };
 pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,
-    PrayerTally, RankedDeeds, Report, ReportLead, ScoreBands, SeriesEntry, build_report,
-    categories_weakest_first, missed_prayers, percent_change, prayer_grid, ranked_deeds,
-    report_lead,
+    PrayerTally, RankedDeeds, Report, ReportLead, ScoreBands, SeriesEntry, SlotDeed, SlotScore,
+    build_report, categories_weakest_first, missed_prayers, percent_change, prayer_grid,
+    ranked_deeds, report_lead, slot_scores,
 };
 pub use score::{
     OwnerRecords, Score, ScoreValue, TodaySummary, day_has_any_note, day_has_late_note,

@@ -101,6 +101,23 @@ async function gridProblems(page, days) {
   }, days);
 }
 
+async function checkSlotRows(page) {
+  const buttons = page.locator(".report-slot-button");
+  await buttons.first().waitFor();
+  if (await buttons.evaluateAll(rows => rows.some(row => {
+    const box = row.getBoundingClientRect();
+    return box.height < 44 || box.left < 0 || box.right > document.documentElement.clientWidth;
+  }))) {
+    throw new Error("A prayer slot button is too small or outside the phone width");
+  }
+  if (await page.locator('.report-slot-button[aria-expanded="true"]').count()) {
+    throw new Error("A prayer slot stayed open when the period changed");
+  }
+  await buttons.first().tap();
+  await page.locator('.report-slot-button[aria-expanded="true"]').waitFor();
+  await page.locator(".report-slot-deeds li").first().waitFor();
+}
+
 async function checkFirstAppFrame(page) {
   await page.locator(".werdy-root").waitFor();
   if (!(await page.evaluate(() => window.firstAppFrameStyled))) {
@@ -377,6 +394,7 @@ async function check(engine) {
       for (const problem of await gridProblems(page, period.days)) {
         failures.push(`${engine}, ${period.name}: ${problem}`);
       }
+      await checkSlotRows(page);
     }
     await checkNavigation(page);
     await checkCohortNavigation(page);

@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{
     Band, DayDot, DeedId, DeedRank, GridStep, MarkSplit, Period, PrayerDay, Report, ReportLead,
-    Score, ScoreBands, SeriesEntry, SunnahSource, WerdyDay, before_logging,
+    Score, ScoreBands, SeriesEntry, SlotDeed, SlotKey, SunnahSource, WerdyDay, before_logging,
     categories_weakest_first, deed_split, first_marked_day, grid_layout, nothing_logged,
     percent_change, pooled_score, prayer_column_scores, prayer_grid, prayer_split, ranked_deeds,
     report_lead, sunnah_score,
@@ -86,6 +86,7 @@ pub fn ReportsScreen() -> Element {
                             section { class: "report-surface", id: "report-deed-section", tabindex: "-1", aria_label: i18n.t("reports-deeds"),
                                 RestTiles { report: Rc::clone(&report), first_marked, skip: prayer_ids }
                                 if !fresh { RankedBlock { report: Rc::clone(&report) } }
+                                if !fresh { SlotBlock { key: "{period:?}-{steps_back}", report: Rc::clone(&report) } }
                                 CategorySplit { report: Rc::clone(&report) }
                                 NotDue { report }
                             }
@@ -827,21 +828,28 @@ fn SeriesCell(entry: SeriesEntry, noted: bool, late_note: bool) -> Element {
 /// A name and its percent on one line, the bar under them, then a detail line.
 /// Long names wrap instead of squeezing the bar.
 #[component]
-fn MeterRow(label: String, percent: Option<u8>, band: Option<Band>, detail: String) -> Element {
+fn MeterRow(
+    label: String,
+    percent: Option<u8>,
+    band: Option<Band>,
+    detail: String,
+    children: Element,
+) -> Element {
     let i18n = use_i18n();
     rsx! {
-        div { class: "report-meter-row",
-            div { class: "report-row-head",
+        span { class: "report-meter-row",
+            span { class: "report-row-head",
                 span { class: "report-row-name", "{label}" }
+                {children}
                 if let Some(percent) = percent {
                     strong { {percent_text(&i18n, percent)} }
                 } else {
                     span { class: "report-muted", {i18n.t("reports-no-score")} }
                 }
             }
-            div { class: "report-bar-track",
+            span { class: "report-bar-track",
                 if let Some(percent) = percent {
-                    div { class: "report-bar", "data-band": band_name(band), style: "inline-size: {percent}%" }
+                    span { class: "report-bar", "data-band": band_name(band), style: "inline-size: {percent}%" }
                 }
             }
             if !detail.is_empty() { small { class: "report-muted", "{detail}" } }
@@ -1588,6 +1596,95 @@ fn PrayerDot(
     }
 }
 
+/// Scores for all due deeds in each of the five prayer slots.
+#[component]
+fn SlotBlock(report: Rc<Report>) -> Element {
+    let i18n = use_i18n();
+    let mut selected = use_signal(|| None::<&'static str>);
+    let Ok(catalog) = crate::editor_data::catalog() else {
+        return rsx! {};
+    };
+    let slots: Vec<_> = catalog
+        .fard_prayers
+        .iter()
+        .filter_map(|prayer| {
+            report
+                .by_slot
+                .get(&SlotKey::new(&prayer.slot))
+                .map(|slot| (prayer.slot.as_str(), slot))
+        })
+        .collect();
+    if slots.is_empty() {
+        return rsx! {};
+    }
+    let weakest = if slots.len() >= 2 {
+        slots
+            .iter()
+            .filter_map(|(key, slot)| Some((*key, slot.score.percent?)))
+            .filter(|&(_, percent)| percent < 100)
+            .min_by_key(|&(_, percent)| percent)
+            .map(|(key, _)| key)
+    } else {
+        None
+    };
+    rsx! {
+        section { class: "report-block report-slots", aria_labelledby: "reports-slot-title",
+            h2 { class: "report-block-title", id: "reports-slot-title", {i18n.t("reports-by-slot")} }
+            for (key, slot) in slots {
+                div { key: "{key}", class: "report-slot",
+                    button { class: "report-slot-button", r#type: "button",
+                        aria_expanded: if selected() == Some(key) { "true" } else { "false" },
+                        onclick: move |_| {
+                            let current = selected();
+                            selected.set(toggle_slot_selection(current, key));
+                        },
+                        MeterRow {
+                            label: i18n.t(&format!("slot-{key}")),
+                            percent: slot.score.percent,
+                            band: slot.score.percent.map(|percent| report.bands.band(percent)),
+                            detail: i18n.t_with("reports-cell-due", &[("due", FluentValue::from(slot.score.due))]),
+                            if weakest == Some(key) {
+                                span { class: "report-slot-weakest", {i18n.t("reports-slot-weakest")} }
+                            }
+                        }
+                    }
+                    if selected() == Some(key) {
+                        SlotDeeds { deeds: slot.deeds.clone(), bands: report.bands }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn toggle_slot_selection<'a>(selected: Option<&'a str>, slot: &'a str) -> Option<&'a str> {
+    (selected != Some(slot)).then_some(slot)
+}
+
+#[component]
+fn SlotDeeds(deeds: Vec<SlotDeed>, bands: ScoreBands) -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    rsx! {
+        ul { class: "report-slot-deeds",
+            for deed in deeds {
+                li { key: "{deed.deed_id.0}",
+                    MeterRow {
+                        label: deed_name(&state.read(), &i18n, deed.deed_id),
+                        percent: deed.score.percent,
+                        band: deed.score.percent.map(|percent| bands.band(percent)),
+                        detail: if deed.days_not_done > 0 {
+                            i18n.t_with("reports-missed-days", &[("days", FluentValue::from(deed.days_not_done))])
+                        } else {
+                            i18n.t_with("reports-deed-due", &[("due", FluentValue::from(deed.score.due))])
+                        },
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Category scores, weakest first. Groups replace categories once #107 lands.
 #[component]
 fn CategorySplit(report: Rc<Report>) -> Element {
@@ -1718,6 +1815,52 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::unwrap_used)]
+    fn reports_show_prayer_slot_scores_in_day_order_in_both_languages() {
+        for (language, title, names, weakest, due, category) in [
+            (
+                "en",
+                "Deeds by prayer time",
+                ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"],
+                "Weakest",
+                "7 due deeds",
+                "By category",
+            ),
+            (
+                "ar",
+                "الأعمال حسب وقت الصلاة",
+                ["الفجر", "الظهر", "العصر", "المغرب", "العشاء"],
+                "الأضعف",
+                "7 أعمال مستحقة",
+                "حسب الفئة",
+            ),
+        ] {
+            let html = rendered_reports(&["five_prayers", "quran"], language);
+            assert!(in_order(&html, &[title, category]));
+            let (_, block) = html.split_once(title).unwrap();
+            let (block, _) = block.split_once("</section>").unwrap();
+            let buttons: Vec<_> = block.split("<button ").skip(1).collect();
+            assert_eq!(buttons.len(), names.len());
+            for (index, (button, name)) in buttons.iter().zip(names).enumerate() {
+                assert!(button.contains(&format!(">{name}<")), "{button}");
+                assert!(button.contains(">14%</strong>"), "{button}");
+                assert!(button.contains(due), "{button}");
+                assert!(button.contains("aria-expanded=\"false\""), "{button}");
+                assert_eq!(button.contains(weakest), index == 0);
+            }
+        }
+    }
+
+    #[test]
+    fn prayer_slot_selection_opens_switches_and_closes() {
+        let fajr = toggle_slot_selection(None, "fajr");
+        assert_eq!(fajr, Some("fajr"));
+        let dhuhr = toggle_slot_selection(fajr, "dhuhr");
+        assert_eq!(dhuhr, Some("dhuhr"));
+        assert_eq!(toggle_slot_selection(dhuhr, "dhuhr"), None);
+    }
+
+    #[test]
     fn prayers_then_sunnah_come_before_every_other_block() {
         let html = rendered_reports(&["five_prayers", "sunnah_prayers", "quran"], "en");
         assert!(in_order(
@@ -1762,6 +1905,7 @@ mod tests {
         let html = rendered_reports(&["quran"], "en");
         assert!(html.contains("Days and months"));
         assert!(!html.contains("report-prayers-first"));
+        assert!(!html.contains("Deeds by prayer time"));
     }
 
     #[test]
@@ -1779,6 +1923,7 @@ mod tests {
         assert!(!html.contains("report-prayer-total"));
         assert!(!html.contains("report-lead-score"));
         assert!(!html.contains("class=\"report-score\""));
+        assert!(!html.contains("الأعمال حسب وقت الصلاة"));
         assert!(html.contains("لم تُسجَّل بعد"));
     }
 
