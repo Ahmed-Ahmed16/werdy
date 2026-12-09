@@ -397,7 +397,7 @@ Common helpers:
 * `I18n::for_tests(texts, language)` (`ui/context.rs:38`); `Texts::load()`.
 * Dioxus component tests mount a small harness that provides `Rc<Texts>`, `Signal<AppState>` and other context (see `ui/cohort.rs` tests).
 
-`cargo xtask gates` (`crates/xtask/src/gates.rs`) runs, in order: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo clippy -p werdy-app --target wasm32-unknown-unknown --all-targets -- -D warnings`. `--android` adds the Android clippy and `dx build --android`. It leaves out the headless Chrome tests. A test (`every_gate_is_a_command_ci_runs`) checks each gate appears in `ci.yml` or `android-debug.yml`. To build a debug APK in GitHub, open Actions, choose Android debug APK, then Run workflow. Run `cargo xtask disk` before a large build.
+`cargo xtask gates` (`crates/xtask/src/gates.rs`) runs, in order: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --exclude xtask`, `cargo test -p xtask` (xtask is tested alone because Windows will not overwrite the running `xtask.exe`, #371), `cargo clippy -p werdy-app --target wasm32-unknown-unknown --all-targets -- -D warnings`. `--android` adds the Android clippy and `dx build --android`. It leaves out the headless Chrome tests. A test (`every_gate_is_a_command_ci_runs`) checks each gate appears in `ci.yml` or `android-debug.yml`. To build a debug APK in GitHub, open Actions, choose Android debug APK, then Run workflow. Run `cargo xtask disk` before a large build.
 
 CI workflows:
 

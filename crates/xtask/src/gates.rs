@@ -16,7 +16,13 @@ pub fn steps(android: bool) -> Vec<Step> {
             "-D",
             "warnings",
         ]),
-        Step::cargo(&["test", "--workspace"]),
+        // `cargo xtask` is this program running as `target/debug/xtask.exe`.
+        // Windows will not overwrite a running exe, so a step that builds the
+        // whole workspace, xtask included, can fail while it relinks that file.
+        // Test the other crates here and xtask in the next step, which resolves
+        // its dependencies as `cargo xtask` did and so reuses the exe.
+        Step::cargo(&["test", "--workspace", "--exclude", "xtask"]),
+        Step::cargo(&["test", "-p", "xtask"]),
         Step::cargo(&[
             "clippy",
             "-p",
@@ -77,6 +83,12 @@ mod tests {
 
     const ANDROID: &str = include_str!("../../../.github/workflows/android-debug.yml");
 
+    /// A Windows checkout with `core.autocrlf` turns workflow files into CRLF,
+    /// which would break the multi line searches below.
+    fn lf(text: &str) -> String {
+        text.replace("\r\n", "\n")
+    }
+
     #[test]
     fn every_gate_is_a_command_ci_runs() {
         for step in steps(true) {
@@ -89,6 +101,36 @@ mod tests {
     }
 
     #[test]
+    fn no_gate_builds_the_running_xtask_exe_with_the_workspace() {
+        // A whole workspace build can relink the running `xtask.exe`, which
+        // Windows refuses (#371). Only `-p xtask` may build xtask, so it reuses
+        // the exe that `cargo xtask` started.
+        for step in steps(true) {
+            let builds = step.args.first().is_some_and(|command| {
+                matches!(*command, "build" | "test" | "run" | "bench" | "install")
+            });
+            let whole_workspace = step.args.contains(&"--workspace");
+            let excludes_xtask = step
+                .args
+                .windows(2)
+                .any(|pair| pair == ["--exclude", "xtask"]);
+            assert!(
+                !(builds && whole_workspace && !excludes_xtask),
+                "gate would build xtask with the workspace: {step}"
+            );
+        }
+    }
+
+    #[test]
+    fn xtask_is_tested_on_its_own() {
+        assert!(
+            steps(false)
+                .iter()
+                .any(|s| s.to_string() == "cargo test -p xtask")
+        );
+    }
+
+    #[test]
     fn routine_ci_does_not_build_an_apk() {
         assert!(!CI.contains("dx build --android"));
         assert!(ANDROID.contains("  workflow_dispatch:"));
@@ -98,7 +140,7 @@ mod tests {
     #[test]
     fn merge_candidates_run_all_suites() {
         const SQL: &str = include_str!("../../../.github/workflows/sql-tests.yml");
-        assert!(CI.contains("  merge_group:\n    types: [checks_requested]"));
+        assert!(lf(CI).contains("  merge_group:\n    types: [checks_requested]"));
         for workflow in [ANDROID, SQL] {
             assert!(workflow.contains("  workflow_call:"));
         }
@@ -106,7 +148,8 @@ mod tests {
 
     #[test]
     fn pages_runs_when_merge_queue_jobs_are_skipped() {
-        let pages = CI
+        let ci = lf(CI);
+        let pages = ci
             .split("\n  pages:\n")
             .nth(1)
             .expect("ci.yml must define a pages job");
