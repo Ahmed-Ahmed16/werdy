@@ -81,6 +81,7 @@ mod deed;
 mod flag_progress;
 mod flags;
 mod hijri;
+mod logged_on_time;
 mod mark;
 mod mark_split;
 mod note;
@@ -109,6 +110,7 @@ pub use flags::{
     is_under_logged,
 };
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
+pub use logged_on_time::{LoggedOnTime, logged_on_time};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
 pub use mark_split::{
     MarkSplit, SplitShares, before_logging, deed_split, first_marked_day, nothing_logged,
