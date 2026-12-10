@@ -199,6 +199,7 @@ fn error_key(error: EditorError) -> &'static str {
         EditorError::NameTooLong => "editor-error-name-too-long",
         EditorError::NoWeekday => "editor-error-no-weekday",
         EditorError::InvalidTarget => "editor-error-invalid-target",
+        EditorError::InvalidWeight => "editor-error-invalid-weight",
         EditorError::MissingDeed => "editor-error-missing-deed",
         EditorError::LockedDeed => "editor-error-locked-deed",
         EditorError::StarterAlreadyTracked => "editor-error-starter-already-tracked",
@@ -340,6 +341,27 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
                         label { class: "editor-label", r#for: "target-unit", {i18n.t("editor-unit")} }
                         select { id: "target-unit", class: "editor-input", value: "{selected.target_unit}", onchange: move |event| draft.write().target_unit = event.value(),
                             for unit in units { option { value: "{unit.key}", {i18n.t(&format!("editor-unit-{}", unit.key))} } }
+                        }
+                    }
+                }
+            }
+            fieldset { class: "editor-field editor-card weight-field", aria_describedby: "editor-weight-help",
+                legend { {i18n.t("editor-weight")} }
+                p { id: "editor-weight-help", class: "deeds-meta", {i18n.t("editor-weight-help")} }
+                div { class: "chip-list",
+                    for weight in 1..=5 {
+                        button {
+                            r#type: "button",
+                            class: "choice-chip weight-chip",
+                            key: "{weight}",
+                            aria_pressed: "{selected.weight.get() == weight}",
+                            aria_label: i18n.t_with("editor-weight-option", &[("weight", FluentValue::from(weight))]),
+                            onclick: move |_| {
+                                if let Err(problem) = draft.write().set_weight(weight) {
+                                    error.set(Some(problem));
+                                }
+                            },
+                            {i18n.num(weight)}
                         }
                     }
                 }

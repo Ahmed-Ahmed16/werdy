@@ -25,6 +25,7 @@ summary-title-past = هذا اليوم
 summary-in-progress = اليوم لم ينته بعد، فلا نسبة له حتى يتم.
 summary-score = النتيجة: { $percent }%
 summary-score-error = النتيجة غير متاحة.
+summary-weighted-note = كل عمل يُحسب بحسب وزنه.
 summary-line-today = { $done } تم · { $partial } جزئي · { $last } باقٍ
 summary-line-past = { $done } تم · { $partial } جزئي · { $last } فائت
 

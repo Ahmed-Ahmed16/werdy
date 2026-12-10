@@ -48,6 +48,7 @@ reports-missed-due-days =
        *[other] { $days } يوم مستحق غير مكتمل
     }
 reports-score-due = من { reports-due-deeds }
+reports-weighted-note = كل عمل يُحسب بحسب وزنه.
 reports-percent = { "\u2068" }{ $percent }%{ "\u2069" }
 reports-previous-empty = لم تستحق أعمال في الفترة السابقة.
 reports-previous-unavailable = تعذر حساب الفترة السابقة.

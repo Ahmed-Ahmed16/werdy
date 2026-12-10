@@ -226,6 +226,13 @@ pub struct Score {
     pub percent: Option<u8>,
 }
 
+impl Score {
+    /// Whether any due entry in this score had a weight above one.
+    pub fn is_weighted(&self) -> bool {
+        self.possible != self.due as u64
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScoreTotals {
     earned: ScoreValue,
@@ -451,6 +458,13 @@ fn rounded_percent(earned: ScoreValue, possible: u64) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_due_weight_above_one_makes_a_score_weighted() {
+        assert!(!score_from_totals(ScoreValue::ZERO, 0, 0).is_weighted());
+        assert!(!score_from_totals(ScoreValue::ZERO, 2, 2).is_weighted());
+        assert!(score_from_totals(ScoreValue::ZERO, 2, 3).is_weighted());
+    }
 
     #[test]
     fn sum_reduces_after_intermediate_numerator_overflow() -> Result<(), Error> {
