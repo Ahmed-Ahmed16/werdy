@@ -102,6 +102,83 @@ fn wire_rule(rows: &[serde_json::Value]) -> serde_json::Value {
 }
 
 #[test]
+fn dated_weight_round_trips_without_changing_the_legacy_rule() {
+    let mut backend = FakeBackend::new(1_000);
+    let mut engine = Sync::new("source").unwrap();
+    let mut source = history("shared");
+    let tomorrow = day().next().unwrap();
+    let weighted_rule = DeedRule {
+        weight: Weight::new(4).unwrap(),
+        ..rule("fajr")
+    };
+    source.deeds[0]
+        .change_rule(tomorrow, weighted_rule)
+        .unwrap();
+    sync(&mut engine, &mut backend, &mut source);
+
+    let sent = run(backend.pull(0)).unwrap();
+    let json = serde_json::to_string(&sent).unwrap();
+    let page: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let mut rules = page["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["pending"]["change"].get("Rule"));
+    assert_eq!(
+        rules.next().unwrap()["rule"],
+        serde_json::json!({"schedule": "every_day", "target": null, "category": "prayer", "slot": "fajr"})
+    );
+    assert_eq!(rules.next().unwrap()["rule"]["weight"], 4);
+    assert_eq!(serde_json::from_str::<Batch>(&json).unwrap(), sent);
+
+    let mut received = OwnerData::default();
+    sync(
+        &mut Sync::new("reader").unwrap(),
+        &mut WirePull(page),
+        &mut received,
+    );
+    let deed = &received.deeds[0];
+    assert_eq!(deed.rule_on(day()).unwrap().weight.get(), 1);
+    assert_eq!(deed.rule_on(tomorrow).unwrap().weight.get(), 4);
+}
+
+#[test]
+fn invalid_rule_weight_is_held_while_readable_rows_apply() {
+    let mut rows = wire_history();
+    let yesterday = day();
+    let today = yesterday.next().unwrap();
+    let mut invalid_rule = wire_rule(&rows);
+    invalid_rule["from_day"] = serde_json::to_value(today).unwrap();
+    invalid_rule["rule"]["weight"] = 9.into();
+    let invalid_sequence = rows.len() as u64 + 1;
+    let invalid_row = wire_row(invalid_sequence, serde_json::json!({"Rule": invalid_rule}));
+    let raw = serde_json::to_string_pretty(&invalid_row).unwrap();
+    let decoded: BatchRow = serde_json::from_str(&raw).unwrap();
+    assert!(matches!(decoded, BatchRow::Held(_)));
+    assert_eq!(serde_json::to_string(&decoded).unwrap(), raw);
+
+    rows.push(invalid_row.clone());
+    let cursor = invalid_sequence + 1;
+    rows.push(wire_row(
+        cursor,
+        serde_json::json!({"Setting": {"Language": "en"}}),
+    ));
+    let mut engine = Sync::new("reader").unwrap();
+    let mut records = OwnerData::default();
+    sync(
+        &mut engine,
+        &mut WirePull(wire_page(cursor, rows)),
+        &mut records,
+    );
+
+    assert_eq!(records.deeds[0].rule_on(today).unwrap().weight.get(), 1);
+    assert_eq!(records.settings.language, "en");
+    let saved = serde_json::to_value(&engine).unwrap();
+    assert_eq!(saved["held"], serde_json::json!([invalid_row]));
+    assert_eq!(saved["cursor"], cursor);
+}
+
+#[test]
 fn held_deed_ids_cover_headers_rules_and_marks() {
     let mut source = FakeBackend::new(1_000);
     for install in ["rule_copy", "header_copy", "mark_copy", "readable_copy"] {

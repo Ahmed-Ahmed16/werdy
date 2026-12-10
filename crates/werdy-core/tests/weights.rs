@@ -90,18 +90,16 @@ fn weight_can_cancel_a_large_denominator() -> Result<(), Error> {
 #[test]
 fn stored_weights_are_numbers_and_old_rules_default_to_one()
 -> Result<(), Box<dyn std::error::Error>> {
-    for invalid in ["0", "6", "255"] {
+    for invalid in ["0", "6", "255", r#""3""#, "2.5", "null"] {
         assert!(serde_json::from_str::<Weight>(invalid).is_err());
     }
     assert_eq!(serde_json::to_string(&Weight::new(4)?)?, "4");
     assert_eq!(serde_json::from_str::<Weight>("5")?, Weight::new(5)?);
     let wire_rule = serde_json::to_value(rule(4)?)?;
-    assert!(wire_rule.get("weight").is_none());
-    assert_eq!(
-        serde_json::from_value::<DeedRule>(wire_rule)?.weight,
-        Weight::DEFAULT
-    );
+    assert_eq!(wire_rule["weight"], 4);
+    assert_eq!(serde_json::from_value::<DeedRule>(wire_rule)?, rule(4)?);
     let old = r#"{"schedule":"every_day","target":null,"category":"other","slot":"any_time"}"#;
+    assert_eq!(serde_json::to_string(&rule(1)?)?, old);
     assert_eq!(
         serde_json::from_str::<DeedRule>(old)?.weight,
         Weight::DEFAULT
@@ -186,6 +184,38 @@ fn rounds_once_after_summing_three_finished_days() -> Result<(), Error> {
         );
         assert_eq!((result.possible, result.percent), (9, Some(percent)));
     }
+    Ok(())
+}
+
+#[test]
+fn the_score_does_not_depend_on_deed_order_near_the_exact_limit() -> Result<(), Error> {
+    let day = WerdyDay::new(2026, 10, 1)?;
+    let today = day.next()?;
+    let denominator = u128::MAX;
+    let light = Deed::new(DeedId(1), day, rule(1)?);
+    let heavy = Deed::new(DeedId(2), day, rule(2)?);
+    let mut marks = Marks::new();
+    for (id, numerator) in [(1, denominator - 2), (2, 4)] {
+        marks.insert(
+            (DeedId(id), day),
+            MarkEntry::new(
+                Mark::Partial(Fraction::from_ratio(numerator, denominator)?),
+                day,
+            ),
+        );
+    }
+    let notes = BTreeMap::new();
+    let forward = scored(
+        &[light.clone(), heavy.clone()],
+        &marks,
+        &notes,
+        &[day],
+        today,
+    )?;
+    let backward = scored(&[heavy, light], &marks, &notes, &[day], today)?;
+    assert_eq!(forward, backward);
+    assert_eq!(forward.possible, 3);
+    assert_eq!(forward.percent, Some(33));
     Ok(())
 }
 

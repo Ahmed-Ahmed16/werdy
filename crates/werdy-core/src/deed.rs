@@ -150,8 +150,11 @@ pub fn decrease_target_amount(amount: u32) -> u32 {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DeedRule {
     /// Weight from 1 to 5. A due day under this rule counts this many times in a score.
-    /// Sync does not carry it yet (#225), so a synced rule reads as weight 1.
-    #[cfg_attr(feature = "serde", serde(default, skip_serializing))]
+    /// Stored rules omit weight 1 so older rows keep their original form.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Weight::is_default")
+    )]
     pub weight: Weight,
     /// Days when this deed is due.
     pub schedule: Schedule,
