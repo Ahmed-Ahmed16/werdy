@@ -18,7 +18,8 @@ class FakeRequest {
   }
 }
 
-function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
+function fakeCaches(stores = new Map(), { rejectPut = false, failSecondPut = false } = {}) {
+  let puts = 0;
   const key = (request) => new URL(typeof request === "string" ? request : request.url, ORIGIN).href;
   const added = [];
   const open = async (name) => {
@@ -27,8 +28,10 @@ function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
     return {
       match: async (request) => entries.get(key(request))?.clone(),
       put: async (request, response) => {
-        if (rejectPut) throw new Error("cache write failed");
-        entries.set(key(request), response);
+        puts += 1;
+        if (rejectPut || (failSecondPut && puts === 2)) throw new Error("cache write failed");
+        // A real Cache reads the whole body, so a broken body rejects here.
+        entries.set(key(request), new Response(await response.arrayBuffer()));
       },
       addAll: async (requests) => {
         for (const request of requests) {
@@ -44,6 +47,7 @@ function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
     added,
     open,
     keys: async () => [...stores.keys()],
+    has: async (name) => stores.has(name),
     delete: async (name) => stores.delete(name),
     match: async (request) => {
       for (const name of stores.keys()) {
@@ -65,6 +69,11 @@ function loadWorker(version, stores, cacheOptions) {
     if (network.mode === "offline") return Promise.reject(new TypeError("Load failed"));
     if (network.mode === "hanging") return new Promise(() => {});
     if (network.mode === "error") return Promise.resolve(new Response("bad", { status: 503 }));
+    if (network.mode === "broken-body") {
+      // Good headers, then the body stream fails halfway.
+      const stream = new ReadableStream({ pull: (controller) => controller.error(new Error("connection lost")) });
+      return Promise.resolve(new Response(stream, { status: 200 }));
+    }
     return Promise.resolve(new Response(`network ${request.url ?? request}`));
   };
   const notifications = [];
@@ -177,15 +186,28 @@ test("install precaches with reload mode so HTTP disk cache cannot serve stale H
   }
 });
 
-test("activate purges all old caches including legacy fonts-v1 and claims clients", async () => {
+test("activate purges old werdy caches, leaves foreign caches alone and claims clients", async () => {
   const stores = new Map([
     ["werdy-old", new Map()],
     ["fonts-v1", new Map()],
     ["stray-cache", new Map()],
   ]);
   const worker = await installed("two", stores);
-  assert.deepEqual([...stores.keys()], ["werdy-two"]);
+  assert.deepEqual([...stores.keys()].sort(), ["fonts-v1", "stray-cache", "werdy-two"]);
   assert.equal(worker.clients.claimed, 1);
+});
+
+test("a worker whose cache an older worker deleted while it waited refills it on activation", async () => {
+  const stores = new Map();
+  await installed("two", stores);
+  const newer = loadWorker("three", stores);
+  await dispatch(newer, "install");
+  // The older worker activates after the newer one installed and purges it.
+  stores.delete("werdy-three");
+  await dispatch(newer, "activate");
+  assert.ok(stores.has("werdy-three"));
+  newer.network.mode = "offline";
+  assert.equal(await body(newer, "/werdy/", "navigate"), "cached /werdy/index.html");
 });
 
 test("SKIP_WAITING message activates a waiting worker", async () => {
@@ -196,16 +218,22 @@ test("SKIP_WAITING message activates a waiting worker", async () => {
   assert.equal(worker.skippedWaiting, 1);
 });
 
-test("PURGE_AND_RECACHE replaces all caches with fresh reload fetches", async () => {
-  const stores = new Map([["fonts-v1", new Map()]]);
-  const worker = await installed("one", stores);
-  stores.set("legacy-extra", new Map());
+async function reset(worker) {
   const replies = [];
   await dispatch(worker, "message", {
     data: { type: "PURGE_AND_RECACHE" },
-    ports: [{ postMessage: (msg) => replies.push(msg) }],
+    ports: [{ postMessage: (msg) => replies.push(structuredClone(msg)) }],
   });
-  assert.deepEqual(structuredClone(replies), [{ ok: true }]);
+  return replies;
+}
+
+test("PURGE_AND_RECACHE refreshes this release's cache with reload fetches", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores);
+  const cache = await worker.caches.open("werdy-one");
+  await cache.put("/werdy/index.html", new Response("corrupt shell"));
+  worker.network.seen.length = 0;
+  assert.deepEqual(await reset(worker), [{ ok: true }]);
   assert.deepEqual([...stores.keys()], ["werdy-one"]);
   assert.equal(worker.network.seen.length, 2);
   assert.ok(worker.network.seen.every((req) => req.cache === "reload"));
@@ -213,15 +241,68 @@ test("PURGE_AND_RECACHE replaces all caches with fresh reload fetches", async ()
   assert.equal(await body(worker, "/werdy/", "navigate"), `network ${ORIGIN}/werdy/index.html`);
 });
 
+test("PURGE_AND_RECACHE leaves foreign caches and a newer release's cache alone", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores);
+  stores.set("werdy-two", new Map([["https://example.test/werdy/index.html", new Response("filling")]]));
+  stores.set("stray-cache", new Map());
+  stores.set("fonts-v1", new Map());
+  assert.deepEqual(await reset(worker), [{ ok: true }]);
+  assert.deepEqual([...stores.keys()].sort(), ["fonts-v1", "stray-cache", "werdy-one", "werdy-two"]);
+  assert.equal(stores.get("werdy-two").size, 1);
+});
+
 test("PURGE_AND_RECACHE keeps the existing cache if refresh fails offline", async () => {
   const stores = new Map();
   const worker = await installed("one", stores);
   worker.network.mode = "error";
-  const replies = [];
-  await dispatch(worker, "message", {
-    data: { type: "PURGE_AND_RECACHE" },
-    ports: [{ postMessage: (msg) => replies.push(msg) }],
-  });
+  const replies = await reset(worker);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].ok, false);
+  assert.ok(stores.has("werdy-one"));
+  worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
+});
+
+test("PURGE_AND_RECACHE keeps the offline copy when a body breaks after good headers", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores);
+  worker.network.mode = "broken-body";
+  const replies = await reset(worker);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].ok, false);
+  assert.ok(stores.has("werdy-one"));
+  worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
+  assert.equal(await body(worker, "/werdy/assets/app.wasm"), "cached /werdy/assets/app.wasm");
+});
+
+test("PURGE_AND_RECACHE restores the old files when a later write fails", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores, { failSecondPut: true });
+  const replies = await reset(worker);
+  assert.equal(replies[0].ok, false);
+  worker.network.mode = "offline";
+  // The first file was already rewritten with network text, then restored.
+  assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
+  assert.equal(await body(worker, "/werdy/assets/app.wasm"), "cached /werdy/assets/app.wasm");
+});
+
+test("two overlapping resets run one at a time, so a failed one cannot undo a good one", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores, { failSecondPut: true });
+  const [first, second] = await Promise.all([reset(worker), reset(worker)]);
+  assert.equal(first[0].ok, false);
+  assert.deepEqual(second, [{ ok: true }]);
+  worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), `network ${ORIGIN}/werdy/index.html`);
+  assert.equal(await body(worker, "/werdy/assets/app.wasm"), `network ${ORIGIN}/werdy/assets/app.wasm`);
+});
+
+test("PURGE_AND_RECACHE keeps the offline copy when the cache write is rejected", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores, { rejectPut: true });
+  const replies = await reset(worker);
   assert.equal(replies.length, 1);
   assert.equal(replies[0].ok, false);
   assert.ok(stores.has("werdy-one"));
