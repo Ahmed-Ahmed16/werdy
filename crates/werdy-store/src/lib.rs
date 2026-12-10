@@ -622,7 +622,7 @@ impl OwnerData {
     /// Replays rule edits made on the copy. An edit dated before the kept
     /// deed's latest rule leaves the kept history in place.
     fn fold_rule_edits(&mut self, copy: DeedId, kept: DeedId) {
-        let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy) else {
+        let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
             return;
         };
         let upgrade_day = if self.friday_upgrade_handled.contains(&copy) {
@@ -632,24 +632,24 @@ impl OwnerData {
         } else {
             None
         };
-        // A Friday upgrade on the creation day replaces the initial rule.
-        let first_friday_edit = upgrade_day.filter(|&day| {
-            day == copy_deed.created_on() && !self.friday_upgrade_handled.contains(&kept)
-        });
-        let copy_edits: Vec<_> = copy_deed
-            .rule_versions()
-            .skip(1)
-            .map(|(day, rule)| (day, rule.clone()))
-            .collect();
         if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept) {
-            if let Some(day) = first_friday_edit
-                && let Some(revised) = fold_first_friday_edit(kept_deed, day)
-            {
-                *kept_deed = revised;
-            }
-            for (day, rule) in copy_edits {
-                if kept_deed.rule_on(day) != Some(&rule) {
-                    kept_deed.change_rule(day, rule).ok();
+            let mut previous = None;
+            for (day, rule) in copy_deed.rule_versions() {
+                let before = previous.replace(rule);
+                // On creation day the upgrade replaces the first rule in place.
+                if Some(day) == upgrade_day
+                    && before.is_none_or(|old| {
+                        old.schedule.without_weekday(Weekday::Friday).as_ref()
+                            == Some(&rule.schedule)
+                    })
+                {
+                    if !self.friday_upgrade_handled.contains(&kept)
+                        && let Some(revised) = fold_friday_edit(kept_deed, day)
+                    {
+                        *kept_deed = revised;
+                    }
+                } else if before.is_some() && kept_deed.rule_on(day) != Some(rule) {
+                    kept_deed.change_rule(day, rule.clone()).ok();
                 }
             }
             if let Some(friday) = upgrade_day.and_then(friday_on_or_after) {
@@ -676,7 +676,7 @@ fn friday_on_or_after(mut day: WerdyDay) -> Option<WerdyDay> {
     Some(day)
 }
 
-fn fold_first_friday_edit(kept: &Deed, day: WerdyDay) -> Option<Deed> {
+fn fold_friday_edit(kept: &Deed, day: WerdyDay) -> Option<Deed> {
     // An owner who put Friday back on the retained copy keeps that choice.
     if kept
         .rule_versions()
