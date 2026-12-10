@@ -20,6 +20,9 @@
 # * A schedule is "every_day", { weekdays = ["friday"] } or
 #   { hijri = "ramadan" }. Hijri range keys must be in hijri_ranges.
 # * A target is optional: { amount = 20, unit = "pages" }.
+# * catch_up is optional and true by default (ADR 0055). Write catch_up = false for a
+#   deed that cannot carry to the next day: adhkar, Friday only deeds, opening takbir,
+#   first row and congregation deeds. The owner chose these on 2026-12-10.
 
 # Time slots in day order (ADR 0007).
 slots = ["fajr", "morning", "dhuhr", "asr", "maghrib", "isha", "night", "any_time"]
@@ -190,6 +193,7 @@ name = "deed-fajr-congregation"
 slot = "fajr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "fajr_opening_takbir"
@@ -197,6 +201,7 @@ name = "deed-fajr-opening-takbir"
 slot = "fajr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "fajr_first_row"
@@ -204,6 +209,7 @@ name = "deed-fajr-first-row"
 slot = "fajr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "dhuhr_congregation"
@@ -211,6 +217,7 @@ name = "deed-dhuhr-congregation"
 slot = "dhuhr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "dhuhr_opening_takbir"
@@ -218,6 +225,7 @@ name = "deed-dhuhr-opening-takbir"
 slot = "dhuhr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "dhuhr_first_row"
@@ -225,6 +233,7 @@ name = "deed-dhuhr-first-row"
 slot = "dhuhr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "asr_congregation"
@@ -232,6 +241,7 @@ name = "deed-asr-congregation"
 slot = "asr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "asr_opening_takbir"
@@ -239,6 +249,7 @@ name = "deed-asr-opening-takbir"
 slot = "asr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "asr_first_row"
@@ -246,6 +257,7 @@ name = "deed-asr-first-row"
 slot = "asr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "maghrib_congregation"
@@ -253,6 +265,7 @@ name = "deed-maghrib-congregation"
 slot = "maghrib"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "maghrib_opening_takbir"
@@ -260,6 +273,7 @@ name = "deed-maghrib-opening-takbir"
 slot = "maghrib"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "maghrib_first_row"
@@ -267,6 +281,7 @@ name = "deed-maghrib-first-row"
 slot = "maghrib"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "isha_congregation"
@@ -274,6 +289,7 @@ name = "deed-isha-congregation"
 slot = "isha"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "isha_opening_takbir"
@@ -281,6 +297,7 @@ name = "deed-isha-opening-takbir"
 slot = "isha"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "isha_first_row"
@@ -288,6 +305,7 @@ name = "deed-isha-first-row"
 slot = "isha"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 # Set 4: with every prayer, two deeds per prayer.
 
@@ -297,6 +315,7 @@ name = "deed-fajr-dua-before-iqama"
 slot = "fajr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "fajr_adhkar_after"
@@ -304,6 +323,7 @@ name = "deed-fajr-adhkar-after"
 slot = "fajr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "dhuhr_dua_before_iqama"
@@ -311,6 +331,7 @@ name = "deed-dhuhr-dua-before-iqama"
 slot = "dhuhr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "dhuhr_adhkar_after"
@@ -318,6 +339,7 @@ name = "deed-dhuhr-adhkar-after"
 slot = "dhuhr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "asr_dua_before_iqama"
@@ -325,6 +347,7 @@ name = "deed-asr-dua-before-iqama"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "asr_adhkar_after"
@@ -332,6 +355,7 @@ name = "deed-asr-adhkar-after"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "maghrib_dua_before_iqama"
@@ -339,6 +363,7 @@ name = "deed-maghrib-dua-before-iqama"
 slot = "maghrib"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "maghrib_adhkar_after"
@@ -346,6 +371,7 @@ name = "deed-maghrib-adhkar-after"
 slot = "maghrib"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "isha_dua_before_iqama"
@@ -353,6 +379,7 @@ name = "deed-isha-dua-before-iqama"
 slot = "isha"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "isha_adhkar_after"
@@ -360,6 +387,7 @@ name = "deed-isha-adhkar-after"
 slot = "isha"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 # Set 5: morning and evening.
 
@@ -369,6 +397,7 @@ name = "deed-morning-adhkar"
 slot = "morning"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "tahlil"
@@ -376,6 +405,7 @@ name = "deed-tahlil"
 slot = "morning"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 target = { amount = 100, unit = "times" }
 
 [[deeds]]
@@ -384,6 +414,7 @@ name = "deed-sitting-until-sunrise"
 slot = "morning"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "duha"
@@ -398,6 +429,7 @@ name = "deed-evening-adhkar"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "istighfar"
@@ -405,6 +437,7 @@ name = "deed-istighfar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 target = { amount = 100, unit = "times" }
 
 # Shared with set 8.
@@ -414,6 +447,7 @@ name = "deed-sleep-adhkar"
 slot = "night"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 # Set 6: night prayer.
 
@@ -464,6 +498,7 @@ name = "deed-waking-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "toilet_adhkar"
@@ -471,6 +506,7 @@ name = "deed-toilet-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "wudu_adhkar"
@@ -478,6 +514,7 @@ name = "deed-wudu-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "dressing_adhkar"
@@ -485,6 +522,7 @@ name = "deed-dressing-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "home_adhkar"
@@ -492,6 +530,7 @@ name = "deed-home-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "food_adhkar"
@@ -499,6 +538,7 @@ name = "deed-food-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "riding_adhkar"
@@ -506,6 +546,7 @@ name = "deed-riding-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "mosque_adhkar"
@@ -513,6 +554,7 @@ name = "deed-mosque-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "walking_to_mosque_adhkar"
@@ -520,6 +562,7 @@ name = "deed-walking-to-mosque-adhkar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 # Set 9: Friday.
 
@@ -529,6 +572,7 @@ name = "deed-friday-ghusl"
 slot = "morning"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "sunan_al_fitra"
@@ -536,6 +580,7 @@ name = "deed-sunan-al-fitra"
 slot = "morning"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "best_clothes_and_perfume"
@@ -543,6 +588,7 @@ name = "deed-best-clothes-and-perfume"
 slot = "morning"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "siwak"
@@ -550,6 +596,7 @@ name = "deed-siwak"
 slot = "any_time"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "early_to_jumuah"
@@ -557,6 +604,7 @@ name = "deed-early-to-jumuah"
 slot = "dhuhr"
 category = "prayer"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "surah_al_kahf"
@@ -564,6 +612,7 @@ name = "deed-surah-al-kahf"
 slot = "any_time"
 category = "quran"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "salawat"
@@ -571,6 +620,7 @@ name = "deed-salawat"
 slot = "any_time"
 category = "adhkar"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 target = { amount = 100, unit = "times" }
 
 [[deeds]]
@@ -579,6 +629,7 @@ name = "deed-friday-last-hour-dua"
 slot = "asr"
 category = "adhkar"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 # Set 10: knowledge and dawah. The owner can narrow lessons to weekdays.
 
@@ -660,6 +711,7 @@ name = "deed-takbir-dhul-hijjah"
 slot = "any_time"
 category = "adhkar"
 schedule = { hijri = "dhul_hijjah_takbir" }
+catch_up = false
 
 # Set 12: Ramadan. Proposed from common practice; the owner confirms.
 
@@ -705,6 +757,7 @@ name = "deed-laylat-al-qadr-dua"
 slot = "night"
 category = "adhkar"
 schedule = { hijri = "last_ten_nights" }
+catch_up = false
 
 # Level sets: deeds from the instructors' sheets (#106), in sheet order.
 # Keys start with "lv_". A deed shared by two levels has one key when the
@@ -734,6 +787,7 @@ name = "deed-lv-fajr-adhan-adhkar"
 slot = "fajr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_fajr_dua_between"
@@ -741,6 +795,7 @@ name = "deed-lv-fajr-dua-between"
 slot = "fajr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_fajr_sunnah_before"
@@ -762,6 +817,7 @@ name = "deed-lv-fajr-congregation"
 slot = "fajr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_fajr_opening_takbir"
@@ -769,6 +825,7 @@ name = "deed-lv-fajr-opening-takbir"
 slot = "fajr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_fajr_first_row"
@@ -776,6 +833,7 @@ name = "deed-lv-fajr-first-row"
 slot = "fajr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_fajr_adhkar_after"
@@ -783,6 +841,7 @@ name = "deed-lv-fajr-adhkar-after"
 slot = "fajr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_fajr_makeup"
@@ -799,6 +858,7 @@ name = "deed-lv-morning-adhkar"
 slot = "morning"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_tahlil_100"
@@ -806,6 +866,7 @@ name = "deed-lv-tahlil-100"
 slot = "morning"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 target = { amount = 100, unit = "times" }
 
 [[deeds]]
@@ -814,6 +875,7 @@ name = "deed-lv-morning-tahlil"
 slot = "morning"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_sitting_until_sunrise"
@@ -821,6 +883,7 @@ name = "deed-lv-sitting-until-sunrise"
 slot = "morning"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_duha"
@@ -844,6 +907,7 @@ name = "deed-lv-dhuhr-adhan-adhkar"
 slot = "dhuhr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dhuhr_dua_between"
@@ -851,6 +915,7 @@ name = "deed-lv-dhuhr-dua-between"
 slot = "dhuhr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dhuhr_sunnah_before_four"
@@ -879,6 +944,7 @@ name = "deed-lv-dhuhr-congregation"
 slot = "dhuhr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dhuhr_opening_takbir"
@@ -886,6 +952,7 @@ name = "deed-lv-dhuhr-opening-takbir"
 slot = "dhuhr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dhuhr_first_row"
@@ -893,6 +960,7 @@ name = "deed-lv-dhuhr-first-row"
 slot = "dhuhr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dhuhr_adhkar_after"
@@ -900,6 +968,7 @@ name = "deed-lv-dhuhr-adhkar-after"
 slot = "dhuhr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dhuhr_sunnah_after"
@@ -930,6 +999,7 @@ name = "deed-lv-asr-adhan-adhkar"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_asr_dua_between"
@@ -937,6 +1007,7 @@ name = "deed-lv-asr-dua-between"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_asr_sunnah_before"
@@ -958,6 +1029,7 @@ name = "deed-lv-asr-congregation"
 slot = "asr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_asr_opening_takbir"
@@ -965,6 +1037,7 @@ name = "deed-lv-asr-opening-takbir"
 slot = "asr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_asr_first_row"
@@ -972,6 +1045,7 @@ name = "deed-lv-asr-first-row"
 slot = "asr"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_asr_adhkar_after"
@@ -979,6 +1053,7 @@ name = "deed-lv-asr-adhkar-after"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_asr_makeup"
@@ -993,6 +1068,7 @@ name = "deed-lv-evening-adhkar"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_evening_tahlil"
@@ -1000,6 +1076,7 @@ name = "deed-lv-evening-tahlil"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_sunset_dhikr"
@@ -1007,6 +1084,7 @@ name = "deed-lv-sunset-dhikr"
 slot = "asr"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 # Level deeds at Maghrib.
 
@@ -1023,6 +1101,7 @@ name = "deed-lv-maghrib-adhan-adhkar"
 slot = "maghrib"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_maghrib_dua_between"
@@ -1030,6 +1109,7 @@ name = "deed-lv-maghrib-dua-between"
 slot = "maghrib"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_maghrib_sunnah_before"
@@ -1051,6 +1131,7 @@ name = "deed-lv-maghrib-congregation"
 slot = "maghrib"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_maghrib_opening_takbir"
@@ -1058,6 +1139,7 @@ name = "deed-lv-maghrib-opening-takbir"
 slot = "maghrib"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_maghrib_first_row"
@@ -1065,6 +1147,7 @@ name = "deed-lv-maghrib-first-row"
 slot = "maghrib"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_maghrib_adhkar_after"
@@ -1072,6 +1155,7 @@ name = "deed-lv-maghrib-adhkar-after"
 slot = "maghrib"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_maghrib_sunnah_after"
@@ -1102,6 +1186,7 @@ name = "deed-lv-isha-adhan-adhkar"
 slot = "isha"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_isha_dua_between"
@@ -1109,6 +1194,7 @@ name = "deed-lv-isha-dua-between"
 slot = "isha"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_isha_sunnah_before"
@@ -1130,6 +1216,7 @@ name = "deed-lv-isha-congregation"
 slot = "isha"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_isha_opening_takbir"
@@ -1137,6 +1224,7 @@ name = "deed-lv-isha-opening-takbir"
 slot = "isha"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_isha_first_row"
@@ -1144,6 +1232,7 @@ name = "deed-lv-isha-first-row"
 slot = "isha"
 category = "prayer"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_isha_adhkar_after"
@@ -1151,6 +1240,7 @@ name = "deed-lv-isha-adhkar-after"
 slot = "isha"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_isha_sunnah_after"
@@ -1216,6 +1306,7 @@ name = "deed-lv-night-istighfar"
 slot = "night"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 # Level deeds for the Quran.
 
@@ -1269,6 +1360,7 @@ name = "deed-lv-dua-self"
 group = "dua"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dua_teachers"
@@ -1276,6 +1368,7 @@ name = "deed-lv-dua-teachers"
 group = "dua"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dua_brothers"
@@ -1283,6 +1376,7 @@ name = "deed-lv-dua-brothers"
 group = "dua"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dua_muslims"
@@ -1290,6 +1384,7 @@ name = "deed-lv-dua-muslims"
 group = "dua"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 # Level deeds for fasting. The advanced sheet names no days for its fast,
 # so it is every day as printed (#106, flag 3).
@@ -1316,6 +1411,7 @@ name = "deed-lv-waking-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_toilet_adhkar"
@@ -1323,6 +1419,7 @@ name = "deed-lv-toilet-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_dressing_adhkar"
@@ -1330,6 +1427,7 @@ name = "deed-lv-dressing-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_wudu_adhkar"
@@ -1337,6 +1435,7 @@ name = "deed-lv-wudu-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_home_adhkar"
@@ -1344,6 +1443,7 @@ name = "deed-lv-home-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_mosque_adhkar"
@@ -1351,6 +1451,7 @@ name = "deed-lv-mosque-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_mosque_enter_leave_adhkar"
@@ -1358,6 +1459,7 @@ name = "deed-lv-mosque-enter-leave-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_walking_to_mosque_adhkar"
@@ -1365,6 +1467,7 @@ name = "deed-lv-walking-to-mosque-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_food_adhkar"
@@ -1372,6 +1475,7 @@ name = "deed-lv-food-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_riding_adhkar"
@@ -1379,6 +1483,7 @@ name = "deed-lv-riding-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_sleep_adhkar"
@@ -1386,6 +1491,7 @@ name = "deed-lv-sleep-adhkar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_istighfar_100"
@@ -1393,6 +1499,7 @@ name = "deed-lv-istighfar-100"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 target = { amount = 100, unit = "times" }
 
 [[deeds]]
@@ -1401,6 +1508,7 @@ name = "deed-lv-gathering-istighfar"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_gathering_kaffara"
@@ -1408,6 +1516,7 @@ name = "deed-lv-gathering-kaffara"
 group = "situational_adhkar"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_general_istighfar"
@@ -1415,6 +1524,7 @@ name = "deed-lv-general-istighfar"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 [[deeds]]
 key = "lv_salawat"
@@ -1422,6 +1532,7 @@ name = "deed-lv-salawat"
 slot = "any_time"
 category = "adhkar"
 schedule = "every_day"
+catch_up = false
 
 # Level deeds: knowledge, family, work, heart and character, self review.
 
@@ -1573,6 +1684,7 @@ name = "deed-lv-friday-fitra"
 slot = "morning"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_ghusl"
@@ -1580,6 +1692,7 @@ name = "deed-lv-friday-ghusl"
 slot = "morning"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_best_clothes"
@@ -1587,6 +1700,7 @@ name = "deed-lv-friday-best-clothes"
 slot = "morning"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_perfume"
@@ -1594,6 +1708,7 @@ name = "deed-lv-friday-perfume"
 slot = "morning"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_siwak"
@@ -1601,6 +1716,7 @@ name = "deed-lv-friday-siwak"
 slot = "morning"
 category = "other"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_best_mosque"
@@ -1608,6 +1724,7 @@ name = "deed-lv-friday-best-mosque"
 slot = "morning"
 category = "prayer"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_early"
@@ -1615,6 +1732,7 @@ name = "deed-lv-friday-early"
 slot = "dhuhr"
 category = "prayer"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_dua_imam"
@@ -1622,6 +1740,7 @@ name = "deed-lv-friday-dua-imam"
 slot = "dhuhr"
 category = "adhkar"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_dua_before_maghrib"
@@ -1629,6 +1748,7 @@ name = "deed-lv-friday-dua-before-maghrib"
 slot = "asr"
 category = "adhkar"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_dua_after_asr"
@@ -1636,6 +1756,7 @@ name = "deed-lv-friday-dua-after-asr"
 slot = "asr"
 category = "adhkar"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_kahf"
@@ -1643,6 +1764,7 @@ name = "deed-lv-friday-kahf"
 slot = "any_time"
 category = "quran"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 [[deeds]]
 key = "lv_friday_salawat_100"
@@ -1650,6 +1772,7 @@ name = "deed-lv-friday-salawat-100"
 slot = "any_time"
 category = "adhkar"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 target = { amount = 100, unit = "times" }
 
 [[deeds]]
@@ -1658,6 +1781,7 @@ name = "deed-lv-friday-salawat"
 slot = "any_time"
 category = "adhkar"
 schedule = { weekdays = ["friday"] }
+catch_up = false
 
 # Level deeds in the advanced weekly box (الأعمال الاسبوعية).
 

@@ -961,3 +961,27 @@ fn other_sunnah_prayers_use_known_deeds() {
         })
     );
 }
+
+#[test]
+fn catch_up_starts_off_for_deeds_that_cannot_carry_to_the_next_day() {
+    // The owner chose these on 2026-12-10 (decision 0055): adhkar, Friday only
+    // deeds, and the opening takbir, first row and congregation deeds.
+    let catalog = builtin().expect("the shipped starter sets load");
+    let friday_only = |deed: &werdy_data::Deed| {
+        matches!(&deed.schedule, werdy_data::Schedule::Weekdays(days)
+            if !days.is_empty() && days.iter().all(|day| *day == werdy_data::Weekday::Friday))
+    };
+    let mut off = 0;
+    for deed in &catalog.deeds {
+        let must_be_off = deed.category == "adhkar"
+            || friday_only(deed)
+            || ["_congregation", "_opening_takbir", "_first_row"]
+                .iter()
+                .any(|suffix| deed.key.ends_with(suffix));
+        assert_eq!(!deed.catch_up, must_be_off, "catch up for {}", deed.key);
+        off += usize::from(must_be_off);
+    }
+    assert!(off > 0);
+    let plain = parse(SMALL).expect("the small catalog loads");
+    assert!(plain.deeds.iter().all(|deed| deed.catch_up));
+}
