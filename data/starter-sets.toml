@@ -98,6 +98,7 @@ hijri_ranges = [
 ]
 
 # Friday changes for existing starter deeds (ADR 0059).
+# Only deed pairs in mark_pairs can carry Friday marks to their replacements.
 [friday]
 hidden = [
     "dhuhr_on_time",
@@ -125,6 +126,12 @@ adds = [
     { deed = "sunnah_after_jumuah", for = ["sunnah_before_dhuhr", "lv_dhuhr_sunnah_before_four", "lv_dhuhr_sunnah_before", "sunnah_after_dhuhr", "lv_dhuhr_sunnah_after"] },
     { deed = "jumuah_opening_takbir", for = ["dhuhr_opening_takbir", "lv_dhuhr_opening_takbir"] },
     { deed = "jumuah_dua_between", for = ["dhuhr_dua_before_iqama", "lv_dhuhr_dua_between"] },
+]
+mark_pairs = [
+    { from = "dhuhr_congregation", to = "jumuah_prayer" },
+    { from = "lv_dhuhr_congregation", to = "jumuah_prayer" },
+    { from = "sunnah_after_dhuhr", to = "sunnah_after_jumuah" },
+    { from = "lv_dhuhr_sunnah_after", to = "sunnah_after_jumuah" },
 ]
 
 [[units]]

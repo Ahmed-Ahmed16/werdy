@@ -68,6 +68,19 @@ pub struct Friday {
     /// Deeds added when one of the matching Dhuhr deeds skips Friday.
     #[serde(default)]
     pub adds: Vec<FridayAddition>,
+    /// Pairs that allow an existing Friday mark to carry over to its replacement.
+    #[serde(default)]
+    pub mark_pairs: Vec<FridayMarkPair>,
+}
+
+/// A hidden starter deed whose Friday mark can carry over to its replacement.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FridayMarkPair {
+    /// The hidden deed key, which must trigger the replacement.
+    pub from: String,
+    /// The Friday replacement deed key.
+    pub to: String,
 }
 
 /// One Friday deed and the Dhuhr deeds it can replace.
@@ -408,6 +421,8 @@ pub enum Error {
     FridayDeedGroup { deed: String },
     /// A Friday addition must be due only on Friday and sit in the Dhuhr slot.
     FridayAdditionRule { deed: String },
+    /// A mark pair must link a hidden trigger deed to its Friday addition.
+    InvalidFridayMarkPair { from: String, to: String },
     /// A Dhuhr deed cannot be due every day.
     EveryDayDhuhr { deed: String },
     /// The Jumuah group must be immediately after Dhuhr in sheet order.
@@ -499,6 +514,12 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "Friday addition {deed} needs slot dhuhr and a Friday only schedule"
+                )
+            }
+            Self::InvalidFridayMarkPair { from, to } => {
+                write!(
+                    f,
+                    "Friday mark pair {from} to {to} needs a hidden deed that triggers the addition"
                 )
             }
             Self::EveryDayDhuhr { deed } => write!(f, "Dhuhr deed {deed} cannot be due every day"),
@@ -769,6 +790,22 @@ fn check_friday(catalog: &Catalog) -> Result<(), Error> {
         if deed.slot.as_deref() != Some("dhuhr") || !is_friday_only(&deed.schedule) {
             return Err(Error::FridayAdditionRule {
                 deed: deed.key.clone(),
+            });
+        }
+    }
+    for pair in &catalog.friday.mark_pairs {
+        known_deed(&pair.from)?;
+        known_deed(&pair.to)?;
+        if !catalog.friday.hidden.contains(&pair.from)
+            || !catalog
+                .friday
+                .adds
+                .iter()
+                .any(|addition| addition.deed == pair.to && addition.for_deeds.contains(&pair.from))
+        {
+            return Err(Error::InvalidFridayMarkPair {
+                from: pair.from.clone(),
+                to: pair.to.clone(),
             });
         }
     }

@@ -626,6 +626,83 @@ hidden = []
 adds = [{ deed = "qiyam", for = ["fajr_on_time"] }]
 "#;
 
+fn small_with_friday_mark_pair(from: &str, to: &str, hidden: &[&str], triggers: &[&str]) -> String {
+    let text = small_with_friday_replacement().replace(
+        "schedule = \"every_day\"",
+        "schedule = { weekdays = [\"monday\"] }",
+    );
+    format!(
+        r#"{text}
+[friday]
+hidden = {hidden:?}
+adds = [{{ deed = "qiyam", for = {triggers:?} }}]
+mark_pairs = [{{ from = "{from}", to = "{to}" }}]
+"#
+    )
+}
+
+#[test]
+fn friday_mark_pair_accepts_a_hidden_trigger_for_its_replacement() {
+    let source = ["fajr_on_time"];
+    let text = small_with_friday_mark_pair("fajr_on_time", "qiyam", &source, &source);
+    let catalog = parse(&text).expect("valid Friday mark pair");
+    let [pair] = &catalog.friday.mark_pairs[..] else {
+        panic!("expected one Friday mark pair");
+    };
+    assert_eq!(
+        (pair.from.as_str(), pair.to.as_str()),
+        ("fajr_on_time", "qiyam")
+    );
+}
+
+#[test]
+fn builtin_friday_mark_pairs_cover_only_congregation_and_sunnah_after() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let pairs: Vec<_> = catalog
+        .friday
+        .mark_pairs
+        .iter()
+        .map(|pair| (pair.from.as_str(), pair.to.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("dhuhr_congregation", "jumuah_prayer"),
+            ("lv_dhuhr_congregation", "jumuah_prayer"),
+            ("sunnah_after_dhuhr", "sunnah_after_jumuah"),
+            ("lv_dhuhr_sunnah_after", "sunnah_after_jumuah"),
+        ]
+    );
+}
+
+#[test]
+fn friday_mark_pairs_require_known_deeds_and_a_hidden_trigger_for_the_addition() {
+    let from = "fajr_on_time";
+    let to = "qiyam";
+    let source: &[_] = &[from];
+    let unknown_deed = || Error::UnknownFridayDeed {
+        deed: "missing".into(),
+    };
+    let invalid_pair = |from: &str, to: &str| Error::InvalidFridayMarkPair {
+        from: from.into(),
+        to: to.into(),
+    };
+    for (from, to, hidden, triggers, expected) in [
+        ("missing", to, source, source, unknown_deed()),
+        (from, "missing", source, source, unknown_deed()),
+        (from, from, source, source, invalid_pair(from, from)),
+        (from, to, source, &[], invalid_pair(from, to)),
+        (from, to, &[], source, invalid_pair(from, to)),
+    ] {
+        let text = small_with_friday_mark_pair(from, to, hidden, triggers);
+        assert_eq!(
+            parse(&text),
+            Err(expected),
+            "{from} to {to}, hidden {hidden:?}, triggers {triggers:?}"
+        );
+    }
+}
+
 #[test]
 fn parse_rejects_a_set_missing_a_triggered_friday_replacement() {
     let text = small_with_friday_replacement().replace(
@@ -647,7 +724,8 @@ fn friday_additions_are_identified_by_catalog_keys() {
     let unlisted = small_with_friday_replacement();
     let listed = format!("{unlisted}{SMALL_FRIDAY_RULE}");
 
-    assert!(parse(&listed).is_ok());
+    let catalog = parse(&listed).expect("valid Friday addition without mark pairs");
+    assert!(catalog.friday.mark_pairs.is_empty());
     assert_eq!(
         parse(&unlisted),
         Err(Error::FridayDeedGroup {

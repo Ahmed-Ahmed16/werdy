@@ -16,6 +16,89 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const OLD_ID: DeedId = DeedId(1);
 
 #[test]
+fn sync_copies_only_marks_that_describe_the_friday_replacement() -> TestResult {
+    let thursday = WerdyDay::new(2026, 12, 10)?;
+    let friday = thursday.next()?;
+    let saturday = friday.next()?;
+    let partial = Mark::partial_without_target();
+    let mut failures = Vec::new();
+    for (source, destination, mark, expected) in [
+        ("dhuhr_on_time", "jumuah_prayer", Mark::Done, None),
+        (
+            "lv_dhuhr_congregation",
+            "jumuah_prayer",
+            partial,
+            Some(Mark::Done),
+        ),
+        (
+            "sunnah_after_dhuhr",
+            "sunnah_after_jumuah",
+            Mark::Done,
+            Some(Mark::Done),
+        ),
+        ("sunnah_after_dhuhr", "sunnah_after_jumuah", partial, None),
+        (
+            "lv_dhuhr_sunnah_after",
+            "sunnah_after_jumuah",
+            Mark::Missed,
+            Some(Mark::Missed),
+        ),
+        (
+            "sunnah_before_dhuhr",
+            "sunnah_after_jumuah",
+            Mark::Done,
+            None,
+        ),
+        (
+            "dhuhr_opening_takbir",
+            "jumuah_opening_takbir",
+            Mark::Done,
+            None,
+        ),
+        (
+            "dhuhr_dua_before_iqama",
+            "jumuah_dua_between",
+            Mark::Done,
+            None,
+        ),
+    ] {
+        let store = MemoryStore::default();
+        let mut data = OwnerData {
+            first_run_complete: true,
+            ..OwnerData::default()
+        };
+        let source_id = add_catalog_deed(&mut data, source, thursday.previous()?, true)?;
+        store.save(&data)?;
+        let mut state = AppState::start(&store, thursday, slot_order());
+        state.apply_friday_jumuah(&store, &BTreeSet::new());
+        let mut synced = store.load()?.ok_or("missing upgraded sheet")?;
+        let destination_id = synced
+            .starter_keys
+            .iter()
+            .find_map(|(&id, key)| (key == destination).then_some(id))
+            .ok_or("missing Friday replacement")?;
+        let original = MarkEntry::new(mark, saturday);
+        synced.set_mark(source_id, friday, Some(original), 3000);
+        store.save(&synced)?;
+        state.update_today(saturday);
+        state.accept_successful_sync(synced.clone(), &store, &BTreeSet::new());
+        let saved = store.load()?.ok_or("missing synced sheet")?;
+        assert_eq!(saved.marks.get(&(source_id, friday)), Some(&original));
+        let copied = saved.marks.get(&(destination_id, friday)).copied();
+        let expected = expected.map(|mark| MarkEntry::new(mark, saturday));
+        if copied != expected {
+            failures.push(format!(
+                "{source} {mark:?} copied {copied:?}, expected {expected:?}"
+            ));
+        }
+        state.accept_successful_sync(saved.clone(), &store, &BTreeSet::new());
+        assert_eq!(store.load()?.as_ref(), Some(&saved), "{source} {mark:?}");
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+#[test]
 fn stale_unrelated_set_toggle_keeps_saved_jumuah() -> TestResult {
     let friday = WerdyDay::new(2026, 12, 11)?;
     let thursday = friday.previous()?;

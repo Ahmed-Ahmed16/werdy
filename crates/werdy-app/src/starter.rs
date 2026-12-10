@@ -757,7 +757,7 @@ fn without_friday(schedule: &Schedule) -> Option<Schedule> {
     Some(Schedule::Weekdays(days))
 }
 
-/// Copies Friday marks from hidden sources to their due replacements after a merge.
+/// Copies eligible Friday marks along the catalog's mark pairs after a merge.
 pub(crate) fn copy_hidden_friday_marks(
     records: &mut OwnerData,
     catalog: &Catalog,
@@ -768,14 +768,23 @@ pub(crate) fn copy_hidden_friday_marks(
         .iter()
         .filter_map(|id| records.starter_keys.get(id))
         .collect();
+    let held_replacements: BTreeSet<_> = catalog
+        .friday
+        .adds
+        .iter()
+        .filter(|addition| {
+            held_keys.contains(&addition.deed)
+                || addition.for_deeds.iter().any(|key| held_keys.contains(key))
+        })
+        .map(|addition| &addition.deed)
+        .collect();
     let mut copies = BTreeMap::new();
-    for pair in &catalog.friday.adds {
-        if held_keys.contains(&pair.deed)
-            || pair.for_deeds.iter().any(|key| held_keys.contains(key))
-        {
+    for pair in &catalog.friday.mark_pairs {
+        if held_replacements.contains(&pair.to) {
             continue;
         }
-        for (destination, entry) in friday_mark_copies(records, pair) {
+        let congregation = is_binary_congregation(catalog, &pair.to);
+        for (destination, entry) in friday_mark_copies(records, pair, congregation) {
             copies.entry(destination).or_insert(entry);
         }
     }
@@ -786,16 +795,13 @@ pub(crate) fn copy_hidden_friday_marks(
 
 fn friday_mark_copies<'a>(
     records: &'a OwnerData,
-    pair: &'a werdy_data::FridayAddition,
+    pair: &'a werdy_data::FridayMarkPair,
+    congregation: bool,
 ) -> impl Iterator<Item = ((DeedId, WerdyDay), MarkEntry)> + 'a {
-    let sources = pair
-        .for_deeds
-        .iter()
-        .flat_map(move |key| editable_starter_deeds(records, key));
-    sources
-        .flat_map(move |source| hidden_friday_marks(records, source))
+    editable_starter_deeds(records, &pair.from)
+        .flat_map(move |source| hidden_friday_marks(records, source, congregation))
         .filter_map(move |(day, entry)| {
-            let replacement = editable_starter_deeds(records, &pair.deed)
+            let replacement = editable_starter_deeds(records, &pair.to)
                 .find(|deed| deed.is_due_on(day, &records.settings.calendar, &records.marks))?;
             let key = (replacement.id, day);
             (!records.marks.contains_key(&key) && !records.cleared_marks.contains_key(&key))
@@ -816,7 +822,11 @@ fn editable_starter_deeds<'a>(
     })
 }
 
-fn hidden_friday_marks(records: &OwnerData, source: &Deed) -> Vec<(WerdyDay, MarkEntry)> {
+fn hidden_friday_marks(
+    records: &OwnerData,
+    source: &Deed,
+    congregation: bool,
+) -> Vec<(WerdyDay, MarkEntry)> {
     let Some(switched_on) = friday_switch_day(records, source) else {
         return Vec::new();
     };
@@ -834,9 +844,9 @@ fn hidden_friday_marks(records: &OwnerData, source: &Deed) -> Vec<(WerdyDay, Mar
                 return None;
             }
             let mark = match entry.mark {
-                Mark::Done | Mark::Partial(_) => Mark::Done,
-                Mark::Missed => Mark::Missed,
-                Mark::Count(_) => return None,
+                Mark::Done | Mark::Missed => entry.mark,
+                Mark::Partial(_) if congregation => Mark::Done,
+                Mark::Partial(_) | Mark::Count(_) => return None,
             };
             Some((day, MarkEntry::new(mark, entry.entered_on)))
         })

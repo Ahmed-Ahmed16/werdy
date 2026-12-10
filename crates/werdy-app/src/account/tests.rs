@@ -104,7 +104,7 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
     ] {
         let store = store();
         let catalog = crate::editor_data::catalog().unwrap();
-        let starter = catalog.deed("dhuhr_on_time").unwrap();
+        let starter = catalog.deed("dhuhr_congregation").unwrap();
         let mut rule = crate::starter::rule(starter).unwrap();
         rule.schedule = DeedSchedule::EveryDay;
         let mut local = records();
@@ -128,7 +128,7 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
         old_records.set_mark(
             source,
             previous_friday,
-            Some(MarkEntry::new(Mark::Done, previous_friday)),
+            Some(MarkEntry::new(Mark::Missed, previous_friday)),
             3000,
         );
         let original = MarkEntry::new(before, friday);
@@ -150,12 +150,13 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
         let rows = werdy_core::prayer_grid(&report, &sources, &days).unwrap();
         let row = rows.iter().find(|row| row.prayer.0 == "dhuhr").unwrap();
         assert_eq!(row.days[0].deed_id, Some(source));
-        assert_eq!(row.days[0].dot, DayDot::Done);
+        assert_eq!(row.days[0].dot, DayDot::Missed);
         assert_eq!(row.days[1].deed_id, Some(replacement));
         assert_eq!(row.days[1].dot, dot);
         let tally = row.tally();
         assert_eq!(tally.due, 2);
-        assert_eq!(tally.done, 1 + usize::from(dot == DayDot::Done));
+        assert_eq!(tally.done, usize::from(dot == DayDot::Done));
+        assert_eq!(tally.alone, 1);
         assert_eq!(tally.missed, usize::from(dot == DayDot::Missed));
         assert_eq!(tally.unmarked, 0);
         assert!(
@@ -192,6 +193,10 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
         store.save(&saved).unwrap();
         apply_flight(&store, &mut backend, &mut upgraded);
         assert!(!upgraded.data.marks.contains_key(&(replacement, friday)));
+        let cleared = upgraded.data.cleared_marks[&(replacement, friday)];
+        apply_flight(&store, &mut backend, &mut upgraded);
+        assert!(!upgraded.data.marks.contains_key(&(replacement, friday)));
+        assert_eq!(upgraded.data.cleared_marks[&(replacement, friday)], cleared);
     }
 }
 
