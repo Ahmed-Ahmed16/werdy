@@ -9,10 +9,12 @@ pub enum Error {
     InvalidDate,
     /// Fraction is outside zero to one, has zero denominator, or has nonfinite float input.
     FractionOutOfRange,
-    /// Exact score cannot fit within u128 values.
+    /// The exact value, count or possible weight cannot fit.
     ScoreOverflow,
     /// Stored exact score has a zero denominator.
     InvalidScoreValue,
+    /// Deed weight is outside one through five.
+    InvalidWeight,
     /// Target amount must be at least one.
     InvalidTargetAmount,
     /// Target unit key is empty.
@@ -52,6 +54,7 @@ impl std::fmt::Display for Error {
             Self::FractionOutOfRange => "fraction is not from zero to one",
             Self::ScoreOverflow => "exact score is too large",
             Self::InvalidScoreValue => "exact score denominator must be positive",
+            Self::InvalidWeight => "weight must be from one to five",
             Self::InvalidTargetAmount => "target amount must be at least one",
             Self::EmptyTargetUnit => "target unit is empty",
             Self::RuleBeforeCreation => "rule change starts before the deed was created",
@@ -93,6 +96,7 @@ mod score;
 mod sheet;
 #[cfg(feature = "serde")]
 mod stored;
+mod weight;
 
 pub use consistency::{
     Consistency, DEFAULT_CONSISTENCY_WINDOW, consistency, kept_days, milestone_to_show,
@@ -130,10 +134,11 @@ pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,
     PrayerTally, RankedDeeds, Report, ReportLead, ScoreBands, SeriesEntry, SlotDeed, SlotScore,
     build_report, categories_weakest_first, missed_prayers, percent_change, prayer_grid,
-    ranked_deeds, report_lead, slot_scores,
+    ranked_deeds, report_lead, slot_order, slot_scores,
 };
 pub use score::{
     OwnerRecords, Score, ScoreValue, TodaySummary, day_has_any_note, day_has_late_note,
     finished_day_summary, score, should_prompt_for_note, today_summary, yellow_deeds_on,
 };
 pub use sheet::{DailySheet, RowTag, SheetRow, SheetSlot, daily_sheet};
+pub use weight::Weight;

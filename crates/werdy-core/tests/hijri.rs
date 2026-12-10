@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use werdy_core::{
     CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, HijriDate, HijriOffset,
     HijriRange, Mark, MarkEntry, OwnerRecords, Period, Schedule, ScoreBands, SlotKey, TodaySummary,
-    WerdyDay, build_report, consistency, kept_days, score, today_summary,
+    Weight, WerdyDay, build_report, consistency, kept_days, score, today_summary,
 };
 
 fn day(year: i32, month: u8, number: u8) -> Result<WerdyDay, Error> {
@@ -27,6 +27,7 @@ fn hijri_deed(range: HijriRange, created_on: WerdyDay) -> Deed {
             target: None,
             category: CategoryKey::new("fasting"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )
 }

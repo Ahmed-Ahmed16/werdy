@@ -138,7 +138,7 @@ fn sync_document_theme_script(theme: &str, palette: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
-    use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey};
+    use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Weight};
     use werdy_store::{MemoryStore, Store};
 
     use super::{
@@ -169,6 +169,7 @@ mod tests {
                     target: None,
                     category: CategoryKey::new("family"),
                     slot: SlotKey::new("any_time"),
+                    weight: Weight::DEFAULT,
                 },
             )],
             last_deed_id: 1,

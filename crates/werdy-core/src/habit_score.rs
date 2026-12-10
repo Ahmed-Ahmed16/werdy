@@ -1,5 +1,5 @@
-use crate::score::score_from_totals;
-use crate::{DeedId, Error, Fraction, Report, Score, ScoreValue, SlotKey, WerdyDay};
+use crate::score::ScoreTotals;
+use crate::{DeedId, Error, Report, Score, SlotKey, WerdyDay};
 
 /// The deeds that belong to one habit, grouped by prayer.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -28,7 +28,7 @@ pub struct HabitScore {
     pub per_prayer: Vec<(SlotKey, Score)>,
 }
 
-/// Pools due deed values from the report over the supplied days.
+/// Pools weighted due deed values from the report over the supplied days.
 ///
 /// Keeps habit and prayer order, skips unknown deeds, and omits habits and
 /// prayers with no due deeds. Returns `ScoreOverflow` if a total cannot fit.
@@ -39,10 +39,10 @@ pub fn habit_scores(
 ) -> Result<Vec<(String, HabitScore)>, Error> {
     let mut scores = Vec::new();
     for habit in habits {
-        let mut habit_totals = Totals::default();
+        let mut habit_totals = ScoreTotals::default();
         let mut per_prayer = Vec::new();
         for source in &habit.prayers {
-            let mut prayer_totals = Totals::default();
+            let mut prayer_totals = ScoreTotals::default();
             let entries = source
                 .deeds
                 .iter()
@@ -50,40 +50,22 @@ pub fn habit_scores(
                 .flatten()
                 .filter(|entry| days.contains(&entry.day));
             for entry in entries {
-                prayer_totals.add(entry.value)?;
-                habit_totals.add(entry.value)?;
+                prayer_totals.add(entry.value, entry.weight)?;
+                habit_totals.add(entry.value, entry.weight)?;
             }
             if prayer_totals.due > 0 {
-                per_prayer.push((
-                    source.prayer.clone(),
-                    score_from_totals(prayer_totals.earned, prayer_totals.due),
-                ));
+                per_prayer.push((source.prayer.clone(), prayer_totals.into_score()));
             }
         }
         if habit_totals.due > 0 {
             scores.push((
                 habit.key.clone(),
                 HabitScore {
-                    score: score_from_totals(habit_totals.earned, habit_totals.due),
+                    score: habit_totals.into_score(),
                     per_prayer,
                 },
             ));
         }
     }
     Ok(scores)
-}
-
-#[derive(Default)]
-struct Totals {
-    earned: ScoreValue,
-    due: usize,
-}
-
-impl Totals {
-    fn add(&mut self, deed_value: Fraction) -> Result<(), Error> {
-        let due = self.due.checked_add(1).ok_or(Error::ScoreOverflow)?;
-        self.earned.add_fraction(deed_value)?;
-        self.due = due;
-        Ok(())
-    }
 }

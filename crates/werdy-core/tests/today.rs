@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use werdy_core::{
     CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, Fraction, Mark, MarkEntry,
-    OwnerRecords, Schedule, Score, ScoreValue, SlotKey, TodaySummary, WerdyDay,
+    OwnerRecords, Schedule, Score, ScoreValue, SlotKey, TodaySummary, Weight, WerdyDay,
     finished_day_summary, score as score_records, today_summary,
 };
 
@@ -37,6 +37,7 @@ fn deed(id: u64, created_on: WerdyDay) -> Deed {
             target: None,
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )
 }
@@ -139,6 +140,7 @@ fn unmarked_due_deed_on_finished_day_is_worth_zero() -> Result<(), Error> {
         Score {
             earned: ScoreValue::ZERO,
             due: 1,
+            possible: 1,
             percent: Some(0),
         }
     );

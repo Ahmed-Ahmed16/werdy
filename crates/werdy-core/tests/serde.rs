@@ -4,7 +4,8 @@
 
 use werdy_core::{
     CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, Fraction,
-    HijriOffset, HijriRange, Mark, MarkEntry, Schedule, ScoreValue, SlotKey, Target, WerdyDay,
+    HijriOffset, HijriRange, Mark, MarkEntry, Schedule, ScoreValue, SlotKey, Target, Weight,
+    WerdyDay,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -15,6 +16,7 @@ fn rule(target: Option<Target>) -> DeedRule {
         target,
         category: CategoryKey::new("quran"),
         slot: SlotKey::new("morning"),
+        weight: Weight::DEFAULT,
     }
 }
 

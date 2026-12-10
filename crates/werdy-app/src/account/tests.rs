@@ -8,7 +8,7 @@ use std::{
 };
 use werdy_core::{
     CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule as DeedSchedule, SlotKey,
-    WerdyDay,
+    Weight, WerdyDay,
 };
 use werdy_sync::{Backend, Batch, Change, FakeBackend, Pending, SyncError};
 
@@ -39,6 +39,7 @@ fn deed(id: u64) -> Deed {
             target: None,
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
+            weight: Weight::DEFAULT,
         },
     )
 }
@@ -70,6 +71,7 @@ fn legacy_level_sheet() -> OwnerData {
         target: Some(werdy_core::Target::new(1, "times").unwrap()),
         category: CategoryKey::new("family"),
         slot: SlotKey::new("any_time"),
+        weight: Weight::DEFAULT,
     };
     OwnerData {
         deeds: vec![Deed::new(DeedId(1), day(), rule)],

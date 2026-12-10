@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use werdy_core::{
     CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit,
     Mark, MarkEntry, Marks, NoteId, OwnerRecords, Period, Schedule, Score, ScoreBands, ScoreValue,
-    SlotKey, Target, Weekday, WerdyDay, build_report, pooled_score, slot_scores,
+    SlotKey, Target, Weekday, Weight, WerdyDay, build_report, pooled_score, slot_scores,
 };
 
 fn day(number: u8) -> Result<WerdyDay, Error> {
@@ -16,6 +16,7 @@ fn rule(slot: &str, schedule: Schedule, target: Option<Target>) -> DeedRule {
         target,
         category: CategoryKey::new("other"),
         slot: SlotKey::new(slot),
+        weight: Weight::DEFAULT,
     }
 }
 
@@ -42,6 +43,7 @@ fn exact_score(
     Ok(Score {
         earned: ScoreValue::from_ratio(numerator, denominator)?,
         due,
+        possible: due as u64,
         percent: Some(percent),
     })
 }

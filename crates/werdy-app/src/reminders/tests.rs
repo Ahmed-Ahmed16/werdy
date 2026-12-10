@@ -1,5 +1,5 @@
 use super::*;
-use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey};
+use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey, Weight};
 use werdy_store::{Digits, SlotReminder};
 
 use crate::platform::local_time::{day_start_with_lookup, epoch_millis, epoch_with_lookup};
@@ -58,6 +58,7 @@ fn owner() -> Result<OwnerData, Box<dyn std::error::Error>> {
                 target: None,
                 category: CategoryKey::new("other"),
                 slot: SlotKey::new("morning"),
+                weight: Weight::DEFAULT,
             },
         ));
         owner
@@ -408,6 +409,7 @@ fn a_group_clock_reminder_is_titled_with_the_group_name() -> TestResult {
             target: None,
             category: CategoryKey::new("quran"),
             slot: SlotKey::new("quran"),
+            weight: Weight::DEFAULT,
         },
     ));
     owner.settings.reminders.slots.insert(

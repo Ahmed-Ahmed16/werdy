@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
     CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, Mark, MarkEntry, OwnerRecords,
-    Schedule, Score, SlotKey, Weekday, WerdyDay, delete_deed, score as score_records,
+    Schedule, Score, SlotKey, Weekday, Weight, WerdyDay, delete_deed, score as score_records,
 };
 
 type Marks = BTreeMap<(DeedId, WerdyDay), MarkEntry>;
@@ -33,6 +33,7 @@ fn daily() -> DeedRule {
         target: None,
         category: CategoryKey::new("other"),
         slot: SlotKey::new("any_time"),
+        weight: Weight::DEFAULT,
     }
 }
 
@@ -51,6 +52,7 @@ fn score_before_schedule_edit_is_unchanged_after_it() -> Result<(), Error> {
             target: None,
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )?;
 
@@ -144,6 +146,7 @@ fn rule_change_before_latest_version_is_an_error() -> Result<(), Error> {
             target: None,
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )?;
 
@@ -169,6 +172,7 @@ fn same_day_rule_change_replaces_latest_rule() -> Result<(), Error> {
             target: None,
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )?;
     deed.change_rule(day(24)?, daily())?;

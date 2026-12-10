@@ -1,10 +1,17 @@
+//! Scores for deeds and counts for the daily sheet.
+//!
+//! # Weights
+//! Each due deed earns its weight times its fraction after note credit.
+//! The percent uses the sum of the weights due and rounds half up once.
+//! A deed's own rate gives each due day equal weight.
+
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use crate::mark::{compare_rationals, gcd};
 use crate::{
     CalendarSettings, DayNote, DayStatus, Deed, DeedId, DeedNote, Error, Fraction, MarkEntry,
-    Marks, WerdyDay,
+    Marks, Weight, WerdyDay,
 };
 
 /// Owner's deeds, marks, and day notes used by a score.
@@ -88,33 +95,36 @@ impl ScoreValue {
     }
 
     pub(crate) fn add_value(&mut self, other: ScoreValue) -> Result<(), Error> {
-        let shared = gcd(self.denominator, other.denominator);
-        let left_scale = other.denominator / shared;
-        let right_scale = self.denominator / shared;
-        let numerator = self
-            .numerator
-            .checked_mul(left_scale)
-            .zip(other.numerator.checked_mul(right_scale))
-            .and_then(|(left, right)| left.checked_add(right))
-            .ok_or(Error::ScoreOverflow)?;
-        let denominator = self
-            .denominator
-            .checked_mul(left_scale)
-            .ok_or(Error::ScoreOverflow)?;
-        let divisor = gcd(numerator, denominator);
-        self.numerator = numerator / divisor;
-        self.denominator = denominator / divisor;
-        Ok(())
+        self.add_ratio(other.numerator, other.denominator)
     }
 
-    pub(crate) fn add_fraction(&mut self, value: Fraction) -> Result<(), Error> {
-        let shared = gcd(self.denominator, value.denominator());
-        let left_scale = value.denominator() / shared;
+    pub(crate) fn add_weighted(mut self, value: Fraction, weight: Weight) -> Result<Self, Error> {
+        if weight == Weight::DEFAULT {
+            self.add_fraction(value)?;
+            return Ok(self);
+        }
+        // Cancel common factors first so a large fraction can still fit.
+        let weight = u128::from(weight.get());
+        let divisor = gcd(weight, value.denominator());
+        let denominator = value.denominator() / divisor;
+        for _ in 0..weight / divisor {
+            self.add_ratio(value.numerator(), denominator)?;
+        }
+        Ok(self)
+    }
+
+    fn add_fraction(&mut self, value: Fraction) -> Result<(), Error> {
+        self.add_ratio(value.numerator(), value.denominator())
+    }
+
+    fn add_ratio(&mut self, numerator: u128, denominator: u128) -> Result<(), Error> {
+        let shared = gcd(self.denominator, denominator);
+        let left_scale = denominator / shared;
         let right_scale = self.denominator / shared;
         if let Some((numerator, denominator)) = self
             .numerator
             .checked_mul(left_scale)
-            .zip(value.numerator().checked_mul(right_scale))
+            .zip(numerator.checked_mul(right_scale))
             .and_then(|(left, right)| left.checked_add(right))
             .zip(self.denominator.checked_mul(left_scale))
         {
@@ -126,7 +136,7 @@ impl ScoreValue {
 
         // Reduction can make a sum fit even when its products need more than 128 bits.
         let numerator = Wide::multiply(self.numerator, left_scale)
-            .add(Wide::multiply(value.numerator(), right_scale))?;
+            .add(Wide::multiply(numerator, right_scale))?;
         let denominator = Wide::multiply(self.denominator, left_scale);
         let divisor = gcd(numerator.div_rem(shared).1, shared);
         let reduced_numerator = numerator.div_rem(divisor).0.ok_or(Error::ScoreOverflow)?;
@@ -201,39 +211,64 @@ impl Wide {
     }
 }
 
-/// Total earned value, due deed count, and rounded percent.
+/// Exact earned and possible weights, due deed count and display percent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Score {
-    /// Sum of mark values after any day credit for due deeds.
+    /// Sum of each due fraction times its weight after note credit.
     pub earned: ScoreValue,
+    /// Sum of the weights of all due entries.
+    pub possible: u64,
     /// Number of due deeds across included finished days.
     pub due: usize,
-    /// Rounded percent, or none when no deed was due.
+    /// Earned divided by possible as a percent, rounded half up. None when empty.
     pub percent: Option<u8>,
 }
 
-/// Scores due deeds with any day credit on supplied days before today.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ScoreTotals {
+    earned: ScoreValue,
+    pub(crate) due: usize,
+    possible: u64,
+}
+
+impl ScoreTotals {
+    pub(crate) fn add(&mut self, value: Fraction, weight: Weight) -> Result<(), Error> {
+        *self = Self {
+            earned: self.earned.add_weighted(value, weight)?,
+            due: self.due.checked_add(1).ok_or(Error::ScoreOverflow)?,
+            possible: self
+                .possible
+                .checked_add(u64::from(weight.get()))
+                .ok_or(Error::ScoreOverflow)?,
+        };
+        Ok(())
+    }
+
+    pub(crate) fn into_score(self) -> Score {
+        score_from_totals(self.earned, self.due, self.possible)
+    }
+}
+
+/// Scores each due deed with the weight and credit in force on its day.
 /// Today and later days are skipped.
-/// Returns `ScoreOverflow` if the exact total or due count cannot fit.
+/// Returns `ScoreOverflow` if the earned value, possible weight or due count cannot fit.
 pub fn score(
     records: &OwnerRecords<'_>,
     days: &[WerdyDay],
     today: WerdyDay,
 ) -> Result<Score, Error> {
-    let mut earned = ScoreValue::ZERO;
-    let mut due = 0usize;
+    let mut totals = ScoreTotals::default();
     for day in days {
         if *day >= today {
             continue;
         }
         for deed in records.deeds {
             if let Some(rule) = deed.due_rule_on(*day, &records.calendar, records.marks) {
-                due = due.checked_add(1).ok_or(Error::ScoreOverflow)?;
-                earned.add_fraction(due_value(records, deed, *day, rule))?;
+                totals.add(due_value(records, deed, *day, rule), rule.weight)?;
             }
         }
     }
-    Ok(score_from_totals(earned, due))
+    Ok(totals.into_score())
 }
 
 pub(crate) fn due_value(
@@ -319,11 +354,12 @@ fn is_yellow_on(records: &OwnerRecords<'_>, deed: &Deed, day: WerdyDay) -> bool 
         .is_some_and(|value| value > Fraction::ZERO && value < Fraction::ONE)
 }
 
-pub(crate) fn score_from_totals(earned: ScoreValue, due: usize) -> Score {
+pub(crate) fn score_from_totals(earned: ScoreValue, due: usize, possible: u64) -> Score {
     Score {
         earned,
         due,
-        percent: (due > 0).then(|| rounded_percent(earned, due)),
+        possible,
+        percent: (due > 0).then(|| rounded_percent(earned, possible)),
     }
 }
 
@@ -399,9 +435,9 @@ fn summarise(
     summary
 }
 
-fn rounded_percent(earned: ScoreValue, due: usize) -> u8 {
+fn rounded_percent(earned: ScoreValue, possible: u64) -> u8 {
     for percent in (1u8..=100).rev() {
-        let threshold = (u128::from(percent) * 2 - 1) * due as u128;
+        let threshold = (u128::from(percent) * 2 - 1) * u128::from(possible);
         if compare_rationals(earned.numerator, earned.denominator, threshold, 200) != Ordering::Less
         {
             return percent;

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use werdy_core::{
     CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit,
-    HijriOffset, Mark, MarkEntry, NoteId, Period, Schedule, ScoreBands, SlotKey, Target, WerdyDay,
-    build_report,
+    HijriOffset, Mark, MarkEntry, NoteId, Period, Schedule, ScoreBands, SlotKey, Target, Weight,
+    WerdyDay, build_report,
 };
 use werdy_store::{
     DeedName, Digits, MemoryStore, OwnerData, SCHEMA_VERSION, Settings, Store, StoreError, Theme,
@@ -44,6 +44,7 @@ fn rule(slot: &str, target: Option<Target>) -> DeedRule {
         target,
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new(slot),
+        weight: Weight::DEFAULT,
     }
 }
 

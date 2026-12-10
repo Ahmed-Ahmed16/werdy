@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use werdy_core::{
     CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, GridStep, Mark, MarkEntry,
-    OwnerRecords, Period, PrayerSource, Schedule, ScoreBands, SlotKey, WerdyDay, build_report,
-    grid_layout, prayer_column_scores,
+    OwnerRecords, Period, PrayerSource, Schedule, ScoreBands, SlotKey, Weight, WerdyDay,
+    build_report, grid_layout, prayer_column_scores,
 };
 
 fn today() -> Result<WerdyDay, Error> {
@@ -130,6 +130,7 @@ fn column_scores_share_out_each_column_on_its_own() -> Result<(), Error> {
             target: None,
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
+            weight: Weight::DEFAULT,
         },
     )];
     let days = Period::Month.days(today()?, 0);

@@ -342,6 +342,7 @@ mod tests {
             day,
             score: Score {
                 due: usize::from(percent.is_some()),
+                possible: u64::from(percent.is_some()),
                 earned: ScoreValue::ZERO,
                 percent,
             },

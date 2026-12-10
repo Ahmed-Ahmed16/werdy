@@ -1,4 +1,4 @@
-use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey, WerdyDay};
+use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey, Weight, WerdyDay};
 use werdy_store::{DeedKey, OwnerData, from_json, merge_records, to_json};
 
 fn records() -> Result<OwnerData, Box<dyn std::error::Error>> {
@@ -12,6 +12,7 @@ fn records() -> Result<OwnerData, Box<dyn std::error::Error>> {
                 target: None,
                 category: CategoryKey::new("prayer"),
                 slot: SlotKey::new("fajr"),
+                weight: Weight::DEFAULT,
             },
         ));
         records.deed_keys.insert(

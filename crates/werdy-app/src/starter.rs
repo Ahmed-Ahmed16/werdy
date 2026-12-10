@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use werdy_core::{CategoryKey, DeedId, DeedRule, PrayerSource, Schedule, SlotKey, Target, Weekday};
+use werdy_core::{
+    CategoryKey, DeedId, DeedRule, PrayerSource, Schedule, SlotKey, Target, Weekday, Weight,
+};
 use werdy_data::{Catalog, Deed as CatalogDeed, Schedule as CatalogSchedule};
 use werdy_store::{DeedName, OwnerData};
 
@@ -326,6 +328,7 @@ pub fn rule(deed: &CatalogDeed) -> Option<DeedRule> {
         target,
         category: CategoryKey::new(&deed.category),
         slot: SlotKey::new(deed.place()),
+        weight: Weight::DEFAULT,
     })
 }
 
@@ -510,7 +513,9 @@ mod tests {
     mod move_to_groups {
         use super::super::move_level_deeds_to_groups;
         use std::collections::BTreeSet;
-        use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey, WerdyDay};
+        use werdy_core::{
+            CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey, Weight, WerdyDay,
+        };
         use werdy_store::OwnerData;
 
         type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -521,6 +526,7 @@ mod tests {
                 target: None,
                 category: CategoryKey::new("family"),
                 slot: SlotKey::new(place),
+                weight: Weight::DEFAULT,
             }
         }
 

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use werdy_core::{
     Band, CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit,
     Fraction, Mark, MarkEntry, OwnerRecords, Period, ReportLead, Schedule, ScoreBands, SeriesEntry,
-    SlotKey, Weekday, WerdyDay, build_report, report_lead,
+    SlotKey, Weekday, Weight, WerdyDay, build_report, report_lead,
 };
 
 fn day(month: u8, number: u8) -> Result<WerdyDay, Error> {
@@ -19,6 +19,7 @@ fn deed(id: u64, schedule: Schedule, category: &str, created_on: WerdyDay) -> De
             target: None,
             category: CategoryKey::new(category),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )
 }
@@ -161,6 +162,7 @@ fn score_is_split_by_category() -> Result<(), Error> {
             target: None,
             category: CategoryKey::new("work"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )?;
     let marks = BTreeMap::from([

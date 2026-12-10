@@ -626,7 +626,7 @@ impl CohortSource for LiveCohorts {
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
-    use werdy_core::{CategoryKey, Deed, DeedRule, ExcuseCredit, Schedule, SlotKey};
+    use werdy_core::{CategoryKey, Deed, DeedRule, ExcuseCredit, Schedule, SlotKey, Weight};
     use werdy_sync::{Change, CohortStudent, DeedKey};
 
     fn day() -> WerdyDay {
@@ -638,6 +638,7 @@ mod tests {
             target: None,
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         }
     }
     fn source() -> LiveCohorts {

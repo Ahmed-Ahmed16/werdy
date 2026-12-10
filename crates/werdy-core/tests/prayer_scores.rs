@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use werdy_core::{
     CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, Mark,
     MarkEntry, OwnerRecords, Period, PrayerPeriod, PrayerSource, Report, Schedule, ScoreBands,
-    SlotKey, SunnahSource, WerdyDay, build_report, pooled_score, prayers_score, sunnah_score,
+    SlotKey, SunnahSource, Weight, WerdyDay, build_report, pooled_score, prayers_score,
+    sunnah_score,
 };
 
 const TODAY: (u8, u8) = (10, 27);
@@ -29,6 +30,7 @@ fn deed(id: u64, slot: &str, schedule: Schedule) -> Result<Deed, Error> {
             target: None,
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new(slot),
+            weight: Weight::DEFAULT,
         },
     ))
 }

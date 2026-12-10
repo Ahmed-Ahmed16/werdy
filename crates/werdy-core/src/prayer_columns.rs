@@ -121,8 +121,8 @@ pub struct PrayerColumns {
     pub scores: Vec<Score>,
 }
 
-/// Scores each prayer over each column's days, the way the prayer grid
-/// scores its days (decision 0049). Rows keep the caller's order and skip a
+/// Uses the due deeds and weights from each column's days. The prayer grid
+/// picks each day's deed (decision 0049). Rows keep the caller's order and skip a
 /// prayer none of whose deeds is in this report. Returns `ScoreOverflow` if a
 /// total cannot fit.
 pub fn prayer_column_scores(

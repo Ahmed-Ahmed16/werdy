@@ -255,7 +255,7 @@ pub fn check_cohort_batch(batch: &[Pending]) -> Result<(), SyncError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use werdy_core::{CategoryKey, ExcuseCredit, Schedule, SlotKey};
+    use werdy_core::{CategoryKey, ExcuseCredit, Schedule, SlotKey, Weight};
 
     fn day(n: i64) -> WerdyDay {
         WerdyDay::from_unix_days(n).unwrap()
@@ -266,6 +266,7 @@ mod tests {
             target: None,
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
+            weight: Weight::DEFAULT,
         }
     }
     #[test]

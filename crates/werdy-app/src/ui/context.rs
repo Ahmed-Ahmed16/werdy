@@ -328,7 +328,7 @@ mod tests {
         use std::cell::Cell;
         use werdy_core::{
             CategoryKey, Deed, DeedId, DeedRule, ExcuseCredit, Mark, MarkEntry, Schedule, SlotKey,
-            WerdyDay,
+            Weight, WerdyDay,
         };
         use werdy_store::{MemoryStore, OwnerData, Store, StoreError};
 
@@ -361,6 +361,7 @@ mod tests {
                         target: None,
                         category: CategoryKey::new("other"),
                         slot: SlotKey::new("any_time"),
+                        weight: Weight::DEFAULT,
                     },
                 ));
                 records.set_mark(
