@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use werdy_core::{
     CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, HijriOffset, MarkEntry, NoteId,
-    OwnerRecords, WerdyDay,
+    OwnerRecords, Schedule, Weekday, WerdyDay,
 };
 
 /// Version of the JSON layout written by this code.
@@ -449,12 +449,24 @@ impl OwnerData {
         }
     }
 
-    /// Keeps Friday upgrade markers on the surviving copies of merged deeds.
+    /// Transfers Friday upgrade markers when the surviving rule keeps the exclusion.
     pub fn resolve_friday_upgrade_markers(&mut self) {
         self.friday_upgrade_handled = std::mem::take(&mut self.friday_upgrade_handled)
             .into_iter()
-            .map(|id| resolve_deed_alias(&self.starter_deed_aliases, id))
-            .filter(|id| !self.deleted_deeds.contains(id))
+            .filter_map(|id| {
+                let retained = resolve_deed_alias(&self.starter_deed_aliases, id);
+                if self.deleted_deeds.contains(&retained) {
+                    return None;
+                }
+                if id == retained {
+                    return Some(retained);
+                }
+                self.deeds
+                    .iter()
+                    .find(|deed| deed.id == retained)
+                    .and_then(|deed| deed.rule_versions().last())
+                    .and_then(|(_, rule)| excludes_friday(&rule.schedule).then_some(retained))
+            })
             .collect();
     }
 
@@ -607,29 +619,87 @@ impl OwnerData {
         }
     }
 
-    /// Replays rule edits made on the copy. Its first rule is the starter's
-    /// own. `change_rule` refuses an edit dated before the kept deed's
-    /// creation or latest rule; there the kept history wins.
+    /// Replays rule edits made on the copy. An edit dated before the kept
+    /// deed's latest rule leaves the kept history in place.
     fn fold_rule_edits(&mut self, copy: DeedId, kept: DeedId) {
-        let copy_edits: Vec<(WerdyDay, DeedRule)> = self
-            .deeds
-            .iter()
-            .find(|deed| deed.id == copy)
-            .map(|deed| {
-                deed.rule_versions()
-                    .skip(1)
-                    .map(|(day, rule)| (day, rule.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy) else {
+            return;
+        };
+        let upgrade_day = if self.friday_upgrade_handled.contains(&copy) {
+            copy_deed
+                .rule_versions()
+                .find_map(|(day, rule)| excludes_friday(&rule.schedule).then_some(day))
+        } else {
+            None
+        };
+        // A Friday upgrade on the creation day replaces the initial rule.
+        let first_friday_edit = upgrade_day.filter(|&day| {
+            day == copy_deed.created_on() && !self.friday_upgrade_handled.contains(&kept)
+        });
+        let copy_edits: Vec<_> = copy_deed
+            .rule_versions()
+            .skip(1)
+            .map(|(day, rule)| (day, rule.clone()))
+            .collect();
         if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept) {
+            if let Some(day) = first_friday_edit
+                && let Some(revised) = fold_first_friday_edit(kept_deed, day)
+            {
+                *kept_deed = revised;
+            }
             for (day, rule) in copy_edits {
                 if kept_deed.rule_on(day) != Some(&rule) {
                     kept_deed.change_rule(day, rule).ok();
                 }
             }
+            if let Some(friday) = upgrade_day.and_then(friday_on_or_after) {
+                self.friday_upgrade_handled.remove(&copy);
+                if kept_deed
+                    .rule_on(friday)
+                    .is_some_and(|rule| excludes_friday(&rule.schedule))
+                {
+                    self.friday_upgrade_handled.insert(kept);
+                }
+            }
         }
     }
+}
+
+fn excludes_friday(schedule: &Schedule) -> bool {
+    matches!(schedule, Schedule::Weekdays(days) if !days.contains(&Weekday::Friday))
+}
+
+fn friday_on_or_after(mut day: WerdyDay) -> Option<WerdyDay> {
+    while day.weekday() != Weekday::Friday {
+        day = day.next().ok()?;
+    }
+    Some(day)
+}
+
+fn fold_first_friday_edit(kept: &Deed, day: WerdyDay) -> Option<Deed> {
+    // An owner who put Friday back on the retained copy keeps that choice.
+    if kept
+        .rule_versions()
+        .any(|(from, rule)| from <= day && excludes_friday(&rule.schedule))
+    {
+        return None;
+    }
+    let current = kept.rule_on(day)?;
+    let schedule = current.schedule.without_weekday(Weekday::Friday)?;
+    // A target or slot edit retains the exclusion until the schedule itself changes.
+    let later = kept.rule_versions().filter(|(from, _)| *from > day);
+    let edits = std::iter::once((day, current))
+        .chain(later.take_while(|(_, rule)| rule.schedule == current.schedule))
+        .map(|(from, rule)| {
+            (
+                from,
+                DeedRule {
+                    schedule: schedule.clone(),
+                    ..rule.clone()
+                },
+            )
+        });
+    kept.with_rule_edits(edits)
 }
 
 /// Combines marks, notes, deleted deeds and issued ids from tab copies.

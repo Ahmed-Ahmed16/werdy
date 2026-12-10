@@ -153,6 +153,100 @@ fn stale_unrelated_set_toggle_keeps_saved_jumuah() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn stale_unrelated_set_toggle_preserves_newer_dhuhr_rule() -> TestResult {
+    let thursday = WerdyDay::new(2026, 12, 10)?;
+    let friday = thursday.next()?;
+    let saturday = friday.next()?;
+    let monday = WerdyDay::new(2026, 12, 14)?;
+    let replacement = REPLACEMENTS[0];
+    for (edit_day, saved_replacement) in [(thursday, false), (monday, false), (monday, true)] {
+        let store = MemoryStore::default();
+        let mut sheet = fixture(replacement, Source::Active, thursday)?;
+        store.save(&sheet)?;
+        let mut stale = AppState::start(&store, thursday, slot_order());
+        if saved_replacement {
+            add_catalog_deed(&mut sheet, replacement.friday, thursday, false)?;
+            store.save(&sheet)?;
+        }
+        let mut current = AppState::start(&store, edit_day, slot_order());
+
+        let mut draft = current.draft_for(OLD_ID).ok_or("missing Dhuhr draft")?;
+        draft.name = "Dhuhr at my mosque".into();
+        draft.target_enabled = true;
+        draft.target_amount = 5;
+        draft.target_unit = "rakaat".into();
+        if edit_day == monday {
+            draft.schedule = Schedule::Weekdays([Weekday::Monday, Weekday::Friday].into());
+        }
+        current.save_deed(Some(OLD_ID), &draft)?;
+        current.save_to(&store);
+        let updated = store.load()?.ok_or("missing updated Dhuhr")?;
+        let owner_dhuhr = updated
+            .deeds
+            .iter()
+            .find(|deed| deed.id == OLD_ID)
+            .ok_or("missing updated Dhuhr deed")?;
+
+        stale.toggle_set("quran")?;
+        stale.save_to(&store);
+
+        assert_eq!(stale.save_status, SaveStatus::Saved);
+        let saved = store.load()?.ok_or("missing sheet after toggle")?;
+        let dhuhr = saved
+            .deeds
+            .iter()
+            .find(|deed| deed.id == OLD_ID)
+            .ok_or("missing Dhuhr deed")?;
+        assert_eq!(saved.names[&OLD_ID], updated.names[&OLD_ID]);
+        for day in [thursday, saturday, monday] {
+            assert_eq!(
+                dhuhr.rule_on(day).and_then(|rule| rule.target.as_ref()),
+                owner_dhuhr
+                    .rule_on(day)
+                    .and_then(|rule| rule.target.as_ref()),
+                "target on {day:?} after owner edit on {edit_day:?}"
+            );
+        }
+        if edit_day == monday {
+            assert_eq!(
+                dhuhr.rule_on(monday).map(|rule| &rule.schedule),
+                Some(&Schedule::Weekdays([Weekday::Monday].into()))
+            );
+        }
+        let next_friday = WerdyDay::new(2026, 12, 18)?;
+        for day in [friday, next_friday] {
+            assert_eq!(
+                read_day(&saved, replacement, day)?,
+                DayRead::only(replacement.friday, false)
+            );
+        }
+        assert!(saved.chosen_sets.contains("quran"));
+    }
+    Ok(())
+}
+
+#[test]
+fn stale_friday_toggle_keeps_dhuhr_editable_when_saved_rule_already_skips_friday() -> TestResult {
+    let friday = WerdyDay::new(2026, 12, 11)?;
+    let store = MemoryStore::default();
+    store.save(&fixture(REPLACEMENTS[0], Source::Active, friday)?)?;
+    let mut stale = AppState::start(&store, friday, slot_order());
+    let mut current = AppState::start(&store, friday, slot_order());
+    let mut draft = current.draft_for(OLD_ID).ok_or("missing Dhuhr draft")?;
+    draft.schedule = Schedule::Weekdays([Weekday::Monday].into());
+    current.save_deed(Some(OLD_ID), &draft)?;
+    current.save_to(&store);
+
+    stale.toggle_set("quran")?;
+    stale.save_to(&store);
+
+    assert_eq!(stale.save_status, SaveStatus::Saved);
+    draft.schedule = Schedule::Weekdays([Weekday::Tuesday].into());
+    assert_eq!(stale.save_deed(Some(OLD_ID), &draft), Ok(OLD_ID));
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 struct Replacement {
     set: &'static str,

@@ -397,8 +397,61 @@ enum DeedChange {
         name: DeedName,
         created: bool,
     },
-    FridaySelectionEdit(Box<Deed>),
+    FridaySelectionEdit {
+        before: Box<Deed>,
+        after: Box<Deed>,
+    },
     Delete,
+}
+
+fn apply_friday_selection_edit(stored: &Deed, before: &Deed, after: &Deed) -> Option<Deed> {
+    if stored == before {
+        return Some(after.clone());
+    }
+    // Merge at both sets of rule dates so a later target edit cannot undo the cutover.
+    let days: BTreeMap<_, _> = after
+        .rule_versions()
+        .map(|(day, _)| (day, false))
+        .chain(stored.rule_versions().map(|(day, _)| (day, true)))
+        .collect();
+    let mut previous_rule = None;
+    let mut revised =
+        stored.with_rule_edits(days.into_iter().filter_map(|(day, saved_date)| {
+            let mut rule = stored.rule_on(day)?.clone();
+            let original = before.rule_on(day)?;
+            let edited = after.rule_on(day)?;
+            if original.schedule != edited.schedule {
+                if rule.schedule == original.schedule {
+                    rule.schedule = edited.schedule.clone();
+                } else if original.schedule.without_weekday(Weekday::Friday).as_ref()
+                    == Some(&edited.schedule)
+                    && let Some(schedule) = rule.schedule.without_weekday(Weekday::Friday)
+                {
+                    rule.schedule = schedule;
+                }
+            }
+            if rule.slot == original.slot {
+                rule.slot.clone_from(&edited.slot);
+            }
+            // An unnecessary future version would block an owner edit today.
+            if !saved_date && previous_rule.as_ref() == Some(&rule) {
+                return None;
+            }
+            previous_rule = Some(rule.clone());
+            Some((day, rule))
+        }))?;
+    if let Some(start) = before.archived_from()
+        && stored.archived_from() == Some(start)
+        && after.archived_from().is_none()
+    {
+        let end = after
+            .past_archives()
+            .last()
+            .filter(|&&(archived, _)| archived == start)
+            .map_or(start, |&(_, restored)| restored);
+        revised.restore(end).ok()?;
+    }
+    Some(revised)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2171,9 +2224,22 @@ impl AppState {
     fn record_friday_selection_edit(&mut self, id: DeedId) {
         if matches!(self.deed_changes.get(&id), Some(DeedChange::Upsert { .. })) {
             self.record_upsert(id);
-        } else if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id) {
-            self.deed_changes
-                .insert(id, DeedChange::FridaySelectionEdit(Box::new(deed.clone())));
+        } else if let Some(after) = self.data.deeds.iter().find(|deed| deed.id == id) {
+            if let Some(DeedChange::FridaySelectionEdit { after: pending, .. }) =
+                self.deed_changes.get_mut(&id)
+            {
+                (**pending).clone_from(after);
+            } else if let Some(before) =
+                self.last_saved_data.deeds.iter().find(|deed| deed.id == id)
+            {
+                self.deed_changes.insert(
+                    id,
+                    DeedChange::FridaySelectionEdit {
+                        before: Box::new(before.clone()),
+                        after: Box::new(after.clone()),
+                    },
+                );
+            }
         }
     }
 
@@ -2228,18 +2294,22 @@ impl AppState {
     }
 
     fn keep_saved_friday_source_rules(&mut self, stored: &OwnerData, source_keys: &[String]) {
-        // The saved replacement already has a start day paired with these source rules.
+        // A saved cutover already chose a start day for this pair.
         for deed in &mut self.data.deeds {
             if matches!(
                 self.deed_changes.get(&deed.id),
-                Some(DeedChange::FridaySelectionEdit(_))
+                Some(DeedChange::FridaySelectionEdit { .. })
             ) && self
                 .data
                 .starter_keys
                 .get(&deed.id)
                 .is_some_and(|key| source_keys.contains(key))
                 && let Some(saved) = stored.deeds.iter().find(|saved| saved.id == deed.id)
-                && !self.last_saved_data.deeds.contains(saved)
+                && stored.friday_upgrade_handled.contains(&deed.id)
+                && !self
+                    .last_saved_data
+                    .friday_upgrade_handled
+                    .contains(&deed.id)
             {
                 *deed = saved.clone();
                 self.deed_changes.remove(&deed.id);
@@ -2366,11 +2436,14 @@ impl AppState {
                         merged.starter_keys.insert(*id, key.clone());
                     }
                 }
-                DeedChange::FridaySelectionEdit(deed) => {
+                DeedChange::FridaySelectionEdit { before, after } => {
                     if let Some(existing) =
                         merged.deeds.iter_mut().find(|existing| existing.id == *id)
                     {
-                        *existing = *deed.clone();
+                        *existing = apply_friday_selection_edit(existing, before, after)
+                            .ok_or_else(|| {
+                                werdy_store::StoreError::Corrupt("Friday deed rules".into())
+                            })?;
                     }
                 }
                 DeedChange::Delete => {

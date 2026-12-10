@@ -21,6 +21,27 @@ pub enum Schedule {
 }
 
 impl Schedule {
+    /// Removes one weekday from a daily or weekday schedule if another due day remains.
+    /// Returns `None` when removing the weekday would leave the schedule unchanged or empty.
+    pub fn without_weekday(&self, weekday: Weekday) -> Option<Self> {
+        let mut days: BTreeSet<_> = match self {
+            Self::EveryDay => [
+                Weekday::Monday,
+                Weekday::Tuesday,
+                Weekday::Wednesday,
+                Weekday::Thursday,
+                Weekday::Friday,
+                Weekday::Saturday,
+                Weekday::Sunday,
+            ]
+            .into(),
+            Self::Weekdays(days) if days.len() > 1 && days.contains(&weekday) => days.clone(),
+            _ => return None,
+        };
+        days.remove(&weekday);
+        Some(Self::Weekdays(days))
+    }
+
     /// Says whether a calendar schedule includes this day under the owner's
     /// calendar settings. A schedule whose due day follows the owner's marks,
     /// such as once a week, includes no day here; `Deed::status_on` decides it.
@@ -180,6 +201,36 @@ pub struct Deed {
 }
 
 impl Deed {
+    /// Merges dated rule edits into a copy, keeping other dates and archive periods.
+    /// Returns `None` for an edit before creation. The last edit on a date wins.
+    pub fn with_rule_edits(
+        &self,
+        edits: impl IntoIterator<Item = (WerdyDay, DeedRule)>,
+    ) -> Option<Self> {
+        let mut revised = self.clone();
+        for (day, rule) in edits {
+            if day < revised.created_on() {
+                return None;
+            }
+            if day == revised.created_on() {
+                revised.first_rule.rule = rule;
+                continue;
+            }
+            let rules = &mut revised.later_rules;
+            match rules.binary_search_by_key(&day, |version| version.from_day) {
+                Ok(index) => rules[index].rule = rule,
+                Err(index) => rules.insert(
+                    index,
+                    RuleVersion {
+                        from_day: day,
+                        rule,
+                    },
+                ),
+            }
+        }
+        Some(revised)
+    }
+
     /// Dated rules in ascending day order, for lossless sync and export.
     pub fn rule_versions(&self) -> impl Iterator<Item = (WerdyDay, &DeedRule)> {
         std::iter::once(&self.first_rule)

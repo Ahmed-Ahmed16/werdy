@@ -201,6 +201,96 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
 }
 
 #[test]
+fn first_sync_preserves_a_same_day_edit_after_the_friday_upgrade() {
+    let thursday = WerdyDay::new(2026, 12, 10).unwrap();
+    let friday = thursday.next().unwrap();
+    let source = DeedId(1);
+    let catalog = crate::editor_data::catalog().unwrap();
+    let starter = catalog.deed("dhuhr_congregation").unwrap();
+    let mut old_rule = crate::starter::rule(starter).unwrap();
+    old_rule.schedule = DeedSchedule::EveryDay;
+    let local = OwnerData {
+        deeds: vec![Deed::new(source, day(), old_rule.clone())],
+        last_deed_id: source.0,
+        names: [(source, werdy_store::DeedName::Key(starter.name.clone()))].into(),
+        starter_keys: [(source, starter.key.clone())].into(),
+        chosen_sets: ["mosque_prayer".into()].into(),
+        first_run_complete: true,
+        ..OwnerData::default()
+    };
+
+    for archive_replacement in [false, true] {
+        let first = store();
+        first.sign_in(session(), &local).unwrap();
+        let mut backend = FakeBackend::new(1000);
+        let mut owner = AppState::start(&first, thursday, crate::starter::slot_order());
+        apply_flight(&first, &mut backend, &mut owner);
+        let replacement = owner
+            .data
+            .starter_keys
+            .iter()
+            .find_map(|(&id, key)| (key == "jumuah_prayer").then_some(id))
+            .unwrap();
+        assert_ne!(owner.data.deeds[0].rule_on(thursday), Some(&old_rule));
+        apply_flight(&first, &mut backend, &mut owner);
+
+        let mut draft = owner.draft_for(source).unwrap();
+        draft.schedule = DeedSchedule::EveryDay;
+        owner.save_deed(Some(source), &draft).unwrap();
+        if archive_replacement {
+            owner.archive_deed(replacement).unwrap();
+        }
+        owner.save_to(&first);
+        apply_flight(&first, &mut backend, &mut owner);
+        let cursor = run(backend.pull(0)).unwrap().cursor;
+
+        let second = store();
+        second.sign_in(session(), &OwnerData::default()).unwrap();
+        let mut fresh = AppState::start(&second, thursday, crate::starter::slot_order());
+        assert!(fresh.data.deeds.is_empty());
+        apply_flight(&second, &mut backend, &mut fresh);
+        let dhuhr = fresh
+            .data
+            .deeds
+            .iter()
+            .find(|deed| fresh.data.starter_keys[&deed.id] == starter.key)
+            .unwrap();
+        let jumuah = fresh
+            .data
+            .deeds
+            .iter()
+            .find(|deed| fresh.data.starter_keys[&deed.id] == "jumuah_prayer")
+            .unwrap();
+        assert_eq!(jumuah.is_archived_on(friday), archive_replacement);
+        assert_eq!(
+            dhuhr.rule_on(friday),
+            Some(&old_rule),
+            "replacement archived: {archive_replacement}"
+        );
+        assert!(dhuhr.is_due_on(friday, &fresh.data.settings.calendar, &fresh.data.marks));
+        let synced_source = dhuhr.id;
+
+        apply_flight(&second, &mut backend, &mut fresh);
+        assert!(run(backend.pull(cursor)).unwrap().changes.is_empty());
+        assert!(fresh.data.chosen_sets.contains("mosque_prayer"));
+        fresh.toggle_set("quran").unwrap();
+        assert_eq!(
+            fresh
+                .data
+                .deeds
+                .iter()
+                .find(|deed| deed.id == synced_source)
+                .and_then(|deed| deed.rule_on(friday)),
+            Some(&old_rule)
+        );
+        fresh.save_to(&second);
+        apply_flight(&second, &mut backend, &mut fresh);
+        apply_flight(&first, &mut backend, &mut owner);
+        assert_eq!(owner.data.deeds[0].rule_on(friday), Some(&old_rule));
+    }
+}
+
+#[test]
 fn first_sync_moves_the_pulled_rule_and_queues_it_for_the_next_sync() {
     let store = store();
     let mut local = legacy_level_sheet();
