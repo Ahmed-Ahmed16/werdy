@@ -18,6 +18,6 @@ const t = textFor(lang);
     <a class="button surface-button-primary" href={APP_URL}>{t.hero.open}</a>
     <a class="button surface-button" href={DEMO_URL}>{t.hero.demo}</a>
   </div>
-  <a class="small-link" href={pathFor(lang, "get")}>{t.hero.android}</a>
+  <a class="small-link" href={`${pathFor(lang, "get")}#android`}>{t.hero.android}</a>
   <p class="meta">{t.hero.meta}</p>
 </section>
