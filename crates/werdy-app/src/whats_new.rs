@@ -195,11 +195,7 @@ mod tests {
                 .iter()
                 .map(|group| group.section)
                 .collect::<Vec<_>>(),
-            vec![
-                Section::Settings,
-                Section::Sheet,
-                Section::Reports,
-            ]
+            vec![Section::Settings, Section::Sheet, Section::Reports,]
         );
         assert_eq!(
             shown[0]
