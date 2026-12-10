@@ -6,8 +6,9 @@ use werdy_core::HijriOffset;
 use werdy_store::{Digits, Palette, PrayerMethod, Theme};
 
 use super::context::{use_actions, use_i18n};
-use super::icons::{ChevronBack, ChevronForward, LineIcon, line};
+use super::icons::{ChevronBack, ChevronForward, GitHubMark, LineIcon, WerdyLogo, line};
 use crate::i18n::Language;
+use crate::links::{ProjectLinkKind, project_links_now};
 use crate::state::{AppState, EditorError, Screen, SettingsPage};
 
 /// A group of rows on the Settings home, in the order they show.
@@ -163,6 +164,7 @@ pub fn SettingsScreen() -> Element {
                 }
             }
             {web_update_section()}
+            SettingsProjectActions {}
         }
     }
 }
@@ -177,6 +179,51 @@ fn web_update_section() -> Element {
     {
         rsx! {}
     }
+}
+
+#[component]
+fn SettingsProjectActions() -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        div { class: "settings-project-actions",
+            for link in project_links_now() {
+                a { class: "settings-project-button", key: "{link.label}",
+                    href: link.url,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    ..project_link_events(link.url),
+                    span { class: "settings-project-marks",
+                        match link.kind {
+                            ProjectLinkKind::GitHub => rsx! {
+                                GitHubMark {}
+                                LineIcon { path: line::STAR }
+                            },
+                            ProjectLinkKind::Website => rsx! { WerdyLogo {} },
+                        }
+                    }
+                    span { {i18n.t(link.label)} }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn project_link_events(url: &'static str) -> Vec<Attribute> {
+    vec![dioxus::events::onclick(move |event: MouseEvent| {
+        event.prevent_default();
+        // Let the WebView finish this event before the main thread opens the link.
+        if let Err(error) =
+            std::thread::Builder::new().spawn(move || crate::platform::open_external_url(url))
+        {
+            warn!("Could not start the external link worker: {error}");
+        }
+    })]
+}
+
+#[cfg(not(target_os = "android"))]
+fn project_link_events(_url: &'static str) -> Vec<Attribute> {
+    Vec::new()
 }
 
 /// One Settings page: a back arrow, the title, and the sections it holds.
@@ -445,9 +492,117 @@ mod tests {
         assert!(bare.is_empty(), "unstyled elements:\n{}", bare.join("\n"));
     }
 
-    use super::{SettingsGroup, settings_rows};
+    use std::rc::Rc;
+
+    use dioxus::prelude::*;
+    use werdy_core::WerdyDay;
+    use werdy_store::{MemoryStore, Store};
+
+    use super::{SettingsGroup, SettingsScreen, settings_rows};
+    use crate::account::AccountStore;
+    use crate::account::runtime::AccountHandle;
+    use crate::account::storage::MemoryVault;
     use crate::i18n::{Language, Texts};
-    use crate::state::SettingsPage;
+    use crate::links::{REPO_URL, WEBSITE_URL};
+    use crate::state::{AppState, SettingsPage};
+    use crate::ui::context::Actions;
+
+    #[allow(clippy::expect_used)]
+    fn render_settings(language: &'static str) -> String {
+        #[component]
+        fn Harness(language: &'static str) -> Element {
+            use_context_provider(|| Rc::new(Texts::load()));
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let state = use_signal(|| {
+                let today = WerdyDay::new(2026, 12, 10).expect("valid fixture date");
+                let mut app = AppState::start(store.read().as_ref(), today, Vec::new());
+                app.data.settings.language = language.into();
+                app
+            });
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            use_context_provider(|| {
+                AccountHandle(Rc::new(AccountStore::open(
+                    store.read().clone(),
+                    Rc::new(MemoryVault::default()),
+                    true,
+                )))
+            });
+            rsx! { SettingsScreen {} }
+        }
+
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { language });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn settings_home_ends_with_two_localized_project_buttons() {
+        for (language, [github_label, website_label]) in [
+            ("en", ["Star on GitHub", "werdy website"]),
+            ("ar", ["ضع نجمة على GitHub", "موقع وِردي"]),
+        ] {
+            let html = render_settings(language);
+            let project = html
+                .split_once("<div class=\"settings-project-actions\">")
+                .map_or("", |(_, actions)| actions);
+            assert!(!project.is_empty(), "{language}: project actions missing");
+            assert!(
+                !project.contains("<h2"),
+                "{language}: unexpected project heading"
+            );
+            assert!(
+                project.ends_with("</a></div></section>"),
+                "{language}: project actions must end Settings"
+            );
+            let anchors: Vec<_> = project
+                .split("<a ")
+                .skip(1)
+                .filter_map(|anchor| anchor.split_once("</a>"))
+                .filter_map(|(anchor, _)| anchor.split_once('>'))
+                .collect();
+            let expected = [(REPO_URL, github_label, 2), (WEBSITE_URL, website_label, 1)];
+            assert_eq!(
+                anchors.len(),
+                expected.len(),
+                "{language}: project link count"
+            );
+            for ((anchor, content), (url, label, icon_count)) in anchors.into_iter().zip(expected) {
+                assert!(
+                    anchor.contains("class=\"settings-project-button\""),
+                    "{language}: {anchor}"
+                );
+                assert!(
+                    anchor.contains(&format!("href=\"{url}\"")),
+                    "{language}: {anchor}"
+                );
+                assert!(anchor.contains("target=\"_blank\""), "{language}: {anchor}");
+                assert!(
+                    anchor.contains("rel=\"noopener noreferrer\""),
+                    "{language}: {anchor}"
+                );
+                let (marks, text) = content
+                    .strip_prefix("<span class=\"settings-project-marks\">")
+                    .and_then(|content| content.split_once("</span>"))
+                    .unwrap_or_default();
+                assert_eq!(
+                    marks.matches("<svg ").count(),
+                    icon_count,
+                    "{language}: {label} icons"
+                );
+                assert_eq!(
+                    marks.matches("aria-hidden=\"true\"").count(),
+                    icon_count,
+                    "{language}: {label} icons must be hidden from screen readers"
+                );
+                assert_eq!(
+                    text,
+                    format!("<span>{label}</span>"),
+                    "{language}: {label} must be the only visible copy"
+                );
+            }
+        }
+    }
 
     fn pages(installable: bool) -> Vec<SettingsPage> {
         settings_rows(installable)
@@ -495,11 +650,8 @@ mod tests {
             );
         }
         for language in [Language::Arabic, Language::English] {
-            assert_ne!(
-                texts.get(language, "settings-page-back", &[]),
-                "settings-page-back"
-            );
             for key in [
+                "settings-page-back",
                 "settings-palette-gold",
                 "settings-palette-fajr",
                 "settings-palette-green",

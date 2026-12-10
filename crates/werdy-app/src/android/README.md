@@ -6,7 +6,7 @@ Identity. Versions are pinned to credentials 1.3.0, credentials play services au
 2.0.20. The module targets compile SDK 35, minimum SDK 24 and Java 17. Dioxus 0.7.10
 build supplies its Kotlin compiler, currently 2.0.20.
 
-One Rust FFI block describes both classes for this library path. The generated
+One Rust FFI block describes all bridge classes for this library path. The generated
 constructor assumes the Gradle namespace, so Rust uses the shared activity class
 loader helper with each class's full package name instead. `GoogleSignin` lives
 in `com.ahmedhossam.werdy.signin`. It starts Credential Manager, returns at once,
@@ -104,3 +104,9 @@ the warnings arrive once the person allows notifications.
 3. Run it again and confirm no second notification. Dismiss a warning in the
    app before a run and confirm it is not posted.
 4. Sign out and confirm `adb shell dumpsys jobscheduler` no longer lists job 2238.
+
+## External links
+
+`ExternalLinks.openUrl` accepts `https://` URLs with a host and sends a browsable
+`ACTION_VIEW` intent on the UI thread. It returns JSON with `ok` or a generic
+`error`. Check the Settings links on Android with and without a handler.

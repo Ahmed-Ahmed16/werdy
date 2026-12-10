@@ -25,6 +25,8 @@ unsafe extern "Kotlin" {
     pub fn disableWarnings(this: &FlagAlerts) -> String;
     pub fn warningTexts(this: &FlagAlerts, json: String) -> String;
     pub fn warningStatus(this: &FlagAlerts) -> String;
+    pub type ExternalLinks;
+    pub fn openUrl(this: &ExternalLinks, url: String) -> String;
 }
 
 pub fn clear_exception() {
