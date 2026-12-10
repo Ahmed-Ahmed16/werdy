@@ -795,6 +795,8 @@ mod tests {
                                     target: None,
                                     category: CategoryKey::new("worship"),
                                     slot: slot.clone(),
+                                    weight: werdy_core::Weight::DEFAULT,
+                                    catch_up: true,
                                 },
                             )
                         })
