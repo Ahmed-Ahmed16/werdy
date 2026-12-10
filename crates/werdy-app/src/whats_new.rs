@@ -181,13 +181,13 @@ mod tests {
     }
 
     #[test]
-    fn upgrading_from_0_6_0_shows_0_7_0_and_keeps_folded_history()
+    fn upgrading_from_0_7_0_shows_0_8_0_and_keeps_folded_history()
     -> Result<(), Box<dyn std::error::Error>> {
         let releases = load()?;
-        let shown = notes_to_show(&releases, Some("0.6.0"), CURRENT_VERSION, MAX_VERSIONS);
+        let shown = notes_to_show(&releases, Some("0.7.0"), CURRENT_VERSION, MAX_VERSIONS);
         assert_eq!(
             shown.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(),
-            vec!["0.7.0", "0.6.0", "0.5.0"]
+            vec!["0.8.0", "0.7.0", "0.6.0"]
         );
         assert_eq!(
             shown[0]
@@ -195,12 +195,7 @@ mod tests {
                 .iter()
                 .map(|group| group.section)
                 .collect::<Vec<_>>(),
-            vec![
-                Section::Settings,
-                Section::Sheet,
-                Section::Reports,
-                Section::Support,
-            ]
+            vec![Section::Settings, Section::Sheet, Section::Reports,]
         );
         assert_eq!(
             shown[0]
@@ -208,9 +203,9 @@ mod tests {
                 .iter()
                 .map(|group| group.notes.len())
                 .sum::<usize>(),
-            6
+            7
         );
-        assert!(notes_to_show(&releases, Some("0.7.0"), CURRENT_VERSION, MAX_VERSIONS).is_empty());
+        assert!(notes_to_show(&releases, Some("0.8.0"), CURRENT_VERSION, MAX_VERSIONS).is_empty());
         Ok(())
     }
 

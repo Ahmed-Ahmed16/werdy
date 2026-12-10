@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "0.8.0",
+      "groups": [
+        {
+          "section": "settings",
+          "notes": [
+            "whats-new-0-8-0-cache",
+            "whats-new-0-8-0-links"
+          ]
+        },
+        {
+          "section": "sheet",
+          "notes": [
+            "whats-new-0-8-0-friday",
+            "whats-new-0-8-0-reminders"
+          ]
+        },
+        {
+          "section": "reports",
+          "notes": [
+            "whats-new-0-8-0-slots",
+            "whats-new-0-8-0-habits",
+            "whats-new-0-8-0-on-time"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.7.0",
       "groups": [
         {

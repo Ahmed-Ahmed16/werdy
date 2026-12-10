@@ -9,6 +9,23 @@ whats-new-version = Version { $version } · { $count ->
 whats-new-close = Got it
 whats-new-region = What changed since your last visit
 
+## 0.8.0
+
+whats-new-0-8-0-cache-title = Cleaner web updates
+whats-new-0-8-0-cache = On the web, a new version now replaces the old app files cleanly. Settings has an App updates and cache card with Check for updates and Reset app cache, and your records and reminders stay untouched. If a reset is interrupted, the app you already had keeps working offline.
+whats-new-0-8-0-links-title = Star and website buttons
+whats-new-0-8-0-links = Two buttons at the bottom of Settings open werdy on GitHub, where a star helps, and the werdy website.
+whats-new-0-8-0-friday-title = Jumuah replaces Dhuhr on Friday
+whats-new-0-8-0-friday = On Fridays the sheet shows Jumuah, prayed in congregation, instead of Dhuhr. The sunnah after Jumuah is 4 rakaat, and the other Friday deeds sit together under Jumuah. Dhuhr deeds hidden on Friday count for nothing, so they add no missed deed to your score. Existing sheets change from today on, and past days keep their marks.
+whats-new-0-8-0-reminders-title = Reminders that open the prayer
+whats-new-0-8-0-reminders = Tap a prayer reminder and werdy opens that prayer on today's sheet. The push asks a short question, such as Did you pray Dhuhr, with no deed names. A one time card on today's sheet offers to turn reminders on, and it names only what is still missing.
+whats-new-0-8-0-slots-title = A score for each prayer time
+whats-new-0-8-0-slots = Reports now show a score for every prayer time, with its weakest deeds first. Tap a prayer time to see those deeds and their missed counts.
+whats-new-0-8-0-habits-title = A score for each habit
+whats-new-0-8-0-habits = See one score for the opening takbir, the regular sunnah prayers, and the dua between adhan and iqama across the prayers, and tap a habit to see it per prayer.
+whats-new-0-8-0-on-time-title = Logged on time
+whats-new-0-8-0-on-time = Reports show how many of your marks were logged on their own day, the next day, or later. It is a separate figure and does not change your score.
+
 ## 0.7.0
 
 whats-new-0-7-0-theme-title = Golden horizon is the new default
