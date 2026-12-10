@@ -1,0 +1,26 @@
+---
+// Five short blocks: what werdy does.
+import { textFor, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = textFor(lang);
+const keys = ["mark", "schedule", "reports", "notes", "support"] as const;
+---
+
+<section class="section" aria-labelledby="features-heading">
+  <h2 id="features-heading">{t.features.heading}</h2>
+  <ol class="cards">
+    {
+      keys.map((key) => (
+        <li class="card surface-card">
+          <h3>{t.features[key].title}</h3>
+          <p>{t.features[key].body}</p>
+        </li>
+      ))
+    }
+  </ol>
+</section>

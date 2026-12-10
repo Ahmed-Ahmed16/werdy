@@ -1,0 +1,80 @@
+---
+// Today, Week and a 30 day report in phone frames. Only shots in the page's
+// language; the build turns them into small WebP files with explicit sizes.
+import { getImage } from "astro:assets";
+import { textFor, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = textFor(lang);
+
+const files = import.meta.glob<ImageMetadata>(
+  "../../../docs/readme/{today,reports,month}-{ar,en}{,-dark}.png",
+  { import: "default" },
+);
+
+async function shot(name: string): Promise<ImageMetadata> {
+  const load = files[`../../../docs/readme/${name}.png`];
+  if (!load) {
+    throw new Error(`docs/readme has no ${name}.png`);
+  }
+  return load();
+}
+
+// Shown at 240 CSS pixels wide, so 1x is 240 and 2x is 480 wide.
+const WIDTH = 240;
+async function sources(meta: ImageMetadata) {
+  const small = await getImage({ src: meta, format: "webp", width: WIDTH, quality: 80 });
+  const big = await getImage({ src: meta, format: "webp", width: WIDTH * 2, quality: 80 });
+  return { small, big };
+}
+
+const items = await Promise.all(
+  [
+    { key: "today", file: `today-${lang}`, dark: undefined },
+    { key: "week", file: `reports-${lang}`, dark: `reports-${lang}-dark` },
+    { key: "month", file: `month-${lang}`, dark: undefined },
+  ].map(async (item) => ({
+    key: item.key,
+    light: await sources(await shot(item.file)),
+    dark: item.dark ? await sources(await shot(item.dark)) : undefined,
+  })),
+);
+---
+
+<section class="section shots" aria-labelledby="shots-heading">
+  <h2 id="shots-heading">{t.shots.heading}</h2>
+  <p class="section-lead">{t.shots.lead}</p>
+  <div class="shot-strip" role="region" aria-label={t.shots.region_label} tabindex="0">
+    {
+      items.map((item) => (
+        <figure class="shot">
+          <div class="phone surface-card">
+            <picture>
+              {item.dark && (
+                <source
+                  media="(prefers-color-scheme: dark)"
+                  type="image/webp"
+                  srcset={`${item.dark.small.src} 1x, ${item.dark.big.src} 2x`}
+                />
+              )}
+              <img
+                src={item.light.small.src}
+                srcset={`${item.light.small.src} 1x, ${item.light.big.src} 2x`}
+                width={item.light.small.attributes.width}
+                height={item.light.small.attributes.height}
+                alt={t.shots[`${item.key}_alt` as "today_alt"]}
+                loading="lazy"
+                decoding="async"
+              />
+            </picture>
+          </div>
+          <figcaption>{t.shots[`${item.key}_caption` as "today_caption"]}</figcaption>
+        </figure>
+      ))
+    }
+  </div>
+</section>
