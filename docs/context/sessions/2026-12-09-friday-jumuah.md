@@ -18,3 +18,8 @@ Implement issue #356: on Friday, Jumuah replaces Dhuhr and its sunnahs for every
 * iOS Safari and Home Screen check of the new sheet block: the Docker WebKit runner was not available when Codex ran, so CI's WebKit job is the check.
 * Known limit: if the owner edits a deed on the same day the rule was changed, the earlier rule version is replaced and the migration may run again once on a later open.
 * Not done: Dhuhr time slot reminders still exist on Fridays (not part of this change); What's New text.
+
+## Later in the session (2026-12-10)
+* Rebased on main (habits table of #376 kept). On the owner's 2026-12-10 decision the Jumuah deeds join the habits: two more Jumuah deeds (opening takbir, dua between adhan and iqama) in the Dhuhr slot, and the sunnah after Jumuah in the rawatib habit.
+* Debate review round one: mosque set lacked Jumuah, same day marks, two tab duplicate. Round two: held duplicates, a late Friday Dhuhr mark, restoring an archived set on a Friday. Rules now: a run on a Friday starts Saturday, a held starter key blocks every copy, picking or restoring a set applies the rules from that day.
+* No file under `supabase/` changes.
