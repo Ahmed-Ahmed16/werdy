@@ -65,3 +65,20 @@ The owner had the account ready. The Vercel CLI was already installed (54.20.0) 
 * Owner: mark v0.1.2 as a pre release (part of #390), allow the Vercel GitHub app on the repo (#385), save the deploy hook secret (#390), approve the Arabic copy (#388) and do the device checks before #392.
 * Start #385 and #386 first; #389 and #390 can follow in parallel after #385.
 * Decision numbers 0059 and 0061 are taken by open PRs #373 and #370; this PR uses 0064 and 0065.
+
+## Later on 2026-12-10: tickets started and merged
+
+The owner asked this session to start the tickets in their own sessions. He also set a rule that implementation sessions run on Sonnet 5.5 at medium effort; the first four had started on Opus and were left as they were. Tickets still blocked by #385 did the part they could do alone first, then waited for a message.
+
+* Merged: #385 skeleton (PR #400), #386 screenshot pairs (PR #398), #387 glass with the hidden solid style (PR #401), #389 Get werdy page and release resolver (PR #403, which also points the release notes at the new address), #390 stable release flow (PR #397, merged by this session after reading the workflows), #391 link preview cards (PR #402, reviewed with `/code-review` because the debate review could not run in that session).
+* The site is at `https://werdy-app.vercel.app`: `werdy.vercel.app` belongs to another Vercel team. Decision 0064 records the fallback.
+* The #385 session declined to create the Vercel deploy hook, because it is a credential and only the owner can approve one. The owner makes it himself when he connects the repo.
+* The orchestrator asked to switch the app's `WEBSITE_URL` early. This session declined, because the spec ties that switch to launch (#392).
+* #388 (full Home) was started by the orchestrator from the owner's message; its PR waits for his approval of the Arabic copy.
+* `cargo xtask clean merged --yes` failed with "Permission denied" on four merged worktrees that were still open in sessions.
+
+## Still pending
+
+* Owner: connect the repo to the Vercel project (Settings, Git), since merges do not deploy until then; create the deploy hook and save it as `VERCEL_LANDING_DEPLOY_HOOK`; mark v0.1.2 as a pre release; check the WhatsApp preview; approve the Arabic in #388's PR.
+* #392 launch, after #388 and the owner's device checks.
+* Rerun `cargo xtask clean merged --yes` once those sessions are archived.
