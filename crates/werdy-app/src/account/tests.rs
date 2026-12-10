@@ -1681,3 +1681,20 @@ fn visible_phone_discovers_a_pc_edit_before_its_periodic_sync() {
     assert!(initial.marks.is_empty());
     assert_eq!(received.marks[&(DeedId(1), day())].mark, Mark::Done);
 }
+
+#[test]
+fn a_reload_notices_an_account_switch_made_in_another_tab() {
+    let (first, second) = two_tabs();
+    let today = day();
+    let state = AppState::start(&first, today, vec![]);
+    assert!(!state.owner_changed(&first));
+    // Another tab signs out and in again, which starts a new account generation.
+    second.sign_out(&records()).unwrap();
+    second.sign_in(session(), &records()).unwrap();
+    // The cached counter does not show it until the store is read again.
+    assert!(!state.owner_changed(&first));
+    let mut refreshed = state.clone();
+    refreshed.reload_from(&first);
+    // The editor save asks after the reload, so the stale draft is refused.
+    assert!(state.owner_changed(&first));
+}

@@ -305,8 +305,16 @@ async function checkLocation(page) {
 
 async function checkWeights(browser, device, base) {
   const languages = [
-    { appearance: "اللغة والمظهر", deed: "صلاة الفجر في وقتها", weight: "الوزن", digits: "١٢٣٤٥", note: "كل عمل يُحسب بحسب وزنه." },
-    { appearance: "Language and theme", deed: "Fajr on time", weight: "Weight", digits: "12345", note: "Each deed counts by its weight." },
+    {
+      appearance: "اللغة والمظهر", deed: "صلاة الفجر في وقتها", weight: "الوزن", digits: "١٢٣٤٥",
+      note: "كل عمل يُحسب بحسب وزنه.",
+      reportNote: "يُحسب كل عمل بالوزن الساري في يومه، بما فيه الوزن الذي يحدّده المشرف.",
+    },
+    {
+      appearance: "Language and theme", deed: "Fajr on time", weight: "Weight", digits: "12345",
+      note: "Each deed counts by its weight.",
+      reportNote: "Each deed counts by its weight on that day, including any weight set by a mentor.",
+    },
   ];
   const phone = playwright.devices[device];
   for (const [index, language] of languages.entries()) {
@@ -324,7 +332,7 @@ async function checkWeights(browser, device, base) {
       const today = page.locator(".today-card");
       const dayScore = today.locator(".today-score");
       const todayNote = today.getByText(language.note, { exact: true });
-      const reportNote = page.locator(".report-headline").getByText(language.note, { exact: true });
+      const reportNote = page.locator(".report-headline").getByText(language.reportNote, { exact: true });
       const todayButton = today.locator('.week-ribbon-day[data-today="true"]');
       const yesterday = today.locator('.week-ribbon-day[data-today="false"]').last();
       await tabs.first().tap();
@@ -573,6 +581,125 @@ async function checkCatchUp(browser, device, base) {
   }
 }
 
+async function checkTuningLayout(section, selector, language) {
+  const problem = await section.evaluate((element, selector) => {
+    const bounds = element.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    for (const control of element.querySelectorAll(selector)) {
+      const box = control.getBoundingClientRect();
+      const style = getComputedStyle(control);
+      if (box.width <= 0 || box.height <= 0 ||
+          box.left < Math.max(0, bounds.left) - 1 || box.right > Math.min(width, bounds.right) + 1 ||
+          control.scrollWidth > control.clientWidth + 1) {
+        return `outside the available width: ${control.textContent}`;
+      }
+      if (control.matches("button, summary") && !control.matches(":disabled") &&
+          (box.width < 44 || box.height < 44 || style.touchAction !== "manipulation")) {
+        return `too small for touch: ${control.textContent}`;
+      }
+      if (control.matches('button[aria-pressed="true"]:disabled') && Number(style.opacity) < 1) {
+        return "the selected locked weight is dimmed";
+      }
+    }
+    return null;
+  }, selector);
+  if (problem) throw new Error(`${language} tuning layout: ${problem}`);
+}
+
+async function checkStudentPins(page, language) {
+  // No account signs in for demo mode. Supply the same stored history a pull writes.
+  await page.evaluate(() => {
+    const key = "werdy.demo.records";
+    const records = JSON.parse(localStorage.getItem(key));
+    records.owner_deeds = {};
+    records.pin_events = {};
+    // Quran reading is a locked Support deed in the demo.
+    for (const starter of ["fajr_on_time", "quran_reading"]) {
+      const { deed_id } = records.starter_keys.find(({ key }) => key === starter);
+      records.owner_deeds[deed_id] = records.deeds.find(({ id }) => id === deed_id);
+      records.pin_events[deed_id] = [{
+        from_day: Math.floor(Date.UTC(2026, 11, 8) / 86_400_000),
+        weight: { set: 5 },
+        catch_up: { set: false },
+        by: "demo-support",
+        at: Date.UTC(2026, 11, 8, 11, 30),
+      }];
+    }
+    localStorage.setItem(key, JSON.stringify(records));
+  });
+  await page.reload();
+  await page.locator(".bottom-nav button").nth(2).tap();
+  const lockedPins = page.locator(".deeds-pin-notes");
+  await lockedPins.locator(".editor-pin-note").nth(1).waitFor();
+  await checkTuningLayout(lockedPins, ".editor-pin-note", language.code);
+  await page.locator(".deeds-row-main").filter({ hasText: language.deed }).tap();
+  const weight = page.locator(".weight-field");
+  const selected = weight.getByRole("button", { pressed: true });
+  const catchUp = page.locator(".editor-catch-up-field");
+  const toggle = catchUp.getByRole("checkbox");
+  await weight.locator(".editor-pin-note").waitFor();
+  await catchUp.locator(".editor-pin-note").waitFor();
+  if (!(await selected.isDisabled()) || !(await toggle.isDisabled()) ||
+      (await selected.innerText()) !== language.five || await toggle.isChecked()) {
+    throw new Error(`${language.code}: pinned editor fields lost their read only values`);
+  }
+  await checkTuningLayout(weight, ".weight-chip, .editor-pin-note", language.code);
+  await checkTuningLayout(catchUp, ".editor-pin-note", language.code);
+}
+
+async function checkMentorTuning(page, language) {
+  await page.locator(".bottom-nav button").nth(3).tap();
+  await page.locator(".support-tab").nth(1).tap();
+  await page.locator(".settings-list button.settings-link").first().tap();
+  await page.locator("button.cohort-student").first().tap();
+  const tuning = page.locator(".cohort-tuning");
+  await tuning.locator(":scope > summary").tap();
+  const deed = tuning.locator(".cohort-tune-deed").first();
+  await deed.locator(":scope > summary").tap();
+  const weight = deed.locator(".weight-chip").last();
+  const toggle = deed.getByRole("switch");
+  const initial = await toggle.getAttribute("aria-checked");
+  await weight.tap();
+  await weight.and(deed.getByRole("button", { pressed: true })).waitFor();
+  await toggle.tap();
+  await toggle.and(deed.locator(`[aria-checked="${initial === "true" ? "false" : "true"}"]`)).waitFor();
+
+  const release = deed.locator(".cohort-tune-release");
+  await release.nth(1).waitFor();
+  await checkTuningLayout(tuning, "summary", language.code);
+  await checkTuningLayout(deed, "button", language.code);
+  await release.first().tap();
+  await release.nth(1).waitFor({ state: "hidden" });
+  await release.first().tap();
+  await toggle.and(deed.locator(`[aria-checked="${initial}"]`)).waitFor();
+}
+
+async function checkMentorPins(browser, device, base) {
+  const phone = playwright.devices[device];
+  const languages = [
+    { code: "ar", deed: "صلاة الفجر في وقتها", five: "٥", colorScheme: "light" },
+    { code: "en", deed: "Fajr on time", five: "5", colorScheme: "dark" },
+  ];
+  for (const language of languages) {
+    const page = await browser.newPage({
+      ...phone, viewport: { ...phone.viewport, width: 320 }, colorScheme: language.colorScheme,
+    });
+    try {
+      await page.clock.setFixedTime(new Date("2026-12-08T12:00:00Z"));
+      await page.goto(`${base}/?demo`);
+      await page.locator(".bottom-nav button").last().tap();
+      await page.getByRole("button", { name: /اللغة والمظهر/ }).tap();
+      if (language.code === "en") await page.locator('input[name="settings-language"]').nth(1).check();
+      await page.locator('input[name="settings-digits"]').nth(language.code === "ar" ? 1 : 0).check();
+      await page.locator(`.werdy-root[lang="${language.code}"]`).waitFor();
+      await checkStudentPins(page, language);
+      await checkMentorTuning(page, language);
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function checkOffline(page, network, server) {
   // The first visit installs the worker. A fresh navigation gives it control.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -712,6 +839,7 @@ async function check(engine) {
     await checkHabitRows(browser, device, base);
     await checkWeights(browser, device, base);
     await checkCatchUp(browser, device, base);
+    await checkMentorPins(browser, device, base);
     await checkOffline(page, network, server);
   } catch (error) {
     failures.push(`${engine}: ${error.stack ?? error}`);

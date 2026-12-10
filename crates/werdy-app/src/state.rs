@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
     CategoryKey, DailySheet, DayNote, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit,
-    Fraction, HijriOffset, Mark, MarkEntry, NoteId, Period, Report, Schedule, Score, ScoreBands,
-    SlotKey, Target, TodaySummary, Weekday, Weight, WerdyDay, build_report,
+    Fraction, HijriOffset, Mark, MarkEntry, NoteId, Period, PinInfo, Report, Schedule, Score,
+    ScoreBands, SlotKey, Target, TodaySummary, Weekday, Weight, WerdyDay, build_report,
     convert_mark_for_target, daily_sheet, delete_deed, finished_day_summary, kept_days,
     milestone_to_show, score, today_summary, welcome_after_gap,
 };
@@ -324,6 +324,18 @@ impl EditorDraft {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DeedSave {
+    pub id: DeedId,
+    pub ignored: IgnoredPinnedFields,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct IgnoredPinnedFields {
+    pub weight: bool,
+    pub catch_up: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EditorError {
     EmptyName,
     NameTooLong,
@@ -488,6 +500,8 @@ pub struct AppState {
     pub save_status: SaveStatus,
     /// Screen on view.
     pub screen: Screen,
+    /// Fields ignored by the last deed save, shown on the deeds list.
+    pub ignored_deed_fields: IgnoredPinnedFields,
     /// Selected Academy level before its deeds are added.
     pub pending_level: Option<String>,
     /// Level whose extra ticks were last shown.
@@ -578,6 +592,7 @@ impl AppState {
             today,
             viewing: today,
             pending_note_prompt: None,
+            ignored_deed_fields: IgnoredPinnedFields::default(),
             slot_order,
             save_status,
             screen,
@@ -1055,6 +1070,7 @@ impl AppState {
         if self.screen != screen {
             // The prompt belongs to the mark just made on the sheet (#258).
             self.pending_note_prompt = None;
+            self.ignored_deed_fields = IgnoredPinnedFields::default();
         }
         self.screen = screen;
         if !self.data.first_run_complete {
@@ -1342,14 +1358,16 @@ impl AppState {
         if !catalog.slots.iter().any(|key| key == slot) {
             return Err(EditorError::RuleChange);
         }
-        let id = self.save_deed(
-            None,
-            &EditorDraft {
-                name: name.to_owned(),
-                slot: SlotKey::new(slot),
-                ..EditorDraft::default()
-            },
-        )?;
+        let id = self
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: name.to_owned(),
+                    slot: SlotKey::new(slot),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         self.data.first_run.own_deed_ids.insert(id);
         self.data.first_run.setup_deed_ids.insert(id);
         self.first_run_dirty = true;
@@ -1616,6 +1634,37 @@ impl AppState {
         self.data.names.get(&deed_id)
     }
 
+    pub(crate) fn deed_pending_creation(&self, id: DeedId) -> bool {
+        matches!(
+            self.deed_changes.get(&id),
+            Some(DeedChange::Upsert { created: true, .. })
+        )
+    }
+
+    /// The Support weight pin in force on the viewed day.
+    pub fn weight_pin(&self, id: DeedId) -> Option<PinInfo<Weight>> {
+        self.pins_on(id, self.viewing).0
+    }
+
+    /// The Support catch up pin in force on the viewed day.
+    pub fn catch_up_pin(&self, id: DeedId) -> Option<PinInfo<bool>> {
+        self.pins_on(id, self.viewing).1
+    }
+
+    fn pins_on(
+        &self,
+        id: DeedId,
+        day: WerdyDay,
+    ) -> (Option<PinInfo<Weight>>, Option<PinInfo<bool>>) {
+        let Some(events) = self.data.pin_events.get(&id) else {
+            return (None, None);
+        };
+        let Some(deed) = self.data.owner_deed(id) else {
+            return (None, None);
+        };
+        werdy_core::pinned_by(deed.created_on(), events, day)
+    }
+
     pub fn draft_for(&self, id: DeedId) -> Option<EditorDraft> {
         let deed = self.data.deeds.iter().find(|deed| deed.id == id)?;
         let rule = deed.rule_on(self.today)?;
@@ -1651,7 +1700,7 @@ impl AppState {
         &mut self,
         id: Option<DeedId>,
         draft: &EditorDraft,
-    ) -> Result<DeedId, EditorError> {
+    ) -> Result<DeedSave, EditorError> {
         if let Some(id) = id {
             self.check_deed_editable(id)?;
         }
@@ -1662,21 +1711,30 @@ impl AppState {
         if name.len() > werdy_sync::MAX_NAME_BYTES {
             return Err(EditorError::NameTooLong);
         }
-        let rule = draft.rule()?;
+        let mut rule = draft.rule()?;
+        let mut ignored = IgnoredPinnedFields::default();
         let created = id.is_none();
         let id = if let Some(id) = id {
-            let deed = self
+            let mut deed = self
                 .data
-                .deeds
-                .iter_mut()
-                .find(|deed| deed.id == id)
+                .owner_deed(id)
+                .cloned()
                 .ok_or(EditorError::MissingDeed)?;
-            let old_target = deed
-                .rule_on(self.today)
-                .and_then(|rule| rule.target.clone());
+            let old_rule = deed.rule_on(self.today).ok_or(EditorError::RuleChange)?;
+            let (weight_pin, catch_up_pin) = self.pins_on(id, self.today);
+            if let Some(pin) = weight_pin {
+                ignored.weight = rule.weight != pin.value;
+                rule.weight = old_rule.weight;
+            }
+            if let Some(pin) = catch_up_pin {
+                ignored.catch_up = rule.catch_up != pin.value;
+                rule.catch_up = old_rule.catch_up;
+            }
+            let old_target = old_rule.target.clone();
             let new_target = rule.target.clone();
             deed.change_rule(self.today, rule)
                 .map_err(|_| EditorError::RuleChange)?;
+            self.data.replace_owner_deed(deed);
             if old_target.is_some() != new_target.is_some()
                 && let Some(entry) = self.data.marks.get(&(id, self.today)).copied()
             {
@@ -1712,7 +1770,7 @@ impl AppState {
         };
         self.data.names.insert(id, name.clone());
         self.set_deed_reminder(id, draft.reminder);
-        if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id) {
+        if let Some(deed) = self.data.owner_deed(id) {
             let created = created
                 || matches!(
                     self.deed_changes.get(&id),
@@ -1727,19 +1785,19 @@ impl AppState {
                 },
             );
         }
-        Ok(id)
+        Ok(DeedSave { id, ignored })
     }
 
     pub fn archive_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
         self.check_deed_editable(id)?;
-        let deed = self
+        let mut deed = self
             .data
-            .deeds
-            .iter_mut()
-            .find(|deed| deed.id == id)
+            .owner_deed(id)
+            .cloned()
             .ok_or(EditorError::MissingDeed)?;
         deed.archive(self.today)
             .map_err(|_| EditorError::RuleChange)?;
+        self.data.replace_owner_deed(deed);
         self.record_upsert(id);
         Ok(())
     }
@@ -1749,14 +1807,14 @@ impl AppState {
         if self.starter_restore_conflicts(id) {
             return Err(EditorError::StarterAlreadyTracked);
         }
-        let deed = self
+        let mut deed = self
             .data
-            .deeds
-            .iter_mut()
-            .find(|deed| deed.id == id)
+            .owner_deed(id)
+            .cloned()
             .ok_or(EditorError::MissingDeed)?;
         deed.restore(self.today)
             .map_err(|_| EditorError::RuleChange)?;
+        self.data.replace_owner_deed(deed);
         self.record_upsert(id);
         Ok(())
     }
@@ -1802,6 +1860,8 @@ impl AppState {
             Some(DeedChange::Upsert { created: true, .. })
         );
         delete_deed(&mut self.data.deeds, &mut self.data.marks, id);
+        self.data.owner_deeds.remove(&id);
+        self.data.pin_events.remove(&id);
         self.set_deed_reminder(id, None);
         self.invalidate_kept_days();
         self.data.names.remove(&id);
@@ -1939,10 +1999,10 @@ impl AppState {
             .map(|deed| deed.id)
             .collect();
         for id in ids {
-            if let Some(deed) = self.data.deeds.iter_mut().find(|deed| deed.id == id)
+            if let Some(deed) = self.data.owner_deed(id)
                 && let Some(rule) = deed.rule_on(deed.created_on()).cloned()
             {
-                *deed = Deed::new(id, first_day, rule);
+                self.data.replace_owner_deed(Deed::new(id, first_day, rule));
                 self.record_upsert(id);
             }
         }
@@ -2130,7 +2190,7 @@ impl AppState {
     }
 
     fn record_upsert(&mut self, id: DeedId) {
-        if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
+        if let Some(deed) = self.data.owner_deed(id)
             && let Some(name) = self.data.names.get(&id)
         {
             let created = matches!(
@@ -2252,13 +2312,7 @@ impl AppState {
         for (id, change) in &self.deed_changes {
             match change {
                 DeedChange::Upsert { deed, name, .. } if !merged.deleted_deeds.contains(id) => {
-                    if let Some(existing) =
-                        merged.deeds.iter_mut().find(|existing| existing.id == *id)
-                    {
-                        *existing = *deed.clone();
-                    } else {
-                        merged.deeds.push(*deed.clone());
-                    }
+                    merged.replace_owner_deed(*deed.clone());
                     merged.names.insert(*id, name.clone());
                     if let Some(key) = self.data.starter_keys.get(id) {
                         merged.starter_keys.insert(*id, key.clone());
@@ -2267,6 +2321,8 @@ impl AppState {
                 DeedChange::Delete => {
                     merged.deleted_deeds.insert(*id);
                     delete_deed(&mut merged.deeds, &mut merged.marks, *id);
+                    merged.owner_deeds.remove(id);
+                    merged.pin_events.remove(id);
                     merged.names.remove(id);
                     merged.starter_keys.remove(id);
                     merged
@@ -2538,6 +2594,7 @@ impl AppState {
         self.last_saved_data.clone_from(stored);
         self.viewing = self.today;
         self.screen = Screen::Sheet;
+        self.ignored_deed_fields = IgnoredPinnedFields::default();
         self.report_steps_back = 0;
         self.welcome_visible = false;
         self.whats_new.clear();
@@ -3186,7 +3243,7 @@ mod tests {
             schedule: Schedule::WhenItComesUp,
             ..EditorDraft::default()
         };
-        let id = state.save_deed(None, &draft)?;
+        let id = state.save_deed(None, &draft)?.id;
         state.save_to(&store);
 
         let saved = started(&store)?;
@@ -3242,7 +3299,7 @@ mod tests {
             schedule: Schedule::OnceAWeek,
             ..EditorDraft::default()
         };
-        let id = state.save_deed(None, &draft)?;
+        let id = state.save_deed(None, &draft)?.id;
         state.save_to(&store);
 
         let saved = started(&store)?;
@@ -3308,13 +3365,15 @@ mod tests {
         let today = today()?;
         let yesterday = today.previous()?;
         let mut state = AppState::start(&store, yesterday, slot_order());
-        let id = state.save_deed(
-            None,
-            &EditorDraft {
-                name: "Read Quran".to_owned(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let id = state
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Read Quran".to_owned(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         state.save_to(&store);
 
         let mut state = AppState::start(&store, today, slot_order());
@@ -3328,6 +3387,81 @@ mod tests {
         assert!(!saved.draft_for(id).ok_or("missing saved draft")?.catch_up);
         let old = AppState::start(&store, yesterday, slot_order());
         assert!(old.draft_for(id).ok_or("missing old draft")?.catch_up);
+        Ok(())
+    }
+
+    #[test]
+    fn saving_a_pinned_deed_preserves_owner_fields_and_saves_other_edits() -> TestResult {
+        use werdy_core::{Pin, PinEvent, PinInfo};
+        use werdy_store::DeedName;
+
+        let store = MemoryStore::default();
+        let today = today()?;
+        let pinned_on = today.previous()?;
+        let mut data = five_prayers(pinned_on.previous()?)?;
+        let id = DeedId(1);
+        let mut owner = data.owner_deed(id).ok_or("missing deed")?.clone();
+        let mut rule = owner.rule_on(pinned_on).ok_or("missing rule")?.clone();
+        rule.weight = Weight::new(2)?;
+        owner.change_rule(pinned_on, rule)?;
+        let pin = PinEvent {
+            from_day: pinned_on,
+            weight: Some(Pin::Set(Weight::new(5)?)),
+            catch_up: Some(Pin::Set(false)),
+            by: "mentor".into(),
+            at: 123,
+        };
+        data.project_deed_pins(owner, vec![pin.clone()]);
+        store.save(&data)?;
+
+        let mut state = AppState::start(&store, today, slot_order());
+        assert_eq!(
+            state.weight_pin(id),
+            Some(PinInfo {
+                value: Weight::new(5)?,
+                by: "mentor".into(),
+                from_day: pinned_on,
+                at: 123
+            })
+        );
+        assert_eq!(state.catch_up_pin(id).map(|pin| pin.value), Some(false));
+        let mut draft = state.draft_for(id).ok_or("missing draft")?;
+        draft.name = "My changed name".into();
+        draft.weight = Weight::new(3)?;
+        draft.catch_up = true;
+        let saved = state.save_deed(Some(id), &draft)?;
+        assert_eq!(saved.id, id);
+        assert!(saved.ignored.weight && saved.ignored.catch_up);
+        state.save_to(&store);
+        assert_eq!(state.deed_name(id), Some(&DeedName::Text(draft.name)));
+
+        let release_on = today.next()?;
+        let release = PinEvent {
+            from_day: release_on,
+            weight: Some(Pin::Release),
+            catch_up: Some(Pin::Release),
+            by: "mentor".into(),
+            at: 234,
+        };
+        let owner = state
+            .data
+            .owner_deed(id)
+            .ok_or("missing owner deed")?
+            .clone();
+        state.data.project_deed_pins(owner, vec![pin, release]);
+        state.update_today(release_on);
+        assert_eq!(state.weight_pin(id), None);
+        assert_eq!(state.catch_up_pin(id), None);
+        let draft = state.draft_for(id).ok_or("missing released draft")?;
+        assert_eq!(draft.weight, Weight::new(2)?);
+        assert!(draft.catch_up);
+
+        state.show_previous_day();
+        assert_eq!(
+            state.weight_pin(id).map(|pin| pin.value),
+            Some(Weight::new(5)?)
+        );
+        assert_eq!(state.catch_up_pin(id).map(|pin| pin.value), Some(false));
         Ok(())
     }
 
@@ -3515,7 +3649,7 @@ mod tests {
             name: "Reading".to_owned(),
             ..EditorDraft::default()
         };
-        let id = state.save_deed(None, &draft)?;
+        let id = state.save_deed(None, &draft)?.id;
         state.save_to(&store);
         let created = today()?;
         assert!(
@@ -3594,13 +3728,15 @@ mod tests {
         let store = MemoryStore::default();
         let mut state = started(&store)?;
         let personal = DeedId(1);
-        let support = state.save_deed(
-            None,
-            &EditorDraft {
-                name: "Support reading".into(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let support = state
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Support reading".into(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         for id in [personal, support] {
             state.data.starter_keys.insert(id, "quran_reading".into());
         }
@@ -3649,13 +3785,15 @@ mod tests {
         let store = MemoryStore::default();
         let mut state = started(&store)?;
         let personal = DeedId(1);
-        let support = state.save_deed(
-            None,
-            &EditorDraft {
-                name: "Support reading".into(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let support = state
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Support reading".into(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         for id in [personal, support] {
             state.data.starter_keys.insert(id, "quran_reading".into());
         }
@@ -3870,24 +4008,28 @@ mod tests {
         };
         let mut first = started(&store)?;
         let mut second = started(&store)?;
-        let local = first.save_deed(
-            None,
-            &EditorDraft {
-                name: "Local".to_owned(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let local = first
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Local".to_owned(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         first.tap(local, Tap::Missed);
         store.fail_next.set(true);
         first.save_to(&store);
         assert_eq!(first.save_status, SaveStatus::SaveFailed);
-        let other = second.save_deed(
-            None,
-            &EditorDraft {
-                name: "Other".to_owned(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let other = second
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Other".to_owned(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         second.tap(other, Tap::Done);
         second.save_to(&store);
         first.save_to(&store);
@@ -3936,21 +4078,25 @@ mod tests {
         let store = MemoryStore::default();
         let mut first = started(&store)?;
         let mut second = started(&store)?;
-        let unused = first.save_deed(
-            None,
-            &EditorDraft {
-                name: "Unused".to_owned(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let unused = first
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Unused".to_owned(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         first.delete_deed_confirmed(unused, true)?;
-        let other = second.save_deed(
-            None,
-            &EditorDraft {
-                name: "Other".to_owned(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let other = second
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Other".to_owned(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         second.save_to(&store);
         first.save_to(&store);
         assert_eq!(
@@ -3967,13 +4113,15 @@ mod tests {
         let mut stale = started(&store)?;
         deleting.delete_deed_confirmed(DeedId(5), true)?;
         deleting.save_to(&store);
-        let new_id = deleting.save_deed(
-            None,
-            &EditorDraft {
-                name: "New".to_owned(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let new_id = deleting
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "New".to_owned(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         deleting.save_to(&store);
         stale.tap(DeedId(5), Tap::Done);
         stale.save_to(&store);
@@ -4321,13 +4469,15 @@ mod tests {
         let store = MemoryStore::default();
         let start = today()?;
         let mut state = AppState::start(&store, start, slot_order());
-        let outside = state.save_deed(
-            None,
-            &EditorDraft {
-                name: "Outside setup".into(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let outside = state
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Outside setup".into(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         state.select_first_run_level("level_1")?;
         state.continue_first_run_level()?;
         state.continue_first_run_extras()?;
@@ -4402,13 +4552,15 @@ mod tests {
             let store = MemoryStore::default();
             let start = today()?;
             let mut state = AppState::start(&store, start, slot_order());
-            let outside = state.save_deed(
-                None,
-                &EditorDraft {
-                    name: "Outside setup".into(),
-                    ..EditorDraft::default()
-                },
-            )?;
+            let outside = state
+                .save_deed(
+                    None,
+                    &EditorDraft {
+                        name: "Outside setup".into(),
+                        ..EditorDraft::default()
+                    },
+                )?
+                .id;
             state.select_first_run_level("level_1")?;
             state.continue_first_run_level()?;
             state.continue_first_run_extras()?;
@@ -5213,13 +5365,15 @@ mod tests {
         let store = MemoryStore::default();
         let mut custom = AppState::start(&store, today()?, slot_order());
         let mut stale = AppState::start(&store, today()?, slot_order());
-        let custom_id = custom.save_deed(
-            None,
-            &EditorDraft {
-                name: "Reading".to_owned(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let custom_id = custom
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Reading".to_owned(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         custom.tap(custom_id, Tap::Done);
         custom.save_to(&store);
         stale.toggle_set("five_prayers")?;
@@ -5476,22 +5630,26 @@ mod tests {
         let store = MemoryStore::default();
         let first_day = today()?;
         let mut state = AppState::start(&store, first_day, slot_order());
-        let marked = state.save_deed(
-            None,
-            &EditorDraft {
-                name: "Quran reading".into(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let marked = state
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Quran reading".into(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         state.tap(marked, Tap::Done);
         state.update_today(first_day.next()?);
-        let unmarked = state.save_deed(
-            None,
-            &EditorDraft {
-                name: "Duha".into(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let unmarked = state
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Duha".into(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         for (id, starter) in [(marked, "quran_reading"), (unmarked, "duha")] {
             state.data.starter_keys.insert(id, starter.into());
             state.data.deed_keys.insert(
@@ -5967,13 +6125,15 @@ mod tests {
     fn applying_new_deed_restores_its_identity_and_duplicate_identity_refuses_save() -> TestResult {
         let store = MemoryStore::default();
         let mut state = started(&store)?;
-        let id = state.save_deed(
-            None,
-            &EditorDraft {
-                name: "New".into(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let id = state
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "New".into(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         let key = werdy_store::DeedKey {
             install: "phone".into(),
             sequence: 1,
@@ -5987,13 +6147,15 @@ mod tests {
             werdy_store::from_json(&werdy_store::to_json(&saved)?)?,
             saved
         );
-        let other = state.save_deed(
-            None,
-            &EditorDraft {
-                name: "Other".into(),
-                ..EditorDraft::default()
-            },
-        )?;
+        let other = state
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Other".into(),
+                    ..EditorDraft::default()
+                },
+            )?
+            .id;
         state.data.deed_keys.insert(other, key);
         state.save_to(&store);
         assert_eq!(state.save_status, SaveStatus::SaveFailed);
@@ -6333,14 +6495,16 @@ mod reminder_tests {
         let store = MemoryStore::default();
         let mut app = start(&store)?;
         let time = ClockTime::new(8, 30)?;
-        let id = app.save_deed(
-            None,
-            &EditorDraft {
-                name: "Read".into(),
-                reminder: Some(time),
-                ..Default::default()
-            },
-        )?;
+        let id = app
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "Read".into(),
+                    reminder: Some(time),
+                    ..Default::default()
+                },
+            )?
+            .id;
         app.set_slot_reminder(
             SlotKey::new("asr"),
             Some(SlotReminder::Prayer {
@@ -6377,13 +6541,15 @@ mod reminder_tests {
             slot.clone(),
             Some(SlotReminder::Clock(ClockTime::new(21, 0)?)),
         );
-        let first_id = first.save_deed(
-            None,
-            &EditorDraft {
-                name: "First".into(),
-                ..Default::default()
-            },
-        )?;
+        let first_id = first
+            .save_deed(
+                None,
+                &EditorDraft {
+                    name: "First".into(),
+                    ..Default::default()
+                },
+            )?
+            .id;
         first.save_to(&store);
         let time = ClockTime::new(9, 0)?;
         stale.save_deed(

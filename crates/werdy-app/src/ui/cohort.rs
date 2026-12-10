@@ -159,7 +159,7 @@ impl CohortHandle {
         self.source.borrow().my_cohort_mentors()
     }
 
-    fn change<T>(
+    pub(super) fn change<T>(
         &self,
         change: impl FnOnce(&mut dyn CohortSource) -> Result<T, crate::cohort::CohortError>,
     ) -> Result<T, crate::cohort::CohortError> {
@@ -250,7 +250,7 @@ fn percent_text(i18n: &I18n, percent: Option<u8>) -> String {
     )
 }
 
-fn deed_name(i18n: &I18n, name: &DeedName) -> String {
+pub(super) fn deed_name(i18n: &I18n, name: &DeedName) -> String {
     match name {
         DeedName::Key(key) => i18n.t(key),
         DeedName::Text(text) => text.clone(),
@@ -872,6 +872,10 @@ fn StudentScreen(id: String) -> Element {
                                 DeedItem { key: "{row.id.0}", student: student.id.clone(), row }
                             }
                         }
+                    }
+                    super::cohort_live::StudentTuning {
+                        student: student.clone(),
+                        today,
                     }
                     button { class: "cohort-add-one",
                         onclick: move |_| ui.write().adding = Some(scope.clone()),

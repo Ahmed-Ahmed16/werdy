@@ -56,10 +56,9 @@ use werdy_store::OwnerData;
 
 use incoming::DeedDependency;
 
-/// Version of the saved sync row cache. Version 2 replays rows decoded
-/// before weight and catch up fields were supported.
+/// Version of the saved sync row cache. Version 3 replays rows to read mentor pins.
 /// Increase this when a synced row gains a field that older builds silently drop.
-pub const SYNC_SCHEMA: u32 = 2;
+pub const SYNC_SCHEMA: u32 = 3;
 
 fn legacy_sync_schema() -> u32 {
     1
@@ -127,6 +126,18 @@ pub struct Stamp {
 pub struct Accepted {
     pub pending: Pending,
     pub stamp: Stamp,
+    /// Mentor identity supplied by the server for a Tune row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_by: Option<String>,
+}
+
+impl Accepted {
+    fn key(&self) -> rows::RowKey {
+        match &self.pending.change {
+            Change::Tune { .. } => rows::RowKey::TuneEvent(self.stamp.sequence),
+            change => change.key(),
+        }
+    }
 }
 
 /// Push acknowledges every operation in request order, with its original stamp
@@ -631,7 +642,7 @@ impl Sync {
         Ok(())
     }
 
-    /// Local deeds with a held header, rule or mark in the server stream.
+    /// Local deeds with a held header, rule, pin or mark in the server stream.
     pub fn held_deed_ids(&self) -> BTreeSet<DeedId> {
         let held_keys: BTreeSet<_> = self
             .held
@@ -639,6 +650,7 @@ impl Sync {
             .filter_map(|row| match row.dependency.as_ref()? {
                 DeedDependency::Deed { id }
                 | DeedDependency::Rule { id, .. }
+                | DeedDependency::Tune { id }
                 | DeedDependency::Mark { id } => Some(id),
             })
             .collect();
@@ -896,10 +908,10 @@ impl Sync {
                         self.accepted
                             .iter()
                             .enumerate()
-                            .map(|(at, row)| (row.pending.change.key(), at))
+                            .map(|(at, row)| (row.key(), at))
                             .collect()
                     });
-                    let key = accepted.pending.change.key();
+                    let key = accepted.key();
                     let at = self.accept_at(accepted, index.get(&key).copied())?;
                     index.insert(key, at);
                 }
@@ -911,11 +923,8 @@ impl Sync {
     }
 
     fn accept(&mut self, incoming: Accepted) -> Result<(), SyncError> {
-        let key = incoming.pending.change.key();
-        let position = self
-            .accepted
-            .iter()
-            .position(|row| row.pending.change.key() == key);
+        let key = incoming.key();
+        let position = self.accepted.iter().position(|row| row.key() == key);
         self.accept_at(incoming, position).map(|_| ())
     }
 
@@ -1002,6 +1011,11 @@ impl Sync {
 
 fn validate_accepted(accepted: &Accepted, cursor: u64) -> Result<(), SyncError> {
     rows::validate_pending(&accepted.pending)?;
+    if matches!(accepted.pending.change, Change::Tune { .. })
+        && accepted.added_by.as_ref().is_none_or(String::is_empty)
+    {
+        return Err(invalid("tune author missing"));
+    }
     validate_stamp(accepted.stamp, cursor)
 }
 

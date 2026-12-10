@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use werdy_core::{
     CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, Fraction, MarkEntry,
-    NoteId, WerdyDay,
+    NoteId, Pin, PinEvent, Weight, WerdyDay,
 };
 use werdy_store::{DeedName, Digits, OwnerData, Palette, Settings, Theme};
 
@@ -165,6 +165,22 @@ pub enum Change {
         from_day: WerdyDay,
         rule: DeedRule,
     },
+    Tune {
+        id: DeedKey,
+        from_day: WerdyDay,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "read_pin"
+        )]
+        weight: Option<Pin<Weight>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "read_pin"
+        )]
+        catch_up: Option<Pin<bool>>,
+    },
     Mark {
         id: DeedKey,
         day: WerdyDay,
@@ -189,10 +205,18 @@ pub enum Change {
     },
 }
 
+fn read_pin<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<Option<Pin<T>>, D::Error> {
+    Pin::deserialize(input).map(Some)
+}
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum RowKey {
     Deed(DeedKey),
     Rule(DeedKey, WerdyDay),
+    Tune(DeedKey, WerdyDay),
+    TuneEvent(u64),
     Mark(DeedKey, WerdyDay),
     Note(WerdyDay),
     DeedNote(NoteId),
@@ -228,6 +252,7 @@ impl Change {
         match self {
             Self::Deed { id, .. } => RowKey::Deed(id.clone()),
             Self::Rule { id, from_day, .. } => RowKey::Rule(id.clone(), *from_day),
+            Self::Tune { id, from_day, .. } => RowKey::Tune(id.clone(), *from_day),
             Self::Mark { id, day, .. } => RowKey::Mark(id.clone(), *day),
             Self::Note { day, .. } => RowKey::Note(*day),
             Self::DeedNote { id, .. } => RowKey::DeedNote(*id),
@@ -264,7 +289,10 @@ pub(crate) fn validate_pending(pending: &Pending) -> Result<(), SyncError> {
     validate_limits(&pending.change)?;
     validate_operation(&pending.install, pending.operation)?;
     match &pending.change {
-        Change::Deed { id, .. } | Change::Rule { id, .. } | Change::Mark { id, .. } => {
+        Change::Deed { id, .. }
+        | Change::Rule { id, .. }
+        | Change::Tune { id, .. }
+        | Change::Mark { id, .. } => {
             validate_deed_key(id)?;
         }
         _ => {}
@@ -297,6 +325,13 @@ fn validate_key(key: &str, reason: &str) -> Result<(), SyncError> {
 
 pub(crate) fn validate_limits(change: &Change) -> Result<(), SyncError> {
     match change {
+        Change::Tune {
+            weight: None,
+            catch_up: None,
+            ..
+        } => {
+            return Err(invalid("tune must affect at least one field"));
+        }
         Change::Setting(Setting::CatchUpDefaultsApplied(applied)) => {
             validate_applied_catch_up_defaults(*applied).map_err(invalid)?;
         }
@@ -383,7 +418,7 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
     validate_install(&engine.install)?;
     validate_records(records)?;
     let mut snapshot = Vec::new();
-    for deed in &records.deeds {
+    for deed in records.deeds_with_owner_rules() {
         let id = engine.wire_id(deed.id)?;
         snapshot.push(Change::Deed {
             id: id.clone(),
@@ -558,6 +593,7 @@ fn retain_removals(snapshot: &mut Vec<Change>, previous: &[Change]) -> Result<()
                 continue;
             }
             Change::Rule { .. } => return Err(invalid("dated rule removal is not supported")),
+            Change::Tune { .. } => continue,
             Change::Setting(Setting::CatchUpDefaultsApplied(true)) => old.clone(),
             Change::Setting(_) => return Err(invalid("setting missing from snapshot")),
         };
@@ -647,6 +683,7 @@ fn project_changes(
     let mut ids = BTreeMap::new();
     let mut deferred = BTreeSet::new();
     let mut held_rules = BTreeSet::new();
+    let mut pins = accepted_pins(engine);
     for held in &engine.held {
         match &held.dependency {
             Some(DeedDependency::Deed { id }) => {
@@ -655,7 +692,7 @@ fn project_changes(
             Some(DeedDependency::Rule { id, from_day }) => {
                 held_rules.insert((id.clone(), *from_day));
             }
-            Some(DeedDependency::Mark { .. }) | None => {}
+            Some(DeedDependency::Mark { .. } | DeedDependency::Tune { .. }) | None => {}
         }
     }
     for (change, _) in changes {
@@ -674,7 +711,12 @@ fn project_changes(
                 .as_ref()
                 .map(|header| build_deed(local, id, header, changes).map(|deed| (deed, header)))
                 .transpose()?;
-            replace_deed(records, local, replacement);
+            replace_deed(
+                records,
+                local,
+                replacement,
+                pins.remove(id).unwrap_or_default(),
+            );
         }
     }
     records.starter_deed_aliases.clear();
@@ -702,6 +744,38 @@ fn project_changes(
     records.resolve_note_deeds();
     engine.remember_deed_keys(records);
     validate_records(records)
+}
+
+fn accepted_pins(engine: &Sync) -> BTreeMap<DeedKey, Vec<PinEvent>> {
+    let mut sorted = BTreeMap::new();
+    for row in &engine.accepted {
+        if let Change::Tune {
+            id,
+            from_day,
+            weight,
+            catch_up,
+        } = &row.pending.change
+            && let Some(by) = &row.added_by
+        {
+            sorted
+                .entry(id.clone())
+                .or_insert_with(BTreeMap::new)
+                .insert(
+                    row.stamp.sequence,
+                    PinEvent {
+                        from_day: *from_day,
+                        weight: *weight,
+                        catch_up: *catch_up,
+                        by: by.clone(),
+                        at: row.stamp.received_at,
+                    },
+                );
+        }
+    }
+    sorted
+        .into_iter()
+        .map(|(id, events)| (id, events.into_values().collect()))
+        .collect()
 }
 
 fn apply_deed_note(
@@ -750,8 +824,12 @@ fn rules_deferred(
     first.is_none() || (first > Some(created_on) && held_rules.contains(&(id.clone(), created_on)))
 }
 
-fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Deed, &DeedRow)>) {
-    records.deeds.retain(|deed| deed.id != local);
+fn replace_deed(
+    records: &mut OwnerData,
+    local: DeedId,
+    replacement: Option<(Deed, &DeedRow)>,
+    events: Vec<PinEvent>,
+) {
     records.names.remove(&local);
     records.starter_keys.remove(&local);
     if let Some((deed, header)) = replacement {
@@ -766,7 +844,7 @@ fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Dee
         if let Some(watcher) = &header.added_by {
             records.added_by.insert(local, watcher.clone());
         }
-        records.deeds.push(deed);
+        records.project_deed_pins(deed, events);
         records.deleted_deeds.remove(&local);
         if let Some(name) = &header.name {
             records.names.insert(local, name.clone());
@@ -775,6 +853,9 @@ fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Dee
             records.starter_keys.insert(local, key.clone());
         }
     } else {
+        records.deeds.retain(|deed| deed.id != local);
+        records.owner_deeds.remove(&local);
+        records.pin_events.remove(&local);
         records.added_by.remove(&local);
         records.cohort_locked_deeds.remove(&local);
         records.deleted_deeds.insert(local);

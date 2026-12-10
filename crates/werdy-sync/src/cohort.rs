@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use werdy_core::{DayBoundaryPlan, DayNote, DeedNote, DeedRule, WerdyDay};
+use werdy_core::{DayBoundaryPlan, DayNote, DeedNote, DeedRule, Pin, Weight, WerdyDay};
 
 use crate::rows::{self, Change, DeedKey, DeedNoteRow, DeedRow};
 use crate::{Pending, SyncError, invalid};
@@ -143,6 +143,24 @@ impl WatcherOps {
         })
     }
 
+    /// Pins or releases one or both fields for a single student.
+    pub fn tune_deed(
+        &mut self,
+        id: &DeedKey,
+        from_day: WerdyDay,
+        weight: Option<Pin<Weight>>,
+        catch_up: Option<Pin<bool>>,
+    ) -> Result<Pending, SyncError> {
+        let change = Change::Tune {
+            id: id.clone(),
+            from_day,
+            weight,
+            catch_up,
+        };
+        rows::validate_limits(&change)?;
+        self.pending(change)
+    }
+
     /// Replaces the deed header, for a new name for example.
     pub fn edit_deed(&mut self, id: &DeedKey, row: DeedRow) -> Result<Pending, SyncError> {
         self.pending(Change::Deed {
@@ -203,9 +221,24 @@ pub fn check_watcher_batch(batch: &[Pending]) -> Result<(), SyncError> {
     if batch.len() > 256 {
         return Err(invalid("watcher batch exceeds 256 operations"));
     }
+    let has_tune = batch
+        .iter()
+        .any(|pending| matches!(pending.change, Change::Tune { .. }));
+    if has_tune
+        && batch.iter().any(|pending| {
+            matches!(
+                pending.change,
+                Change::Note { .. } | Change::DeedNote { .. }
+            )
+        })
+    {
+        return Err(invalid("tunes and notes need separate batches"));
+    }
     for pending in batch {
         rows::validate_pending(pending)?;
-        if !pending.install.starts_with(WATCHER_INSTALL_PREFIX) {
+        if !pending.install.starts_with(WATCHER_INSTALL_PREFIX)
+            || pending.install == "cohort_server"
+        {
             return Err(invalid("watcher operations use a cohort install"));
         }
         match &pending.change {
@@ -238,7 +271,7 @@ pub fn check_watcher_batch(batch: &[Pending]) -> Result<(), SyncError> {
     Ok(())
 }
 
-/// Notes belong to one student, so a cohort wide batch holds deeds and rules only.
+/// Notes and pins belong to one student, so a cohort wide batch holds deeds and rules only.
 pub fn check_cohort_batch(batch: &[Pending]) -> Result<(), SyncError> {
     check_watcher_batch(batch)?;
     if batch.iter().any(|pending| {
@@ -248,6 +281,12 @@ pub fn check_cohort_batch(batch: &[Pending]) -> Result<(), SyncError> {
         )
     }) {
         return Err(invalid("notes belong to one student"));
+    }
+    if batch
+        .iter()
+        .any(|pending| matches!(pending.change, Change::Tune { .. }))
+    {
+        return Err(invalid("pins belong to one student"));
     }
     Ok(())
 }
@@ -348,6 +387,37 @@ mod tests {
         let archived = batch.last().unwrap();
         assert!(matches!(&archived.change,
             Change::Deed { row: Some(r), .. } if r.archived_from == Some(day(20770))));
+    }
+
+    #[test]
+    fn a_watcher_can_tune_one_students_own_deed() {
+        let mut ops = ops();
+        let id = DeedKey {
+            install: "owner".to_owned(),
+            sequence: 1,
+        };
+        let today = day(20754);
+        assert!(ops.tune_deed(&id, today, None, None).is_err());
+        let tune = ops.tune_deed(&id, today, None, Some(Pin::Release)).unwrap();
+        check_watcher_batch(std::slice::from_ref(&tune)).unwrap();
+        assert!(check_cohort_batch(std::slice::from_ref(&tune)).is_err());
+
+        let support_id = ops.new_deed_key().unwrap();
+        let rule_edit = ops.edit_rule(&support_id, today, rule()).unwrap();
+        check_watcher_batch(&[tune.clone(), rule_edit]).unwrap();
+
+        let note = ops
+            .note(
+                today,
+                DayNote::new("well done", ExcuseCredit::None, today).unwrap(),
+            )
+            .unwrap();
+        check_watcher_batch(std::slice::from_ref(&note)).unwrap();
+        assert!(check_watcher_batch(&[tune.clone(), note]).is_err());
+
+        let mut reserved = tune;
+        reserved.install = "cohort_server".to_owned();
+        assert!(check_watcher_batch(&[reserved]).is_err());
     }
 
     #[test]

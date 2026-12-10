@@ -715,6 +715,22 @@ mod tests {
     }
 
     #[test]
+    fn mentor_pin_labels_include_the_date_in_both_languages() {
+        let texts = Texts::load();
+        for language in [Language::Arabic, Language::English] {
+            for key in [
+                "editor-pinned-by-mentor",
+                "support-tuning-you",
+                "support-tuning-other",
+            ] {
+                let rendered =
+                    texts.get(language, key, &[("date", FluentValue::from("2026/12/10"))]);
+                assert!(rendered.contains("2026/12/10"), "{key}: {rendered}");
+            }
+        }
+    }
+
+    #[test]
     fn report_change_line_names_the_points_and_the_previous_percent() {
         let texts = Texts::load();
         let args = [

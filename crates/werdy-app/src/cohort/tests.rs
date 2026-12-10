@@ -427,3 +427,47 @@ fn a_ready_pick_never_gives_a_student_a_second_copy_of_a_tracked_starter_deed() 
     assert_eq!(tracked(&source, &second, "duha")?, 1);
     Ok(())
 }
+#[test]
+fn tuning_and_releasing_change_only_the_selected_students_effective_rule() -> Result {
+    use werdy_core::{Pin, Weight};
+
+    let today = today()?;
+    let mut fake = demo()?;
+    let students = fake.students("cohort-1");
+    let student = &students[0];
+    let deed = student.records.deeds[0].id;
+    let owner_rule = student.records.deeds[0]
+        .rule_on(today)
+        .ok_or("missing owner rule")?;
+    let weight = Weight::new(4)?;
+    fake.tune_deed(
+        &student.id,
+        deed,
+        today,
+        Some(Pin::Set(weight)),
+        Some(Pin::Set(false)),
+    )
+    .map_err(|_| "failed to pin")?;
+    let tuned = fake.students("cohort-1");
+    let rule = tuned[0].records.deeds[0]
+        .rule_on(today)
+        .ok_or("missing tuned rule")?;
+    assert_eq!(rule.weight, weight);
+    assert!(!rule.catch_up);
+    assert_eq!(tuned[1].records, students[1].records);
+
+    let tomorrow = today.next()?;
+    fake.tune_deed(
+        &student.id,
+        deed,
+        tomorrow,
+        Some(Pin::Release),
+        Some(Pin::Release),
+    )
+    .map_err(|_| "failed to release")?;
+    let released = fake.students("cohort-1");
+    let deed = &released[0].records.deeds[0];
+    assert_eq!(deed.rule_on(today), Some(rule));
+    assert_eq!(deed.rule_on(tomorrow), Some(owner_rule));
+    Ok(())
+}

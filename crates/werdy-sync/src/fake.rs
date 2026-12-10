@@ -1,4 +1,4 @@
-use crate::{Accepted, Backend, Batch, Pending, Stamp, SyncError, invalid, rows};
+use crate::{Accepted, Backend, Batch, Change, Pending, Stamp, SyncError, invalid, rows};
 
 /// One in memory account with a controllable Unix millisecond clock.
 /// Stamps never move backwards even when the fake wall clock does.
@@ -38,6 +38,9 @@ impl FakeBackend {
 
     fn accept(&mut self, pending: &Pending) -> Result<Accepted, SyncError> {
         rows::validate_pending(pending)?;
+        if matches!(pending.change, Change::Tune { .. }) {
+            return Err(invalid("an owner can not tune a deed"));
+        }
         if let Some(previous) = self.log.iter().find(|row| {
             row.pending.install == pending.install && row.pending.operation == pending.operation
         }) {
@@ -48,6 +51,7 @@ impl FakeBackend {
         }
         let accepted = Accepted {
             pending: pending.clone(),
+            added_by: None,
             stamp: Stamp {
                 received_at: self.time(),
                 sequence: self.cursor().checked_add(1).ok_or(SyncError::Exhausted)?,

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use werdy_core::{DeedId, DeedNote, ExcuseCredit, WerdyDay};
+use werdy_core::{DeedId, DeedNote, ExcuseCredit, Pin, Weight, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::{Cohort, CohortFlagContext, MyCohort, Pending, WatcherOps};
 
@@ -561,6 +561,39 @@ impl CohortSource for LiveCohorts {
             .edit_deed(&id, row)
             .map_err(|_| CohortError::Unavailable)?;
         self.queue_deed_header(student, operation)
+    }
+
+    fn tune_deed(
+        &mut self,
+        student: &str,
+        deed: DeedId,
+        today: WerdyDay,
+        weight: Option<Pin<Weight>>,
+        catch_up: Option<Pin<bool>>,
+    ) -> Result<(), CohortError> {
+        let records = self
+            .snapshot
+            .records
+            .get(student)
+            .ok_or(CohortError::UnknownStudent)?;
+        let stored = records.owner_deed(deed).ok_or(CohortError::UnknownDeed)?;
+        if today < stored.created_on() {
+            return Err(CohortError::UnknownDeed);
+        }
+        let key = records
+            .deed_keys
+            .get(&deed)
+            .cloned()
+            .ok_or(CohortError::UnknownDeed)?;
+        let operation = self
+            .ops()?
+            .tune_deed(&key, today, weight, catch_up)
+            .map_err(|_| CohortError::Unavailable)?;
+        self.pending = Some(Request::Push(
+            DeedScope::Student(student.to_owned()),
+            vec![operation],
+        ));
+        Ok(())
     }
 
     fn archive_deed(
@@ -1163,6 +1196,52 @@ mod tests {
             live.rename_deed("s", DeedId(1), "Again"),
             Err(CohortError::Unavailable)
         );
+    }
+
+    #[test]
+    fn tune_queues_a_single_student_write_for_a_student_owned_deed() {
+        let mut live = source();
+        let weight = Weight::new(5).unwrap();
+        assert_eq!(
+            live.tune_deed(
+                "family-only",
+                DeedId(2),
+                day(),
+                Some(Pin::Set(weight)),
+                None
+            ),
+            Err(CohortError::UnknownStudent)
+        );
+        live.tune_deed(
+            "s",
+            DeedId(2),
+            day(),
+            Some(Pin::Set(weight)),
+            Some(Pin::Release),
+        )
+        .unwrap();
+        let Some(Request::Push(DeedScope::Student(student), batch)) = live.pending else {
+            panic!("expected single student write");
+        };
+        assert_eq!(student, "s");
+        let [operation] = batch.as_slice() else {
+            panic!("expected one tune operation");
+        };
+        assert_eq!(
+            operation.change,
+            Change::Tune {
+                id: DeedKey {
+                    install: "phone".into(),
+                    sequence: 1
+                },
+                from_day: day(),
+                weight: Some(Pin::Set(weight)),
+                catch_up: Some(Pin::Release),
+            }
+        );
+        assert!(werdy_sync::check_watcher_batch(&batch).is_ok());
+        assert!(werdy_sync::check_cohort_batch(&batch).is_err());
+        assert!(live.snapshot.records["s"].pin_events.is_empty());
     }
 
     #[test]

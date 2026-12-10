@@ -13,7 +13,9 @@ use crate::{
 };
 
 mod notes;
+mod tuning;
 pub(super) use notes::StudentNotes;
+pub(super) use tuning::StudentTuning;
 
 type Live = Rc<RefCell<LiveCohorts>>;
 

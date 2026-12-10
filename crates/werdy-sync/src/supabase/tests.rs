@@ -216,6 +216,7 @@ fn full_width_fraction_serializes_without_value_conversion_or_rounding() {
     assert_eq!(sent.batch, vec![pending.clone()]);
     let row = Accepted {
         pending,
+        added_by: None,
         stamp: crate::Stamp {
             received_at: 1,
             sequence: 1,

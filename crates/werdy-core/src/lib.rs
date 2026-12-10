@@ -105,6 +105,7 @@ mod logged_on_time;
 mod mark;
 mod mark_split;
 mod note;
+mod pins;
 mod prayer_columns;
 mod prayer_score;
 mod report;
@@ -140,6 +141,7 @@ pub use mark_split::{
     prayer_split,
 };
 pub use note::{DayNote, DeedNote, ExcuseCredit, MAX_NOTE_BYTES, NoteId};
+pub use pins::{Pin, PinAuthor, PinEvent, PinInfo, PinProjection, pinned_by, project_pins};
 pub use prayer_columns::{
     GridColumn, GridLayout, GridStep, PrayerColumns, grid_layout, prayer_column_scores,
 };

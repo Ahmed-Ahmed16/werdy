@@ -54,7 +54,8 @@ pub fn apply_catch_up_defaults(
     catalog: &Catalog,
     today: WerdyDay,
 ) -> Result<(), werdy_core::Error> {
-    for deed in &mut records.deeds {
+    let mut edits = Vec::new();
+    for deed in records.deeds_with_owner_rules() {
         let default_is_off = records
             .starter_keys
             .get(&deed.id)
@@ -69,8 +70,13 @@ pub fn apply_catch_up_defaults(
         if let Some(rule) = deed.rule_on(today).filter(|rule| rule.catch_up) {
             let mut rule = rule.clone();
             rule.catch_up = false;
-            deed.change_rule_until_next_version(today, rule)?;
+            let mut owner = deed.clone();
+            owner.change_rule_until_next_version(today, rule)?;
+            edits.push(owner);
         }
+    }
+    for deed in edits {
+        records.replace_owner_deed(deed);
     }
     records.catch_up_defaults_applied = true;
     Ok(())
@@ -266,8 +272,8 @@ pub fn move_level_deeds_to_groups(
         .iter()
         .filter_map(|id| data.starter_keys.get(id))
         .collect();
-    let mut moved = Vec::new();
-    for deed in &mut data.deeds {
+    let mut edits = Vec::new();
+    for deed in data.deeds_with_owner_rules() {
         if held_deed_ids.contains(&deed.id) || data.level_group_move_handled.contains(&deed.id) {
             continue;
         }
@@ -286,10 +292,15 @@ pub fn move_level_deeds_to_groups(
             continue;
         };
         rule.slot = SlotKey::new(group);
-        if deed.change_rule(today, rule).is_ok() {
-            data.level_group_move_handled.insert(deed.id);
-            moved.push(deed.id);
+        let mut owner = deed.clone();
+        if owner.change_rule(today, rule).is_ok() {
+            edits.push(owner);
         }
+    }
+    let moved = edits.iter().map(|deed| deed.id).collect();
+    for deed in edits {
+        data.level_group_move_handled.insert(deed.id);
+        data.replace_owner_deed(deed);
     }
     moved
 }
@@ -582,6 +593,53 @@ mod tests {
             data.deeds[0].rule_on(day).map(|rule| rule.slot.0.clone())
         }
 
+        #[test]
+        fn starter_changes_edit_owner_rules_under_pins() -> TestResult {
+            use werdy_core::{Pin, PinEvent};
+
+            let catalog = werdy_data::builtin()?;
+            let (start, today) = days()?;
+            let id = DeedId(1);
+            for key in ["lv_parents", "fajr_first_row"] {
+                let mut data = owner(start, Some(key));
+                let pin = PinEvent {
+                    from_day: start,
+                    by: "mentor".into(),
+                    at: 10,
+                    weight: Some(Pin::Set(Weight::new(4)?)),
+                    catch_up: Some(Pin::Set(true)),
+                };
+                data.project_deed_pins(data.deeds[0].clone(), vec![pin]);
+                if key == "lv_parents" {
+                    assert_eq!(
+                        move_level_deeds_to_groups(&mut data, &catalog, today, &BTreeSet::new()),
+                        [id]
+                    );
+                    assert_eq!(
+                        data.owner_deed(id).unwrap().rule_on(today).unwrap().slot.0,
+                        "heart_and_character"
+                    );
+                } else {
+                    super::super::apply_catch_up_defaults(&mut data, &catalog, today)?;
+                    assert!(
+                        !data
+                            .owner_deed(id)
+                            .unwrap()
+                            .rule_on(today)
+                            .unwrap()
+                            .catch_up
+                    );
+                }
+                let effective = data.deeds[0].rule_on(today).unwrap();
+                assert_eq!(effective.weight.get(), 4);
+                assert!(effective.catch_up);
+                assert_eq!(
+                    data.owner_deed(id).unwrap().rule_on(today).unwrap().weight,
+                    Weight::DEFAULT
+                );
+            }
+            Ok(())
+        }
         #[test]
         fn a_held_copy_defers_the_move_for_its_whole_starter_key() -> TestResult {
             let catalog = werdy_data::builtin()?;

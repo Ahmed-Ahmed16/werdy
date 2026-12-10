@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use werdy_core::{
     CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, Fraction, HijriOffset, MarkEntry,
-    NoteId, OwnerRecords, WerdyDay,
+    NoteId, OwnerRecords, PinEvent, WerdyDay, project_pins,
 };
 
 /// Version of the JSON layout written by this code.
@@ -256,8 +256,12 @@ pub struct OwnerData {
     pub catch_up_defaults_applied: bool,
     /// Local deed ids that started in a level group or already moved there.
     pub level_group_move_handled: BTreeSet<DeedId>,
-    /// Deeds with their dated rules.
+    /// Deeds with effective dated rules, including mentor pins.
     pub deeds: Vec<Deed>,
+    /// Raw dated rules for deeds with pin history. Capture sends these rules.
+    pub owner_deeds: BTreeMap<DeedId, Deed>,
+    /// Accepted mentor changes in stream order.
+    pub pin_events: BTreeMap<DeedId, Vec<PinEvent>>,
     /// Highest id issued, including deeds removed later.
     pub last_deed_id: u64,
     /// Deleted deed ids. A stale tab cannot restore these deeds or their marks.
@@ -316,6 +320,44 @@ pub struct FirstRunProgress {
 }
 
 impl OwnerData {
+    pub fn owner_deed(&self, id: DeedId) -> Option<&Deed> {
+        self.owner_deeds
+            .get(&id)
+            .or_else(|| self.deeds.iter().find(|deed| deed.id == id))
+    }
+
+    /// Source rules for edits and sync. Scoring reads the projected deeds.
+    pub fn deeds_with_owner_rules(&self) -> impl Iterator<Item = &Deed> {
+        self.deeds
+            .iter()
+            .map(|deed| self.owner_deeds.get(&deed.id).unwrap_or(deed))
+    }
+    /// Rebuilds a deed's effective history from raw rules and accepted pins.
+    pub fn project_deed_pins(&mut self, owner: Deed, events: Vec<PinEvent>) {
+        let id = owner.id;
+        let effective = if events.is_empty() {
+            self.owner_deeds.remove(&id);
+            self.pin_events.remove(&id);
+            owner
+        } else {
+            let projection = project_pins(&owner, &events);
+            self.owner_deeds.insert(id, owner);
+            self.pin_events.insert(id, events);
+            projection.deed
+        };
+        if let Some(deed) = self.deeds.iter_mut().find(|deed| deed.id == id) {
+            *deed = effective;
+        } else {
+            self.deeds.push(effective);
+        }
+    }
+
+    /// Saves an owner edit and reapplies the existing mentor changes.
+    pub fn replace_owner_deed(&mut self, owner: Deed) {
+        let events = self.pin_events.get(&owner.id).cloned().unwrap_or_default();
+        self.project_deed_pins(owner, events);
+    }
+
     /// Borrows the records in the form core's scoring functions take.
     pub fn records(&self) -> OwnerRecords<'_> {
         OwnerRecords {
@@ -553,6 +595,8 @@ impl OwnerData {
             .retain(|(deed_id, _), _| *deed_id != copy);
         self.starter_keys.remove(&copy);
         self.added_by.remove(&copy);
+        self.owner_deeds.remove(&copy);
+        self.pin_events.remove(&copy);
         if self.level_group_move_handled.remove(&copy) {
             self.level_group_move_handled.insert(kept);
         }
@@ -602,11 +646,12 @@ impl OwnerData {
         else {
             return;
         };
-        if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept)
+        if let Some(mut kept_deed) = self.owner_deed(kept).cloned()
             && let Some(archived_from) = kept_deed.archived_from()
         {
             // Cannot fail: the day is not before the archive start.
             kept_deed.restore(archived_from.max(copy_start)).ok();
+            self.replace_owner_deed(kept_deed);
         }
     }
 
@@ -615,9 +660,7 @@ impl OwnerData {
     /// creation or latest rule; there the kept history wins.
     fn fold_rule_edits(&mut self, copy: DeedId, kept: DeedId) {
         let copy_edits: Vec<(WerdyDay, DeedRule)> = self
-            .deeds
-            .iter()
-            .find(|deed| deed.id == copy)
+            .owner_deed(copy)
             .map(|deed| {
                 deed.rule_versions()
                     .skip(1)
@@ -625,12 +668,13 @@ impl OwnerData {
                     .collect()
             })
             .unwrap_or_default();
-        if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept) {
+        if let Some(mut kept_deed) = self.owner_deed(kept).cloned() {
             for (day, rule) in copy_edits {
                 if kept_deed.rule_on(day) != Some(&rule) {
                     kept_deed.change_rule(day, rule).ok();
                 }
             }
+            self.replace_owner_deed(kept_deed);
         }
     }
 }
@@ -699,6 +743,12 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
         .retain(|(id, _), _| !merged.deleted_deeds.contains(id));
     merged
         .added_by
+        .retain(|id, _| !merged.deleted_deeds.contains(id));
+    merged
+        .owner_deeds
+        .retain(|id, _| !merged.deleted_deeds.contains(id));
+    merged
+        .pin_events
         .retain(|id, _| !merged.deleted_deeds.contains(id));
     merged
         .cohort_locked_deeds
@@ -843,6 +893,10 @@ struct DataFile<S = Settings> {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     level_group_move_handled: BTreeSet<DeedId>,
     deeds: Vec<Deed>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    owner_deeds: BTreeMap<DeedId, Deed>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pin_events: BTreeMap<DeedId, Vec<PinEvent>>,
     #[serde(default)]
     last_deed_id: u64,
     #[serde(default)]
@@ -929,6 +983,8 @@ impl<S> DataFile<S> {
             catch_up_defaults_applied: self.catch_up_defaults_applied,
             level_group_move_handled: self.level_group_move_handled,
             deeds: self.deeds,
+            owner_deeds: self.owner_deeds,
+            pin_events: self.pin_events,
             last_deed_id: self.last_deed_id,
             deleted_deeds: self.deleted_deeds,
             names: self.names,
@@ -1024,6 +1080,8 @@ pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
         level_group_move_handled: data.level_group_move_handled.clone(),
         catch_up_defaults_applied: data.catch_up_defaults_applied,
         deeds: data.deeds.clone(),
+        owner_deeds: data.owner_deeds.clone(),
+        pin_events: data.pin_events.clone(),
         last_deed_id: data
             .last_deed_id
             .max(data.deeds.iter().map(|deed| deed.id.0).max().unwrap_or(0)),
@@ -1260,6 +1318,8 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         catch_up_defaults_applied: file.catch_up_defaults_applied,
         level_group_move_handled: file.level_group_move_handled,
         deeds: file.deeds,
+        owner_deeds: BTreeMap::new(),
+        pin_events: BTreeMap::new(),
         last_deed_id,
         deleted_deeds,
         names,
@@ -1277,11 +1337,31 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         last_seen_version: file.last_seen_version,
         settings: file.settings,
     };
+    restore_deed_pins(&mut records, &deed_ids, file.owner_deeds, file.pin_events)?;
     for (from, into) in file.starter_deed_aliases {
         records.keep_starter_deed_alias(from, into);
     }
     records.resolve_note_deeds();
     Ok(records)
+}
+
+fn restore_deed_pins(
+    records: &mut OwnerData,
+    deed_ids: &BTreeSet<DeedId>,
+    owner_deeds: BTreeMap<DeedId, Deed>,
+    mut pin_events: BTreeMap<DeedId, Vec<PinEvent>>,
+) -> Result<(), StoreError> {
+    for (id, owner) in owner_deeds {
+        let events = pin_events.remove(&id).unwrap_or_default();
+        if owner.id != id || !deed_ids.contains(&id) || events.is_empty() {
+            return Err(StoreError::Corrupt("invalid deed pin history".into()));
+        }
+        records.project_deed_pins(owner, events);
+    }
+    if !pin_events.is_empty() {
+        return Err(StoreError::Corrupt("invalid deed pin history".into()));
+    }
+    Ok(())
 }
 
 /// A place that holds the owner's records.

@@ -2865,6 +2865,11 @@ button.report-dot-button:focus-visible {
   align-items: start;
 }
 
+.deeds-pin-notes {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
+
 .not-due-tag {
   padding: var(--gap-xs) var(--gap-s);
   border-radius: var(--radius-control);
@@ -2926,6 +2931,29 @@ button.report-dot-button:focus-visible {
 
 .weight-chip {
   min-inline-size: var(--touch-min);
+}
+
+.editor-pinned .weight-chip[aria-pressed="true"]:disabled {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  opacity: 1;
+}
+
+.editor-pin-note {
+  overflow-wrap: anywhere;
+}
+
+.editor-catch-up-field .target-toggle {
+  touch-action: manipulation;
+}
+
+.editor-save-notice {
+  margin: 0;
+  padding: var(--gap-m);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
 }
 
 .choice-chip[aria-pressed="true"],
@@ -3782,7 +3810,8 @@ button.report-dot-button:focus-visible {
   pointer-events: none;
 }
 
-.reminder-switch span::before {
+.reminder-switch span::before,
+.cohort-tune-switch span::before {
   content: "";
   position: absolute;
   inset-inline-start: 0;
@@ -3794,7 +3823,8 @@ button.report-dot-button:focus-visible {
   background: var(--track);
 }
 
-.reminder-switch span::after {
+.reminder-switch span::after,
+.cohort-tune-switch span::after {
   content: "";
   position: absolute;
   inset-inline-start: var(--gap-xs);
@@ -3805,12 +3835,14 @@ button.report-dot-button:focus-visible {
   background: var(--text-muted);
 }
 
-.reminder-switch input:checked + span::before {
+.reminder-switch input:checked + span::before,
+.cohort-tune-switch[aria-checked="true"] span::before {
   background: var(--primary);
   border-color: var(--primary);
 }
 
-.reminder-switch input:checked + span::after {
+.reminder-switch input:checked + span::after,
+.cohort-tune-switch[aria-checked="true"] span::after {
   inset-inline-start: calc(var(--touch-min) - var(--gap-l) - var(--gap-xs));
   background: var(--on-primary);
 }
@@ -3974,6 +4006,61 @@ button.report-dot-button:focus-visible {
   padding: var(--gap-l);
 }
 .cohort-card-title { margin: 0; font-size: var(--size-title); font-weight: var(--weight-bold); }
+.cohort-tuning {
+  display: block;
+  padding-block: var(--gap-xs);
+}
+.cohort-tuning > p {
+  margin-block-end: var(--gap-m);
+}
+.cohort-tuning summary {
+  min-block-size: var(--touch-min);
+  padding-block: var(--gap-m);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.cohort-tuning summary:focus-visible {
+  outline: var(--stroke-strong) solid var(--primary);
+  outline-offset: var(--stroke-strong);
+}
+.cohort-tune-deed {
+  border-block-start: var(--stroke-thin) solid var(--border);
+}
+.cohort-tune-controls,
+.cohort-tune-field {
+  display: grid;
+  gap: var(--gap-s);
+  justify-items: start;
+  min-inline-size: 0;
+}
+.cohort-tune-controls {
+  gap: var(--gap-l);
+  padding-block-end: var(--gap-m);
+}
+.cohort-tune-field {
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.cohort-tune-field legend {
+  padding: 0;
+  margin-block-end: var(--gap-xs);
+  font-weight: var(--weight-semibold);
+}
+.cohort-tune-field .text-button {
+  max-inline-size: 100%;
+  text-align: start;
+}
+.cohort-tune-switch {
+  position: relative;
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 .cohort-switch {
   display: grid;
   grid-auto-flow: column;
