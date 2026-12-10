@@ -30,6 +30,9 @@ pub struct Signing {
     pub schemes: Vec<String>,
     pub signer: Option<String>,
     pub sha256: Option<String>,
+    /// Digests of later signers that differ from `sha256`. Not empty means
+    /// the APK has more than one signer, and we do not pick one.
+    pub other_digests: Vec<String>,
 }
 
 /// Reads `aapt2 dump badging` output.
@@ -52,6 +55,12 @@ pub fn parse_badging(text: &str) -> Badging {
 }
 
 /// Reads `apksigner verify --print-certs -v` output.
+///
+/// Two layouts exist. build-tools up to 36.x print `Signer #1 certificate
+/// DN: ...`. build-tools 37.0.0 print `V2 Signer: certificate DN: ...` (and
+/// `V3.0 Signer: ...` for v3), one block per scheme. The first signer's DN
+/// and SHA-256 are kept; a later digest that differs is recorded in
+/// `other_digests`.
 pub fn parse_signing(text: &str) -> Signing {
     let mut signing = Signing::default();
     for line in text.lines().map(str::trim) {
@@ -62,13 +71,41 @@ pub fn parse_signing(text: &str) -> Signing {
             && let Some((scheme, _)) = rest.split_once(" scheme")
         {
             signing.schemes.push(scheme.to_string());
-        } else if let Some(value) = line.strip_prefix("Signer #1 certificate DN: ") {
-            signing.signer = Some(value.to_string());
-        } else if let Some(value) = line.strip_prefix("Signer #1 certificate SHA-256 digest: ") {
-            signing.sha256 = Some(value.to_string());
+        } else if let Some(value) = signer_field(line, "certificate DN: ") {
+            signing.signer.get_or_insert_with(|| value.to_string());
+        } else if let Some(value) = signer_field(line, "certificate SHA-256 digest: ") {
+            match signing.sha256.as_deref() {
+                None => signing.sha256 = Some(value.to_string()),
+                Some(first) => {
+                    let known = |digest: &String| same_digest(digest, value);
+                    if !same_digest(first, value) && !signing.other_digests.iter().any(known) {
+                        signing.other_digests.push(value.to_string());
+                    }
+                }
+            }
         }
     }
     signing
+}
+
+/// The value of a signer line, in either layout: `Signer #1 <field>` or
+/// `V2 Signer: <field>` / `V3.0 Signer: <field>`.
+fn signer_field<'a>(line: &'a str, field: &str) -> Option<&'a str> {
+    if let Some(rest) = line.strip_prefix("Signer #")
+        && let Some((number, rest)) = rest.split_once(' ')
+        && number.chars().all(|c| c.is_ascii_digit())
+        && !number.is_empty()
+    {
+        return rest.strip_prefix(field);
+    }
+    if let Some(rest) = line.strip_prefix('V')
+        && let Some((scheme, rest)) = rest.split_once(" Signer: ")
+        && !scheme.is_empty()
+        && scheme.chars().all(|c| c.is_ascii_digit() || c == '.')
+    {
+        return rest.strip_prefix(field);
+    }
+    None
 }
 
 /// Reasons not to ship this APK. Empty means none were found.
@@ -88,6 +125,12 @@ pub fn problems(badging: &Badging, signing: &Signing) -> Vec<String> {
         .is_some_and(|signer| signer.contains(DEBUG_SIGNER))
     {
         problems.push("signed with the debug key, not the release key".to_string());
+    } else if !signing.other_digests.is_empty() {
+        problems.push(format!(
+            "more than one signer (SHA-256 {} and {}), so the release key cannot be confirmed",
+            signing.sha256.as_deref().unwrap_or("unknown"),
+            signing.other_digests.join(", ")
+        ));
     } else if signing.verified {
         match signing.sha256.as_deref() {
             None => problems.push("the signer's SHA-256 could not be read".to_string()),
@@ -105,6 +148,18 @@ pub fn problems(badging: &Badging, signing: &Signing) -> Vec<String> {
 fn same_digest(a: &str, b: &str) -> bool {
     let clean = |text: &str| text.replace(':', "").to_ascii_lowercase();
     clean(a) == clean(b)
+}
+
+/// The build tools the release workflow installs. Used when present, so the
+/// check reads the same apksigner output on every machine.
+const PINNED_BUILD_TOOLS: &str = "35.0.0";
+
+/// The pinned build tools folder if installed, else the newest one.
+pub fn pick_version(names: &[String]) -> Option<&String> {
+    names
+        .iter()
+        .find(|name| name.as_str() == PINNED_BUILD_TOOLS)
+        .or_else(|| newest_version(names))
 }
 
 /// Picks the newest build tools folder name, such as `36.0.0`. Names that are
@@ -186,9 +241,9 @@ fn build_tools_dir() -> Result<PathBuf, String> {
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
-    let newest = newest_version(&names)
-        .ok_or_else(|| format!("no build tools found in {}", dir.display()))?;
-    Ok(dir.join(newest))
+    let chosen =
+        pick_version(&names).ok_or_else(|| format!("no build tools found in {}", dir.display()))?;
+    Ok(dir.join(chosen))
 }
 
 /// The value of `key='value'` in an aapt2 line.
@@ -244,6 +299,37 @@ Signer #1 certificate SHA-256 digest: 9adfbd52f3d05b6f0561eb1e10a7f53865a2520ae6
 Signer #1 key algorithm: RSA
 ";
 
+    // Real output of apksigner from build-tools 37.0.0 (the newest on the
+    // GitHub runner image), for an APK signed with v2 only. Lines are
+    // `V2 Signer: ...` instead of `Signer #1 ...`. The signer is made up.
+    const SIGNED_NEW_V2: &str = "\
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V2 Signer: certificate DN: CN=Test Owner, O=WERDY, C=EG
+V2 Signer: certificate SHA-256 digest: 9adfbd52f3d05b6f0561eb1e10a7f53865a2520ae6951e3b1329c6894d2980b3
+V2 Signer: certificate SHA-1 digest: 44476f44776bdc003c09b72229d0e6dd4147ba1c
+V2 Signer: key algorithm: RSA
+";
+
+    // Same build tools, APK signed with v2 and v3: both schemes print a signer.
+    const SIGNED_NEW_V2_V3: &str = "\
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Number of signers: 1
+V2 Signer: certificate DN: CN=Test Owner, O=WERDY, C=EG
+V2 Signer: certificate SHA-256 digest: 9adfbd52f3d05b6f0561eb1e10a7f53865a2520ae6951e3b1329c6894d2980b3
+V3.0 Signer: certificate DN: CN=Test Owner, O=WERDY, C=EG
+V3.0 Signer: certificate SHA-256 digest: 9ADFBD52F3D05B6F0561EB1E10A7F53865A2520AE6951E3B1329C6894D2980B3
+";
+
     const SIGNED_DEBUG: &str = "\
 Verifies
 Verified using v2 scheme (APK Signature Scheme v2): true
@@ -285,7 +371,58 @@ ERROR: Missing META-INF/MANIFEST.MF
                 schemes: vec!["v2".to_string()],
                 signer: Some("CN=Test Owner, O=WERDY, C=EG".to_string()),
                 sha256: Some(RELEASE_SHA256.to_string()),
+                other_digests: vec![],
             }
+        );
+    }
+
+    #[test]
+    fn newer_apksigner_signer_lines_are_read() {
+        let expected = Signing {
+            verified: true,
+            schemes: vec!["v2".to_string()],
+            signer: Some("CN=Test Owner, O=WERDY, C=EG".to_string()),
+            sha256: Some(RELEASE_SHA256.to_string()),
+            other_digests: vec![],
+        };
+        assert_eq!(parse_signing(SIGNED_NEW_V2), expected);
+        let both = parse_signing(SIGNED_NEW_V2_V3);
+        assert_eq!(both.schemes, ["v2", "v3"]);
+        assert_eq!(both.signer, expected.signer);
+        assert_eq!(both.sha256, expected.sha256);
+        assert!(both.other_digests.is_empty());
+        let problems = problems(&parse_badging(BADGING_PHONE), &both);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn a_new_format_apk_with_another_key_is_still_rejected() {
+        let other = SIGNED_NEW_V2.replace("9adfbd52", "11111111");
+        let problems = problems(&parse_badging(BADGING_PHONE), &parse_signing(&other));
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("not the release key"));
+    }
+
+    #[test]
+    fn two_different_signer_digests_are_a_problem() {
+        let two = format!(
+            "{SIGNED_RELEASE}Signer #2 certificate DN: CN=Other\n\
+             Signer #2 certificate SHA-256 digest: {}\n",
+            "22222222".repeat(8)
+        );
+        let signing = parse_signing(&two);
+        assert_eq!(signing.sha256.as_deref(), Some(RELEASE_SHA256));
+        let problems = problems(&parse_badging(BADGING_PHONE), &signing);
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("more than one signer"), "{problems:?}");
+    }
+
+    #[test]
+    fn the_first_signer_wins_over_later_lines() {
+        let text = format!("{SIGNED_RELEASE}Signer #2 certificate DN: CN=Other\n");
+        assert_eq!(
+            parse_signing(&text).signer.as_deref(),
+            Some("CN=Test Owner, O=WERDY, C=EG")
         );
     }
 
@@ -339,6 +476,18 @@ ERROR: Missing META-INF/MANIFEST.MF
         let no_digest = "Verifies\nSigner #1 certificate DN: CN=Test Owner\n";
         let problems = problems(&parse_badging(BADGING_PHONE), &parse_signing(no_digest));
         assert_eq!(problems, ["the signer's SHA-256 could not be read"]);
+    }
+
+    #[test]
+    fn the_pinned_build_tools_win_when_installed() {
+        let names = ["34.0.0", "35.0.0", "37.0.0"].map(String::from);
+        assert_eq!(
+            pick_version(&names).map(String::as_str),
+            Some(PINNED_BUILD_TOOLS)
+        );
+        let without = ["34.0.0", "37.0.0"].map(String::from);
+        assert_eq!(pick_version(&without).map(String::as_str), Some("37.0.0"));
+        assert_eq!(pick_version(&[]), None);
     }
 
     #[test]
