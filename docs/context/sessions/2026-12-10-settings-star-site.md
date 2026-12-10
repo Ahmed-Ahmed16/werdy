@@ -18,3 +18,7 @@ The owner asked for two items at the end of the Settings home: a link to star we
 * The Android Kotlin and Rust bridge were never compiled locally (no NDK clang). Check the Android CI job.
 * iPhone Safari and Home Screen check on a real device.
 * The website row points at `/werdy/get/`, which must be live before merge.
+
+## Review (resumed)
+
+Debate review (Claude main, Codex second) ran on PR #380: no P0 or P1, one agreed P2. On Android a failed link open was dropped without a log. Fixed: `platform::open_external_url` now logs the error, and the worker spawn failure is logged too. Still to do: rebase on `main` after #377 merges (it also edits `locales/*/settings.ftl`), and the full gates once before the final push. CodeRabbit was skipped on purpose (rate limited).

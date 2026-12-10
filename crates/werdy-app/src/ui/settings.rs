@@ -214,7 +214,11 @@ fn project_link_events(url: &'static str) -> Vec<Attribute> {
     vec![dioxus::events::onclick(move |event: MouseEvent| {
         event.prevent_default();
         // Let the WebView finish this event before the main thread opens the link.
-        let _ = std::thread::Builder::new().spawn(move || crate::platform::open_external_url(url));
+        if let Err(error) =
+            std::thread::Builder::new().spawn(move || crate::platform::open_external_url(url))
+        {
+            warn!("Could not start the external link worker: {error}");
+        }
     })]
 }
 

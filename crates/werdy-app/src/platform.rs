@@ -171,10 +171,12 @@ pub fn open_exact_alarm_settings() {
     }
 }
 
-/// Hands an HTTPS link to Android.
+/// Hands an HTTPS link to Android. A failure is logged and the app stays as it was.
 #[cfg(target_os = "android")]
-pub fn open_external_url(url: &str) -> Result<(), String> {
-    android_external_links::open(url)
+pub fn open_external_url(url: &str) {
+    if let Err(error) = android_external_links::open(url) {
+        dioxus::prelude::warn!("External link failed: {error}");
+    }
 }
 
 #[cfg(any(test, target_os = "android"))]
