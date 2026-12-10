@@ -61,6 +61,9 @@ pub fn TodayCard() -> Element {
                     Ok(None) => rsx! {},
                 }
             }
+            if let Ok(Some(score)) = score && score.is_weighted() {
+                p { class: "today-counts", {i18n.t("summary-weighted-note")} }
+            }
             div { class: "today-bar", "aria-hidden": "true",
                 span { "data-kind": "done", style: "inline-size: {done}%" }
                 span { "data-kind": "partial", style: "inline-size: {partial}%" }

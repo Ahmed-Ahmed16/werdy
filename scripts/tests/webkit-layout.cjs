@@ -303,6 +303,116 @@ async function checkLocation(page) {
   }
 }
 
+async function checkWeights(browser, device, base) {
+  const languages = [
+    { appearance: "اللغة والمظهر", deed: "صلاة الفجر في وقتها", weight: "الوزن", digits: "١٢٣٤٥", note: "كل عمل يُحسب بحسب وزنه." },
+    { appearance: "Language and theme", deed: "Fajr on time", weight: "Weight", digits: "12345", note: "Each deed counts by its weight." },
+  ];
+  const phone = playwright.devices[device];
+  for (const [index, language] of languages.entries()) {
+    const page = await browser.newPage({ ...phone, viewport: { ...phone.viewport, width: 320 } });
+    try {
+      await page.clock.setFixedTime(new Date("2026-12-08T12:00:00Z"));
+      await page.goto(`${base}/?demo`);
+      const tabs = page.locator(".bottom-nav button");
+      await tabs.last().click();
+      await page.getByRole("button", { name: /اللغة والمظهر/ }).click();
+      await page.locator('input[name="settings-language"]').nth(index).check();
+      await page.locator('input[name="settings-digits"]').nth(1 - index).check();
+      await page.getByRole("heading", { name: language.appearance, exact: true }).waitFor();
+
+      const today = page.locator(".today-card");
+      const dayScore = today.locator(".today-score");
+      const todayNote = today.getByText(language.note, { exact: true });
+      const reportNote = page.locator(".report-headline").getByText(language.note, { exact: true });
+      const todayButton = today.locator('.week-ribbon-day[data-today="true"]');
+      const yesterday = today.locator('.week-ribbon-day[data-today="false"]').last();
+      await tabs.first().tap();
+      await yesterday.tap();
+      const priorScore = await dayScore.innerText();
+      await todayNote.waitFor({ state: "hidden" });
+
+      await tabs.nth(2).tap();
+      const deed = page.locator(".deeds-row-main").filter({ hasText: language.deed });
+      await deed.tap();
+      const field = page.getByRole("group", { name: language.weight, exact: true });
+      const chips = field.getByRole("button");
+      await chips.first().waitFor();
+      const digits = [...language.digits];
+      const labels = await chips.allTextContents();
+      if (labels.length !== digits.length || labels.some((label, i) => label !== digits[i])) {
+        throw new Error(`Unexpected ${language.weight} choices: ${labels}`);
+      }
+      const option = digit => field.getByRole("button", {
+        name: new RegExp(`^${language.weight} \\u2068?${digit}\\u2069?$`),
+      });
+      const selected = field.getByRole("button", { pressed: true });
+      await selected.and(option(digits[0])).waitFor();
+
+      for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        const { normalRows, enlargedRows } = await chips.evaluateAll(buttons => {
+          const countRows = () => {
+            const rows = new Set();
+            for (const button of buttons) {
+              const box = button.getBoundingClientRect();
+              if (box.width < 48 || box.height < 48 || box.left < 0 ||
+                  box.right > document.documentElement.clientWidth ||
+                  getComputedStyle(button).touchAction !== "manipulation") {
+                throw new Error("A weight choice is too small or outside the phone");
+              }
+              rows.add(Math.round(box.top));
+            }
+            return rows.size;
+          };
+          const normalRows = countRows();
+          // Enlarge the labels to exercise wrapping without changing target size.
+          for (const button of buttons) button.style.fontSize = "250%";
+          const enlargedRows = countRows();
+          for (const button of buttons) button.style.removeProperty("font-size");
+          return { normalRows, enlargedRows };
+        });
+        if (normalRows !== 1 || enlargedRows < 2) {
+          throw new Error(`${language.weight} ${colorScheme}: expected one row at normal size and wrapping with enlarged text`);
+        }
+      }
+
+      for (const digit of digits.slice(1)) {
+        const choice = option(digit);
+        await choice.tap();
+        await selected.and(choice).waitFor();
+        if (await selected.count() !== 1) throw new Error("Several weights are selected");
+      }
+      await page.locator(".editor-header .primary-button").tap();
+      await deed.tap();
+      await selected.and(option(digits[4])).waitFor();
+
+      await tabs.first().tap();
+      const current = today.locator('[aria-current="date"]');
+      await todayButton.tap();
+      await current.and(todayButton).waitFor();
+      await todayNote.waitFor({ state: "hidden" });
+      await yesterday.tap();
+      await current.and(yesterday).waitFor();
+      if (await dayScore.innerText() !== priorScore) throw new Error("Weight edit changed yesterday's score");
+      await todayNote.waitFor({ state: "hidden" });
+      await tabs.nth(1).tap();
+      await page.locator(".report-headline .report-score").waitFor();
+      await reportNote.waitFor({ state: "hidden" });
+
+      // A deed's new weight first appears in finished scores on the next day.
+      await page.clock.setFixedTime(new Date("2026-12-09T12:00:00Z"));
+      await page.reload();
+      await yesterday.tap();
+      await todayNote.waitFor();
+      await tabs.nth(1).tap();
+      await reportNote.waitFor();
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function checkOffline(page, network, server) {
   // The first visit installs the worker. A fresh navigation gives it control.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -440,6 +550,7 @@ async function check(engine) {
     await checkCohortNavigation(page);
     await checkLocation(page);
     await checkHabitRows(browser, device, base);
+    await checkWeights(browser, device, base);
     await checkOffline(page, network, server);
   } catch (error) {
     failures.push(`${engine}: ${error.stack ?? error}`);

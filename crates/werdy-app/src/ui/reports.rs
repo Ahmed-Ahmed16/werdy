@@ -208,6 +208,9 @@ fn Headline(report: Rc<Report>, steps_back: usize, fresh: bool) -> Element {
                 }
                 span { class: "report-muted", "{due}" }
             }
+            if !fresh && report.overall.is_weighted() {
+                p { class: "report-muted", {i18n.t("reports-weighted-note")} }
+            }
             if let Some((trend, change)) = change {
                 p { class: "report-change", "data-trend": trend,
                     if let Some(sign) = trend_sign(trend) { span { aria_hidden: "true", "{sign} " } }

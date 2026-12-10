@@ -284,6 +284,11 @@ impl Default for EditorDraft {
 }
 
 impl EditorDraft {
+    pub fn set_weight(&mut self, raw: u8) -> Result<(), EditorError> {
+        self.weight = Weight::new(raw).map_err(|_| EditorError::InvalidWeight)?;
+        Ok(())
+    }
+
     pub fn weekdays(&mut self) {
         self.schedule = Schedule::Weekdays(BTreeSet::new());
     }
@@ -321,6 +326,7 @@ pub enum EditorError {
     NameTooLong,
     NoWeekday,
     InvalidTarget,
+    InvalidWeight,
     MissingDeed,
     LockedDeed,
     StarterAlreadyTracked,
@@ -2460,7 +2466,7 @@ mod tests {
     use std::collections::BTreeSet;
     use werdy_core::{
         CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, HijriOffset, Mark,
-        Period, Schedule, SlotKey, Target, Weight, WerdyDay,
+        Period, Schedule, ScoreValue, SeriesEntry, SlotKey, Target, Weight, WerdyDay,
     };
     use werdy_store::{
         Digits, Location, MemoryStore, OwnerData, PrayerMethod, Store, StoreError, Theme,
@@ -3053,6 +3059,71 @@ mod tests {
                 .map(|rule| (rule.slot.0.as_str(), rule.weight.get())),
             Some(("any_time", 3))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn changing_weight_keeps_finished_days_at_their_saved_weight() -> TestResult {
+        let store = MemoryStore::default();
+        let today = today()?;
+        let yesterday = today.previous()?;
+        store.save(&five_prayers(yesterday)?)?;
+
+        let id = DeedId(1);
+        let mut state = AppState::start(&store, yesterday, slot_order());
+        state.tap(id, Tap::Done);
+        state.update_today(today);
+        let finished_report = state.report()?;
+
+        let mut draft = state.draft_for(id).ok_or("missing deed draft")?;
+        draft.set_weight(4)?;
+        state.save_deed(Some(id), &draft)?;
+        assert_eq!(state.report()?, finished_report);
+
+        state.tap(id, Tap::Done);
+        state.save_to(&store);
+        let saved = AppState::start(&store, today.next()?, slot_order());
+        let deed = saved
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == id)
+            .ok_or("missing deed")?;
+        assert_eq!(
+            deed.rule_on(yesterday).map(|rule| rule.weight.get()),
+            Some(1)
+        );
+        assert_eq!(deed.rule_on(today).map(|rule| rule.weight.get()), Some(4));
+
+        let report = saved.report()?;
+        for (day, earned, possible) in [(yesterday, 1, 5), (today, 4, 8)] {
+            let score = report
+                .series
+                .iter()
+                .find_map(|entry| match entry {
+                    SeriesEntry::Day {
+                        day: entry_day,
+                        score,
+                        ..
+                    } if *entry_day == day => Some(score),
+                    _ => None,
+                })
+                .ok_or("missing report day")?;
+            assert_eq!(score.earned, ScoreValue::from_ratio(earned, 1)?);
+            assert_eq!(score.possible, possible);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_weight_keeps_the_draft_unchanged() -> TestResult {
+        let mut draft = EditorDraft::default();
+        draft.set_weight(4)?;
+        let before = draft.clone();
+        for raw in [0, 6] {
+            assert_eq!(draft.set_weight(raw), Err(EditorError::InvalidWeight));
+            assert_eq!(draft, before);
+        }
         Ok(())
     }
 

@@ -2883,6 +2883,14 @@ button.report-dot-button:focus-visible {
   border-radius: var(--radius-pill);
 }
 
+.weight-field .chip-list {
+  gap: var(--gap-xs);
+}
+
+.weight-chip {
+  min-inline-size: var(--touch-min);
+}
+
 .choice-chip[aria-pressed="true"],
 .weekday-chip[aria-pressed="true"] {
   background: var(--primary);

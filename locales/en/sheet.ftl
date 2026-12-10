@@ -25,6 +25,7 @@ summary-title-past = This day
 summary-in-progress = Today is not over yet, so it has no percent until it ends.
 summary-score = Score: { $percent }%
 summary-score-error = Score unavailable.
+summary-weighted-note = Each deed counts by its weight.
 summary-line-today = { $done } done · { $partial } partial · { $last } open
 summary-line-past = { $done } done · { $partial } partial · { $last } missed
 

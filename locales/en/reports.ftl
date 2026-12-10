@@ -28,6 +28,7 @@ reports-missed-due-days =
        *[other] { $days } due days not done
     }
 reports-score-due = Out of { reports-due-deeds }
+reports-weighted-note = Each deed counts by its weight.
 reports-percent = { "\u2068" }{ $percent }%{ "\u2069" }
 reports-previous-empty = No deeds were due in the previous period.
 reports-previous-unavailable = Could not calculate the previous period.

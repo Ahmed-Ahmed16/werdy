@@ -517,6 +517,25 @@ mod tests {
     }
 
     #[test]
+    fn weight_option_uses_the_interface_language_and_digit_setting() {
+        let texts = Texts::load();
+        for (language, digits, expected) in [
+            (Language::English, Digits::Western, "Weight 5"),
+            (Language::English, Digits::ArabicIndic, "Weight ٥"),
+            (Language::Arabic, Digits::Western, "الوزن 5"),
+            (Language::Arabic, Digits::ArabicIndic, "الوزن ٥"),
+        ] {
+            let label = texts.get_with_digits(
+                language,
+                digits,
+                "editor-weight-option",
+                &[("weight", FluentValue::from(5))],
+            );
+            assert_eq!(label.replace(['\u{2068}', '\u{2069}'], ""), expected);
+        }
+    }
+
+    #[test]
     fn every_slot_and_group_has_a_name_in_both_languages() -> Result<(), String> {
         let texts = Texts::load();
         let catalog = werdy_data::builtin().map_err(|error| error.to_string())?;
