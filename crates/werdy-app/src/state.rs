@@ -4658,6 +4658,15 @@ mod tests {
     }
 
     #[test]
+    fn set_counted_leaves_partial_alone() {
+        assert_eq!(
+            set_counted(Some(Mark::Count(40)), Tap::Partial, 100),
+            Some(Mark::Count(40))
+        );
+        assert_eq!(set_counted(None, Tap::Partial, 100), None);
+    }
+
+    #[test]
     fn counted_buttons_show_as_on_by_count_against_target() {
         for (mark, done, missed) in [
             (None, false, false),

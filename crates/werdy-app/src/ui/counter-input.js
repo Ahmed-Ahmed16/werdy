@@ -75,18 +75,8 @@ if (input) {
             const button = node.closest(".mark-button");
             return Boolean(button && typeof controls.contains === "function" && controls.contains(button));
         };
-        let markTapTimer = null;
-        const clearMarkTapTimer = () => {
-            if (markTapTimer !== null) {
-                if (typeof clearTimeout === "function") {
-                    clearTimeout(markTapTimer);
-                }
-                markTapTimer = null;
-            }
-        };
         const cleanupOutside = () => {
             clearPointerInsideTimer();
-            clearMarkTapTimer();
             if (!outsideAttached) {
                 return;
             }
@@ -177,22 +167,10 @@ if (input) {
             }
             outsidePending = false;
             closingOutside = true;
-            if (released && isRowMarkButton(event?.target) && typeof setTimeout === "function") {
-                // iOS can run a 0ms timer before the click, so wait longer for the
-                // mark button's click, and save the draft only if none comes.
-                clearMarkTapTimer();
-                markTapTimer = setTimeout(() => {
-                    markTapTimer = null;
-                    if (!closingOutside) {
-                        return;
-                    }
-                    closingOutside = false;
-                    if (stepper.isConnected === false) {
-                        cleanupOutside();
-                        return;
-                    }
-                    submitStepper();
-                }, POINTER_INSIDE_FALLBACK_MS);
+            if (released && isRowMarkButton(event?.target)) {
+                // A release on the button is followed by its click, which may come
+                // late on iOS, so no timer saves the draft first. If no click ever
+                // comes, the next tap outside saves it as usual.
                 return;
             }
             // Fallback when a pointer gesture ends without a click, such as a drag or cancel.

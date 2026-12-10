@@ -10,7 +10,8 @@ use crate::state::{AppState, Tap, is_on, is_on_counted, parse_count, shown_count
 
 /// One mark button, drawn small inside a full finger sized tap area.
 /// A second tap on a button that is on clears the mark. With a target, done
-/// and missed follow ADR 0040.
+/// and missed follow ADR 0040, except while the row's count field is open:
+/// then they set their mark and close the field (#353).
 #[component]
 pub fn MarkButton(
     deed_id: DeedId,
@@ -527,6 +528,42 @@ mod tests {
         ] {
             assert_eq!(half_target(target), expected_half, "target={target}");
         }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn done_and_missed_with_the_field_open_set_the_mark_without_clearing_it() {
+        use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey, Target};
+        use werdy_store::OwnerData;
+
+        let day = WerdyDay::new(2026, 12, 9).unwrap();
+        let store = MemoryStore::default();
+        let mut records = OwnerData::default();
+        records.deeds.push(Deed::new(
+            DeedId(1),
+            day,
+            DeedRule {
+                schedule: Schedule::EveryDay,
+                target: Some(Target::new(10, "pages").unwrap()),
+                category: CategoryKey::new("worship"),
+                slot: SlotKey::new("fajr"),
+            },
+        ));
+        store.save(&records).unwrap();
+        let mut app = AppState::start(&store, day, vec![SlotKey::new("fajr")]);
+
+        // #353: a deed already done stays done when done is tapped with the field open.
+        app.tap_counted(DeedId(1), Tap::Done, 10);
+        app.set_counted(DeedId(1), Tap::Done, 10);
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(10)));
+        app.set_counted(DeedId(1), Tap::Missed, 10);
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Missed));
+        app.set_counted(DeedId(1), Tap::Missed, 10);
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Missed));
+        // With the field closed, done still toggles as before (ADR 0040).
+        app.tap_counted(DeedId(1), Tap::Done, 10);
+        app.tap_counted(DeedId(1), Tap::Done, 10);
+        assert_eq!(app.mark(DeedId(1)), None);
     }
 
     #[test]
