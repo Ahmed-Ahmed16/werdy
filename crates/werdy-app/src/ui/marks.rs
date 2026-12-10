@@ -524,6 +524,7 @@ mod tests {
                 category: CategoryKey::new("worship"),
                 slot: SlotKey::new("fajr"),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             },
         ));
         store.save(&records).unwrap();

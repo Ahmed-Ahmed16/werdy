@@ -15,6 +15,16 @@ pub enum Error {
     InvalidScoreValue,
     /// Deed weight is outside one through five.
     InvalidWeight,
+    /// Catch up must be for the previous werdy day.
+    CatchUpNotYesterday,
+    /// The deed was not due on the day to catch up.
+    CatchUpNotDue,
+    /// Catch up is turned off under the current deed rule.
+    CatchUpDisabled,
+    /// No part of the deed was caught up.
+    CatchUpEmpty,
+    /// The base mark already earns full credit.
+    CatchUpAlreadyDone,
     /// Target amount must be at least one.
     InvalidTargetAmount,
     /// Target unit key is empty.
@@ -55,6 +65,11 @@ impl std::fmt::Display for Error {
             Self::ScoreOverflow => "exact score is too large",
             Self::InvalidScoreValue => "exact score denominator must be positive",
             Self::InvalidWeight => "weight must be from one to five",
+            Self::CatchUpNotYesterday => "catch up is only available for yesterday",
+            Self::CatchUpNotDue => "deed was not due on the day to catch up",
+            Self::CatchUpDisabled => "catch up is turned off for this deed",
+            Self::CatchUpEmpty => "catch up must cover part of the deed",
+            Self::CatchUpAlreadyDone => "deed is already done",
             Self::InvalidTargetAmount => "target amount must be at least one",
             Self::EmptyTargetUnit => "target unit is empty",
             Self::RuleBeforeCreation => "rule change starts before the deed was created",
@@ -77,6 +92,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+mod catch_up;
 mod consistency;
 mod day;
 mod day_boundaries;
@@ -98,6 +114,7 @@ mod sheet;
 mod stored;
 mod weight;
 
+pub use catch_up::{CatchUp, can_catch_up, catch_up};
 pub use consistency::{
     Consistency, DEFAULT_CONSISTENCY_WINDOW, consistency, kept_days, milestone_to_show,
     welcome_after_gap,

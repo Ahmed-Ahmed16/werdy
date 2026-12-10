@@ -38,6 +38,7 @@ fn deed(id: u64, created_on: WerdyDay) -> Deed {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }

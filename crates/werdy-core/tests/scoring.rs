@@ -34,6 +34,7 @@ fn deed(id: u64, schedule: Schedule, created_on: WerdyDay) -> Deed {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }
@@ -48,6 +49,7 @@ fn targeted_deed(id: u64, target: u32, day: WerdyDay) -> Result<Deed, Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     ))
 }
@@ -229,6 +231,7 @@ fn exact_values_have_no_float_drift_over_a_year() -> Result<(), Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     );
     let partial_deed = deed(2, Schedule::EveryDay, first);

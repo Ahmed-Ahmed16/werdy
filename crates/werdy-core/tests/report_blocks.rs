@@ -24,6 +24,7 @@ fn deed(id: u64, category: &str, created_on: WerdyDay) -> Deed {
             category: CategoryKey::new(category),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }
@@ -368,6 +369,7 @@ fn prayer_grid_marks_days_a_prayer_was_not_due() -> Result<(), Error> {
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("dhuhr"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     ));
     let days = Period::Week.days(day(10, 27)?, 0);
@@ -391,6 +393,7 @@ fn prayer_grid_marks_days_a_prayer_was_not_due() -> Result<(), Error> {
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     ));
     let grid = prayer_grid(&never.report()?, &[on_time(1)], &days)?;

@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use werdy_core::{
-    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, HijriOffset, MarkEntry, NoteId,
-    OwnerRecords, WerdyDay,
+    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, Fraction, HijriOffset, MarkEntry,
+    NoteId, OwnerRecords, WerdyDay,
 };
 
 /// Version of the JSON layout written by this code.
@@ -191,6 +191,9 @@ pub struct Settings {
     pub digits: Digits,
     /// Dated local moon sighting corrections for Hijri dates and schedules.
     pub calendar: CalendarSettings,
+    /// Factor to save with each new catch up.
+    #[serde(default = "default_catch_up_factor")]
+    pub catch_up_factor: Fraction,
     #[serde(default)]
     pub location: Option<Location>,
     #[serde(default)]
@@ -203,6 +206,15 @@ fn default_calendar() -> CalendarSettings {
     CalendarSettings::new(HijriOffset::PLUS_ONE)
 }
 
+fn default_catch_up_factor() -> Fraction {
+    Settings::DEFAULT_CATCH_UP_FACTOR
+}
+
+impl Settings {
+    /// Factor for new records and older files that did not store it.
+    pub const DEFAULT_CATCH_UP_FACTOR: Fraction = Fraction::HALF;
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -211,6 +223,7 @@ impl Default for Settings {
             palette: Palette::default(),
             digits: Digits::Western,
             calendar: default_calendar(),
+            catch_up_factor: Self::DEFAULT_CATCH_UP_FACTOR,
             location: None,
             prayer_method: PrayerMethod::default(),
             reminders: ReminderSettings::default(),
@@ -887,6 +900,7 @@ impl From<LegacySettings> for Settings {
             palette: Palette::default(),
             digits: Digits::Western,
             calendar: CalendarSettings::new(old.hijri_offset),
+            catch_up_factor: Self::DEFAULT_CATCH_UP_FACTOR,
             location: None,
             prayer_method: PrayerMethod::default(),
             reminders: ReminderSettings::default(),

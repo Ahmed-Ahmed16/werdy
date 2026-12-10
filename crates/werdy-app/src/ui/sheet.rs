@@ -762,6 +762,7 @@ mod tests {
                     category: CategoryKey::new("worship"),
                     slot: SlotKey::new("fajr"),
                     weight: Weight::DEFAULT,
+                    catch_up: true,
                 },
             )
         };
@@ -819,6 +820,7 @@ mod tests {
                         category: CategoryKey::new("worship"),
                         slot: SlotKey::new("fajr"),
                         weight: Weight::DEFAULT,
+                        catch_up: true,
                     },
                 ),
                 Deed::new(
@@ -830,6 +832,7 @@ mod tests {
                         category: CategoryKey::new("worship"),
                         slot: SlotKey::new("fajr"),
                         weight: Weight::DEFAULT,
+                        catch_up: true,
                     },
                 ),
             ],

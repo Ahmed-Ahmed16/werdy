@@ -156,6 +156,12 @@ pub struct DeedRule {
         serde(default, skip_serializing_if = "Weight::is_default")
     )]
     pub weight: Weight,
+    /// Whether the owner can make a catch up under this rule.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "catch_up_enabled", skip_serializing_if = "is_true")
+    )]
+    pub catch_up: bool,
     /// Days when this deed is due.
     pub schedule: Schedule,
     /// Daily target, if this deed uses counts.
@@ -164,6 +170,16 @@ pub struct DeedRule {
     pub category: CategoryKey,
     /// Time slot in force for this rule version.
     pub slot: SlotKey,
+}
+
+#[cfg(feature = "serde")]
+fn catch_up_enabled() -> bool {
+    true
+}
+
+#[cfg(feature = "serde")]
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -5,8 +5,8 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use werdy_core::{
-    CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, Mark, MarkEntry, NoteId,
-    Schedule, SlotKey, Weight, WerdyDay,
+    CatchUp, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, Fraction, Mark,
+    MarkEntry, NoteId, Schedule, SlotKey, Weight, WerdyDay,
 };
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::{Backend, Batch, BatchRow, Change, FakeBackend, Pending, Sync, SyncError};
@@ -30,6 +30,7 @@ fn rule(slot: &str) -> DeedRule {
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new(slot),
         weight: Weight::DEFAULT,
+        catch_up: true,
     }
 }
 
@@ -176,6 +177,106 @@ fn invalid_rule_weight_is_held_while_readable_rows_apply() {
     let saved = serde_json::to_value(&engine).unwrap();
     assert_eq!(saved["held"], serde_json::json!([invalid_row]));
     assert_eq!(saved["cursor"], cursor);
+}
+
+#[test]
+fn dated_catch_up_rule_mark_and_factor_round_trip() {
+    let mut backend = FakeBackend::new(1_000);
+    let mut engine = Sync::new("source").unwrap();
+    let mut source = history("shared");
+    let yesterday = day();
+    let today = yesterday.next().unwrap();
+    let tomorrow = today.next().unwrap();
+    source.deeds[0]
+        .change_rule(
+            tomorrow,
+            DeedRule {
+                catch_up: false,
+                ..rule("fajr")
+            },
+        )
+        .unwrap();
+    let entry = MarkEntry {
+        catch_up: Some(CatchUp {
+            part: Fraction::HALF,
+            factor: Fraction::HALF,
+            made_on: today,
+        }),
+        ..MarkEntry::new(Mark::partial_without_target(), today)
+    };
+    source.set_mark(DeedId(1), yesterday, Some(entry), 2);
+    source.settings.catch_up_factor = Fraction::from_ratio(3, 4).unwrap();
+    sync(&mut engine, &mut backend, &mut source);
+
+    let page = serde_json::to_value(run(backend.pull(0)).unwrap()).unwrap();
+    assert!(page["changes"].as_array().unwrap().iter().any(|row| {
+        row["pending"]["change"]["Setting"]["CatchUpFactor"]
+            == serde_json::json!({"numerator": 3, "denominator": 4})
+    }));
+    let mut received = OwnerData::default();
+    sync(
+        &mut Sync::new("reader").unwrap(),
+        &mut WirePull(page),
+        &mut received,
+    );
+    let deed = &received.deeds[0];
+    assert!(deed.rule_on(yesterday).unwrap().catch_up);
+    assert!(!deed.rule_on(tomorrow).unwrap().catch_up);
+    assert_eq!(received.marks.get(&(deed.id, yesterday)), Some(&entry));
+    assert_eq!(
+        received.settings.catch_up_factor,
+        Fraction::from_ratio(3, 4).unwrap()
+    );
+}
+
+#[test]
+fn malformed_catch_up_mark_and_setting_are_held_while_later_rows_apply() {
+    let mut rows = wire_history();
+    let mut mark = rows
+        .iter()
+        .find_map(|row| row["pending"]["change"].get("Mark"))
+        .unwrap()
+        .clone();
+    let next_day = day().next().unwrap();
+    mark["entry"] =
+        serde_json::to_value(MarkEntry::new(Mark::partial_without_target(), next_day)).unwrap();
+    mark["entry"]["catch_up"] = serde_json::json!({
+        "part": {"numerator": 1, "denominator": 2},
+        "factor": {"numerator": 1, "denominator": 0},
+        "made_on": next_day,
+    });
+    let invalid_mark = wire_row(rows.len() as u64 + 1, serde_json::json!({"Mark": mark}));
+    rows.push(invalid_mark.clone());
+    let invalid_setting = wire_row(
+        rows.len() as u64 + 1,
+        serde_json::json!({"Setting": {"CatchUpFactor": {"numerator": 3, "denominator": 2}}}),
+    );
+    rows.push(invalid_setting.clone());
+    let cursor = rows.len() as u64 + 1;
+    rows.push(wire_row(
+        cursor,
+        serde_json::json!({"Setting": {"Language": "en"}}),
+    ));
+
+    let mut engine = Sync::new("reader").unwrap();
+    let mut records = OwnerData::default();
+    sync(
+        &mut engine,
+        &mut WirePull(wire_page(cursor, rows)),
+        &mut records,
+    );
+
+    assert_eq!(
+        records.marks.get(&(records.deeds[0].id, day())),
+        Some(&MarkEntry::new(Mark::Done, day()))
+    );
+    assert_eq!(records.settings.catch_up_factor, Fraction::HALF);
+    assert_eq!(records.settings.language, "en");
+    assert_eq!(engine.cursor(), cursor);
+    assert_eq!(
+        serde_json::to_value(&engine).unwrap()["held"],
+        serde_json::json!([invalid_mark, invalid_setting])
+    );
 }
 
 #[test]
@@ -635,6 +736,34 @@ fn upgrading_an_existing_install_does_not_push_a_default_over_the_account_palett
     sync(&mut older, &mut backend, &mut records);
     sync(&mut first, &mut backend, &mut account);
     assert_eq!(account.settings.palette, werdy_store::Palette::Green);
+}
+
+#[test]
+fn upgrading_an_existing_install_preserves_the_account_catch_up_factor() {
+    let mut backend = FakeBackend::new(1_000);
+    let mut first = Sync::new("first").unwrap();
+    let mut account = OwnerData::default();
+    account.settings.catch_up_factor = Fraction::from_ratio(1, 3).unwrap();
+    sync(&mut first, &mut backend, &mut account);
+
+    let mut saved = serde_json::to_value(Sync::new("older").unwrap()).unwrap();
+    saved["observed"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["Setting"].get("CatchUpFactor").is_none());
+    let mut older: Sync = serde_json::from_value(saved).unwrap();
+    let mut records = OwnerData::default();
+    sync(&mut older, &mut backend, &mut records);
+    assert_eq!(
+        records.settings.catch_up_factor,
+        Fraction::from_ratio(1, 3).unwrap()
+    );
+    assert_eq!(run(backend.pull(0)).unwrap().changes.len(), 1);
+
+    records.settings.catch_up_factor = Fraction::HALF;
+    sync(&mut older, &mut backend, &mut records);
+    sync(&mut first, &mut backend, &mut account);
+    assert_eq!(account.settings.catch_up_factor, Fraction::HALF);
 }
 
 #[test]

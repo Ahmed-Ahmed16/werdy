@@ -20,6 +20,7 @@ fn deed(id: u64, schedule: Schedule, category: &str, created_on: WerdyDay) -> De
             category: CategoryKey::new(category),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }
@@ -163,6 +164,7 @@ fn score_is_split_by_category() -> Result<(), Error> {
             category: CategoryKey::new("work"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )?;
     let marks = BTreeMap::from([

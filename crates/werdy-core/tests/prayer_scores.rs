@@ -31,6 +31,7 @@ fn deed(id: u64, slot: &str, schedule: Schedule) -> Result<Deed, Error> {
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new(slot),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     ))
 }

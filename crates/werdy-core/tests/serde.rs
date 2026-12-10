@@ -17,6 +17,7 @@ fn rule(target: Option<Target>) -> DeedRule {
         category: CategoryKey::new("quran"),
         slot: SlotKey::new("morning"),
         weight: Weight::DEFAULT,
+        catch_up: true,
     }
 }
 

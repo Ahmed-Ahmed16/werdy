@@ -234,7 +234,7 @@ mod tests {
             sample
                 .marks
                 .iter()
-                .filter(|((_, day), entry)| entry.is_late_for(*day))
+                .filter(|((_, day), entry)| entry.shows_added_later_sign(*day))
                 .count(),
             3
         );

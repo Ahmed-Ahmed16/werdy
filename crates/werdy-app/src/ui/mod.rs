@@ -170,6 +170,7 @@ mod tests {
                     category: CategoryKey::new("family"),
                     slot: SlotKey::new("any_time"),
                     weight: Weight::DEFAULT,
+                    catch_up: true,
                 },
             )],
             last_deed_id: 1,

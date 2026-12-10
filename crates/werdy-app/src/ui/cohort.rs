@@ -1122,7 +1122,7 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
                         } else { Schedule::EveryDay };
                         add(NewDeed {
                             name: DeedName::Text(text),
-                            rule: DeedRule { schedule, target: None, category: CategoryKey::new("other"), slot: SlotKey::new("any_time"), weight: Weight::DEFAULT },
+                            rule: DeedRule { schedule, target: None, category: CategoryKey::new("other"), slot: SlotKey::new("any_time"), weight: Weight::DEFAULT, catch_up: true },
                             starter_key: None,
                         });
                     }},

@@ -174,6 +174,43 @@ fn deed_rows_list_prayers_first_and_show_the_lock() -> Result {
 }
 
 #[test]
+fn support_sees_the_lifted_mark_for_yesterday() -> Result {
+    use werdy_core::{Fraction, Mark, MarkEntry, catch_up};
+    let today = today()?;
+    let day = today.previous()?;
+    let mut student = demo()?.students("cohort-1").remove(0);
+    let id = deed_rows(&student, day)
+        .first()
+        .ok_or("missing due deed")?
+        .id;
+    let records = &mut student.records;
+    let deed = records
+        .deeds
+        .iter()
+        .find(|deed| deed.id == id)
+        .ok_or("missing deed")?;
+    records
+        .marks
+        .insert((id, day), MarkEntry::new(Mark::Missed, day));
+    let entry = catch_up(
+        deed,
+        &records.marks,
+        day,
+        today,
+        &records.settings.calendar,
+        Fraction::ONE,
+        Fraction::ONE,
+    )?;
+    records.marks.insert((id, day), entry);
+    let row = deed_rows(&student, day)
+        .into_iter()
+        .find(|row| row.id == id)
+        .ok_or("missing row")?;
+    assert_eq!(row.mark, MarkKind::Done);
+    Ok(())
+}
+
+#[test]
 fn adding_for_a_cohort_gives_every_student_a_locked_copy() -> Result {
     let mut source = demo()?;
     let before = source.students("cohort-1").len();

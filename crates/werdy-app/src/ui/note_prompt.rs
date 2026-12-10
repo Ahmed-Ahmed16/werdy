@@ -238,6 +238,7 @@ mod tests {
                     category: CategoryKey::new("prayer"),
                     slot: SlotKey::new("fajr"),
                     weight: Weight::DEFAULT,
+                    catch_up: true,
                 };
                 app.data.deeds.push(Deed::new(DeedId(1), day, rule.clone()));
                 app.data

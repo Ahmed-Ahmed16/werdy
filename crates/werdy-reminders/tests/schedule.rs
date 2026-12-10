@@ -24,6 +24,7 @@ fn owner(slot: &str) -> OwnerData {
                 category: CategoryKey::new("prayer"),
                 slot: SlotKey::new(slot),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             },
         ));
     }
@@ -96,6 +97,7 @@ fn weekday_deed_not_due_gives_none_and_unknown_deeds_are_ignored() {
                 category: CategoryKey::new("other"),
                 slot: SlotKey::new("any_time"),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             },
         )
         .unwrap();
@@ -259,6 +261,7 @@ fn dated_slot_changes_and_deleted_deeds_are_respected() {
                 category: CategoryKey::new("other"),
                 slot: SlotKey::new("morning"),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             },
         )
         .unwrap();
@@ -327,6 +330,7 @@ fn london_missing_summer_prayer_keeps_clock_reminder() {
                 category: CategoryKey::new("other"),
                 slot: SlotKey::new("any_time"),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             },
         ));
         prayer(&mut owner, slot, 0);
@@ -382,6 +386,7 @@ fn weekly_deed_is_reminded_until_marked_that_week() {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )];
     owner
@@ -412,6 +417,7 @@ fn when_it_comes_up_deed_gets_no_reminder() {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )];
     owner
@@ -437,6 +443,7 @@ fn counted_deed_suppresses_reminder_only_when_count_reaches_target() {
             category: CategoryKey::new("quran"),
             slot: SlotKey::new("morning"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     ));
     clock(&mut owner, "morning", 9, 0);

@@ -34,6 +34,7 @@ fn daily() -> DeedRule {
         category: CategoryKey::new("other"),
         slot: SlotKey::new("any_time"),
         weight: Weight::DEFAULT,
+        catch_up: true,
     }
 }
 
@@ -53,6 +54,7 @@ fn score_before_schedule_edit_is_unchanged_after_it() -> Result<(), Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )?;
 
@@ -147,6 +149,7 @@ fn rule_change_before_latest_version_is_an_error() -> Result<(), Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )?;
 
@@ -173,6 +176,7 @@ fn same_day_rule_change_replaces_latest_rule() -> Result<(), Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )?;
     deed.change_rule(day(24)?, daily())?;

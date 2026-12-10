@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
     CategoryKey, DailySheet, DayNote, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit,
-    HijriOffset, Mark, MarkEntry, NoteId, Period, Report, Schedule, Score, ScoreBands, SlotKey,
-    Target, TodaySummary, Weekday, Weight, WerdyDay, build_report, convert_mark_for_target,
-    daily_sheet, delete_deed, finished_day_summary, kept_days, milestone_to_show, score,
-    today_summary, welcome_after_gap,
+    Fraction, HijriOffset, Mark, MarkEntry, NoteId, Period, Report, Schedule, Score, ScoreBands,
+    SlotKey, Target, TodaySummary, Weekday, Weight, WerdyDay, build_report,
+    convert_mark_for_target, daily_sheet, delete_deed, finished_day_summary, kept_days,
+    milestone_to_show, score, today_summary, welcome_after_gap,
 };
 use werdy_store::{
     ClockTime, DeedName, Digits, Location, OwnerData, Palette, PrayerMethod, Settings,
@@ -259,6 +259,7 @@ pub struct EditorDraft {
     pub category: CategoryKey,
     pub slot: SlotKey,
     pub weight: Weight,
+    pub catch_up: bool,
     pub schedule: Schedule,
     pub target_enabled: bool,
     pub target_amount: u32,
@@ -274,6 +275,7 @@ impl Default for EditorDraft {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
             schedule: Schedule::EveryDay,
             target_enabled: false,
             target_amount: 1,
@@ -316,6 +318,7 @@ impl EditorDraft {
             category: self.category.clone(),
             slot: self.slot.clone(),
             weight: self.weight,
+            catch_up: self.catch_up,
         })
     }
 }
@@ -1623,6 +1626,7 @@ impl AppState {
             category: rule.category.clone(),
             slot: rule.slot.clone(),
             weight: rule.weight,
+            catch_up: rule.catch_up,
             schedule: rule.schedule.clone(),
             target_enabled: rule.target.is_some(),
             target_amount: rule.target.as_ref().map_or(1, Target::amount),
@@ -2043,19 +2047,66 @@ impl AppState {
     }
 
     fn set_mark(&mut self, deed_id: DeedId, mark: Option<Mark>) {
-        let day = self.viewing;
-        let before = werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day);
-        // The entry day is today, so core can flag a late mark (ADR 0021).
-        self.data.set_mark(
+        self.save_mark_entry(
             deed_id,
             self.viewing,
             mark.map(|mark| MarkEntry::new(mark, self.today)),
-            crate::platform::change_time(),
         );
+    }
+
+    /// Records yesterday's catch up using the factor in settings today.
+    #[cfg_attr(not(test), allow(dead_code))] // The catch up screen uses this in Part B.
+    pub fn catch_up(
+        &mut self,
+        deed_id: DeedId,
+        day: WerdyDay,
+        part: Fraction,
+    ) -> Result<(), Error> {
+        let deed = self
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == deed_id)
+            .ok_or(Error::CatchUpNotDue)?;
+        let entry = werdy_core::catch_up(
+            deed,
+            &self.data.marks,
+            day,
+            self.today,
+            &self.data.settings.calendar,
+            part,
+            self.data.settings.catch_up_factor,
+        )?;
+        self.save_mark_entry(deed_id, day, Some(entry));
+        Ok(())
+    }
+
+    /// Says whether yesterday's mark still has room for catch up.
+    #[cfg_attr(not(test), allow(dead_code))] // The catch up screen uses this in Part B.
+    pub fn can_catch_up(&self, deed_id: DeedId, day: WerdyDay) -> bool {
+        self.data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == deed_id)
+            .is_some_and(|deed| {
+                werdy_core::can_catch_up(
+                    deed,
+                    &self.data.marks,
+                    day,
+                    self.today,
+                    &self.data.settings.calendar,
+                )
+            })
+    }
+
+    fn save_mark_entry(&mut self, deed_id: DeedId, day: WerdyDay, entry: Option<MarkEntry>) {
+        let before = werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day);
+        self.data
+            .set_mark(deed_id, day, entry, crate::platform::change_time());
         self.pending_note_prompt = (!before
             && werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day))
         .then_some(NotePrompt { day, deed: deed_id });
-        if self.viewing < self.today {
+        if day < self.today {
             self.invalidate_kept_days();
         }
     }
@@ -2879,6 +2930,7 @@ mod tests {
                 category: werdy_core::CategoryKey::new("family"),
                 slot: werdy_core::SlotKey::new("any_time"),
                 weight: werdy_core::Weight::DEFAULT,
+                catch_up: true,
             },
         ));
         data.names
@@ -3024,7 +3076,7 @@ mod tests {
     }
 
     #[test]
-    fn changing_slot_keeps_weight_in_the_new_rule_version() -> TestResult {
+    fn changing_slot_keeps_weight_and_catch_up_in_the_new_rule_version() -> TestResult {
         let store = MemoryStore::default();
         let today = today()?;
         let yesterday = today.previous()?;
@@ -3037,6 +3089,7 @@ mod tests {
             .ok_or("missing deed")?;
         let mut original = deed.rule_on(yesterday).ok_or("missing rule")?.clone();
         original.weight = Weight::new(3)?;
+        original.catch_up = false;
         deed.change_rule(yesterday, original.clone())?;
         store.save(&data)?;
 
@@ -3055,10 +3108,66 @@ mod tests {
             .ok_or("missing deed")?;
         assert_eq!(deed.rule_on(yesterday), Some(&original));
         assert_eq!(
-            deed.rule_on(today)
-                .map(|rule| (rule.slot.0.as_str(), rule.weight.get())),
-            Some(("any_time", 3))
+            deed.rule_on(today).map(|rule| (
+                rule.slot.0.as_str(),
+                rule.weight.get(),
+                rule.catch_up
+            )),
+            Some(("any_time", 3, false))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn catch_up_saves_the_current_factor_with_each_mark() -> TestResult {
+        use werdy_core::Fraction;
+        let store = MemoryStore::default();
+        let today = today()?;
+        let yesterday = today.previous()?;
+        store.save(&five_prayers(yesterday)?)?;
+        let id = DeedId(1);
+        let mut state = AppState::start(&store, today, slot_order());
+        assert!(state.can_catch_up(id, yesterday));
+        assert!(!state.can_catch_up(id, today));
+        state.catch_up(id, yesterday, Fraction::ONE)?;
+        state.show_previous_day();
+        let original_score = state.viewing_score()?.ok_or("missing score")?;
+        assert_eq!(original_score.earned, ScoreValue::from_ratio(1, 2)?);
+        state.save_to(&store);
+
+        let quarter = Fraction::from_ratio(1, 4)?;
+        let mut stored = store.load()?.ok_or("missing owner")?;
+        stored.settings.catch_up_factor = quarter;
+        store.save(&stored)?;
+        let mut state = AppState::start(&store, today.next()?, slot_order());
+        state.catch_up(id, today, Fraction::ONE)?;
+        state.save_to(&store);
+        let saved = store.load()?.ok_or("missing owner")?;
+        let deed = saved
+            .deeds
+            .iter()
+            .find(|deed| deed.id == id)
+            .ok_or("missing deed")?;
+        for (day, expected) in [(yesterday, Fraction::HALF), (today, quarter)] {
+            let entry = saved.marks.get(&(id, day)).ok_or("missing mark")?;
+            assert_eq!(
+                entry.value(deed.rule_on(day).ok_or("missing rule")?),
+                expected
+            );
+            assert_eq!(entry.catch_up.ok_or("missing catch up")?.factor, expected);
+            assert!(saved.mark_revisions.contains_key(&(id, day)));
+        }
+        state.show_previous_day();
+        assert_eq!(
+            state.viewing_score()?.ok_or("missing score")?.earned,
+            ScoreValue::from_ratio(1, 4)?
+        );
+        state.show_previous_day();
+        assert_eq!(state.viewing_score()?, Some(original_score));
+        state.show_next_day();
+        state.tap(id, Tap::Done);
+        assert!(state.data.marks[&(id, today)].catch_up.is_none());
+        assert!(!state.can_catch_up(id, today));
         Ok(())
     }
 
@@ -4167,6 +4276,7 @@ mod tests {
             category: CategoryKey::new("health"),
             slot: SlotKey::new("morning"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         };
         let mut imported = Deed::new(imported_id, created, first_rule.clone());
         let mut later_rule = first_rule.clone();

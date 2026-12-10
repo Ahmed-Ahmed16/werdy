@@ -115,7 +115,7 @@ impl ScoreValue {
         Ok(self)
     }
 
-    fn add_fraction(&mut self, value: Fraction) -> Result<(), Error> {
+    pub(crate) fn add_fraction(&mut self, value: Fraction) -> Result<(), Error> {
         self.add_ratio(value.numerator(), value.denominator())
     }
 
@@ -301,7 +301,7 @@ pub(crate) fn due_value(
     let mark_value = records
         .marks
         .get(&(deed.id, day))
-        .map_or(Fraction::ZERO, |entry| entry.mark.exact_value(rule));
+        .map_or(Fraction::ZERO, |entry| entry.value(rule));
     mark_value.max(credit)
 }
 
@@ -359,7 +359,7 @@ fn is_yellow_on(records: &OwnerRecords<'_>, deed: &Deed, day: WerdyDay) -> bool 
     records
         .marks
         .get(&(deed.id, day))
-        .map(|entry| entry.mark.exact_value(rule))
+        .map(|entry| entry.value(rule))
         .is_some_and(|value| value > Fraction::ZERO && value < Fraction::ONE)
 }
 
@@ -432,8 +432,8 @@ fn summarise(
         if !counted(status) {
             continue;
         }
-        match marks.get(&(deed.id, day)).map(|entry| entry.mark) {
-            Some(mark) => match mark.exact_value(rule) {
+        match marks.get(&(deed.id, day)).map(|entry| entry.value(rule)) {
+            Some(value) => match value {
                 Fraction::ZERO => summary.missed += 1,
                 Fraction::ONE => summary.done += 1,
                 _ => summary.partial += 1,

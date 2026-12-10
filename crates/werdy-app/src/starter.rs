@@ -329,6 +329,7 @@ pub fn rule(deed: &CatalogDeed) -> Option<DeedRule> {
         category: CategoryKey::new(&deed.category),
         slot: SlotKey::new(deed.place()),
         weight: Weight::DEFAULT,
+        catch_up: true,
     })
 }
 
@@ -527,6 +528,7 @@ mod tests {
                 category: CategoryKey::new("family"),
                 slot: SlotKey::new(place),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             }
         }
 

@@ -40,6 +40,7 @@ fn deed(id: u64) -> Deed {
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }
@@ -72,6 +73,7 @@ fn legacy_level_sheet() -> OwnerData {
         category: CategoryKey::new("family"),
         slot: SlotKey::new("any_time"),
         weight: Weight::DEFAULT,
+        catch_up: true,
     };
     OwnerData {
         deeds: vec![Deed::new(DeedId(1), day(), rule)],

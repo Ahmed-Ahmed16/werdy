@@ -131,6 +131,7 @@ fn column_scores_share_out_each_column_on_its_own() -> Result<(), Error> {
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )];
     let days = Period::Month.days(today()?, 0);

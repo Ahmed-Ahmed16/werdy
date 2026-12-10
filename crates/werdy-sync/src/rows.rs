@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use werdy_core::{
-    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, MarkEntry, NoteId,
-    WerdyDay,
+    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, Fraction, MarkEntry,
+    NoteId, WerdyDay,
 };
 use werdy_store::{DeedName, Digits, OwnerData, Palette, Settings, Theme};
 
@@ -119,6 +119,7 @@ pub enum Setting {
     Palette(Palette),
     Digits(Digits),
     Calendar(CalendarSettings),
+    CatchUpFactor(Fraction),
 }
 
 /// A deed note with lasting deed identities in place of local deed ids.
@@ -220,6 +221,7 @@ impl Change {
                 Setting::Digits(_) => 2,
                 Setting::Calendar(_) => 3,
                 Setting::Palette(_) => 4,
+                Setting::CatchUpFactor(_) => 5,
             }),
         }
     }
@@ -459,6 +461,7 @@ pub(crate) fn settings_snapshot(settings: &Settings) -> Vec<Change> {
         Setting::Palette(settings.palette),
         Setting::Digits(settings.digits),
         Setting::Calendar(settings.calendar.clone()),
+        Setting::CatchUpFactor(settings.catch_up_factor),
     ]
     .into_iter()
     .map(Change::Setting)
@@ -854,5 +857,6 @@ fn apply_setting(records: &mut OwnerData, setting: &Setting) {
         Setting::Palette(palette) => records.settings.palette = *palette,
         Setting::Digits(digits) => records.settings.digits = *digits,
         Setting::Calendar(calendar) => records.settings.calendar = calendar.clone(),
+        Setting::CatchUpFactor(factor) => records.settings.catch_up_factor = *factor,
     }
 }

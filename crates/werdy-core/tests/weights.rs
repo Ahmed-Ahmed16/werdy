@@ -14,6 +14,7 @@ use werdy_core::{
 fn rule(weight: u8) -> Result<DeedRule, Error> {
     Ok(DeedRule {
         weight: Weight::new(weight)?,
+        catch_up: true,
         category: CategoryKey::new("other"),
         slot: SlotKey::new("any_time"),
         schedule: Schedule::EveryDay,

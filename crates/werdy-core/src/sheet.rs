@@ -13,7 +13,7 @@ pub struct SheetRow {
     pub deed_id: DeedId,
     /// The owner's mark for that day, if any.
     pub mark: Option<Mark>,
-    /// Whether the mark was entered more than two days after this day.
+    /// Whether the mark was caught up or entered more than two days later.
     pub added_later: bool,
     /// Target in force that day, if the deed uses counts.
     pub target: Option<Target>,
@@ -91,7 +91,7 @@ pub fn daily_sheet(
         };
         let entry = marks.get(&(deed.id, day));
         let mark = entry.map(|entry| entry.mark);
-        let done = mark.is_some_and(|mark| mark.exact_value(rule) == Fraction::ONE);
+        let done = entry.is_some_and(|entry| entry.value(rule) == Fraction::ONE);
         let position = slot_order
             .iter()
             .position(|slot| *slot == rule.slot)
@@ -102,7 +102,7 @@ pub fn daily_sheet(
         let row = SheetRow {
             deed_id: deed.id,
             mark,
-            added_later: entry.is_some_and(|entry| entry.is_late_for(day)),
+            added_later: entry.is_some_and(|entry| entry.shows_added_later_sign(day)),
             target: rule.target.clone(),
             tag: row_tag(&rule.schedule, mark.is_some()),
         };

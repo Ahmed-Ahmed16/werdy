@@ -222,6 +222,15 @@ fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Chang
             werdy_store::Palette::Green,
         )));
     }
+    // Keep an upgrading install from pushing the default over the account factor.
+    if !observed
+        .iter()
+        .any(|row| matches!(row, Change::Setting(Setting::CatchUpFactor(_))))
+    {
+        observed.push(Change::Setting(Setting::CatchUpFactor(
+            werdy_store::Settings::DEFAULT_CATCH_UP_FACTOR,
+        )));
+    }
     Ok(observed)
 }
 

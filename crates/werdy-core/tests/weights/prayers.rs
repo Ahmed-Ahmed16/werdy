@@ -17,6 +17,7 @@ fn prayer_report() -> Result<(Report, [WerdyDay; 2]), Error> {
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new("fajr"),
         weight: Weight::new(2)?,
+        catch_up: true,
     };
     let mut fajr = Deed::new(DeedId(1), first_day, fajr_rule.clone());
     fajr.change_rule(
