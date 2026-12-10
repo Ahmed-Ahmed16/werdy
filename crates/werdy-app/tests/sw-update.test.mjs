@@ -94,7 +94,8 @@ function browser({
         Event: class { constructor(type) { this.type = type; } },
         Date: { now: () => clock },
         MessageChannel: FakeMessageChannel,
-        setTimeout,
+        // The script waits 10 and 15 seconds; run those waits 1000 times faster.
+        setTimeout: (fn, ms) => setTimeout(fn, ms / 1000),
         clearTimeout,
     });
     return {
@@ -112,6 +113,7 @@ function browser({
         emitOnline: () => winEmitter.dispatchEvent({ type: "online" }),
         emitControllerChange: () => swEmitter.dispatchEvent({ type: "controllerchange" }),
         windowEvents,
+        windowObj,
         get reloads() { return reloads; },
     };
 }
@@ -134,7 +136,7 @@ function makeRegistration({ waiting = null, installing = null, active = null, on
     return reg;
 }
 
-test("first install controllerchange does not reload, while update takeover reloads once", async () => {
+test("first install controllerchange does not reload and an unrequested takeover only shows the toast", async () => {
     const reg = makeRegistration();
     const page = browser({ registration: reg, controller: null });
     assert.deepEqual(structuredClone(await page.run("init")), { supported: true, ready: false });
@@ -143,10 +145,69 @@ test("first install controllerchange does not reload, while update takeover relo
     page.emitControllerChange();
     assert.equal(page.reloads, 0);
 
-    // Replacing an active controller reloads once and ignores duplicate events.
+    // Another tab applied an update. This tab may hold an unsaved note, so it
+    // must not reload by itself. It shows the update toast instead.
+    page.emitControllerChange();
+    page.emitControllerChange();
+    assert.equal(page.reloads, 0);
+    assert.equal(page.windowEvents.includes("werdyupdate"), true);
+
+    // The reload button then reloads this tab even though no worker is waiting.
+    assert.equal(await page.run("apply"), true);
+    assert.equal(page.reloads, 1);
+});
+
+test("a takeover shows the toast again in a tab that dismissed it earlier", async () => {
+    const waiting = makeWorker("installed");
+    const active = makeWorker("activated");
+    const reg = makeRegistration({ waiting, active });
+    const page = browser({ registration: reg, controller: active });
+    await page.run("init");
+    assert.deepEqual(page.windowEvents, ["werdyupdate"]);
+    page.emitControllerChange();
+    assert.deepEqual(page.windowEvents, ["werdyupdate", "werdyupdate"]);
+    assert.equal(page.reloads, 0);
+});
+
+test("the tab that asked for the update reloads once on controllerchange", async () => {
+    const waiting = makeWorker("installed");
+    const active = makeWorker("activated");
+    const reg = makeRegistration({ waiting, active });
+    const page = browser({ registration: reg, controller: active });
+    await page.run("init");
+    assert.equal(await page.run("apply"), true);
     page.emitControllerChange();
     page.emitControllerChange();
     assert.equal(page.reloads, 1);
+});
+
+test("the toast listener sees an update that became ready before it attached", async () => {
+    const waiting = makeWorker("installed");
+    const active = makeWorker("activated");
+    const reg = makeRegistration({ waiting, active });
+    const page = browser({ registration: reg, controller: active });
+    await page.run("init");
+    assert.equal(page.windowObj.werdyUpdateReady, true);
+    // The event already fired. Waiting must still resolve, and consume the flag.
+    assert.equal(await page.run("wait"), true);
+    assert.equal(page.windowObj.werdyUpdateReady, false);
+});
+
+test("the toast listener waits for a future update when none is ready yet", async () => {
+    const next = makeWorker("installing");
+    const active = makeWorker("activated");
+    const reg = makeRegistration({ active });
+    const page = browser({ registration: reg, controller: active });
+    await page.run("init");
+    let resolved = false;
+    const pending = page.run("wait").then((value) => { resolved = value; });
+    await new Promise((done) => setTimeout(done, 5));
+    assert.equal(resolved, false);
+    reg.installing = next;
+    reg.emitUpdateFound();
+    next.setState("installed");
+    await pending;
+    assert.equal(resolved, true);
 });
 
 test("waiting worker fires werdyupdate and apply sends SKIP_WAITING", async () => {
@@ -251,5 +312,35 @@ test("reset reports error without reloading if recache fails", async () => {
     await page.run("init");
 
     assert.equal(await page.run("reset"), "error");
+    assert.equal(page.reloads, 0);
+});
+
+function slowInstallRegistration(active) {
+    const next = makeWorker("installing");
+    return makeRegistration({
+        active,
+        onUpdate: async (r) => {
+            r.installing = next;
+            r.emitUpdateFound();
+        },
+    });
+}
+
+test("check says installing when the new worker is still downloading after the wait", async () => {
+    const active = makeWorker("activated");
+    const reg = slowInstallRegistration(active);
+    const page = browser({ registration: reg, controller: active });
+    await page.run("init");
+    assert.equal(await page.run("check"), "installing");
+    assert.equal(page.windowEvents.includes("werdyupdate"), false);
+});
+
+test("reset leaves a still installing release alone instead of purging its cache", async () => {
+    const active = makeWorker("activated");
+    const reg = slowInstallRegistration(active);
+    const page = browser({ registration: reg, controller: active });
+    await page.run("init");
+    assert.equal(await page.run("reset"), "installing");
+    assert.deepEqual(structuredClone(active.messages), []);
     assert.equal(page.reloads, 0);
 });

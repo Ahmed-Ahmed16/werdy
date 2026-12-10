@@ -18,7 +18,8 @@ class FakeRequest {
   }
 }
 
-function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
+function fakeCaches(stores = new Map(), { rejectPut = false, failSecondPut = false } = {}) {
+  let puts = 0;
   const key = (request) => new URL(typeof request === "string" ? request : request.url, ORIGIN).href;
   const added = [];
   const open = async (name) => {
@@ -27,8 +28,10 @@ function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
     return {
       match: async (request) => entries.get(key(request))?.clone(),
       put: async (request, response) => {
-        if (rejectPut) throw new Error("cache write failed");
-        entries.set(key(request), response);
+        puts += 1;
+        if (rejectPut || (failSecondPut && puts === 2)) throw new Error("cache write failed");
+        // A real Cache reads the whole body, so a broken body rejects here.
+        entries.set(key(request), new Response(await response.arrayBuffer()));
       },
       addAll: async (requests) => {
         for (const request of requests) {
@@ -44,6 +47,7 @@ function fakeCaches(stores = new Map(), { rejectPut = false } = {}) {
     added,
     open,
     keys: async () => [...stores.keys()],
+    has: async (name) => stores.has(name),
     delete: async (name) => stores.delete(name),
     match: async (request) => {
       for (const name of stores.keys()) {
@@ -65,6 +69,11 @@ function loadWorker(version, stores, cacheOptions) {
     if (network.mode === "offline") return Promise.reject(new TypeError("Load failed"));
     if (network.mode === "hanging") return new Promise(() => {});
     if (network.mode === "error") return Promise.resolve(new Response("bad", { status: 503 }));
+    if (network.mode === "broken-body") {
+      // Good headers, then the body stream fails halfway.
+      const stream = new ReadableStream({ pull: (controller) => controller.error(new Error("connection lost")) });
+      return Promise.resolve(new Response(stream, { status: 200 }));
+    }
     return Promise.resolve(new Response(`network ${request.url ?? request}`));
   };
   const notifications = [];
@@ -116,6 +125,11 @@ async function dispatch(worker, type, extra = {}) {
   return responded;
 }
 
+async function pushNotification(worker, notification) {
+  await dispatch(worker, "push", { data: { json: () => ({ notification }) } });
+  return worker.notifications.at(-1);
+}
+
 async function installed(version = "one", stores = undefined, cacheOptions) {
   const worker = loadWorker(version, stores, cacheOptions);
   await dispatch(worker, "install");
@@ -146,7 +160,7 @@ test("a network that never answers still opens the cached app shell", async () =
 
 test("the installed start page and query variants open without a network request", async () => {
   const worker = await installed();
-  for (const path of ["/werdy/", "/werdy/?demo", "/werdy/index.html"]) {
+  for (const path of ["/werdy/", "/werdy/?demo", "/werdy/?reminder=dhuhr", "/werdy/index.html"]) {
     assert.equal(await body(worker, path, "navigate"), "cached /werdy/index.html");
   }
   assert.equal(worker.network.requests ?? 0, 0);
@@ -177,15 +191,28 @@ test("install precaches with reload mode so HTTP disk cache cannot serve stale H
   }
 });
 
-test("activate purges all old caches including legacy fonts-v1 and claims clients", async () => {
+test("activate purges old werdy caches, leaves foreign caches alone and claims clients", async () => {
   const stores = new Map([
     ["werdy-old", new Map()],
     ["fonts-v1", new Map()],
     ["stray-cache", new Map()],
   ]);
   const worker = await installed("two", stores);
-  assert.deepEqual([...stores.keys()], ["werdy-two"]);
+  assert.deepEqual([...stores.keys()].sort(), ["fonts-v1", "stray-cache", "werdy-two"]);
   assert.equal(worker.clients.claimed, 1);
+});
+
+test("a worker whose cache an older worker deleted while it waited refills it on activation", async () => {
+  const stores = new Map();
+  await installed("two", stores);
+  const newer = loadWorker("three", stores);
+  await dispatch(newer, "install");
+  // The older worker activates after the newer one installed and purges it.
+  stores.delete("werdy-three");
+  await dispatch(newer, "activate");
+  assert.ok(stores.has("werdy-three"));
+  newer.network.mode = "offline";
+  assert.equal(await body(newer, "/werdy/", "navigate"), "cached /werdy/index.html");
 });
 
 test("SKIP_WAITING message activates a waiting worker", async () => {
@@ -196,16 +223,22 @@ test("SKIP_WAITING message activates a waiting worker", async () => {
   assert.equal(worker.skippedWaiting, 1);
 });
 
-test("PURGE_AND_RECACHE replaces all caches with fresh reload fetches", async () => {
-  const stores = new Map([["fonts-v1", new Map()]]);
-  const worker = await installed("one", stores);
-  stores.set("legacy-extra", new Map());
+async function reset(worker) {
   const replies = [];
   await dispatch(worker, "message", {
     data: { type: "PURGE_AND_RECACHE" },
-    ports: [{ postMessage: (msg) => replies.push(msg) }],
+    ports: [{ postMessage: (msg) => replies.push(structuredClone(msg)) }],
   });
-  assert.deepEqual(structuredClone(replies), [{ ok: true }]);
+  return replies;
+}
+
+test("PURGE_AND_RECACHE refreshes this release's cache with reload fetches", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores);
+  const cache = await worker.caches.open("werdy-one");
+  await cache.put("/werdy/index.html", new Response("corrupt shell"));
+  worker.network.seen.length = 0;
+  assert.deepEqual(await reset(worker), [{ ok: true }]);
   assert.deepEqual([...stores.keys()], ["werdy-one"]);
   assert.equal(worker.network.seen.length, 2);
   assert.ok(worker.network.seen.every((req) => req.cache === "reload"));
@@ -213,15 +246,68 @@ test("PURGE_AND_RECACHE replaces all caches with fresh reload fetches", async ()
   assert.equal(await body(worker, "/werdy/", "navigate"), `network ${ORIGIN}/werdy/index.html`);
 });
 
+test("PURGE_AND_RECACHE leaves foreign caches and a newer release's cache alone", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores);
+  stores.set("werdy-two", new Map([["https://example.test/werdy/index.html", new Response("filling")]]));
+  stores.set("stray-cache", new Map());
+  stores.set("fonts-v1", new Map());
+  assert.deepEqual(await reset(worker), [{ ok: true }]);
+  assert.deepEqual([...stores.keys()].sort(), ["fonts-v1", "stray-cache", "werdy-one", "werdy-two"]);
+  assert.equal(stores.get("werdy-two").size, 1);
+});
+
 test("PURGE_AND_RECACHE keeps the existing cache if refresh fails offline", async () => {
   const stores = new Map();
   const worker = await installed("one", stores);
   worker.network.mode = "error";
-  const replies = [];
-  await dispatch(worker, "message", {
-    data: { type: "PURGE_AND_RECACHE" },
-    ports: [{ postMessage: (msg) => replies.push(msg) }],
-  });
+  const replies = await reset(worker);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].ok, false);
+  assert.ok(stores.has("werdy-one"));
+  worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
+});
+
+test("PURGE_AND_RECACHE keeps the offline copy when a body breaks after good headers", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores);
+  worker.network.mode = "broken-body";
+  const replies = await reset(worker);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].ok, false);
+  assert.ok(stores.has("werdy-one"));
+  worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
+  assert.equal(await body(worker, "/werdy/assets/app.wasm"), "cached /werdy/assets/app.wasm");
+});
+
+test("PURGE_AND_RECACHE restores the old files when a later write fails", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores, { failSecondPut: true });
+  const replies = await reset(worker);
+  assert.equal(replies[0].ok, false);
+  worker.network.mode = "offline";
+  // The first file was already rewritten with network text, then restored.
+  assert.equal(await body(worker, "/werdy/", "navigate"), "cached /werdy/index.html");
+  assert.equal(await body(worker, "/werdy/assets/app.wasm"), "cached /werdy/assets/app.wasm");
+});
+
+test("two overlapping resets run one at a time, so a failed one cannot undo a good one", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores, { failSecondPut: true });
+  const [first, second] = await Promise.all([reset(worker), reset(worker)]);
+  assert.equal(first[0].ok, false);
+  assert.deepEqual(second, [{ ok: true }]);
+  worker.network.mode = "offline";
+  assert.equal(await body(worker, "/werdy/", "navigate"), `network ${ORIGIN}/werdy/index.html`);
+  assert.equal(await body(worker, "/werdy/assets/app.wasm"), `network ${ORIGIN}/werdy/assets/app.wasm`);
+});
+
+test("PURGE_AND_RECACHE keeps the offline copy when the cache write is rejected", async () => {
+  const stores = new Map();
+  const worker = await installed("one", stores, { rejectPut: true });
+  const replies = await reset(worker);
   assert.equal(replies.length, 1);
   assert.equal(replies[0].ok, false);
   assert.ok(stores.has("werdy-one"));
@@ -253,9 +339,47 @@ test("push shows notification with renotify, sound, icon, and badge", async () =
       silent: false,
       icon: "/werdy/icons/icon-192.png",
       badge: "/werdy/icons/icon-192.png",
-      data: { url: "/werdy/?tab=today" },
+      data: { url: `${ORIGIN}/werdy/?tab=today` },
     },
   });
+});
+
+test("push for each prayer at the app root stores the prayer and reminder url", async () => {
+  const worker = await installed();
+  const cases = [
+    ["fajr", "fajr-2026-12-09", "/werdy/"],
+    ["dhuhr", "dhuhr-2026-12-09", `${ORIGIN}/werdy/`],
+    ["asr", "asr-A_1", "/werdy/"],
+    ["maghrib", "maghrib-2026-12-09", `${ORIGIN}/werdy/`],
+    ["isha", "isha-2026-12-09", "/werdy/"],
+  ];
+  for (const [prayer, tag, navigate] of cases) {
+    const { options } = await pushNotification(worker, { tag, navigate });
+    assert.equal(options.data.url, `${ORIGIN}/werdy/?reminder=${prayer}`, tag);
+    assert.equal(options.data.prayer, prayer, tag);
+  }
+});
+
+test("push keeps the normal target unless a prayer tag and the app root both match", async () => {
+  const worker = await installed();
+  const cases = [
+    { tag: "fajr", navigate: "/werdy/" },
+    { tag: "dhuhr-", navigate: "/werdy/" },
+    { tag: "asr-2026/12/09", navigate: "/werdy/" },
+    { tag: "sunrise-2026-12-09", navigate: "/werdy/" },
+    { tag: "flag-123", navigate: "/werdy/" },
+    { navigate: "/werdy/" },
+    { tag: "isha-2026-12-09" },
+    { tag: "isha-2026-12-09", navigate: "http://[::1" },
+    { tag: "isha-2026-12-09", navigate: "https://evil.test/werdy/" },
+    { tag: "isha-2026-12-09", navigate: "/other/" },
+    { tag: "isha-2026-12-09", navigate: "/werdy/privacy.html", target: "/werdy/privacy.html" },
+  ];
+  for (const { tag, navigate, target = "/werdy/" } of cases) {
+    const { options } = await pushNotification(worker, { tag, navigate });
+    assert.equal(options.data.url, `${ORIGIN}${target}`, JSON.stringify({ tag, navigate }));
+    assert.equal(options.data.prayer, undefined, JSON.stringify({ tag, navigate }));
+  }
 });
 
 test("push without a tag omits renotify so browsers accept it", async () => {
@@ -300,12 +424,16 @@ test("push with malformed or missing payload still shows a fallback notification
   }
 });
 
-test("notification click opens the target url when no app window exists", async () => {
+test("prayer notification click opens the reminder url when no app window exists", async () => {
   const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "fajr-2026-12-09",
+    navigate: "/werdy/",
+  });
   let closed = false;
   await dispatch(worker, "notificationclick", {
     notification: {
-      data: { url: "/werdy/?reminder=fajr" },
+      data: options.data,
       close: () => { closed = true; },
     },
   });
@@ -313,15 +441,17 @@ test("notification click opens the target url when no app window exists", async 
   assert.deepEqual(worker.clients.opened, [`${ORIGIN}/werdy/?reminder=fajr`]);
 });
 
-test("notification click navigates an open window before focusing when urls differ", async () => {
+test("prayer notification click posts the prayer to an open window before focusing", async () => {
   const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
   const steps = [];
   const client = {
     url: `${ORIGIN}/werdy/`,
-    navigate: async (url) => {
-      steps.push(`navigate:${url}`);
-      return client;
-    },
+    navigate: async () => { steps.push("navigate"); return client; },
+    postMessage: (message) => { steps.push(structuredClone(message)); },
     focus: async () => {
       steps.push("focus");
     },
@@ -329,11 +459,112 @@ test("notification click navigates an open window before focusing when urls diff
   worker.clients.windows = [client];
   await dispatch(worker, "notificationclick", {
     notification: {
-      data: { url: `${ORIGIN}/werdy/?reminder=asr` },
+      data: options.data,
       close: () => {},
     },
   });
+  assert.deepEqual(steps, [{ type: "OPEN_PRAYER", prayer: "asr" }, "focus"]);
+  assert.deepEqual(worker.clients.opened, []);
+});
+
+test("prayer notification click moves an open demo window to the real app", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const client = {
+    url: `${ORIGIN}/werdy/?demo`,
+    navigate: async (url) => { steps.push(`navigate:${url}`); return client; },
+    postMessage: (message) => { steps.push(message); },
+    focus: async () => { steps.push("focus"); },
+  };
+  worker.clients.windows = [client];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
   assert.deepEqual(steps, [`navigate:${ORIGIN}/werdy/?reminder=asr`, "focus"]);
+});
+
+test("prayer notification click prefers the app window over another page in the folder", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const privacy = {
+    url: `${ORIGIN}/werdy/privacy.html`,
+    navigate: async () => { steps.push("privacy:navigate"); return privacy; },
+    postMessage: () => { steps.push("privacy:post"); },
+    focus: async () => { steps.push("privacy:focus"); },
+  };
+  const app = {
+    url: `${ORIGIN}/werdy/`,
+    postMessage: (message) => { steps.push(structuredClone(message)); },
+    focus: async () => { steps.push("app:focus"); },
+  };
+  worker.clients.windows = [privacy, app];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, [{ type: "OPEN_PRAYER", prayer: "asr" }, "app:focus"]);
+});
+
+test("prayer notification click navigates a non app page when no app window is open", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const privacy = {
+    url: `${ORIGIN}/werdy/delete-account.html`,
+    navigate: async (url) => { steps.push(`navigate:${url}`); return privacy; },
+    postMessage: () => { steps.push("post"); },
+    focus: async () => { steps.push("focus"); },
+  };
+  worker.clients.windows = [privacy];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, [`navigate:${ORIGIN}/werdy/?reminder=asr`, "focus"]);
+});
+
+test("prayer notification click focuses an open window when postMessage is absent", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "isha-2026-12-09",
+    navigate: "/werdy/",
+  });
+  const steps = [];
+  worker.clients.windows = [{
+    url: `${ORIGIN}/werdy/`,
+    navigate: async () => { steps.push("navigate"); },
+    focus: async () => { steps.push("focus"); },
+  }];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, ["focus"]);
+  assert.deepEqual(worker.clients.opened, []);
+});
+
+test("nonprayer notification click still navigates before focusing an open window", async () => {
+  const worker = await installed();
+  const steps = [];
+  const target = `${ORIGIN}/werdy/?tab=stats`;
+  worker.clients.windows = [{
+    url: `${ORIGIN}/werdy/`,
+    navigate: async (url) => { steps.push(url); },
+    postMessage: () => { steps.push("postMessage"); },
+    focus: async () => { steps.push("focus"); },
+  }];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: { url: target, prayer: "sunrise" }, close: () => {} },
+  });
+  assert.deepEqual(steps, [target, "focus"]);
   assert.deepEqual(worker.clients.opened, []);
 });
 

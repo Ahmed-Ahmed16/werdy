@@ -957,7 +957,7 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
                 }
             }
             if let Some(text) = editing().filter(|_| row.by_support) {
-                form { class: "cohort-edit",
+                form { class: "cohort-edit", "data-reminder-draft": "true",
                     onsubmit: move |event| {
                         event.prevent_default();
                         if text.trim().is_empty() {
@@ -1075,7 +1075,7 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
     };
     rsx! {
         div { class: "cohort-overlay",
-            section { class: "cohort-sheet", role: "dialog", aria_modal: "true", aria_labelledby: "support-add-title",
+            section { class: "cohort-sheet", "data-reminder-draft": "true", role: "dialog", aria_modal: "true", aria_labelledby: "support-add-title",
                 onkeydown: move |event| { if event.key() == Key::Escape { ui.write().adding = None; } },
                 span { class: "cohort-sheet-grip", aria_hidden: "true" }
                 div { class: "cohort-sheet-head",

@@ -20,6 +20,7 @@ use crate::{
 
 const ENABLED_KEY: &str = "werdy.push.enabled";
 const WARNINGS_KEY: &str = "werdy.push.flag-warnings";
+const CARD_DISMISSED_KEY: &str = "werdy.push.card-dismissed";
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq)]
 pub struct BrowserStatus {
@@ -53,6 +54,14 @@ pub fn register(store: Rc<AccountStore>) {
 
 pub fn enabled() -> bool {
     push_enabled(ENABLED_KEY)
+}
+
+pub fn card_dismissed() -> bool {
+    push_enabled(CARD_DISMISSED_KEY)
+}
+
+pub fn dismiss_card() -> Result<(), String> {
+    set_push_enabled(CARD_DISMISSED_KEY, true)
 }
 
 pub fn flag_push_enabled() -> bool {
@@ -131,7 +140,13 @@ pub async fn finish_subscribe(
                     .push_replace(&subscription, &batch)
                     .await
                     .map_err(|error| error.to_string())?;
-                if store.account.borrow().generation != generation {
+                // A sign out that started while the upload was pending has
+                // already cleared the enabled flag. Do not let this finish undo it.
+                let account_moved = {
+                    let account = store.account.borrow();
+                    account.generation != generation || account.signing_out
+                };
+                if account_moved {
                     let _ = backend.push_forget(&subscription.endpoint).await;
                     return Err("account changed".to_owned());
                 }

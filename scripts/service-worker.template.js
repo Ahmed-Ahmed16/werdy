@@ -1,9 +1,13 @@
-const CACHE_NAME = "werdy-__VERSION__";
+const CACHE_PREFIX = "werdy-";
+const CACHE_NAME = CACHE_PREFIX + "__VERSION__";
 const APP_ROOT = "/werdy/";
 const PRECACHE = __PRECACHE__;
+const PRAYER_NAMES = new Set(["fajr", "dhuhr", "asr", "maghrib", "isha"]);
 // A weak signal can keep a request open for a minute. After this long the
 // cached app opens instead.
 const NETWORK_TIMEOUT_MS = 3000;
+// Resets from two tabs must not overlap: a failed one restores old files.
+let resetQueue = Promise.resolve();
 
 function precacheRequest(url) {
   // GitHub Pages serves Cache-Control: max-age=600. Bypass the browser HTTP
@@ -15,27 +19,61 @@ async function purgeOldCaches() {
   const names = await caches.keys();
   await Promise.all(
     names
-      .filter((name) => name !== CACHE_NAME)
+      .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
       .map((name) => caches.delete(name))
   );
 }
 
+async function refillIfMissing() {
+  // An older worker that activates after this one installed purges this
+  // release's cache. Fill it again, and never let a weak signal block activation.
+  try {
+    if (await caches.has(CACHE_NAME)) return;
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(PRECACHE.map(precacheRequest));
+  } catch (_error) {
+    // The app then loads from the network until the next release installs.
+  }
+}
+
 async function purgeAndRecache() {
-  // Download every fresh file before removing old caches so a dropped signal
-  // never leaves an installed app without an offline copy.
+  // Read every body before writing so a dropped signal leaves the offline copy intact.
   const entries = await Promise.all(
     PRECACHE.map(async (url) => {
       const response = await fetch(precacheRequest(url));
       if (!response || !response.ok) {
         throw new Error(`failed to refresh ${url}`);
       }
-      return [url, response];
+      const body = await response.arrayBuffer();
+      const refreshed = new Response(response.body === null ? null : body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
+      return [url, refreshed];
     })
   );
-  const names = await caches.keys();
-  await Promise.all(names.map((name) => caches.delete(name)));
-  const cache = await caches.open(CACHE_NAME);
-  await Promise.all(entries.map(([url, response]) => cache.put(url, response)));
+  await replaceCacheEntries(await caches.open(CACHE_NAME), entries);
+}
+
+async function replaceCacheEntries(cache, entries) {
+  const previous = await Promise.all(entries.map(async ([url]) => [url, await cache.match(url)]));
+  let written = 0;
+  try {
+    for (const [url, response] of entries) {
+      await cache.put(url, response);
+      written += 1;
+    }
+  } catch (error) {
+    const restored = await Promise.allSettled(previous.slice(0, written).map(async ([url, response]) => {
+      if (response) await cache.put(url, response);
+    }));
+    const failedRestore = restored.find(({ status }) => status === "rejected");
+    if (failedRestore) {
+      throw new Error(`${error}. Failed to restore offline files: ${failedRestore.reason}`);
+    }
+    throw error;
+  }
 }
 
 self.addEventListener("install", (event) => {
@@ -46,7 +84,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    purgeOldCaches().then(() => (
+    refillIfMissing().then(purgeOldCaches).then(() => (
       typeof clients?.claim === "function" ? clients.claim() : undefined
     ))
   );
@@ -62,8 +100,10 @@ self.addEventListener("message", (event) => {
   }
   if (type === "PURGE_AND_RECACHE") {
     const reply = event.ports?.[0];
+    const run = resetQueue.then(purgeAndRecache);
+    resetQueue = run.catch(() => {});
     event.waitUntil(
-      purgeAndRecache()
+      run
         .then(() => reply?.postMessage({ ok: true }))
         .catch((error) => reply?.postMessage({ ok: false, error: String(error) }))
     );
@@ -120,18 +160,27 @@ function withTimeout(promise, milliseconds) {
   });
 }
 
-function resolveNotificationUrl(rawUrl) {
-  const fallback = new URL(APP_ROOT, self.location.origin).href;
+function resolveNotificationUrl(rawUrl, origin = self.location.origin) {
+  const fallback = new URL(APP_ROOT, origin).href;
   if (typeof rawUrl !== "string" || !rawUrl) return fallback;
   try {
-    const parsed = new URL(rawUrl, self.location.origin);
-    if (parsed.origin === self.location.origin && parsed.pathname.startsWith(APP_ROOT)) {
+    const parsed = new URL(rawUrl, origin);
+    if (parsed.origin === origin && parsed.pathname.startsWith(APP_ROOT)) {
       return parsed.href;
     }
   } catch (_error) {
     return fallback;
   }
   return fallback;
+}
+
+function resolvePushNotificationData(navigate, tag, origin) {
+  const appRootUrl = new URL(APP_ROOT, origin).href;
+  if ((navigate === APP_ROOT || navigate === appRootUrl) && typeof tag === "string") {
+    const prayer = /^([a-z]+)-[A-Za-z0-9_-]+$/.exec(tag)?.[1];
+    if (PRAYER_NAMES.has(prayer)) return { url: `${appRootUrl}?reminder=${prayer}`, prayer };
+  }
+  return { url: resolveNotificationUrl(navigate, origin) };
 }
 
 self.addEventListener("push", (event) => {
@@ -161,7 +210,7 @@ self.addEventListener("push", (event) => {
     silent: false,
     icon: APP_ROOT + "icons/icon-192.png",
     badge: APP_ROOT + "icons/icon-192.png",
-    data: { url: navigate },
+    data: resolvePushNotificationData(navigate, tag, self.location.origin),
   };
   if (typeof tag === "string" && tag.length > 0) {
     options.tag = tag;
@@ -172,18 +221,40 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = resolveNotificationUrl(event.notification.data?.url);
+  const { url, prayer } = event.notification.data ?? {};
+  const targetUrl = resolveNotificationUrl(url);
   event.waitUntil((async () => {
     const windows = await clients.matchAll({ type: "window", includeUncontrolled: true });
-    const open = windows.find((client) => {
+    const underRoot = (client) => {
       try {
         const url = new URL(client.url);
         return url.origin === self.location.origin && url.pathname.startsWith(APP_ROOT);
       } catch (_error) {
         return false;
       }
-    });
+    };
+    // The app page itself, as opposed to privacy.html or delete-account.html,
+    // which share the folder but cannot read an OPEN_PRAYER message.
+    const isAppPage = (client) => {
+      try {
+        const path = new URL(client.url).pathname;
+        return path === APP_ROOT || path === APP_ROOT + "index.html";
+      } catch (_error) {
+        return false;
+      }
+    };
+    const open = windows.find((client) => underRoot(client) && isAppPage(client))
+      ?? windows.find(underRoot);
     if (open) {
+      // A demo window leaves the demo: a reminder is about real data.
+      let inDemo = false;
+      try { inDemo = new URL(open.url).searchParams.has("demo"); } catch (_error) { inDemo = false; }
+      if (PRAYER_NAMES.has(prayer) && !inDemo && isAppPage(open)) {
+        if (typeof open.postMessage === "function") {
+          open.postMessage({ type: "OPEN_PRAYER", prayer });
+        }
+        return open.focus();
+      }
       let target = open;
       if (open.url !== targetUrl && typeof open.navigate === "function") {
         try {

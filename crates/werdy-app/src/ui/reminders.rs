@@ -6,6 +6,11 @@ use super::icons::{LineIcon, line};
 use crate::platform;
 #[cfg(target_os = "android")]
 use crate::state::EditorDraft;
+#[cfg(target_arch = "wasm32")]
+use crate::{
+    account::runtime::{AccountHandle, AccountView},
+    platform::web_reminders,
+};
 use crate::{
     reminders::{parse_time, time_value},
     state::AppState,
@@ -205,44 +210,125 @@ pub fn ReminderSettings() -> Element {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy)]
+pub(super) struct WebReminderDevice {
+    pub enabled: Signal<bool>,
+    pub dismissed: Signal<bool>,
+    pub busy: Signal<bool>,
+    pub browser: Signal<Option<web_reminders::BrowserStatus>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl WebReminderDevice {
+    fn new() -> Self {
+        let enabled = web_reminders::enabled();
+        let dismissed = web_reminders::card_dismissed();
+        let backfill = crate::reminder_card::should_backfill_dismissal(enabled, dismissed);
+        if backfill && let Err(error) = web_reminders::dismiss_card() {
+            warn!("Could not save reminder card dismissal: {error}");
+        }
+        Self {
+            enabled: Signal::new(enabled),
+            dismissed: Signal::new(dismissed || backfill),
+            busy: Signal::new(false),
+            browser: Signal::new(None),
+        }
+    }
+
+    pub(super) fn dismiss(mut self) -> Result<(), String> {
+        web_reminders::dismiss_card()?;
+        self.dismissed.set(true);
+        Ok(())
+    }
+
+    fn refresh_enabled(mut self) {
+        let enabled = web_reminders::enabled();
+        if *self.enabled.peek() != enabled {
+            self.enabled.set(enabled);
+        }
+    }
+
+    pub(super) fn enable_from_tap(
+        mut self,
+        state: Signal<AppState>,
+        handle: &AccountHandle,
+        on_finish: impl FnOnce(Result<bool, String>) + 'static,
+    ) {
+        if *self.busy.peek() {
+            return;
+        }
+        self.busy.set(true);
+        let store = handle.0.clone();
+        let generation = store.account.borrow().generation;
+        let owner = state.read().data.clone();
+        let request = web_reminders::subscribe_from_tap();
+        // The subscription must finish even if the user opens another screen.
+        dioxus::dioxus_core::spawn_forever(async move {
+            let result = web_reminders::finish_subscribe(&store, generation, &owner, request).await;
+            match &result {
+                Ok(true) => {
+                    self.enabled.set(true);
+                    if let Err(error) = self.dismiss() {
+                        warn!("Could not save reminder card dismissal: {error}");
+                    }
+                    if let Ok(latest) = state.try_read()
+                        && latest.data != owner
+                    {
+                        web_reminders::enqueue(&latest.data);
+                    }
+                }
+                Ok(false) => {}
+                Err(error) => warn!("Push subscription failed: {error}"),
+            }
+            self.browser.set(Some(web_reminders::status().await));
+            on_finish(result);
+            self.busy.set(false);
+        });
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn provide_web_reminder_device() {
+    let mut device = use_context_provider(WebReminderDevice::new);
+    let account = use_context::<Signal<AccountView>>();
+    let account_generation = use_memo(move || account.read().generation);
+    use_effect(move || {
+        let _ = account_generation();
+        device.refresh_enabled();
+    });
+    use_window_resume(move || {
+        spawn(async move {
+            let status = Some(web_reminders::status().await);
+            if *device.browser.peek() != status {
+                device.browser.set(status);
+            }
+            if !*device.busy.peek() {
+                device.refresh_enabled();
+            }
+        });
+    });
+    use_future(move || async move {
+        device.browser.set(Some(web_reminders::status().await));
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
 #[component]
 pub fn WebReminderSettings() -> Element {
-    use crate::{
-        account::{
-            config,
-            runtime::{AccountHandle, AccountView},
-        },
-        platform::web_reminders::{self, Permission},
-    };
+    use crate::{account::config, platform::web_reminders::Permission};
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let account = use_context::<Signal<AccountView>>();
     let handle = use_context::<AccountHandle>();
     let actions = use_actions();
-    let mut on = use_signal(web_reminders::enabled);
-    let mut busy = use_signal(|| false);
+    let device = use_context::<WebReminderDevice>();
+    let on = device.enabled;
+    let mut busy = device.busy;
     let mut failed = use_signal(|| false);
     let mut switch_revision = use_signal(|| 0_u32);
-    let mut browser = use_signal(|| None::<web_reminders::BrowserStatus>);
-    let refresh_browser = move || {
-        spawn(async move {
-            let next = Some(web_reminders::status().await);
-            if *browser.peek() != next {
-                browser.set(next);
-            }
-            let enabled = web_reminders::enabled();
-            if *on.peek() != enabled {
-                on.set(enabled);
-            }
-        });
-    };
-    use_window_resume(refresh_browser);
-    use_future(move || async move {
-        browser.set(Some(web_reminders::status().await));
-    });
     let saved_location = state.read().data.settings.location.is_some();
     let signed_in = account.read().signed_in;
-    let status = browser();
+    let status = (device.browser)();
     let available = !config::VAPID_PUBLIC_KEY.is_empty()
         && signed_in
         && (on()
@@ -274,48 +360,27 @@ pub fn WebReminderSettings() -> Element {
             if available {
                 label { class: "reminder-switch",
                     input { key: "web-reminder-switch-{switch_revision()}", r#type: "checkbox", role: "switch", checked: on(), disabled: busy(), onchange: move |event| {
-                        busy.set(true);
+                        if *busy.peek() { return; }
                         failed.set(false);
                         if event.checked() {
-                            let store = handle.0.clone();
-                            let generation = store.account.borrow().generation;
-                            let owner = state.read().data.clone();
-                            let request = web_reminders::subscribe_from_tap();
-                            spawn(async move {
-                                match web_reminders::finish_subscribe(&store, generation, &owner, request).await {
-                                    Ok(true) => {
-                                        on.set(true);
-                                        let latest = state.read().data.clone();
-                                        if latest != owner {
-                                            web_reminders::enqueue(&latest);
-                                        }
-                                    }
-                                    Ok(false) => {
-                                        on.set(false);
-                                        switch_revision.set(switch_revision().wrapping_add(1));
-                                    }
-                                    Err(error) => {
-                                        on.set(false);
-                                        failed.set(true);
-                                        switch_revision.set(switch_revision().wrapping_add(1));
-                                        warn!("Push subscription failed: {error}");
-                                    }
+                            device.enable_from_tap(state, &handle, move |result| {
+                                if let Ok(mut failed) = failed.try_write() { *failed = result.is_err(); }
+                                if !matches!(result, Ok(true)) && let Ok(mut revision) = switch_revision.try_write() {
+                                    *revision = revision.wrapping_add(1);
                                 }
-                                browser.set(Some(web_reminders::status().await));
-                                busy.set(false);
                             });
                         } else {
+                            busy.set(true);
                             let store = handle.0.clone();
-                            spawn(async move {
-                                match web_reminders::forget(&store).await {
-                                    Ok(()) => on.set(false),
-                                    Err(error) => {
-                                        on.set(true);
-                                        failed.set(true);
-                                        switch_revision.set(switch_revision().wrapping_add(1));
-                                        warn!("Push reminder removal failed: {error}");
+                            dioxus::dioxus_core::spawn_forever(async move {
+                                if let Err(error) = web_reminders::forget(&store).await {
+                                    if let Ok(mut failed) = failed.try_write() { *failed = true; }
+                                    if let Ok(mut revision) = switch_revision.try_write() {
+                                        *revision = revision.wrapping_add(1);
                                     }
+                                    warn!("Push reminder removal failed: {error}");
                                 }
+                                device.refresh_enabled();
                                 busy.set(false);
                             });
                         }

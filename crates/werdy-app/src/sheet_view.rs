@@ -166,6 +166,28 @@ pub fn fold_all_opens(open: &[bool]) -> bool {
     !open.is_empty() && open.iter().all(|open| !open)
 }
 
+#[derive(Debug, PartialEq)]
+pub enum SheetJump<'a> {
+    OpenReminder(&'a SlotKey),
+    Current(&'a SlotKey),
+}
+
+pub fn first_sheet_jump<'a>(
+    shown: &'a [SlotKey],
+    order: &[SlotKey],
+    reminder: Option<&SlotKey>,
+    clock_slot: Option<&str>,
+) -> Option<SheetJump<'a>> {
+    if let Some(reminder) = reminder
+        && let Some(slot) = shown.iter().find(|slot| *slot == reminder)
+    {
+        return Some(SheetJump::OpenReminder(slot));
+    }
+    clock_slot
+        .and_then(|slot| nearest_slot(shown, order, slot))
+        .map(SheetJump::Current)
+}
+
 /// For the first jump of the day, use the wanted slot, the next visible
 /// section or the last one. Sections missing from the order sort last.
 pub fn nearest_slot<'a>(
@@ -355,6 +377,34 @@ mod tests {
             .iter()
             .map(|name| SlotKey((*name).to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn a_visible_reminder_opens_even_when_notices_block_the_clock_jump() {
+        let order = keys(&["fajr", "dhuhr", "asr"]);
+        let shown = keys(&["fajr", "asr"]);
+        assert_eq!(
+            first_sheet_jump(&shown, &order, Some(&order[2]), None),
+            Some(SheetJump::OpenReminder(&shown[1]))
+        );
+        assert_eq!(
+            first_sheet_jump(&shown, &order, Some(&order[2]), Some("fajr")),
+            Some(SheetJump::OpenReminder(&shown[1]))
+        );
+    }
+
+    #[test]
+    fn a_hidden_reminder_leaves_the_ordinary_clock_jump_in_charge() {
+        let order = keys(&["fajr", "dhuhr", "asr"]);
+        let shown = keys(&["fajr", "asr"]);
+        assert_eq!(
+            first_sheet_jump(&shown, &order, Some(&order[1]), None),
+            None
+        );
+        assert_eq!(
+            first_sheet_jump(&shown, &order, Some(&order[1]), Some("fajr")),
+            Some(SheetJump::Current(&shown[0]))
+        );
     }
 
     #[test]
