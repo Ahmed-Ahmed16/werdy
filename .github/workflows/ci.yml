@@ -20,6 +20,7 @@ jobs:
       contents: read
     outputs:
       app: ${{ github.event_name == 'merge_group' && 'true' || steps.changes.outputs.app }}
+      site: ${{ github.event_name == 'merge_group' && 'true' || steps.changes.outputs.site }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,9 +41,9 @@ jobs:
             compare=(--merge-base "$BASE" "$PR_HEAD")
             args+=("$PR_HEAD")
           fi
-          # Anything outside these two documentation roots requires every gate.
-          # A missing revision also takes the full path.
-          if git diff --no-renames --quiet "${compare[@]}" -- . ':(exclude)docs' ':(exclude)README.md'; then
+          # Anything outside the documentation roots and the landing site
+          # requires every gate. A missing revision also takes the full path.
+          if git diff --no-renames --quiet "${compare[@]}" -- . ':(exclude)docs' ':(exclude)README.md' ':(exclude)landing'; then
             compiler=$(rustup which --toolchain stable rustc)
             "$compiler" --edition 2024 crates/xtask/examples/ci_scope.rs -o "$RUNNER_TEMP/ci-scope"
             app=$("$RUNNER_TEMP/ci-scope" "${args[@]}")
@@ -51,6 +52,44 @@ jobs:
           fi
           echo "App checks required: $app"
           echo "app=$app" >> "$GITHUB_OUTPUT"
+          # The landing site reads the README screenshots and the app's
+          # tokens, fonts and icons. The checker lives in xtask.
+          site_inputs=(
+            landing docs/readme
+            crates/werdy-app/assets/tokens.css crates/werdy-app/assets/fonts
+            crates/werdy-app/assets/icon crates/werdy-app/public/apple-touch-icon.png
+            crates/xtask .github/workflows/ci.yml
+          )
+          if git diff --no-renames --quiet "${compare[@]}" -- "${site_inputs[@]}"; then
+            site=false
+          else
+            site=true
+          fi
+          echo "Site check required: $site"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+
+  # The landing site (decision 0064): build it and check the result.
+  site:
+    needs: scope
+    if: needs.scope.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: landing/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: site
+      - name: Build the landing site and check it
+        run: cargo xtask site check
 
   native:
     needs: scope
@@ -128,7 +167,7 @@ jobs:
   # Keep the status used by branch rules. A failed prerequisite must fail
   # this check, even when GitHub skips its dependent jobs.
   check:
-    needs: [scope, native, browser, webkit, queue-sql, queue-android]
+    needs: [scope, native, browser, webkit, site, queue-sql, queue-android]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -139,6 +178,8 @@ jobs:
           NATIVE: ${{ needs.native.result }}
           BROWSER: ${{ needs.browser.result }}
           WEBKIT: ${{ needs.webkit.result }}
+          SITE_NEEDED: ${{ needs.scope.outputs.site }}
+          SITE: ${{ needs.site.result }}
           SQL: ${{ needs.queue-sql.result }}
           ANDROID: ${{ needs.queue-android.result }}
         run: |
@@ -146,6 +187,11 @@ jobs:
           case "$APP" in
             true) [[ "$NATIVE" == success && "$BROWSER" == success && "$WEBKIT" == success ]] ;;
             false) [[ "$NATIVE" == skipped && "$BROWSER" == skipped && "$WEBKIT" == skipped ]] ;;
+            *) exit 1 ;;
+          esac
+          case "$SITE_NEEDED" in
+            true) [[ "$SITE" == success ]] ;;
+            false) [[ "$SITE" == skipped ]] ;;
             *) exit 1 ;;
           esac
           if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then

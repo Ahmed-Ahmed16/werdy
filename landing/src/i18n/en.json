@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "home_title": "werdy · Your prayers, Quran and adhkar, one day at a time",
+    "home_description": "werdy is a free daily sheet for prayers, Quran and adhkar, with reports for your week, month and year. Open it in the browser or try the demo.",
+    "get_title": "werdy · Get werdy",
+    "get_description": "Steps to install werdy on iPhone, Android and a computer."
+  },
+  "header": {
+    "brand": "werdy",
+    "home_label": "werdy home",
+    "nav_label": "Site links",
+    "switch": "العربية",
+    "github": "GitHub",
+    "github_label": "werdy's code on GitHub"
+  },
+  "hero": {
+    "line": "Your prayers, Quran and adhkar, one day at a time",
+    "lead": "Mark what you did, what you half did and what you missed. werdy turns your days into reports for the week, the month and the year.",
+    "open": "Open werdy",
+    "demo": "Try the demo",
+    "android": "Android app",
+    "meta": "Free · Open source · Works offline · Arabic and English"
+  },
+  "get": {
+    "heading": "Get werdy",
+    "soon": "Install steps for each device are coming soon. Until then, open werdy in your browser and add it to your home screen."
+  }
+}

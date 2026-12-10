@@ -2,12 +2,15 @@
 
 use std::process::Command;
 
-fn documentation(path: &str) -> bool {
+/// Documentation and the landing site: files no app check reads. The site
+/// has its own `site` job in CI.
+fn outside_app(path: &str) -> bool {
     // The Rust style tests compile this file into their test binary.
     if path == "docs/design/tokens.md" {
         return false;
     }
     path == "README.md"
+        || path.starts_with("landing/")
         || (path.starts_with("docs/") && path.ends_with(".md"))
         || path.strip_prefix("docs/readme/").is_some_and(|name| {
             !name.contains('/') && (name.ends_with(".png") || name.ends_with(".svg"))
@@ -17,7 +20,7 @@ fn documentation(path: &str) -> bool {
 fn needs_app_checks(paths: &[u8]) -> bool {
     paths
         .split(|byte| *byte == 0)
-        .any(|name| !name.is_empty() && !std::str::from_utf8(name).is_ok_and(documentation))
+        .any(|name| !name.is_empty() && !std::str::from_utf8(name).is_ok_and(outside_app))
 }
 
 pub fn run(base: &str, pr_head: Option<&str>) -> Result<(), String> {
@@ -52,6 +55,13 @@ mod tests {
     }
 
     #[test]
+    fn landing_site_changes_skip_app_checks() {
+        assert!(!needs_app_checks(
+            b"landing/src/pages/index.astro\0landing/package-lock.json\0docs/readme/today-ar.png\0"
+        ));
+    }
+
+    #[test]
     fn tokens_mixed_changes_and_unknown_paths_run_every_gate() {
         for files in [
             &b"docs/design/tokens.md\0"[..],
@@ -62,6 +72,9 @@ mod tests {
             b"docs/readme/image.png\n.rs\0",
             b"docs/\xff.md\0",
             b"README.md\0new-runtime-file\0",
+            // The site reads the app's tokens, but so does the app.
+            b"landing/src/styles/site.css\0crates/werdy-app/assets/tokens.css\0",
+            b"landing.rs\0",
         ] {
             assert!(needs_app_checks(files), "{files:?}");
         }

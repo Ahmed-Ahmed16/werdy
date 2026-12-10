@@ -37,6 +37,12 @@ cargo xtask <job>
       Wait until CodeRabbit finishes on the PR's latest commit.
       Checks every 30 seconds; gives up after N minutes (default 20).
 
+  site check
+      Build the landing site in landing/ (npm ci, npm run build) and check
+      the result: the same keys in ar.json and en.json, lang and dir on
+      every page, a title and a description on every page, and no file
+      loaded from another host. Needs Node and npm.
+
   release check-tag <tag>
       Check that the tag is v + the version in crates/werdy-app/Cargo.toml
       and print the version. The release workflow runs it first.
@@ -95,6 +101,7 @@ pub enum Command {
     ReleaseCheckTag {
         tag: String,
     },
+    SiteCheck,
     CleanMerged {
         yes: bool,
     },
@@ -159,6 +166,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         ["release", "check-tag", tag] => Ok(Command::ReleaseCheckTag {
             tag: (*tag).to_string(),
         }),
+        ["site", "check"] => Ok(Command::SiteCheck),
         ["clean", "merged", flags @ ..] => {
             check_flags(flags, &["--yes"])?;
             Ok(Command::CleanMerged {
@@ -333,6 +341,14 @@ mod tests {
         assert!(parse_words("clean merged --force").is_err());
         assert!(parse_words("clean").is_err());
         assert_eq!(parse_words("disk"), Ok(Command::Disk));
+    }
+
+    #[test]
+    fn site_check_takes_no_arguments() {
+        assert_eq!(parse_words("site check"), Ok(Command::SiteCheck));
+        assert!(parse_words("site").is_err());
+        assert!(parse_words("site check --fast").is_err());
+        assert!(HELP.contains("site check"));
     }
 
     #[test]
