@@ -125,6 +125,11 @@ async function dispatch(worker, type, extra = {}) {
   return responded;
 }
 
+async function pushNotification(worker, notification) {
+  await dispatch(worker, "push", { data: { json: () => ({ notification }) } });
+  return worker.notifications.at(-1);
+}
+
 async function installed(version = "one", stores = undefined, cacheOptions) {
   const worker = loadWorker(version, stores, cacheOptions);
   await dispatch(worker, "install");
@@ -155,7 +160,7 @@ test("a network that never answers still opens the cached app shell", async () =
 
 test("the installed start page and query variants open without a network request", async () => {
   const worker = await installed();
-  for (const path of ["/werdy/", "/werdy/?demo", "/werdy/index.html"]) {
+  for (const path of ["/werdy/", "/werdy/?demo", "/werdy/?reminder=dhuhr", "/werdy/index.html"]) {
     assert.equal(await body(worker, path, "navigate"), "cached /werdy/index.html");
   }
   assert.equal(worker.network.requests ?? 0, 0);
@@ -334,9 +339,47 @@ test("push shows notification with renotify, sound, icon, and badge", async () =
       silent: false,
       icon: "/werdy/icons/icon-192.png",
       badge: "/werdy/icons/icon-192.png",
-      data: { url: "/werdy/?tab=today" },
+      data: { url: `${ORIGIN}/werdy/?tab=today` },
     },
   });
+});
+
+test("push for each prayer at the app root stores the prayer and reminder url", async () => {
+  const worker = await installed();
+  const cases = [
+    ["fajr", "fajr-2026-12-09", "/werdy/"],
+    ["dhuhr", "dhuhr-2026-12-09", `${ORIGIN}/werdy/`],
+    ["asr", "asr-A_1", "/werdy/"],
+    ["maghrib", "maghrib-2026-12-09", `${ORIGIN}/werdy/`],
+    ["isha", "isha-2026-12-09", "/werdy/"],
+  ];
+  for (const [prayer, tag, navigate] of cases) {
+    const { options } = await pushNotification(worker, { tag, navigate });
+    assert.equal(options.data.url, `${ORIGIN}/werdy/?reminder=${prayer}`, tag);
+    assert.equal(options.data.prayer, prayer, tag);
+  }
+});
+
+test("push keeps the normal target unless a prayer tag and the app root both match", async () => {
+  const worker = await installed();
+  const cases = [
+    { tag: "fajr", navigate: "/werdy/" },
+    { tag: "dhuhr-", navigate: "/werdy/" },
+    { tag: "asr-2026/12/09", navigate: "/werdy/" },
+    { tag: "sunrise-2026-12-09", navigate: "/werdy/" },
+    { tag: "flag-123", navigate: "/werdy/" },
+    { navigate: "/werdy/" },
+    { tag: "isha-2026-12-09" },
+    { tag: "isha-2026-12-09", navigate: "http://[::1" },
+    { tag: "isha-2026-12-09", navigate: "https://evil.test/werdy/" },
+    { tag: "isha-2026-12-09", navigate: "/other/" },
+    { tag: "isha-2026-12-09", navigate: "/werdy/privacy.html", target: "/werdy/privacy.html" },
+  ];
+  for (const { tag, navigate, target = "/werdy/" } of cases) {
+    const { options } = await pushNotification(worker, { tag, navigate });
+    assert.equal(options.data.url, `${ORIGIN}${target}`, JSON.stringify({ tag, navigate }));
+    assert.equal(options.data.prayer, undefined, JSON.stringify({ tag, navigate }));
+  }
 });
 
 test("push without a tag omits renotify so browsers accept it", async () => {
@@ -381,12 +424,16 @@ test("push with malformed or missing payload still shows a fallback notification
   }
 });
 
-test("notification click opens the target url when no app window exists", async () => {
+test("prayer notification click opens the reminder url when no app window exists", async () => {
   const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "fajr-2026-12-09",
+    navigate: "/werdy/",
+  });
   let closed = false;
   await dispatch(worker, "notificationclick", {
     notification: {
-      data: { url: "/werdy/?reminder=fajr" },
+      data: options.data,
       close: () => { closed = true; },
     },
   });
@@ -394,15 +441,17 @@ test("notification click opens the target url when no app window exists", async 
   assert.deepEqual(worker.clients.opened, [`${ORIGIN}/werdy/?reminder=fajr`]);
 });
 
-test("notification click navigates an open window before focusing when urls differ", async () => {
+test("prayer notification click posts the prayer to an open window before focusing", async () => {
   const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
   const steps = [];
   const client = {
     url: `${ORIGIN}/werdy/`,
-    navigate: async (url) => {
-      steps.push(`navigate:${url}`);
-      return client;
-    },
+    navigate: async () => { steps.push("navigate"); return client; },
+    postMessage: (message) => { steps.push(structuredClone(message)); },
     focus: async () => {
       steps.push("focus");
     },
@@ -410,11 +459,112 @@ test("notification click navigates an open window before focusing when urls diff
   worker.clients.windows = [client];
   await dispatch(worker, "notificationclick", {
     notification: {
-      data: { url: `${ORIGIN}/werdy/?reminder=asr` },
+      data: options.data,
       close: () => {},
     },
   });
+  assert.deepEqual(steps, [{ type: "OPEN_PRAYER", prayer: "asr" }, "focus"]);
+  assert.deepEqual(worker.clients.opened, []);
+});
+
+test("prayer notification click moves an open demo window to the real app", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const client = {
+    url: `${ORIGIN}/werdy/?demo`,
+    navigate: async (url) => { steps.push(`navigate:${url}`); return client; },
+    postMessage: (message) => { steps.push(message); },
+    focus: async () => { steps.push("focus"); },
+  };
+  worker.clients.windows = [client];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
   assert.deepEqual(steps, [`navigate:${ORIGIN}/werdy/?reminder=asr`, "focus"]);
+});
+
+test("prayer notification click prefers the app window over another page in the folder", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const privacy = {
+    url: `${ORIGIN}/werdy/privacy.html`,
+    navigate: async () => { steps.push("privacy:navigate"); return privacy; },
+    postMessage: () => { steps.push("privacy:post"); },
+    focus: async () => { steps.push("privacy:focus"); },
+  };
+  const app = {
+    url: `${ORIGIN}/werdy/`,
+    postMessage: (message) => { steps.push(structuredClone(message)); },
+    focus: async () => { steps.push("app:focus"); },
+  };
+  worker.clients.windows = [privacy, app];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, [{ type: "OPEN_PRAYER", prayer: "asr" }, "app:focus"]);
+});
+
+test("prayer notification click navigates a non app page when no app window is open", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const privacy = {
+    url: `${ORIGIN}/werdy/delete-account.html`,
+    navigate: async (url) => { steps.push(`navigate:${url}`); return privacy; },
+    postMessage: () => { steps.push("post"); },
+    focus: async () => { steps.push("focus"); },
+  };
+  worker.clients.windows = [privacy];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, [`navigate:${ORIGIN}/werdy/?reminder=asr`, "focus"]);
+});
+
+test("prayer notification click focuses an open window when postMessage is absent", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "isha-2026-12-09",
+    navigate: "/werdy/",
+  });
+  const steps = [];
+  worker.clients.windows = [{
+    url: `${ORIGIN}/werdy/`,
+    navigate: async () => { steps.push("navigate"); },
+    focus: async () => { steps.push("focus"); },
+  }];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, ["focus"]);
+  assert.deepEqual(worker.clients.opened, []);
+});
+
+test("nonprayer notification click still navigates before focusing an open window", async () => {
+  const worker = await installed();
+  const steps = [];
+  const target = `${ORIGIN}/werdy/?tab=stats`;
+  worker.clients.windows = [{
+    url: `${ORIGIN}/werdy/`,
+    navigate: async (url) => { steps.push(url); },
+    postMessage: () => { steps.push("postMessage"); },
+    focus: async () => { steps.push("focus"); },
+  }];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: { url: target, prayer: "sunrise" }, close: () => {} },
+  });
+  assert.deepEqual(steps, [target, "focus"]);
   assert.deepEqual(worker.clients.opened, []);
 });
 

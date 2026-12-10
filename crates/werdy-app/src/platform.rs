@@ -20,6 +20,10 @@ pub(crate) mod android_bridge;
 mod android_reminders;
 #[cfg(target_os = "android")]
 mod android_warnings;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod reminder_link;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use reminder_link::reminder_prayer;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod web_reminders;
 
@@ -259,7 +263,7 @@ fn mode_from_query(query: &str) -> DataMode {
     }
 }
 
-/// Reads the query once when the root component starts.
+/// Reads the current data mode for platform operations.
 pub fn data_mode() -> DataMode {
     #[cfg(target_arch = "wasm32")]
     {
@@ -271,6 +275,45 @@ pub fn data_mode() -> DataMode {
     {
         DataMode::Normal
     }
+}
+
+/// Reads the data mode and reminder together before cleaning the address.
+#[cfg(target_arch = "wasm32")]
+pub fn startup_route() -> (DataMode, Option<werdy_core::SlotKey>) {
+    let Some(window) = web_sys::window() else {
+        return (DataMode::Normal, None);
+    };
+    let location = window.location();
+    let query = location.search().unwrap_or_default();
+    if let (Ok(path), Ok(hash), Ok(history)) =
+        (location.pathname(), location.hash(), window.history())
+        && let Some(address) = reminder_link::address_without_reminder(&path, &query, &hash)
+    {
+        let state = history.state().unwrap_or(wasm_bindgen::JsValue::NULL);
+        let _ = history.replace_state_with_url(&state, "", Some(&address));
+    }
+    (
+        mode_from_query(&query),
+        reminder_link::reminder_from_query(&query),
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn listen_reminder_clicks() -> dioxus::document::Eval {
+    dioxus::document::eval(include_str!("platform/reminder_click.js"))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn has_open_reminder_draft() -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| {
+            document
+                .query_selector("[data-reminder-draft='true']")
+                .ok()
+                .flatten()
+        })
+        .is_some()
 }
 
 /// Current app path without the demo query.

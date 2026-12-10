@@ -1033,7 +1033,10 @@ impl AppState {
             self.location_request.cancel();
         }
         if screen == Screen::FirstRunLocation
-            && matches!(self.screen, Screen::Settings | Screen::SettingsPage(_))
+            && matches!(
+                self.screen,
+                Screen::Sheet | Screen::Settings | Screen::SettingsPage(_)
+            )
         {
             self.location_return = self.screen;
         } else if screen == Screen::FirstRunLocation {
@@ -4330,6 +4333,15 @@ mod tests {
             AppState::start(&store, today()?, slot_order()).screen,
             Screen::FirstRunLevel
         );
+        Ok(())
+    }
+
+    #[test]
+    fn location_opened_from_the_sheet_returns_to_the_sheet() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        state.show_screen(Screen::Sheet);
+        state.show_screen(Screen::FirstRunLocation);
+        assert_eq!(state.location_return, Screen::Sheet);
         Ok(())
     }
 

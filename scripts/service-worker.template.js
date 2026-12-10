@@ -2,6 +2,7 @@ const CACHE_PREFIX = "werdy-";
 const CACHE_NAME = CACHE_PREFIX + "__VERSION__";
 const APP_ROOT = "/werdy/";
 const PRECACHE = __PRECACHE__;
+const PRAYER_NAMES = new Set(["fajr", "dhuhr", "asr", "maghrib", "isha"]);
 // A weak signal can keep a request open for a minute. After this long the
 // cached app opens instead.
 const NETWORK_TIMEOUT_MS = 3000;
@@ -159,18 +160,27 @@ function withTimeout(promise, milliseconds) {
   });
 }
 
-function resolveNotificationUrl(rawUrl) {
-  const fallback = new URL(APP_ROOT, self.location.origin).href;
+function resolveNotificationUrl(rawUrl, origin = self.location.origin) {
+  const fallback = new URL(APP_ROOT, origin).href;
   if (typeof rawUrl !== "string" || !rawUrl) return fallback;
   try {
-    const parsed = new URL(rawUrl, self.location.origin);
-    if (parsed.origin === self.location.origin && parsed.pathname.startsWith(APP_ROOT)) {
+    const parsed = new URL(rawUrl, origin);
+    if (parsed.origin === origin && parsed.pathname.startsWith(APP_ROOT)) {
       return parsed.href;
     }
   } catch (_error) {
     return fallback;
   }
   return fallback;
+}
+
+function resolvePushNotificationData(navigate, tag, origin) {
+  const appRootUrl = new URL(APP_ROOT, origin).href;
+  if ((navigate === APP_ROOT || navigate === appRootUrl) && typeof tag === "string") {
+    const prayer = /^([a-z]+)-[A-Za-z0-9_-]+$/.exec(tag)?.[1];
+    if (PRAYER_NAMES.has(prayer)) return { url: `${appRootUrl}?reminder=${prayer}`, prayer };
+  }
+  return { url: resolveNotificationUrl(navigate, origin) };
 }
 
 self.addEventListener("push", (event) => {
@@ -200,7 +210,7 @@ self.addEventListener("push", (event) => {
     silent: false,
     icon: APP_ROOT + "icons/icon-192.png",
     badge: APP_ROOT + "icons/icon-192.png",
-    data: { url: navigate },
+    data: resolvePushNotificationData(navigate, tag, self.location.origin),
   };
   if (typeof tag === "string" && tag.length > 0) {
     options.tag = tag;
@@ -211,18 +221,40 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = resolveNotificationUrl(event.notification.data?.url);
+  const { url, prayer } = event.notification.data ?? {};
+  const targetUrl = resolveNotificationUrl(url);
   event.waitUntil((async () => {
     const windows = await clients.matchAll({ type: "window", includeUncontrolled: true });
-    const open = windows.find((client) => {
+    const underRoot = (client) => {
       try {
         const url = new URL(client.url);
         return url.origin === self.location.origin && url.pathname.startsWith(APP_ROOT);
       } catch (_error) {
         return false;
       }
-    });
+    };
+    // The app page itself, as opposed to privacy.html or delete-account.html,
+    // which share the folder but cannot read an OPEN_PRAYER message.
+    const isAppPage = (client) => {
+      try {
+        const path = new URL(client.url).pathname;
+        return path === APP_ROOT || path === APP_ROOT + "index.html";
+      } catch (_error) {
+        return false;
+      }
+    };
+    const open = windows.find((client) => underRoot(client) && isAppPage(client))
+      ?? windows.find(underRoot);
     if (open) {
+      // A demo window leaves the demo: a reminder is about real data.
+      let inDemo = false;
+      try { inDemo = new URL(open.url).searchParams.has("demo"); } catch (_error) { inDemo = false; }
+      if (PRAYER_NAMES.has(prayer) && !inDemo && isAppPage(open)) {
+        if (typeof open.postMessage === "function") {
+          open.postMessage({ type: "OPEN_PRAYER", prayer });
+        }
+        return open.focus();
+      }
       let target = open;
       if (open.url !== targetUrl && typeof open.navigate === "function") {
         try {

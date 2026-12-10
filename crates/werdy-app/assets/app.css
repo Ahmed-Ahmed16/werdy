@@ -3780,6 +3780,16 @@ button.report-dot-button:focus-visible {
   font-weight: var(--weight-semibold);
 }
 
+.reminder-card,
+.reminder-card-actions {
+  gap: var(--gap-s);
+}
+
+.reminder-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
 .reminder-subsection {
   display: grid;
   gap: var(--gap-s);
