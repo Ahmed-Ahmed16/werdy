@@ -66,6 +66,7 @@ pub fn check_landing(landing: &Path) -> Result<Vec<String>, String> {
             let source = read(path)?;
             problems.extend(page(&name, &source));
             problems.extend(card_file(&dist, &name, &source));
+            problems.extend(internal_links(&dist, &name, &source));
         } else if has_extension(path, "css") {
             problems.extend(stylesheet(&name, &read(path)?));
         }
@@ -270,6 +271,95 @@ const PREVIEW_TAGS: [(&str, &str); 9] = [
     ("name", "twitter:title"),
     ("name", "twitter:image"),
 ];
+
+/// An em dash or an en dash anywhere, or a hyphen with a letter on both sides
+/// ("local-first"). A hyphen next to a digit ("SHA-256") is syntax, not prose.
+fn has_joining_dash(text: &str) -> bool {
+    if text.contains(['\u{2014}', '\u{2013}']) {
+        return true;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .windows(3)
+        .any(|w| w[1] == '-' && w[0].is_alphabetic() && w[2].is_alphabetic())
+}
+
+/// A page shows only screenshots in its own language. Shots are named
+/// `<screen>-<ar|en>[-dark].<hash>.<ext>` (docs/readme/README.md).
+fn other_language_images(name: &str, lang: &str, tags: &[Tag]) -> Vec<String> {
+    let other = if lang == "ar" { "en" } else { "ar" };
+    let mut problems = Vec::new();
+    for tag in tags
+        .iter()
+        .filter(|tag| matches!(tag.name.as_str(), "img" | "source"))
+    {
+        for url in resource_urls(tag) {
+            let file = url.rsplit('/').next().unwrap_or("");
+            if file.contains(&format!("-{other}.")) || file.contains(&format!("-{other}-dark.")) {
+                problems.push(format!(
+                    "{name}: shows {url}, a screenshot in the other language"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Every internal link must reach a built page or file, and a `#fragment`
+/// must name an id on that page. Links to other sites, `mailto:` and `tel:`
+/// are not checked.
+fn internal_links(dist: &Path, name: &str, source: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for tag in html::tags(source).iter().filter(|tag| tag.name == "a") {
+        let Some(href) = tag.attr("href") else {
+            continue;
+        };
+        let lower = href.to_ascii_lowercase();
+        if from_another_host(href) || lower.starts_with("mailto:") || lower.starts_with("tel:") {
+            continue;
+        }
+        let (before_fragment, fragment) = href.split_once('#').unwrap_or((href, ""));
+        let path = before_fragment.split('?').next().unwrap_or("");
+        let target = if path.is_empty() {
+            Some(dist.join(name))
+        } else if let Some(absolute) = path.strip_prefix('/') {
+            built_file(dist, absolute)
+        } else {
+            let folder = name.rsplit_once('/').map_or("", |(folder, _)| folder);
+            built_file(dist, &format!("{folder}/{path}"))
+        };
+        let Some(target) = target.filter(|target| target.is_file()) else {
+            problems.push(format!(
+                "{name}: link {href} points to no built page or file"
+            ));
+            continue;
+        };
+        if fragment.is_empty() || !has_extension(&target, "html") {
+            continue;
+        }
+        let found = fs::read_to_string(&target).is_ok_and(|text| {
+            html::tags(&text)
+                .iter()
+                .any(|t| t.attr("id") == Some(fragment))
+        });
+        if !found {
+            problems.push(format!(
+                "{name}: link {href} points to an id that is not on the page"
+            ));
+        }
+    }
+    problems
+}
+
+/// The file a site path maps to: the file itself, or `index.html` in a folder.
+fn built_file(dist: &Path, path: &str) -> Option<PathBuf> {
+    let path = path.trim_matches('/');
+    let direct = dist.join(path);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    Some(direct.join("index.html"))
+}
 
 /// Checks one built stylesheet for fonts, images or imports from another host.
 pub fn stylesheet(name: &str, css: &str) -> Vec<String> {

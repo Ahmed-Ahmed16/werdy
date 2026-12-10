@@ -22,6 +22,70 @@
     "android": "Android app",
     "meta": "Free · Open source · Works offline · Arabic and English"
   },
+  "shots": {
+    "heading": "See it first",
+    "lead": "Today, the week and a report, from the demo.",
+    "region_label": "Screenshots of werdy. Swipe to see more.",
+    "today_caption": "Today: mark each deed as you go",
+    "today_alt": "The Today screen: a strip of the week, then the prayers with a missed, partial and done button on each deed",
+    "week_caption": "Week: what you did, half did and missed",
+    "week_alt": "The Reports screen on the Week tab: a grid of the five prayers over seven days, with a score for each prayer",
+    "month_caption": "30 days: one column for each day",
+    "month_alt": "The Reports screen on the 30 days tab: a dot for each prayer on each day, and a bar for done, partial and missed"
+  },
+  "features": {
+    "heading": "What werdy does",
+    "mark": {
+      "title": "Mark a day your way",
+      "body": "Each deed is done, partly done or missed. Partly done counts too, so a hard day still shows what you managed."
+    },
+    "schedule": {
+      "title": "Counted only when due",
+      "body": "Give a deed a schedule: every day, certain weekdays, once a week, or Ramadan only. A day it is not due never counts against you."
+    },
+    "reports": {
+      "title": "Reports that add up",
+      "body": "See your week, 30 days, six months or the year. Every number comes from one tested calculation, for each prayer and each habit."
+    },
+    "notes": {
+      "title": "Notes and excuses",
+      "body": "Write why a day went the way it did. A note can give a deed half or full credit, so illness or travel is not counted as a miss."
+    },
+    "support": {
+      "title": "Support",
+      "body": "Accept someone you trust to read your reports and cheer you on. Only the people you accept can see them."
+    }
+  },
+  "privacy": {
+    "heading": "Your records stay yours",
+    "lead": "werdy keeps your records on your phone first.",
+    "device_title": "On your device first",
+    "device": "Everything you mark is saved on your phone and works offline.",
+    "sync_title": "Sign in only to sync",
+    "sync": "Sign in only if you want your records on more than one device. Until then nothing leaves your phone.",
+    "clean_title": "No ads, no trackers",
+    "clean": "werdy shows no ads and has no analytics.",
+    "site_title": "This site too",
+    "site": "This site loads nothing from other websites and sets no cookies.",
+    "policy": "Read the privacy policy"
+  },
+  "contributors": {
+    "heading": "Built in the open",
+    "lead": "werdy is free and open source, written in Rust. Come and help, whether you write code, translate or test.",
+    "repo": "Code on GitHub",
+    "start": "How to start",
+    "license": "Licensed MIT or Apache 2.0",
+    "thanks": "Thank you to the app that inspired werdy. We took inspiration from how it behaves, and built werdy on our own."
+  },
+  "footer": {
+    "qr_heading": "Open on your phone",
+    "qr_caption": "Scan this code with your phone's camera.",
+    "qr_alt": "QR code for this page",
+    "report": "Report a problem",
+    "mail": "Email the maker",
+    "license": "License",
+    "privacy": "Privacy policy"
+  },
   "get": {
     "heading": "Get werdy",
     "intro": "Pick your device. werdy is free, and your records stay on your own device first.",
