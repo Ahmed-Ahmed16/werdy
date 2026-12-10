@@ -122,6 +122,7 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
         div {
             class: "count-entry",
             "data-open": if open { "true" } else { "false" },
+            "data-reminder-draft": if open && typed() { "true" } else { "false" },
             dir: i18n.language.dir(),
             if open {
                 CountStepper {

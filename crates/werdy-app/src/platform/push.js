@@ -1,9 +1,11 @@
-const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const hasNotification = "Notification" in window;
+const supported = "serviceWorker" in navigator && "PushManager" in window && hasNotification;
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent)
     || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 if (operation === "status") {
-    return { supported, ios, standalone, permission: supported ? Notification.permission : "default" };
+    const permission = hasNotification ? Notification.permission ?? "default" : "default";
+    return { supported, ios, standalone, permission };
 }
 if (!supported) return operation === "unsubscribe" ? true : null;
 if (operation === "subscribe" && await Notification.requestPermission() !== "granted") return null;

@@ -70,7 +70,7 @@ pub fn web_batch(
                 "reminders-push-body",
                 &[("prayer", FluentValue::from(prayer))],
             ),
-            topic: push_topic(&notice.id),
+            topic: push_topic(&slot.0, &notice.id),
         });
     }
     if let Some(last) = batch.last_mut() {
@@ -93,13 +93,15 @@ pub fn web_batch(
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
-fn push_topic(id: &str) -> String {
+fn push_topic(prayer: &str, id: &str) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let hash = id.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
     });
     let bytes = hash.to_be_bytes();
-    let mut output = String::with_capacity(11);
+    let mut output = String::with_capacity(prayer.len() + 12);
+    output.push_str(prayer);
+    output.push('-');
     for chunk in bytes.chunks(3) {
         let value = (u32::from(chunk[0]) << 16)
             | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)

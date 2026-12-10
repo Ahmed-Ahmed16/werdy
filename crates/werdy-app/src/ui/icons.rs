@@ -147,6 +147,49 @@ pub fn InfoIcon() -> Element {
     }
 }
 
+// GitHub mark from Octicons, copyright GitHub, Inc., used only to link to GitHub.
+#[component]
+pub fn GitHubMark() -> Element {
+    rsx! {
+        svg { class: "project-github-mark", view_box: "0 0 16 16", "aria-hidden": "true",
+            path { fill: "currentColor", d: "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" }
+        }
+    }
+}
+
+#[component]
+pub fn WerdyLogo() -> Element {
+    rsx! {
+        svg {
+            class: "project-werdy-logo",
+            view_box: "0 0 108 108",
+            "data-palette": "green",
+            "aria-hidden": "true",
+            rect { width: "108", height: "108", rx: "24", fill: "var(--primary)" }
+            g { fill: "var(--on-primary)",
+                circle { cx: "54", cy: "32", r: "4" }
+                circle { cx: "67", cy: "36", r: "4" }
+                circle { cx: "75", cy: "47", r: "4" }
+                circle { cx: "75", cy: "61", r: "4" }
+                circle { cx: "67", cy: "72", r: "4" }
+                circle { cx: "54", cy: "76", r: "4" }
+                circle { cx: "41", cy: "72", r: "4" }
+                circle { cx: "33", cy: "61", r: "4" }
+                circle { cx: "33", cy: "47", r: "4" }
+                circle { cx: "41", cy: "36", r: "4" }
+            }
+            polyline {
+                points: "45,54 52,61 64,47",
+                fill: "none",
+                stroke: "var(--on-primary)",
+                stroke_width: "4",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+            }
+        }
+    }
+}
+
 /// A thin line icon drawn from one SVG path. The paths below are the shared
 /// set; a screen may pass its own.
 #[component]
@@ -160,6 +203,7 @@ pub fn LineIcon(path: &'static str) -> Element {
 
 /// Paths for [`LineIcon`], drawn on a 24 by 24 grid.
 pub mod line {
+    pub const STAR: &str = "M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z";
     pub const SHEET: &str = "M13 21H6V3h8l4 4v4M14 3v4h4M8 10h6M8 14h4M15 21l1-3 4-4 2 2-4 4z";
     pub const CHART: &str = "M4 20h16M7 16v-5M12 16V6M17 16V9";
     pub const CHECKLIST: &str =

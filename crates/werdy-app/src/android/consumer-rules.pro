@@ -4,3 +4,4 @@
 -keep class com.ahmedhossam.werdy.reminders.BootReceiver { *; }
 -keep class com.ahmedhossam.werdy.warnings.FlagAlerts { *; }
 -keep class com.ahmedhossam.werdy.warnings.FlagPollService { *; }
+-keep class com.ahmedhossam.werdy.links.ExternalLinks { *; }

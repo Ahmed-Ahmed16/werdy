@@ -788,6 +788,14 @@ async function check(engine) {
         requestAnimationFrame(sample);
       });
     });
+    // The update toast is a fixed bar above the bottom navigation. When it
+    // shows up it can sit on top of a control and make a click time out (it
+    // did once in CI). Dismiss it like a reader would, and say so in the log,
+    // so a toast that appears on a first visit is noticed and not hidden.
+    await page.addLocatorHandler(page.locator("#update-toast"), async (toast) => {
+      console.warn(`${engine}: the update toast appeared during the run, dismissing it`);
+      await toast.getByRole("button", { name: /تنبيه التحديث|Dismiss update notice/ }).click();
+    });
     // Hold the app bundle so a fast runner can inspect the initial document.
     let resumeBundle;
     network.bundleGate = new Promise((resolve) => { resumeBundle = resolve; });

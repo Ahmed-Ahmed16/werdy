@@ -331,18 +331,18 @@ fn web_batch_keeps_only_prayers_and_uses_private_text_in_both_languages() -> Tes
             .collect(),
         ..Plan::default()
     };
-    for (language, name, prayer, last_text) in [
+    for (language, name, question, last_text) in [
         (
             "en",
             "werdy",
-            "Dhuhr",
-            "Isha deeds are waiting. Open werdy to keep getting reminders.",
+            "Did you pray Dhuhr? Mark it now.",
+            "Did you pray Isha? Mark it now. Open werdy to keep getting reminders.",
         ),
         (
             "ar",
             "وِردي",
-            "الظهر",
-            "أعمال العشاء تنتظرك. افتح وِردي لتستمر التذكيرات.",
+            "هل صليت الظهر؟ سجّلها الآن.",
+            "هل صليت العشاء؟ سجّلها الآن. افتح وِردي لتستمر التذكيرات.",
         ),
     ] {
         owner.settings.language = language.into();
@@ -361,12 +361,17 @@ fn web_batch_keeps_only_prayers_and_uses_private_text_in_both_languages() -> Tes
             batch[0].title,
             texts.get(Language::from_code(language), "reminders-push-title", &[])
         );
-        assert!(batch[0].body.contains(prayer));
+        assert!(batch.iter().all(|row| row.body.chars().count() < 240));
+        assert_eq!(
+            batch[0].body.replace(['\u{2068}', '\u{2069}'], ""),
+            question
+        );
         assert_eq!(
             batch[3].body.replace(['\u{2068}', '\u{2069}'], ""),
             last_text
         );
         assert_eq!(batch[0].send_at_ms, epoch_millis(date, 420, 120)?);
+        assert_eq!(batch[0].topic, "dhuhr-GZsJuH5-mhA");
         assert!(batch.iter().all(|row| {
             row.topic.len() <= 32
                 && row
@@ -396,6 +401,14 @@ fn web_batch_keeps_only_prayers_and_uses_private_text_in_both_languages() -> Tes
         .is_empty()
     );
     Ok(())
+}
+
+#[test]
+fn push_topics_name_each_prayer_and_preserve_the_notice_hash() {
+    for prayer in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
+        let topic = push_topic(prayer, "2026-04-24:slot:dhuhr");
+        assert_eq!(topic, format!("{prayer}-GZsJuH5-mhA"));
+    }
 }
 
 #[test]

@@ -164,7 +164,7 @@ fn weekdays_sentence(texts: &Texts, language: Language, days: &BTreeSet<Weekday>
         .filter(|day| days.contains(day))
         .map(|day| texts.get(language, weekday_key(day), &[]))
         .collect::<Vec<_>>();
-    let names = join_weekday_names(texts, language, &names);
+    let names = join_localized_list(&names, |key| texts.get(language, key, &[]));
     texts.get(
         language,
         "schedule-weekdays-sentence",
@@ -172,7 +172,7 @@ fn weekdays_sentence(texts: &Texts, language: Language, days: &BTreeSet<Weekday>
     )
 }
 
-fn join_weekday_names(texts: &Texts, language: Language, names: &[String]) -> String {
+pub(crate) fn join_localized_list(names: &[String], text: impl Fn(&str) -> String) -> String {
     let Some((last, first)) = names.split_last() else {
         return String::new();
     };
@@ -186,8 +186,8 @@ fn join_weekday_names(texts: &Texts, language: Language, names: &[String]) -> St
     };
     format!(
         "{}{}{}",
-        first.join(&texts.get(language, "schedule-list-separator", &[])),
-        texts.get(language, separator, &[]),
+        first.join(&text("schedule-list-separator")),
+        text(separator),
         last
     )
 }

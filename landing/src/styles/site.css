@@ -1,0 +1,154 @@
+/* The landing site's layout. Colours, type and spacing are the app's tokens
+   from crates/werdy-app/assets/tokens.css, loaded before this file. Use
+   logical properties (inline, block) so Arabic mirrors without extra rules. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  /* Fallback first for browsers without dynamic viewport units. */
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-family);
+  /* At least 16px, so iOS Safari never zooms in on a tap. */
+  font-size: max(16px, var(--size-body));
+  line-height: var(--line-height-body);
+  /* Keep content clear of the notch and the home indicator. */
+  padding-inline-start: env(safe-area-inset-left);
+  padding-inline-end: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* In right to left pages the start side is the right edge. */
+[dir="rtl"] body {
+  padding-inline-start: env(safe-area-inset-right);
+  padding-inline-end: env(safe-area-inset-left);
+}
+
+a {
+  color: var(--primary);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+:focus-visible {
+  outline: var(--stroke-strong) solid var(--primary);
+  outline-offset: 3px;
+}
+
+/* Header */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-m);
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + var(--gap-m)) var(--page-gutter) var(--gap-m);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-s);
+  min-height: var(--touch-min);
+  color: var(--text);
+  font-weight: var(--weight-bold);
+  font-size: var(--size-title);
+  text-decoration: none;
+}
+
+.brand img {
+  border-radius: var(--radius-mark);
+}
+
+.topbar-links {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-l);
+}
+
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  font-weight: var(--weight-medium);
+}
+
+/* Hero */
+
+main {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 0 var(--page-gutter);
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gap-m);
+  max-width: 40rem;
+  padding-block: calc(var(--gap-l) * 3);
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.875rem, 1.2rem + 3vw, 3rem);
+  line-height: 1.25;
+}
+
+.lead {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--size-title);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-m);
+  margin-top: var(--gap-s);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  padding: 0 calc(var(--gap-l) * 1.25);
+  border-radius: var(--radius-control);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  text-align: center;
+}
+
+.small-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  font-size: var(--size-label);
+}
+
+.meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}

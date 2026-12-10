@@ -8,12 +8,15 @@ mod consistency_data;
 mod demo;
 mod editor_data;
 mod i18n;
+mod links;
 mod location;
 #[cfg(any(test, target_os = "android"))]
 mod phone_warnings;
 mod platform;
 #[cfg(test)]
 mod pwa_check;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod reminder_card;
 #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
 mod reminders;
 mod sheet_view;

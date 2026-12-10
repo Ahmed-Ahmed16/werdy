@@ -1,7 +1,9 @@
 name: Android release
 
 # Pushing a tag such as v0.1.2 builds the signed ARM APK and publishes it as a
-# GitHub release (#93). Secrets never reach pull requests from forks.
+# GitHub pre release (#93). Every tag is a test build until the owner unticks
+# "Set as a pre-release" on GitHub (decision 0065); that step triggers
+# landing-rebuild.yml. Secrets never reach pull requests from forks.
 on:
   push:
     tags: ['v*']
@@ -74,4 +76,4 @@ jobs:
           cp target/android-release/app-release.apk "$apk"
           sum=$(sha256sum "$apk" | cut -d' ' -f1)
           sed -e "s/{version}/$VERSION/g" -e "s/{sha256}/$sum/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" "$apk" --title "werdy $VERSION (Android)" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          gh release create "$GITHUB_REF_NAME" "$apk" --title "werdy $VERSION (Android)" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag --prerelease

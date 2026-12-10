@@ -273,7 +273,8 @@ pub fn AssignStudent(cohort: String) -> Element {
             if candidates.is_empty() {
                 p { class: "cohort-caption", {i18n.t("support-assign-empty")} }
             } else {
-                form { onsubmit: move |event| {
+                form { "data-reminder-draft": if visible_selection.is_empty() { "false" } else { "true" },
+                onsubmit: move |event| {
                     event.prevent_default();
                     if let Some(request) = assignment.clone() {
                         run(assign_handle.clone(), request);
