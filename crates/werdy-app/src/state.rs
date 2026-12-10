@@ -538,10 +538,8 @@ impl AppState {
         if !self.checked_starter_rules_after_sync {
             self.checked_starter_rules_after_sync = true;
             self.move_level_deeds_to_groups(store, held_deed_ids);
-            self.apply_friday_jumuah(store, held_deed_ids);
-        } else if self.pending_friday_upgrade.is_some() {
-            self.apply_friday_jumuah(store, held_deed_ids);
         }
+        self.apply_friday_jumuah(store, held_deed_ids);
     }
 
     /// Loads saved data. Empty storage opens setup. Unreadable data is never overwritten.
@@ -1498,6 +1496,7 @@ impl AppState {
     ) -> Result<Vec<DeedId>, EditorError> {
         let mut added = Vec::new();
         let missing = crate::starter::missing_deeds(catalog, &self.data, selected);
+        let deferred_replacements = self.friday_replacements_to_defer(catalog);
         for key in missing {
             let deed = catalog.deed(&key).ok_or(EditorError::RuleChange)?;
             let rule = crate::starter::rule(deed).ok_or(EditorError::RuleChange)?;
@@ -1506,7 +1505,12 @@ impl AppState {
                 return Err(EditorError::RuleChange);
             }
             self.data.last_deed_id = id.0;
-            let created_deed = Deed::new(id, self.today, rule);
+            let start = if deferred_replacements.contains(key.as_str()) {
+                self.today.next().unwrap_or(self.today)
+            } else {
+                self.today
+            };
+            let created_deed = Deed::new(id, start, rule);
             self.data.deeds.push(created_deed.clone());
             self.data.names.insert(id, DeedName::Key(deed.name.clone()));
             if catalog.group_of(&key).is_some() {
@@ -1528,6 +1532,38 @@ impl AppState {
             added.push(id);
         }
         Ok(added)
+    }
+
+    fn friday_replacements_to_defer<'a>(
+        &self,
+        catalog: &'a werdy_data::Catalog,
+    ) -> BTreeSet<&'a str> {
+        if self.today.weekday() != Weekday::Friday {
+            return BTreeSet::new();
+        }
+        // A Friday already open for Dhuhr still needs to count its marks.
+        let due_starter_keys: BTreeSet<_> = self
+            .data
+            .deeds
+            .iter()
+            .filter(|deed| !self.data.deleted_deeds.contains(&deed.id))
+            .filter(|deed| {
+                deed.is_due_on(self.today, &self.data.settings.calendar, &self.data.marks)
+            })
+            .filter_map(|deed| self.data.starter_keys.get(&deed.id))
+            .collect();
+        catalog
+            .friday
+            .adds
+            .iter()
+            .filter(|entry| {
+                entry
+                    .for_deeds
+                    .iter()
+                    .any(|key| due_starter_keys.contains(key))
+            })
+            .map(|entry| entry.deed.as_str())
+            .collect()
     }
 
     fn restore_selected_deeds(
@@ -1680,23 +1716,27 @@ impl AppState {
                 .iter_mut()
                 .find(|deed| deed.id == id)
                 .ok_or(EditorError::MissingDeed)?;
-            let old_target = deed
-                .rule_on(self.today)
-                .and_then(|rule| rule.target.clone());
-            let new_target = rule.target.clone();
-            deed.change_rule(self.today, rule)
-                .map_err(|_| EditorError::RuleChange)?;
-            if old_target.is_some() != new_target.is_some()
-                && let Some(entry) = self.data.marks.get(&(id, self.today)).copied()
-            {
-                let mark =
-                    convert_mark_for_target(entry.mark, old_target.as_ref(), new_target.as_ref());
-                self.data.set_mark(
-                    id,
-                    self.today,
-                    Some(MarkEntry::new(mark, self.today)),
-                    crate::platform::change_time(),
-                );
+            let old_rule = deed.rule_on(self.today);
+            if old_rule != Some(&rule) {
+                let old_target = old_rule.and_then(|rule| rule.target.clone());
+                let new_target = rule.target.clone();
+                deed.change_rule(self.today, rule)
+                    .map_err(|_| EditorError::RuleChange)?;
+                if old_target.is_some() != new_target.is_some()
+                    && let Some(entry) = self.data.marks.get(&(id, self.today)).copied()
+                {
+                    let mark = convert_mark_for_target(
+                        entry.mark,
+                        old_target.as_ref(),
+                        new_target.as_ref(),
+                    );
+                    self.data.set_mark(
+                        id,
+                        self.today,
+                        Some(MarkEntry::new(mark, self.today)),
+                        crate::platform::change_time(),
+                    );
+                }
             }
             id
         } else {
@@ -3333,6 +3373,53 @@ mod tests {
     }
 
     #[test]
+    fn toggling_unrelated_set_before_first_sync_keeps_the_open_friday_dhuhr_mark() -> TestResult {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let saturday = friday.next()?;
+        let next_friday = WerdyDay::new(2026, 12, 18)?;
+        let mut old = old_dhuhr_sheet(friday.previous()?);
+        old.chosen_sets.insert("five_prayers".into());
+        let store = MemoryStore::default();
+        store.save(&old)?;
+        let mut state = AppState::start(&store, friday, slot_order());
+        let dhuhr = starter_id(&state.data, "dhuhr_on_time")?;
+        state.tap(dhuhr, Tap::Done);
+        state.toggle_set("quran")?;
+        state.save_to(&store);
+        state.toggle_set("quran")?;
+        state.save_to(&store);
+
+        let synced = store.load()?.ok_or("missing sheet before sync")?;
+        state.accept_successful_sync(synced, &store, &BTreeSet::new());
+        state.update_today(saturday);
+        let sources = crate::starter::fard_prayer_sources(&state.data);
+        let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;
+        let row = grid
+            .iter()
+            .find(|row| row.prayer.0 == "dhuhr")
+            .ok_or("missing Dhuhr report row")?;
+        assert_eq!(row.days[0].deed_id, Some(dhuhr));
+        assert_eq!(row.days[0].dot, werdy_core::DayDot::Done);
+
+        let jumuah = starter_id(&state.data, "jumuah_prayer")?;
+        let deed = state
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == jumuah)
+            .ok_or("missing Jumuah deed")?;
+        assert_eq!(deed.created_on(), saturday);
+        let is_due = |day| deed.is_due_on(day, &state.data.settings.calendar, &state.data.marks);
+        let mut day = friday;
+        while day < next_friday {
+            assert!(!is_due(day), "Jumuah was due on {day:?}");
+            day = day.next()?;
+        }
+        assert!(is_due(next_friday));
+        Ok(())
+    }
+
+    #[test]
     fn older_tab_can_mark_dhuhr_on_friday_after_the_upgrade() -> TestResult {
         let friday = WerdyDay::new(2026, 12, 11)?;
         let saturday = friday.next()?;
@@ -3353,6 +3440,55 @@ mod tests {
         assert_eq!(report.overall.due, 1);
         assert_eq!(report.overall.percent, Some(100));
         assert_eq!(report.per_deed.get(&dhuhr), Some(&report.overall));
+        Ok(())
+    }
+
+    #[test]
+    fn friday_upgrade_allows_renaming_dhuhr_without_a_rule_change() -> TestResult {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let saturday = friday.next()?;
+        let store = MemoryStore::default();
+        store.save(&old_dhuhr_sheet(friday.previous()?))?;
+        let mut state = AppState::start(&store, friday, slot_order());
+        state.apply_friday_jumuah(&store, &BTreeSet::new());
+        let id = starter_id(&state.data, "dhuhr_on_time")?;
+        let upgraded = state
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == id)
+            .ok_or("missing Dhuhr deed")?
+            .clone();
+        assert_eq!(
+            upgraded.rule_versions().last().map(|(day, _)| day),
+            Some(saturday)
+        );
+
+        let mut draft = state.draft_for(id).ok_or("missing Dhuhr draft")?;
+        draft.name = "Dhuhr at my mosque".to_owned();
+        draft.reminder = Some(werdy_store::ClockTime::new(12, 30)?);
+        assert_eq!(state.save_deed(Some(id), &draft), Ok(id));
+        state.save_to(&store);
+
+        let saved = store.load()?.ok_or("missing sheet")?;
+        assert_eq!(
+            saved.names[&id],
+            werdy_store::DeedName::Text(draft.name.clone())
+        );
+        assert_eq!(
+            saved.settings.reminders.deeds.get(&id).copied(),
+            draft.reminder
+        );
+        assert_eq!(
+            saved.deeds.iter().find(|deed| deed.id == id),
+            Some(&upgraded)
+        );
+
+        draft.schedule = Schedule::OnceAWeek;
+        assert_eq!(
+            state.save_deed(Some(id), &draft),
+            Err(EditorError::RuleChange)
+        );
         Ok(())
     }
 
@@ -3410,13 +3546,20 @@ mod tests {
     }
 
     #[test]
-    fn first_sync_saves_friday_edits_and_additions_only_once() -> TestResult {
+    fn later_sync_applies_friday_rules_after_the_starter_hold_clears() -> TestResult {
         let friday = WerdyDay::new(2026, 12, 11)?;
         let saturday = friday.next()?;
+        let next_friday = WerdyDay::new(2026, 12, 18)?;
         let old = old_dhuhr_sheet(friday.previous()?);
-        let store = MemoryStore::default();
+        let dhuhr = starter_id(&old, "dhuhr_on_time")?;
+        let store = CountingStore::default();
         store.save(&old)?;
         let mut state = AppState::start(&store, friday, slot_order());
+
+        state.accept_successful_sync(old.clone(), &store, &[dhuhr].into());
+        assert_eq!(state.data, old);
+        assert_eq!(store.writes.get(), 1);
+
         state.accept_successful_sync(old.clone(), &store, &BTreeSet::new());
         let saved = store.load()?.ok_or("missing records")?;
         assert_eq!(saved.deeds.len(), 2);
@@ -3437,8 +3580,19 @@ mod tests {
             "dhuhr"
         );
         assert!(!saved.level_group_move_handled.contains(&added));
+        let due_next_friday: Vec<_> = saved
+            .deeds
+            .iter()
+            .filter(|deed| deed.is_due_on(next_friday, &saved.settings.calendar, &saved.marks))
+            .map(|deed| deed.id)
+            .collect();
+        assert_eq!(due_next_friday, [added]);
+        assert_eq!(state.data, saved);
+        assert_eq!(store.writes.get(), 2);
+
         state.accept_successful_sync(old, &store, &BTreeSet::new());
-        assert_eq!(state.data.deeds.len(), 1);
+        assert_eq!(state.data, saved);
+        assert_eq!(store.writes.get(), 2);
         Ok(())
     }
 
