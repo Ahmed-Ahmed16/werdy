@@ -26,6 +26,6 @@ Review of the Codex diff: I replaced its dismiss and respawn wait with the plain
 ## Verified and pending
 
 * Failing tests were committed first. Then Codex (coding lane) wrote the fix, and I reviewed it.
-* `cargo xtask gates` hit the known Windows `xtask.exe` lock at step 3. I ran the steps directly: `cargo fmt --check`, workspace clippy, wasm32 clippy and `cargo test --workspace --exclude xtask` (1051 passed), plus both Node harnesses.
+* `cargo xtask gates` hit the known Windows `xtask.exe` lock at step 3 on the first run (after the xtask fix reached `main` it passed all 5 steps). I ran the steps directly: `cargo fmt --check`, workspace clippy, wasm32 clippy and `cargo test --workspace --exclude xtask` (1051 passed), plus both Node harnesses.
 * Not tested on a real iPhone or as a Home Screen app. The reload behaviour in iOS Safari relies on the same `controllerchange` and `location.reload` path as before. Worth one manual pass on the deployed site.
-* Debate review on the first head: 0 P0, 0 P1, 1 P2 (the overlapping resets above), fixed. CodeRabbit was rate limited and left no threads.
+* Debate review on the first head: 0 P0, 0 P1, 1 P2 (the overlapping resets above), fixed. On the second head: 0 P0, 0 P1, 1 P2 (activation of an older worker purged the cache of a newer worker still installing or waiting). Fixed: activation now refills its own release cache if it is missing, best effort and never blocking activation, with a test. CodeRabbit was rate limited and left no threads.
