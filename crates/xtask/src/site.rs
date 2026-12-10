@@ -59,12 +59,26 @@ pub fn check_landing(landing: &Path) -> Result<Vec<String>, String> {
     for path in &files {
         let name = relative_name(&dist, path);
         if has_extension(path, "html") {
-            problems.extend(page(&name, &read(path)?));
+            let source = read(path)?;
+            problems.extend(page(&name, &source));
+            problems.extend(card_file(&dist, &name, &source));
         } else if has_extension(path, "css") {
             problems.extend(stylesheet(&name, &read(path)?));
         }
     }
     Ok(problems)
+}
+
+/// The card image an `og:image` tag points to must be a built file.
+fn card_file(dist: &Path, name: &str, source: &str) -> Option<String> {
+    let tags = html::tags(source);
+    let url = tags
+        .iter()
+        .find(|tag| tag.name == "meta" && tag.attr("property") == Some("og:image"))?
+        .attr("content")?;
+    let path = url.split_once("://")?.1.split_once('/')?.1;
+    (!dist.join(path).is_file())
+        .then(|| format!("{name}: og:image points to {url}, which was not built"))
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -197,6 +211,7 @@ pub fn page(name: &str, source: &str) -> Vec<String> {
     if !has_description {
         problems.push(format!("{name}: no description"));
     }
+    problems.extend(link_preview(name, lang, &tags));
     for tag in &tags {
         for url in resource_urls(tag) {
             if from_another_host(&url) {
@@ -209,6 +224,48 @@ pub fn page(name: &str, source: &str) -> Vec<String> {
     }
     problems
 }
+
+/// The tags WhatsApp, Telegram and X read for a link preview. The card image
+/// is an absolute address (the crawlers do not resolve a relative one) and is
+/// the one made for the page's language.
+fn link_preview(name: &str, lang: &str, tags: &[Tag]) -> Vec<String> {
+    let meta = |key: &str, value: &str| {
+        tags.iter()
+            .filter(|tag| tag.name == "meta" && tag.attr(key) == Some(value))
+            .filter_map(|tag| tag.attr("content"))
+            .find(|text| !text.trim().is_empty())
+    };
+    let mut problems = Vec::new();
+    for (key, value) in PREVIEW_TAGS {
+        if meta(key, value).is_none() {
+            problems.push(format!("{name}: no {value} tag"));
+        }
+    }
+    let card = format!("/og/werdy-card-{lang}.png");
+    for (key, value) in [("property", "og:image"), ("name", "twitter:image")] {
+        let wrong =
+            meta(key, value).filter(|url| !url.starts_with("https://") || !url.ends_with(&card));
+        if let Some(url) = wrong {
+            problems.push(format!(
+                "{name}: {value} is \"{url}\", expected an https address ending in {card}"
+            ));
+        }
+    }
+    problems
+}
+
+/// The (attribute, value) pair of each tag a page needs for a link preview.
+const PREVIEW_TAGS: [(&str, &str); 9] = [
+    ("property", "og:title"),
+    ("property", "og:description"),
+    ("property", "og:url"),
+    ("property", "og:type"),
+    ("property", "og:locale"),
+    ("property", "og:image"),
+    ("name", "twitter:card"),
+    ("name", "twitter:title"),
+    ("name", "twitter:image"),
+];
 
 /// Checks one built stylesheet for fonts, images or imports from another host.
 pub fn stylesheet(name: &str, css: &str) -> Vec<String> {
@@ -304,6 +361,12 @@ mod tests {
 
     const GOOD_AR: &str = r#"<!doctype html><html lang="ar" dir="rtl"><head>
         <title>وِردي</title><meta name="description" content="ورقة يومية">
+        <meta property="og:title" content="وِردي"><meta property="og:description" content="ورقة يومية">
+        <meta property="og:url" content="https://werdy-app.vercel.app/"><meta property="og:type" content="website">
+        <meta property="og:locale" content="ar_AR">
+        <meta property="og:image" content="https://werdy-app.vercel.app/og/werdy-card-ar.png">
+        <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="وِردي">
+        <meta name="twitter:image" content="https://werdy-app.vercel.app/og/werdy-card-ar.png">
         <link rel="canonical" href="https://werdy-app.vercel.app/">
         <link rel="alternate" hreflang="en" href="https://werdy-app.vercel.app/en/">
         <link rel="stylesheet" href="/_astro/site.css"></head>
@@ -311,7 +374,9 @@ mod tests {
         <img src="/_astro/icon.svg" srcset="/_astro/icon.svg 1x"></body></html>"#;
 
     fn english(page_source: &str) -> String {
-        page_source.replace(r#"lang="ar" dir="rtl""#, r#"lang="en" dir="ltr""#)
+        page_source
+            .replace(r#"lang="ar" dir="rtl""#, r#"lang="en" dir="ltr""#)
+            .replace("werdy-card-ar", "werdy-card-en")
     }
 
     #[test]
@@ -364,7 +429,10 @@ mod tests {
     #[test]
     fn a_wrong_lang_or_dir_fails() {
         assert_eq!(
-            page("en/index.html", GOOD_AR),
+            page(
+                "en/index.html",
+                &GOOD_AR.replace("werdy-card-ar", "werdy-card-en")
+            ),
             [
                 "en/index.html: <html lang> is \"ar\", expected \"en\"",
                 "en/index.html: <html dir> is \"rtl\", expected \"ltr\"",
@@ -379,8 +447,8 @@ mod tests {
             page(
                 "x.html",
                 "<title>t</title><meta name=description content=d>"
-            ),
-            ["x.html: no <html> tag"]
+            )[0],
+            "x.html: no <html> tag"
         );
     }
 
@@ -388,10 +456,48 @@ mod tests {
     fn a_missing_title_or_description_fails() {
         let no_title = GOOD_AR.replace("<title>وِردي</title>", "<title> </title>");
         assert_eq!(page("index.html", &no_title), ["index.html: no title"]);
-        let no_description = GOOD_AR.replace(r#"content="ورقة يومية""#, r#"content="""#);
+        let no_description = GOOD_AR.replace(
+            r#"name="description" content="ورقة يومية""#,
+            r#"name="description" content="""#,
+        );
         assert_eq!(
             page("index.html", &no_description),
             ["index.html: no description"]
+        );
+    }
+
+    #[test]
+    fn a_page_missing_its_open_graph_tags_fails() {
+        for tag in PREVIEW_TAGS {
+            let key = format!(r#"{}="{}""#, tag.0, tag.1);
+            let broken = GOOD_AR.replace(&key, &format!(r#"{}="x:{}""#, tag.0, tag.1));
+            assert_eq!(
+                page("index.html", &broken),
+                [format!("index.html: no {} tag", tag.1)],
+                "{key}"
+            );
+        }
+        let empty = GOOD_AR.replace(r#"content="summary_large_image""#, r#"content="""#);
+        assert_eq!(
+            page("index.html", &empty),
+            ["index.html: no twitter:card tag"]
+        );
+    }
+
+    #[test]
+    fn the_card_must_be_absolute_and_in_the_pages_language() {
+        let relative = GOOD_AR.replace("https://werdy-app.vercel.app/og/", "/og/");
+        assert_eq!(page("index.html", &relative).len(), 2, "{relative}");
+        let arabic_card_on_english_page =
+            GOOD_AR.replace(r#"lang="ar" dir="rtl""#, r#"lang="en" dir="ltr""#);
+        let wrong = "https://werdy-app.vercel.app/og/werdy-card-ar.png";
+        let expected = "an https address ending in /og/werdy-card-en.png";
+        assert_eq!(
+            page("en/index.html", &arabic_card_on_english_page),
+            [
+                format!("en/index.html: og:image is \"{wrong}\", expected {expected}"),
+                format!("en/index.html: twitter:image is \"{wrong}\", expected {expected}"),
+            ]
         );
     }
 
@@ -481,6 +587,7 @@ mod tests {
             write("src/i18n/en.json", r#"{"a": "a"}"#)?;
             write("dist/index.html", GOOD_AR)?;
             write("dist/en/index.html", GOOD_AR)?;
+            write("dist/og/werdy-card-ar.png", "png")?;
             write(
                 "dist/_astro/site.css",
                 "p{background:url(https://example.com/x.png)}",
@@ -494,8 +601,29 @@ mod tests {
                 "_astro/site.css: loads https://example.com/x.png from another host".to_string(),
                 "en/index.html: <html lang> is \"ar\", expected \"en\"".to_string(),
                 "en/index.html: <html dir> is \"rtl\", expected \"ltr\"".to_string(),
+                "en/index.html: og:image is \"https://werdy-app.vercel.app/og/werdy-card-ar.png\", expected an https address ending in /og/werdy-card-en.png".to_string(),
+                "en/index.html: twitter:image is \"https://werdy-app.vercel.app/og/werdy-card-ar.png\", expected an https address ending in /og/werdy-card-en.png".to_string(),
             ])
         );
+    }
+
+    #[test]
+    fn a_card_image_that_was_not_built_fails() {
+        let root = std::env::temp_dir().join(format!("werdy-site-card-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let made = fs::create_dir_all(root.join("og"));
+        let missing = card_file(&root, "index.html", GOOD_AR);
+        let written = made.and_then(|()| fs::write(root.join("og/werdy-card-ar.png"), "png"));
+        let present = card_file(&root, "index.html", GOOD_AR);
+        let _ = fs::remove_dir_all(&root);
+        assert!(written.is_ok());
+        assert_eq!(
+            missing.as_deref(),
+            Some(
+                "index.html: og:image points to https://werdy-app.vercel.app/og/werdy-card-ar.png, which was not built"
+            )
+        );
+        assert_eq!(present, None);
     }
 
     #[test]
