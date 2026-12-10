@@ -123,6 +123,8 @@ hidden = [
 adds = [
     { deed = "jumuah_prayer", for = ["dhuhr_on_time", "dhuhr_congregation", "lv_dhuhr_congregation"] },
     { deed = "sunnah_after_jumuah", for = ["sunnah_before_dhuhr", "lv_dhuhr_sunnah_before_four", "lv_dhuhr_sunnah_before", "sunnah_after_dhuhr", "lv_dhuhr_sunnah_after"] },
+    { deed = "jumuah_opening_takbir", for = ["dhuhr_opening_takbir", "lv_dhuhr_opening_takbir"] },
+    { deed = "jumuah_dua_between", for = ["dhuhr_dua_before_iqama", "lv_dhuhr_dua_between"] },
 ]
 
 [[units]]
@@ -557,6 +559,20 @@ category = "adhkar"
 schedule = "every_day"
 
 # Set 9: Friday.
+
+[[deeds]]
+key = "jumuah_dua_between"
+name = "deed-jumuah-dua-between"
+slot = "dhuhr"
+category = "adhkar"
+schedule = { weekdays = ["friday"] }
+
+[[deeds]]
+key = "jumuah_opening_takbir"
+name = "deed-jumuah-opening-takbir"
+slot = "dhuhr"
+category = "prayer"
+schedule = { weekdays = ["friday"] }
 
 [[deeds]]
 key = "jumuah_prayer"
@@ -1797,7 +1813,9 @@ deeds = [
     "lv_duha",
     "lv_dhuhr_sunnah_before_four",
     "lv_dhuhr_dua_between",
+    "jumuah_dua_between",
     "lv_dhuhr_opening_takbir",
+    "jumuah_opening_takbir",
     "lv_dhuhr_congregation",
     "lv_dhuhr_adhkar_after",
     "lv_dhuhr_sunnah_after",
@@ -1877,10 +1895,12 @@ deeds = [
     "lv_dhuhr_early",
     "lv_dhuhr_adhan_adhkar",
     "lv_dhuhr_dua_between",
+    "jumuah_dua_between",
     "lv_dhuhr_sunnah_before",
     "lv_dhuhr_siwak",
     "lv_dhuhr_congregation",
     "lv_dhuhr_opening_takbir",
+    "jumuah_opening_takbir",
     "lv_dhuhr_first_row",
     "lv_dhuhr_adhkar_after",
     "lv_dhuhr_sunnah_after",
@@ -2038,7 +2058,7 @@ deeds = ["fajr_opening_takbir", "lv_fajr_opening_takbir"]
 
 [[habits.prayers]]
 slot = "dhuhr"
-deeds = ["dhuhr_opening_takbir", "lv_dhuhr_opening_takbir"]
+deeds = ["dhuhr_opening_takbir", "lv_dhuhr_opening_takbir", "jumuah_opening_takbir"]
 
 [[habits.prayers]]
 slot = "asr"
@@ -2063,7 +2083,7 @@ deeds = ["sunnah_before_fajr", "lv_fajr_sunnah_before"]
 
 [[habits.prayers]]
 slot = "dhuhr"
-deeds = ["sunnah_before_dhuhr", "lv_dhuhr_sunnah_before_four", "lv_dhuhr_sunnah_before", "sunnah_after_dhuhr", "lv_dhuhr_sunnah_after"]
+deeds = ["sunnah_before_dhuhr", "lv_dhuhr_sunnah_before_four", "lv_dhuhr_sunnah_before", "sunnah_after_dhuhr", "lv_dhuhr_sunnah_after", "sunnah_after_jumuah"]
 
 [[habits.prayers]]
 slot = "maghrib"
@@ -2082,7 +2102,7 @@ deeds = ["fajr_dua_before_iqama", "lv_fajr_dua_between"]
 
 [[habits.prayers]]
 slot = "dhuhr"
-deeds = ["dhuhr_dua_before_iqama", "lv_dhuhr_dua_between"]
+deeds = ["dhuhr_dua_before_iqama", "lv_dhuhr_dua_between", "jumuah_dua_between"]
 
 [[habits.prayers]]
 slot = "asr"
@@ -2146,6 +2166,7 @@ deeds = [
     "dhuhr_congregation",
     "jumuah_prayer",
     "dhuhr_opening_takbir",
+    "jumuah_opening_takbir",
     "dhuhr_first_row",
     "asr_congregation",
     "asr_opening_takbir",
@@ -2165,6 +2186,7 @@ deeds = [
     "fajr_dua_before_iqama",
     "fajr_adhkar_after",
     "dhuhr_dua_before_iqama",
+    "jumuah_dua_between",
     "dhuhr_adhkar_after",
     "asr_dua_before_iqama",
     "asr_adhkar_after",
@@ -2222,6 +2244,8 @@ deeds = [
     "best_clothes_and_perfume",
     "siwak",
     "early_to_jumuah",
+    "jumuah_dua_between",
+    "jumuah_opening_takbir",
     "jumuah_prayer",
     "sunnah_after_jumuah",
     "surah_al_kahf",

@@ -2951,7 +2951,8 @@ mod tests {
             .filter(|slot| slot.slot.0 == "dhuhr")
             .flat_map(|slot| slot.rows.iter().map(|row| row.deed_id))
             .collect();
-        assert_eq!(row_ids, [jumuah]);
+        let takbir = starter_id(&state.data, "jumuah_opening_takbir")?;
+        assert_eq!(row_ids, [jumuah, takbir]);
         assert_eq!(state.mark(jumuah), Some(Mark::Done));
         Ok(())
     }
@@ -2961,6 +2962,71 @@ mod tests {
             .iter()
             .find_map(|(id, stored)| (stored == key).then_some(*id))
             .ok_or("missing starter deed")
+    }
+
+    #[test]
+    fn dhuhr_habit_scores_use_the_due_deeds_on_thursday_and_friday() -> TestResult {
+        let thursday = WerdyDay::new(2026, 12, 10)?;
+        let friday = thursday.next()?;
+        let store = MemoryStore::default();
+        store.save(&five_prayers(thursday)?)?;
+        let mut state = AppState::start(&store, thursday, slot_order());
+        for set in ["mosque_prayer", "with_every_prayer", "sunnah_prayers"] {
+            state.toggle_set(set)?;
+        }
+        // Keep the same marks on both days so only the due schedules can change the scores.
+        for (key, mark) in [
+            ("dhuhr_opening_takbir", Mark::Done),
+            ("jumuah_opening_takbir", Mark::Missed),
+            ("dhuhr_dua_before_iqama", Mark::Missed),
+            ("jumuah_dua_between", Mark::Done),
+            ("sunnah_before_dhuhr", Mark::Count(4)),
+            ("sunnah_after_dhuhr", Mark::Done),
+            ("sunnah_after_jumuah", Mark::Count(2)),
+        ] {
+            let id = starter_id(&state.data, key)?;
+            for day in [thursday, friday] {
+                state
+                    .data
+                    .marks
+                    .insert((id, day), werdy_core::MarkEntry::new(mark, day));
+            }
+        }
+        state.update_today(friday.next()?);
+        let report = state.report()?;
+        let habits = crate::starter::habit_sources(&state.data);
+        for (day, expected) in [
+            (
+                thursday,
+                [
+                    ("opening_takbir", 1, 100),
+                    ("rawatib", 2, 100),
+                    ("dua_between", 1, 0),
+                ],
+            ),
+            (
+                friday,
+                [
+                    ("opening_takbir", 1, 0),
+                    ("rawatib", 1, 50),
+                    ("dua_between", 1, 100),
+                ],
+            ),
+        ] {
+            let scored = werdy_core::habit_scores(&report, &habits, &[day])?;
+            let dhuhr: Vec<_> = scored
+                .iter()
+                .filter_map(|(key, habit)| {
+                    let (_, score) = habit
+                        .per_prayer
+                        .iter()
+                        .find(|(slot, _)| slot.0 == "dhuhr")?;
+                    Some((key.as_str(), score.due, score.percent?))
+                })
+                .collect();
+            assert_eq!(dhuhr, expected);
+        }
+        Ok(())
     }
 
     #[test]
@@ -3007,13 +3073,16 @@ mod tests {
             .windows(2)
             .find(|pair| pair[0].slot.0 == "dhuhr" && pair[1].slot.0 == "jumuah")
             .ok_or("expected Jumuah group directly after Dhuhr")?;
+        let takbir = starter_id(&state.data, "jumuah_opening_takbir")?;
+        let dua = starter_id(&state.data, "jumuah_dua_between")?;
+        assert_eq!(pair[0].rows[0].deed_id, jumuah);
         assert_eq!(
             pair[0]
                 .rows
                 .iter()
                 .map(|row| row.deed_id)
-                .collect::<Vec<_>>(),
-            [jumuah, sunnah]
+                .collect::<BTreeSet<_>>(),
+            [jumuah, sunnah, takbir, dua].into()
         );
         let ghusl = starter_id(&state.data, "friday_ghusl")?;
         assert!(pair[1].rows.iter().any(|row| row.deed_id == ghusl));

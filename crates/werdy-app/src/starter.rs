@@ -544,7 +544,14 @@ mod tests {
             prayers,
             [
                 ("fajr", vec!["sunnah_before_fajr"]),
-                ("dhuhr", vec!["sunnah_before_dhuhr", "sunnah_after_dhuhr"]),
+                (
+                    "dhuhr",
+                    vec![
+                        "sunnah_before_dhuhr",
+                        "sunnah_after_dhuhr",
+                        "sunnah_after_jumuah"
+                    ]
+                ),
                 ("maghrib", vec!["sunnah_after_maghrib"]),
                 ("isha", vec!["sunnah_after_isha"]),
             ]
@@ -868,6 +875,101 @@ mod tests {
             assert!(changes.edited.is_empty());
             assert!(changes.created.is_empty());
             assert_eq!(data, migrated);
+            Ok(())
+        }
+
+        #[test]
+        fn marks_on_past_fridays_and_their_due_status_stay_as_they_were() -> TestResult {
+            let catalog = werdy_data::builtin()?;
+            let today = WerdyDay::new(2026, 12, 9)?;
+            let last_friday = WerdyDay::new(2026, 12, 4)?;
+            let mut data = OwnerData::default();
+            let dhuhr = add(
+                &mut data,
+                Some("dhuhr_on_time"),
+                WerdyDay::new(2026, 11, 20)?,
+                Schedule::EveryDay,
+                "dhuhr",
+            );
+            data.marks.insert(
+                (dhuhr, last_friday),
+                werdy_core::MarkEntry::new(werdy_core::Mark::Done, last_friday),
+            );
+            let marks = data.marks.clone();
+            let due_before = data.deeds[0].is_due_on(last_friday, &data.settings.calendar, &marks);
+
+            let changes = apply_friday_jumuah(&mut data, &catalog, today, &BTreeSet::new());
+
+            assert_eq!(changes.edited, [dhuhr]);
+            assert_eq!(data.marks, marks);
+            assert!(due_before);
+            assert!(data.deeds[0].is_due_on(last_friday, &data.settings.calendar, &data.marks));
+            Ok(())
+        }
+
+        #[test]
+        fn each_dhuhr_prayer_habit_gets_its_own_friday_replacement_once() -> TestResult {
+            let catalog = werdy_data::builtin()?;
+            let friday = WerdyDay::new(2026, 12, 4)?;
+            let saturday = friday.next()?;
+            for (trigger, replacement) in [
+                ("dhuhr_opening_takbir", "jumuah_opening_takbir"),
+                ("lv_dhuhr_opening_takbir", "jumuah_opening_takbir"),
+                ("dhuhr_dua_before_iqama", "jumuah_dua_between"),
+                ("lv_dhuhr_dua_between", "jumuah_dua_between"),
+            ] {
+                let mut data = OwnerData::default();
+                let trigger_id = add(
+                    &mut data,
+                    Some(trigger),
+                    friday.previous()?,
+                    Schedule::EveryDay,
+                    "dhuhr",
+                );
+
+                let changes = apply_friday_jumuah(&mut data, &catalog, friday, &BTreeSet::new());
+
+                assert_eq!(changes.edited, [trigger_id], "{trigger}");
+                let [id] = changes.created.as_slice() else {
+                    return Err(format!("{trigger} should create only {replacement}").into());
+                };
+                assert_eq!(
+                    data.starter_keys.get(id).map(String::as_str),
+                    Some(replacement)
+                );
+                let deed = data
+                    .deeds
+                    .iter()
+                    .find(|deed| deed.id == *id)
+                    .ok_or("missing replacement deed")?;
+                assert_eq!(deed.created_on(), friday);
+                let rule = deed.rule_on(friday).ok_or("missing replacement rule")?;
+                assert_eq!(rule.slot.0, "dhuhr");
+                assert_eq!(rule.schedule, Schedule::Weekdays([Weekday::Friday].into()));
+                let migrated = data.clone();
+
+                let changes = apply_friday_jumuah(&mut data, &catalog, friday, &BTreeSet::new());
+
+                assert!(
+                    changes.edited.is_empty() && changes.created.is_empty(),
+                    "{trigger}"
+                );
+                assert_eq!(data, migrated);
+
+                data.deeds.retain(|deed| deed.id != *id);
+                data.names.remove(id);
+                data.starter_keys.remove(id);
+                data.deleted_deeds.insert(*id);
+                let after_delete = data.clone();
+
+                let changes = apply_friday_jumuah(&mut data, &catalog, saturday, &BTreeSet::new());
+
+                assert!(
+                    changes.edited.is_empty() && changes.created.is_empty(),
+                    "{trigger}"
+                );
+                assert_eq!(data, after_delete);
+            }
             Ok(())
         }
 

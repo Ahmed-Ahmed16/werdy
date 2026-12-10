@@ -420,8 +420,8 @@ fn level_sets_come_first_with_the_sheet_counts() {
     let catalog = builtin().expect("the shipped starter sets load");
     let keys: Vec<&str> = catalog.sets.iter().map(|set| set.key.as_str()).collect();
     assert_eq!(keys[..3], ["level_1", "levels_2_3", "level_advanced"]);
-    // Each level has two Jumuah deeds in addition to its original count.
-    for (key, count) in [("level_1", 46), ("levels_2_3", 65), ("level_advanced", 115)] {
+    // Each level includes the Friday replacements for its Dhuhr deeds.
+    for (key, count) in [("level_1", 46), ("levels_2_3", 67), ("level_advanced", 117)] {
         let set = catalog.set(key).expect("set exists");
         assert_eq!(catalog.deeds_in(set).len(), count, "{key}");
     }
@@ -770,7 +770,7 @@ fn mosque_prayer_set_lists_jumuah_after_dhuhr_congregation() {
 }
 
 #[test]
-fn friday_replacements_match_the_dhuhr_prayer_and_sunnah_deeds() {
+fn friday_replacements_match_the_dhuhr_prayer_sunnah_and_habits() {
     let catalog = builtin().expect("the shipped starter sets load");
     let additions: Vec<_> = catalog
         .friday
@@ -808,8 +808,79 @@ fn friday_replacements_match_the_dhuhr_prayer_and_sunnah_deeds() {
                     "lv_dhuhr_sunnah_after"
                 ]
             ),
+            (
+                "jumuah_opening_takbir",
+                vec!["dhuhr_opening_takbir", "lv_dhuhr_opening_takbir"]
+            ),
+            (
+                "jumuah_dua_between",
+                vec!["dhuhr_dua_before_iqama", "lv_dhuhr_dua_between"]
+            ),
         ]
     );
+}
+
+#[test]
+fn jumuah_habits_are_friday_only_dhuhr_deeds_in_their_starter_sets() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    for (key, name, category, matching_set) in [
+        (
+            "jumuah_opening_takbir",
+            "deed-jumuah-opening-takbir",
+            "prayer",
+            "mosque_prayer",
+        ),
+        (
+            "jumuah_dua_between",
+            "deed-jumuah-dua-between",
+            "adhkar",
+            "with_every_prayer",
+        ),
+    ] {
+        let deed = catalog.deed(key).expect(key);
+        assert_eq!(deed.name, name);
+        assert_eq!(deed.category, category);
+        assert_eq!(deed.slot.as_deref(), Some("dhuhr"));
+        assert_eq!(deed.group, None);
+        assert_eq!(deed.schedule, Schedule::Weekdays(vec![Weekday::Friday]));
+        let sets = catalog
+            .sets
+            .iter()
+            .filter(|set| set.deeds.contains(&deed.key))
+            .map(|set| set.key.as_str())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            sets,
+            BTreeSet::from(["levels_2_3", "level_advanced", matching_set, "friday"]),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn dhuhr_habit_report_sources_include_the_jumuah_deeds() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    for (habit_key, jumuah_deed) in [
+        ("opening_takbir", "jumuah_opening_takbir"),
+        ("dua_between", "jumuah_dua_between"),
+        ("rawatib", "sunnah_after_jumuah"),
+    ] {
+        let habit = catalog
+            .habits
+            .iter()
+            .find(|habit| habit.key == habit_key)
+            .expect(habit_key);
+        let dhuhr = habit
+            .prayers
+            .iter()
+            .find(|prayer| prayer.slot == "dhuhr")
+            .expect("Dhuhr habit");
+        assert_eq!(
+            dhuhr.deeds.last().map(String::as_str),
+            Some(jumuah_deed),
+            "{habit_key}"
+        );
+    }
 }
 
 #[test]
