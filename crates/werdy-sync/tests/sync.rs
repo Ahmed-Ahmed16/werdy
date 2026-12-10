@@ -2050,6 +2050,79 @@ fn unlocking_keeps_the_creator_and_plain_headers_do_not_restore_the_lock() {
 }
 
 #[test]
+fn friday_upgrade_marker_only_change_syncs_to_a_fresh_device() {
+    let mut records = history("Dhuhr");
+    let id = DeedId(1);
+    records.starter_keys.insert(id, "dhuhr".into());
+    let mut engine = Sync::new("source").unwrap();
+    let mut backend = FakeBackend::new(1_000);
+
+    engine.capture(&records).unwrap();
+    let legacy_header = engine
+        .outbox()
+        .iter()
+        .find(|pending| matches!(pending.change, Change::Deed { .. }))
+        .unwrap();
+    let wire = serde_json::to_value(legacy_header).unwrap();
+    assert!(wire.pointer("/change/Deed/row/friday_upgraded").is_none());
+    assert_eq!(
+        serde_json::from_value::<Pending>(wire).unwrap(),
+        *legacy_header
+    );
+    sync(&mut engine, &mut backend, &mut records);
+    assert!(records.friday_upgrade_handled.is_empty());
+
+    records.friday_upgrade_handled.insert(id);
+    engine.capture(&records).unwrap();
+    assert_eq!(engine.outbox().len(), 1);
+    let wire = serde_json::to_value(&engine.outbox()[0]).unwrap();
+    assert_eq!(wire["change"]["Deed"]["row"]["friday_upgraded"], true);
+    let checkpoint = serde_json::to_string(&engine).unwrap();
+    let mut engine: Sync = serde_json::from_str(&checkpoint).unwrap();
+    sync(&mut engine, &mut backend, &mut records);
+
+    let mut other = OwnerData::default();
+    let mut other_engine = Sync::new("other").unwrap();
+    sync(&mut other_engine, &mut backend, &mut other);
+    assert_eq!(other.friday_upgrade_handled, [other.deeds[0].id].into());
+    assert_eq!(other.deeds, records.deeds);
+    assert_eq!(other.marks, records.marks);
+    other_engine.capture(&other).unwrap();
+    assert!(other_engine.outbox().is_empty());
+}
+
+#[test]
+fn friday_upgrade_marker_survives_legacy_support_header() {
+    let mut rows = wire_history();
+    let mut legacy = None;
+    for row in &mut rows {
+        if let Some(deed) = row["pending"]["change"].get_mut("Deed") {
+            deed["row"]["starter_key"] = "dhuhr".into();
+            deed["row"]["added_by"] = "mentor".into();
+            deed["row"]["cohort_locked"] = true.into();
+            legacy = Some(deed.clone());
+            deed["row"]["friday_upgraded"] = true.into();
+        }
+    }
+    let mut legacy = legacy.unwrap();
+    legacy["row"]["cohort_locked"] = false.into();
+    legacy["row"]["name"] = serde_json::json!({"text": "Shared Dhuhr"});
+    legacy["row"] = serde_json::json!({"cohort_deed": legacy["row"].take()});
+    let cursor = rows.len() as u64 + 1;
+    rows.push(wire_row(cursor, serde_json::json!({"Deed": legacy})));
+    let mut view = werdy_sync::WatchView::new().unwrap();
+    view.apply(serde_json::from_value(wire_page(cursor, rows)).unwrap())
+        .unwrap();
+
+    let records = view.records();
+    let id = records.deeds[0].id;
+    assert_eq!(records.friday_upgrade_handled, [id].into());
+    assert!(records.cohort_locked_deeds.is_empty());
+    assert_eq!(records.added_by[&id], "mentor");
+    assert_eq!(records.names[&id], DeedName::Text("Shared Dhuhr".into()));
+}
+
+#[test]
 fn unlocked_support_starter_captures_only_the_owner_archive_intent() {
     let mut records = history("Support starter");
     let id = DeedId(1);
@@ -2071,6 +2144,8 @@ fn unlocked_support_starter_captures_only_the_owner_archive_intent() {
     let restored = archived.next().unwrap();
     records.deeds[0].restore(restored).unwrap();
     engine.capture(&records).unwrap();
+    records.friday_upgrade_handled.insert(id);
+    engine.capture(&records).unwrap();
 
     let checkpoint = serde_json::to_string(&engine).unwrap();
     let reopened: Sync = serde_json::from_str(&checkpoint).unwrap();
@@ -2091,6 +2166,7 @@ fn unlocked_support_starter_captures_only_the_owner_archive_intent() {
             serde_json::json!({"rename": true, "archive": "keep"}),
             serde_json::json!({"rename": false, "archive": {"archive": archived}}),
             serde_json::json!({"rename": false, "archive": {"restore": restored}}),
+            serde_json::json!({"rename": false, "archive": "keep"}),
         ]
     );
 }

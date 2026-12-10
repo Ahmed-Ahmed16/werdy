@@ -394,7 +394,6 @@ impl FridayUpdate<'_> {
             .collect();
         let replacement = self.existing_replacement(data, &entry.deed);
         let day = self.pair_start(data, &sources, replacement);
-        let replacement_start = replacement.map(|index| data.deeds[index].created_on());
         // With both marked, keep both due. The prayer grid takes the first due
         // congregation in catalog order, so marked Dhuhr congregation precedes Jumuah.
         let marked_replacement_due = self.today.weekday() == Weekday::Friday
@@ -414,10 +413,7 @@ impl FridayUpdate<'_> {
                 } else {
                     day
                 };
-            // An older sheet can bring an untouched first rule into the merge.
-            let already_paired = replacement_start
-                .is_some_and(|start| deed.rule_versions().skip(1).any(|(day, _)| day >= start));
-            let revised = self.edit_source(data, deed, key, source_day, already_paired);
+            let revised = self.edit_source(data, deed, key, source_day);
             let effective = revised.as_ref().map_or(deed, |(revised, _)| revised);
             source_keeps_friday |= source_can_count_on_friday(effective, day);
             let due_today = self.due_today(data, effective);
@@ -555,7 +551,7 @@ impl FridayUpdate<'_> {
             {
                 continue;
             }
-            if let Some((revised, hidden)) = self.edit_source(data, deed, key, day, false) {
+            if let Some((revised, hidden)) = self.edit_source(data, deed, key, day) {
                 if hidden {
                     data.friday_upgrade_handled.insert(deed.id);
                 }
@@ -571,7 +567,6 @@ impl FridayUpdate<'_> {
         deed: &Deed,
         key: &str,
         day: WerdyDay,
-        already_paired: bool,
     ) -> Option<(Deed, bool)> {
         if !friday_editable(data, deed.id)
             || (self.selection.is_none() && deed.is_archived_on(self.today))
@@ -579,7 +574,7 @@ impl FridayUpdate<'_> {
             return None;
         }
         let current = deed.rule_on(day)?;
-        let handled = already_paired || data.friday_upgrade_handled.contains(&deed.id);
+        let handled = data.friday_upgrade_handled.contains(&deed.id);
         if !handled
             && let Some((rule, hidden)) = friday_rule(
                 current,

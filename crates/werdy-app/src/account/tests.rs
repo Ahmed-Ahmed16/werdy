@@ -202,15 +202,29 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
 
 #[test]
 fn first_sync_upgrades_older_dhuhr_when_jumuah_already_exists() {
+    check_first_sync_upgrades_dhuhr("dhuhr_on_time", false);
+}
+
+#[test]
+fn first_sync_upgrades_dhuhr_after_an_unrelated_slot_edit() {
+    check_first_sync_upgrades_dhuhr("dhuhr_congregation", true);
+}
+
+fn check_first_sync_upgrades_dhuhr(key: &str, change_slot: bool) {
     let thursday = WerdyDay::new(2026, 12, 10).unwrap();
     let friday = thursday.next().unwrap();
     let source = DeedId(1);
     let catalog = crate::editor_data::catalog().unwrap();
-    let starter = catalog.deed("dhuhr_on_time").unwrap();
+    let starter = catalog.deed(key).unwrap();
     let mut old_rule = crate::starter::rule(starter).unwrap();
     old_rule.schedule = DeedSchedule::EveryDay;
+    let mut legacy = Deed::new(source, day(), old_rule.clone());
+    if change_slot {
+        old_rule.slot = SlotKey::new("any_time");
+        legacy.change_rule(thursday, old_rule).unwrap();
+    }
     let mut older = OwnerData {
-        deeds: vec![Deed::new(source, day(), old_rule)],
+        deeds: vec![legacy],
         last_deed_id: source.0,
         starter_keys: [(source, starter.key.clone())].into(),
         chosen_sets: ["five_prayers".into()].into(),
@@ -240,7 +254,7 @@ fn first_sync_upgrades_older_dhuhr_when_jumuah_already_exists() {
             })
             .collect::<Vec<_>>()
     };
-    let dhuhr = deeds_with_key("dhuhr_on_time");
+    let dhuhr = deeds_with_key(key);
     let jumuah = deeds_with_key("jumuah_prayer");
     assert_eq!(dhuhr.len(), 1);
     assert_eq!(jumuah.len(), 1);
@@ -311,6 +325,7 @@ fn first_sync_preserves_a_same_day_edit_after_the_friday_upgrade() {
             .find(|deed| fresh.data.starter_keys[&deed.id] == "jumuah_prayer")
             .unwrap();
         assert_eq!(jumuah.is_archived_on(friday), archive_replacement);
+        assert!(fresh.data.friday_upgrade_handled.contains(&dhuhr.id));
         assert_eq!(
             dhuhr.rule_on(friday),
             Some(&old_rule),

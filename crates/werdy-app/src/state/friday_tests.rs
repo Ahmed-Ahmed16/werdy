@@ -435,6 +435,60 @@ fn probes(today: WerdyDay) -> TestResult<Vec<WerdyDay>> {
 }
 
 #[test]
+fn stale_deed_name_and_reminder_edits_keep_the_saved_friday_rule() -> TestResult {
+    let replacement = REPLACEMENTS[0];
+    let thursday = WerdyDay::new(2026, 12, 10)?;
+    let friday = thursday.next()?;
+    let store = MemoryStore::default();
+    store.save(&fixture(replacement, Source::Active, thursday)?)?;
+    let mut rename_tab = AppState::start(&store, thursday, slot_order());
+    let mut reminder_tab = AppState::start(&store, thursday, slot_order());
+    let mut current = AppState::start(&store, thursday, slot_order());
+
+    current.apply_friday_jumuah(&store, &BTreeSet::new());
+    let mut current_draft = current.draft_for(OLD_ID).ok_or("missing upgraded draft")?;
+    current_draft.reminder = Some(werdy_store::ClockTime::new(12, 30)?);
+    current.save_deed(Some(OLD_ID), &current_draft)?;
+    current.update_today(friday.next()?);
+    current.archive_deed(OLD_ID)?;
+    current.save_to(&store);
+    assert_eq!(current.save_status, SaveStatus::Saved);
+
+    let mut rename = rename_tab.draft_for(OLD_ID).ok_or("missing stale draft")?;
+    rename.name = "My Dhuhr prayer".into();
+    rename_tab.save_deed(Some(OLD_ID), &rename)?;
+    rename_tab.save_to(&store);
+    assert_eq!(rename_tab.save_status, SaveStatus::Saved);
+    let renamed = store.load()?.ok_or("missing renamed sheet")?;
+    assert_eq!(
+        read_day(&renamed, replacement, friday)?.due,
+        [replacement.friday]
+    );
+    assert_eq!(renamed.deeds, current.data.deeds);
+    assert_eq!(
+        renamed.settings.reminders.deeds.get(&OLD_ID).copied(),
+        current_draft.reminder
+    );
+
+    let mut reminder = reminder_tab
+        .draft_for(OLD_ID)
+        .ok_or("missing stale draft")?;
+    reminder.reminder = Some(werdy_store::ClockTime::new(12, 45)?);
+    reminder_tab.save_deed(Some(OLD_ID), &reminder)?;
+    reminder_tab.save_to(&store);
+    assert_eq!(reminder_tab.save_status, SaveStatus::Saved);
+    let saved = store.load()?.ok_or("missing sheet after reminder edit")?;
+    assert_eq!(saved.deeds, current.data.deeds);
+    assert!(saved.friday_upgrade_handled.contains(&OLD_ID));
+    assert_eq!(saved.names[&OLD_ID], DeedName::Text(rename.name));
+    assert_eq!(
+        saved.settings.reminders.deeds.get(&OLD_ID).copied(),
+        reminder.reminder
+    );
+    Ok(())
+}
+
+#[test]
 fn restoring_friday_to_dhuhr_on_upgrade_day_survives_the_next_sync() -> TestResult {
     let replacement = REPLACEMENTS[0];
     let thursday = WerdyDay::new(2026, 12, 10)?;
@@ -452,6 +506,8 @@ fn restoring_friday_to_dhuhr_on_upgrade_day_survives_the_next_sync() -> TestResu
     let mut draft = state.draft_for(OLD_ID).ok_or("missing Dhuhr draft")?;
     draft.schedule = Schedule::EveryDay;
     state.save_deed(Some(OLD_ID), &draft)?;
+    draft.name = "My Dhuhr prayer".into();
+    state.save_deed(Some(OLD_ID), &draft)?;
     state.save_to(&store);
     assert_eq!(state.save_status, SaveStatus::Saved);
 
@@ -463,6 +519,7 @@ fn restoring_friday_to_dhuhr_on_upgrade_day_survives_the_next_sync() -> TestResu
         read_day(&resumed.data, replacement, friday)?.due,
         [replacement.source, replacement.friday]
     );
+    assert_eq!(resumed.data.names[&OLD_ID], DeedName::Text(draft.name));
     Ok(())
 }
 

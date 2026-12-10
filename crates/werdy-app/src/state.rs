@@ -557,6 +557,7 @@ pub struct AppState {
     sets_dirty: bool,
     first_run_dirty: bool,
     deed_changes: BTreeMap<DeedId, DeedChange>,
+    renamed_deeds: BTreeMap<DeedId, DeedName>,
     held_deed_ids: BTreeSet<DeedId>,
     pending_friday_upgrade: bool,
     checked_starter_rules_after_sync: bool,
@@ -573,6 +574,7 @@ impl AppState {
         self.sets_dirty = false;
         self.first_run_dirty = false;
         self.deed_changes.clear();
+        self.renamed_deeds.clear();
         self.adopt_first_run_view();
         self.invalidate_kept_days();
         self.save_status = SaveStatus::Saved;
@@ -649,6 +651,7 @@ impl AppState {
             sets_dirty: migrated,
             first_run_dirty: false,
             deed_changes: BTreeMap::new(),
+            renamed_deeds: BTreeMap::new(),
             held_deed_ids: BTreeSet::new(),
             pending_friday_upgrade: false,
             checked_starter_rules_after_sync: false,
@@ -1743,6 +1746,7 @@ impl AppState {
         }
         let rule = draft.rule()?;
         let created = id.is_none();
+        let mut rule_changed = false;
         let id = if let Some(id) = id {
             let deed = self
                 .data
@@ -1756,6 +1760,7 @@ impl AppState {
                 let new_target = rule.target.clone();
                 deed.change_rule(self.today, rule)
                     .map_err(|_| EditorError::RuleChange)?;
+                rule_changed = true;
                 if old_target.is_some() != new_target.is_some()
                     && let Some(entry) = self.data.marks.get(&(id, self.today)).copied()
                 {
@@ -1793,14 +1798,23 @@ impl AppState {
             }
             _ => DeedName::Text(name.to_owned()),
         };
-        self.data.names.insert(id, name.clone());
-        self.set_deed_reminder(id, draft.reminder);
-        if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id) {
-            let created = created
-                || matches!(
-                    self.deed_changes.get(&id),
-                    Some(DeedChange::Upsert { created: true, .. })
-                );
+        let created = created
+            || matches!(
+                self.deed_changes.get(&id),
+                Some(DeedChange::Upsert { created: true, .. })
+            );
+        if self.data.names.get(&id) != Some(&name) {
+            self.data.names.insert(id, name.clone());
+            if !created {
+                self.renamed_deeds.insert(id, name.clone());
+            }
+        }
+        if self.data.settings.reminders.deeds.get(&id).copied() != draft.reminder {
+            self.set_deed_reminder(id, draft.reminder);
+        }
+        if (created || rule_changed)
+            && let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
+        {
             self.deed_changes.insert(
                 id,
                 DeedChange::Upsert {
@@ -1888,6 +1902,7 @@ impl AppState {
         self.set_deed_reminder(id, None);
         self.invalidate_kept_days();
         self.data.names.remove(&id);
+        self.renamed_deeds.remove(&id);
         self.data.starter_keys.remove(&id);
         self.data.friday_upgrade_handled.remove(&id);
         self.data
@@ -2430,8 +2445,8 @@ impl AppState {
                         *existing = *deed.clone();
                     } else {
                         merged.deeds.push(*deed.clone());
+                        merged.names.insert(*id, name.clone());
                     }
-                    merged.names.insert(*id, name.clone());
                     if let Some(key) = self.data.starter_keys.get(id) {
                         merged.starter_keys.insert(*id, key.clone());
                     }
@@ -2467,6 +2482,11 @@ impl AppState {
         }
         merged.last_deed_id = merged.last_deed_id.max(self.data.last_deed_id);
         let live_ids: BTreeSet<_> = merged.deeds.iter().map(|deed| deed.id).collect();
+        for (id, name) in &self.renamed_deeds {
+            if live_ids.contains(id) {
+                merged.names.insert(*id, name.clone());
+            }
+        }
         merged.starter_keys.retain(|id, _| live_ids.contains(id));
         merged.merge_deed_keys(&self.data)
     }
@@ -2479,6 +2499,7 @@ impl AppState {
             || self.first_run_dirty
             || self.sets_dirty
             || !self.deed_changes.is_empty()
+            || !self.renamed_deeds.is_empty()
             || self.pending_friday_upgrade
     }
 
@@ -2657,6 +2678,7 @@ impl AppState {
                         self.sets_dirty = false;
                         self.first_run_dirty = false;
                         self.deed_changes.clear();
+                        self.renamed_deeds.clear();
                         if adopt_first_run {
                             self.adopt_first_run_view();
                         }
@@ -2718,6 +2740,7 @@ impl AppState {
                     self.invalidate_kept_days();
                     self.save_status = SaveStatus::Saved;
                     self.deed_changes.clear();
+                    self.renamed_deeds.clear();
                     self.pending_settings = PendingSettings::default();
                     self.sets_dirty = false;
                     self.first_run_dirty = false;
@@ -2750,6 +2773,7 @@ impl AppState {
         self.sets_dirty = false;
         self.first_run_dirty = false;
         self.deed_changes.clear();
+        self.renamed_deeds.clear();
         self.invalidate_kept_days();
         self.save_status = SaveStatus::Saved;
         true
