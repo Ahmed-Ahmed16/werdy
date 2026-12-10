@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
     DayDot, DeedDay, DeedId, Error, Fraction, MarkSplit, PrayerDay, PrayerRow, Report, Score,
-    ScoreBands, ScoreValue, SlotKey, SplitShares, WerdyDay, before_logging, deed_split,
+    ScoreBands, ScoreValue, SlotKey, SplitShares, Weight, WerdyDay, before_logging, deed_split,
     first_marked_day, nothing_logged, prayer_split,
 };
 
@@ -31,6 +31,7 @@ fn empty_score() -> Score {
     Score {
         earned: ScoreValue::default(),
         due: 0,
+        possible: 0,
         percent: None,
     }
 }
@@ -190,6 +191,7 @@ fn entry(number: u8, value: Fraction, marked: bool) -> Result<DeedDay, Error> {
     Ok(DeedDay {
         day: day(number)?,
         value,
+        weight: Weight::DEFAULT,
         marked,
         added_later: false,
     })

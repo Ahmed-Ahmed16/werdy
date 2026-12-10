@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
     CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit,
-    LoggedOnTime, Mark, MarkEntry, Marks, OwnerRecords, Schedule, SlotKey, WerdyDay,
+    LoggedOnTime, Mark, MarkEntry, Marks, OwnerRecords, Schedule, SlotKey, Weight, WerdyDay,
     logged_on_time,
 };
 
@@ -19,6 +19,7 @@ fn deed(id: u64, start: WerdyDay, schedule: Schedule) -> Deed {
             target: None,
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )
 }

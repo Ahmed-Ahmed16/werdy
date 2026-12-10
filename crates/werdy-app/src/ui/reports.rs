@@ -2101,6 +2101,7 @@ mod tests {
         let score = |percent: Option<u8>| Score {
             earned: werdy_core::ScoreValue::ZERO,
             due: usize::from(percent.is_some()),
+            possible: u64::from(percent.is_some()),
             percent,
         };
         let first = Some(WerdyDay::new(2026, 11, 1).unwrap());

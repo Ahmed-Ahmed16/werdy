@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use werdy_core::Target;
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule, SlotKey, WerdyDay,
+    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule, SlotKey, Weight, WerdyDay,
 };
 use werdy_store::{ClockTime, DeedKey, DeedName, OwnerData};
 
@@ -18,6 +18,7 @@ fn rule() -> DeedRule {
         target: None,
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new("fajr"),
+        weight: Weight::DEFAULT,
     }
 }
 

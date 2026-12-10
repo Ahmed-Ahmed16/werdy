@@ -185,7 +185,7 @@ mod tests {
     use dioxus::prelude::*;
     use werdy_core::{
         CategoryKey, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, NoteId, Schedule, SlotKey,
-        WerdyDay,
+        Weight, WerdyDay,
     };
     use werdy_store::{DeedName, MemoryStore, Store};
 
@@ -237,6 +237,7 @@ mod tests {
                     target: None,
                     category: CategoryKey::new("prayer"),
                     slot: SlotKey::new("fajr"),
+                    weight: Weight::DEFAULT,
                 };
                 app.data.deeds.push(Deed::new(DeedId(1), day, rule.clone()));
                 app.data

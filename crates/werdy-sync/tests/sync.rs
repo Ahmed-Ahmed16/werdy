@@ -6,7 +6,7 @@ use std::task::{Context, Poll, Waker};
 
 use werdy_core::{
     CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, Mark, MarkEntry, NoteId,
-    Schedule, SlotKey, WerdyDay,
+    Schedule, SlotKey, Weight, WerdyDay,
 };
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::{Backend, Batch, BatchRow, Change, FakeBackend, Pending, Sync, SyncError};
@@ -29,6 +29,7 @@ fn rule(slot: &str) -> DeedRule {
         target: None,
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new(slot),
+        weight: Weight::DEFAULT,
     }
 }
 

@@ -1,6 +1,6 @@
 //! The prayers score and the sunnah score (#244, decision 0053).
 //!
-//! Both are the usual score over due deeds, taken over a set of finished
+//! Both use the weighted score over due deeds, taken over a set of finished
 //! werdy days, for each prayer and for all five together. The prayers score
 //! follows decision 0049: each day uses the first congregation deed due that
 //! day, else the on time deed.
@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use crate::report::prayer_grid;
-use crate::score::score_from_totals;
+use crate::score::{ScoreTotals, score_from_totals};
 use crate::{DeedId, Error, Period, PrayerSource, Report, Score, ScoreValue, SlotKey, WerdyDay};
 
 /// The spans a mentor looks at on the cohort dashboard and in a student's
@@ -65,18 +65,22 @@ pub struct PrayerScores {
     pub total: Score,
 }
 
-/// Pools scores into one: the earned values and due counts add up, so a
-/// student who had more due deeds weighs more. Used for a whole cohort and
-/// for the five prayers together. Nothing due gives no percent.
+/// Pools earned values, possible weights, and due deed counts.
+/// Used for a whole cohort and for the five prayers together.
+/// Nothing due gives no percent.
 /// Returns `ScoreOverflow` if a total cannot fit.
 pub fn pooled_score(parts: &[Score]) -> Result<Score, Error> {
     let mut earned = ScoreValue::default();
     let mut due = 0usize;
+    let mut possible = 0u64;
     for part in parts {
         earned.add_value(part.earned)?;
         due = due.checked_add(part.due).ok_or(Error::ScoreOverflow)?;
+        possible = possible
+            .checked_add(part.possible)
+            .ok_or(Error::ScoreOverflow)?;
     }
-    Ok(score_from_totals(earned, due))
+    Ok(score_from_totals(earned, due, possible))
 }
 
 /// Scores the five fard prayers over the given days.
@@ -84,7 +88,7 @@ pub fn pooled_score(parts: &[Score]) -> Result<Score, Error> {
 /// Only the deeds of `prayers` count, so other deeds never move it. A day on
 /// which a prayer is not due is skipped, and a span with nothing due has no
 /// percent. Values come from the report, so partial marks and excuse credit
-/// follow the usual rules. Returns `ScoreOverflow` if a total cannot fit.
+/// use the weight in force on each due day. Returns `ScoreOverflow` if a total cannot fit.
 pub fn prayers_score(
     report: &Report,
     prayers: &[PrayerSource],
@@ -102,7 +106,8 @@ pub fn prayers_score(
     })
 }
 
-/// Scores the sunnah prayers over the given days, the same way.
+/// Scores each due sunnah deed with its weight on that day.
+/// A rule with no stored weight counts as one.
 ///
 /// A prayer none of whose sunnah deeds is in the report is left out, so a
 /// student with no sunnah deeds has no percent.
@@ -120,18 +125,16 @@ pub fn sunnah_score(
         if !known {
             continue;
         }
-        let mut earned = ScoreValue::default();
-        let mut due = 0usize;
+        let mut totals = ScoreTotals::default();
         for id in &source.deeds {
             let Some(entries) = report.per_deed_days.get(id) else {
                 continue;
             };
             for entry in entries.iter().filter(|entry| days.contains(&entry.day)) {
-                earned.add_fraction(entry.value)?;
-                due = due.checked_add(1).ok_or(Error::ScoreOverflow)?;
+                totals.add(entry.value, entry.weight)?;
             }
         }
-        per_prayer.push((source.prayer.clone(), score_from_totals(earned, due)));
+        per_prayer.push((source.prayer.clone(), totals.into_score()));
     }
     let parts: Vec<_> = per_prayer.iter().map(|(_, score)| *score).collect();
     Ok(PrayerScores {

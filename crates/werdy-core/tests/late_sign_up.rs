@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use werdy_core::{
     CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, LATE_SIGN_UP_DAYS, Mark,
-    MarkEntry, OwnerRecords, Schedule, SlotKey, WerdyDay, first_markable_day, score,
+    MarkEntry, OwnerRecords, Schedule, SlotKey, Weight, WerdyDay, first_markable_day, score,
 };
 
 fn november(day: u8) -> Result<WerdyDay, Error> {
@@ -18,6 +18,7 @@ fn daily() -> DeedRule {
         target: None,
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new("fajr"),
+        weight: Weight::DEFAULT,
     }
 }
 

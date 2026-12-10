@@ -8,7 +8,8 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{
-    CategoryKey, DeedId, DeedRule, FlagState, PrayerPeriod, Schedule, SlotKey, Weekday, WerdyDay,
+    CategoryKey, DeedId, DeedRule, FlagState, PrayerPeriod, Schedule, SlotKey, Weekday, Weight,
+    WerdyDay,
 };
 use werdy_store::DeedName;
 
@@ -1121,7 +1122,7 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
                         } else { Schedule::EveryDay };
                         add(NewDeed {
                             name: DeedName::Text(text),
-                            rule: DeedRule { schedule, target: None, category: CategoryKey::new("other"), slot: SlotKey::new("any_time") },
+                            rule: DeedRule { schedule, target: None, category: CategoryKey::new("other"), slot: SlotKey::new("any_time"), weight: Weight::DEFAULT },
                             starter_key: None,
                         });
                     }},
@@ -1247,6 +1248,7 @@ mod tests {
                 week: werdy_core::Score {
                     earned: werdy_core::ScoreValue::from_ratio(3, 1).unwrap(),
                     due: 4,
+                    possible: 4,
                     percent: Some(75),
                 },
                 logged_yesterday: false,
@@ -1285,6 +1287,7 @@ mod tests {
             week: werdy_core::Score {
                 earned: werdy_core::ScoreValue::from_ratio(0, 1).unwrap_or_default(),
                 due: 0,
+                possible: 0,
                 percent: None,
             },
             logged_yesterday: false,

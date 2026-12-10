@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use werdy_core::{
     CalendarSettings, CategoryKey, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit,
     HabitPrayer, HabitSource, Mark, MarkEntry, Marks, NoteId, OwnerRecords, Period, Report,
-    Schedule, Score, ScoreBands, ScoreValue, SlotKey, Weekday, WerdyDay, build_report,
+    Schedule, Score, ScoreBands, ScoreValue, SlotKey, Weekday, Weight, WerdyDay, build_report,
     habit_scores, pooled_score,
 };
 
@@ -20,6 +20,7 @@ fn deed(id: u64, created: WerdyDay, schedule: Schedule, slot: &str) -> Deed {
             target: None,
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new(slot),
+            weight: Weight::DEFAULT,
         },
     )
 }
@@ -95,6 +96,7 @@ fn a_habit_pools_exact_deed_values_across_prayers() -> Result<(), Error> {
         Score {
             earned: ScoreValue::from_ratio(5, 2)?,
             due: 5,
+            possible: 5,
             percent: Some(50),
         }
     );
@@ -106,6 +108,7 @@ fn a_habit_pools_exact_deed_values_across_prayers() -> Result<(), Error> {
                 Score {
                     earned: ScoreValue::from_ratio(1, 1)?,
                     due: 3,
+                    possible: 3,
                     percent: Some(33),
                 },
             ),
@@ -114,6 +117,7 @@ fn a_habit_pools_exact_deed_values_across_prayers() -> Result<(), Error> {
                 Score {
                     earned: ScoreValue::from_ratio(3, 2)?,
                     due: 2,
+                    possible: 2,
                     percent: Some(75),
                 },
             ),
@@ -154,6 +158,7 @@ fn the_selected_span_counts_only_due_days_before_archive_and_after_creation() ->
         Score {
             earned: ScoreValue::from_ratio(1, 1)?,
             due: 2,
+            possible: 2,
             percent: Some(50),
         }
     );
@@ -208,6 +213,7 @@ fn only_habits_and_prayers_with_due_deeds_keep_their_input_order() -> Result<(),
             Score {
                 earned: ScoreValue::ZERO,
                 due: 3,
+                possible: 3,
                 percent: Some(0),
             },
         )]

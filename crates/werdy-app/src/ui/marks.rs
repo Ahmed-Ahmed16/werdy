@@ -509,7 +509,7 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn apply_stepper_count_keeps_stepper_open_for_zero_and_positive_until_external_tap() {
-        use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey, Target};
+        use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey, Target, Weight};
         use werdy_store::OwnerData;
 
         let day = WerdyDay::new(2026, 12, 9).unwrap();
@@ -523,6 +523,7 @@ mod tests {
                 target: Some(Target::new(10, "pages").unwrap()),
                 category: CategoryKey::new("worship"),
                 slot: SlotKey::new("fajr"),
+                weight: Weight::DEFAULT,
             },
         ));
         store.save(&records).unwrap();

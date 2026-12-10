@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
     CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, HijriOffset, HijriRange, Mark,
-    MarkEntry, Schedule, SlotKey, Target, Weekday, WerdyDay, daily_sheet, today_summary,
+    MarkEntry, Schedule, SlotKey, Target, Weekday, Weight, WerdyDay, daily_sheet, today_summary,
 };
 
 type Marks = BTreeMap<(DeedId, WerdyDay), MarkEntry>;
@@ -27,6 +27,7 @@ fn rule(slot: &str, schedule: Schedule, target: Option<Target>) -> DeedRule {
         target,
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new(slot),
+        weight: Weight::DEFAULT,
     }
 }
 

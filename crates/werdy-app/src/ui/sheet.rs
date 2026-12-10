@@ -745,7 +745,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn mark_rest_done_marks_only_unmarked_deeds_without_overwriting_existing_marks() {
         use werdy_core::{
-            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
+            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, Weight, WerdyDay,
         };
         use werdy_store::{MemoryStore, OwnerData, Store};
 
@@ -761,6 +761,7 @@ mod tests {
                     target: target.map(|amount| Target::new(amount, "pages").unwrap()),
                     category: CategoryKey::new("worship"),
                     slot: SlotKey::new("fajr"),
+                    weight: Weight::DEFAULT,
                 },
             )
         };
@@ -800,7 +801,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn mark_rest_done_ignores_tap_when_viewed_day_changed() {
         use werdy_core::{
-            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
+            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, Weight, WerdyDay,
         };
         use werdy_store::{MemoryStore, OwnerData, Store};
 
@@ -817,6 +818,7 @@ mod tests {
                         target: None,
                         category: CategoryKey::new("worship"),
                         slot: SlotKey::new("fajr"),
+                        weight: Weight::DEFAULT,
                     },
                 ),
                 Deed::new(
@@ -827,6 +829,7 @@ mod tests {
                         target: Some(Target::new(10, "pages").unwrap()),
                         category: CategoryKey::new("worship"),
                         slot: SlotKey::new("fajr"),
+                        weight: Weight::DEFAULT,
                     },
                 ),
             ],

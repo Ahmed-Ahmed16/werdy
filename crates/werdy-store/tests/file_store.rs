@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use werdy_core::{
     CategoryKey, DayNote, Deed, DeedId, DeedRule, ExcuseCredit, Mark, MarkEntry, Period, Schedule,
-    ScoreBands, SlotKey, Target, WerdyDay, build_report,
+    ScoreBands, SlotKey, Target, Weight, WerdyDay, build_report,
 };
 use werdy_store::{DeedName, FileStore, OwnerData, Store, StoreError, Theme, to_json};
 
@@ -43,6 +43,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         target: None,
         category: CategoryKey::new("worship"),
         slot: SlotKey::new("morning"),
+        weight: Weight::DEFAULT,
     };
     let mut reading = Deed::new(DeedId(1), start, initial_rule.clone());
     reading.change_rule(

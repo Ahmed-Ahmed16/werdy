@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use werdy_core::{
     CalendarSettings, CategoryKey, DayDot, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit,
     Mark, MarkEntry, OwnerRecords, Period, PrayerRow, PrayerSource, PrayerTally, Report, Schedule,
-    Score, ScoreBands, ScoreValue, SlotKey, Weekday, WerdyDay, build_report,
+    Score, ScoreBands, ScoreValue, SlotKey, Weekday, Weight, WerdyDay, build_report,
     categories_weakest_first, missed_prayers, percent_change, prayer_grid, ranked_deeds,
 };
 
@@ -23,6 +23,7 @@ fn deed(id: u64, category: &str, created_on: WerdyDay) -> Deed {
             target: None,
             category: CategoryKey::new(category),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
         },
     )
 }
@@ -88,6 +89,7 @@ fn score(percent: Option<u8>) -> Result<Score, Error> {
     Ok(Score {
         earned: ScoreValue::from_ratio(u128::from(percent.unwrap_or(0)), 100)?,
         due: usize::from(percent.is_some()),
+        possible: u64::from(percent.is_some()),
         percent,
     })
 }
@@ -365,6 +367,7 @@ fn prayer_grid_marks_days_a_prayer_was_not_due() -> Result<(), Error> {
             target: None,
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("dhuhr"),
+            weight: Weight::DEFAULT,
         },
     ));
     let days = Period::Week.days(day(10, 27)?, 0);
@@ -387,6 +390,7 @@ fn prayer_grid_marks_days_a_prayer_was_not_due() -> Result<(), Error> {
             target: None,
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
+            weight: Weight::DEFAULT,
         },
     ));
     let grid = prayer_grid(&never.report()?, &[on_time(1)], &days)?;

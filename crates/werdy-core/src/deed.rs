@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{CalendarSettings, Error, HijriRange, MarkEntry, Weekday, WerdyDay};
+use crate::{CalendarSettings, Error, HijriRange, MarkEntry, Weekday, Weight, WerdyDay};
 
 /// Rule that says which calendar days a deed is due.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -145,10 +145,14 @@ pub fn decrease_target_amount(amount: u32) -> u32 {
     amount.saturating_sub(1).max(1)
 }
 
-/// Fields that may change for a deed.
+/// Fields in force from the start day of a deed rule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DeedRule {
+    /// Weight from 1 to 5. A due day under this rule counts this many times in a score.
+    /// Sync does not carry it yet (#225), so a synced rule reads as weight 1.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing))]
+    pub weight: Weight,
     /// Days when this deed is due.
     pub schedule: Schedule,
     /// Daily target, if this deed uses counts.

@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use werdy_core::{
     CategoryKey, DailySheet, DayNote, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit,
     HijriOffset, Mark, MarkEntry, NoteId, Period, Report, Schedule, Score, ScoreBands, SlotKey,
-    Target, TodaySummary, Weekday, WerdyDay, build_report, convert_mark_for_target, daily_sheet,
-    delete_deed, finished_day_summary, kept_days, milestone_to_show, score, today_summary,
-    welcome_after_gap,
+    Target, TodaySummary, Weekday, Weight, WerdyDay, build_report, convert_mark_for_target,
+    daily_sheet, delete_deed, finished_day_summary, kept_days, milestone_to_show, score,
+    today_summary, welcome_after_gap,
 };
 use werdy_store::{
     ClockTime, DeedName, Digits, Location, OwnerData, Palette, PrayerMethod, Settings,
@@ -308,6 +308,7 @@ impl EditorDraft {
             target,
             category: self.category.clone(),
             slot: self.slot.clone(),
+            weight: Weight::DEFAULT,
         })
     }
 }
@@ -2456,7 +2457,7 @@ mod tests {
     use std::collections::BTreeSet;
     use werdy_core::{
         CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, HijriOffset, Mark,
-        Period, Schedule, SlotKey, Target, WerdyDay,
+        Period, Schedule, SlotKey, Target, Weight, WerdyDay,
     };
     use werdy_store::{
         Digits, Location, MemoryStore, OwnerData, PrayerMethod, Store, StoreError, Theme,
@@ -2868,6 +2869,7 @@ mod tests {
                 target: None,
                 category: werdy_core::CategoryKey::new("family"),
                 slot: werdy_core::SlotKey::new("any_time"),
+                weight: werdy_core::Weight::DEFAULT,
             },
         ));
         data.names
@@ -4051,6 +4053,7 @@ mod tests {
             target: None,
             category: CategoryKey::new("health"),
             slot: SlotKey::new("morning"),
+            weight: Weight::DEFAULT,
         };
         let mut imported = Deed::new(imported_id, created, first_rule.clone());
         let mut later_rule = first_rule.clone();
