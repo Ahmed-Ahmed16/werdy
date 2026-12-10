@@ -83,6 +83,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         chosen_sets: ["five_prayers".to_owned()].into(),
         starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
         level_group_move_handled: Default::default(),
+        friday_upgrade_handled: Default::default(),
         deeds: vec![fajr, quran],
         last_deed_id: 2,
         deleted_deeds: Default::default(),
@@ -231,19 +232,21 @@ fn old_saved_json_with_day_note_loads_and_scores_the_same() -> TestResult {
 }
 
 #[test]
-fn a_level_group_move_marker_round_trips_and_old_saves_load() -> TestResult {
+fn starter_upgrade_markers_round_trip_and_old_saves_load() -> TestResult {
     let old = sample()?;
     let mut updated = old.clone();
     updated.level_group_move_handled.insert(DeedId(2));
+    updated.friday_upgrade_handled.insert(DeedId(1));
     let json = to_json(&updated)?;
     assert_eq!(from_json(&json)?, updated);
 
     let mut legacy: serde_json::Value = serde_json::from_str(&json)?;
-    let marker = legacy
+    let fields = legacy
         .as_object_mut()
-        .ok_or("expected an owner data object")?
-        .remove("level_group_move_handled");
-    assert!(marker.is_some());
+        .ok_or("expected an owner data object")?;
+    for name in ["level_group_move_handled", "friday_upgrade_handled"] {
+        assert!(fields.remove(name).is_some());
+    }
     assert_eq!(from_json(&legacy.to_string())?, old);
     Ok(())
 }

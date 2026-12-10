@@ -7,8 +7,8 @@ use std::{
     task::{Context, Poll, Waker},
 };
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule as DeedSchedule, SlotKey,
-    WerdyDay,
+    CategoryKey, DayDot, Deed, DeedId, DeedRule, Mark, MarkEntry, Period, Schedule as DeedSchedule,
+    SlotKey, WerdyDay,
 };
 use werdy_sync::{Backend, Batch, Change, FakeBackend, Pending, SyncError};
 
@@ -88,6 +88,111 @@ fn apply_flight(store: &AccountStore, backend: &mut impl Backend, state: &mut Ap
     let completed = flight(store, backend);
     let records = store.complete(&completed, 1, 2000).unwrap().unwrap();
     runtime::apply_successful_sync(state, records, store);
+}
+
+#[test]
+fn sync_copies_an_offline_friday_dhuhr_mark_once() {
+    let source = DeedId(1);
+    let previous_friday = WerdyDay::new(2026, 12, 4).unwrap();
+    let thursday = WerdyDay::new(2026, 12, 10).unwrap();
+    let friday = thursday.next().unwrap();
+    let saturday = friday.next().unwrap();
+    for (before, after, dot) in [
+        (Mark::Done, Mark::Done, DayDot::Done),
+        (Mark::partial_without_target(), Mark::Done, DayDot::Done),
+        (Mark::Missed, Mark::Missed, DayDot::Missed),
+    ] {
+        let store = store();
+        let catalog = crate::editor_data::catalog().unwrap();
+        let starter = catalog.deed("dhuhr_on_time").unwrap();
+        let mut rule = crate::starter::rule(starter).unwrap();
+        rule.schedule = DeedSchedule::EveryDay;
+        let mut local = records();
+        local.deeds = vec![Deed::new(source, day(), rule)];
+        local.starter_keys.insert(source, starter.key.clone());
+        local.first_run_complete = true;
+        store.sign_in(session(), &local).unwrap();
+        let mut backend = FakeBackend::new(1000);
+        let mut upgraded = AppState::start(&store, thursday, crate::starter::slot_order());
+        apply_flight(&store, &mut backend, &mut upgraded);
+        let replacement = upgraded
+            .data
+            .starter_keys
+            .iter()
+            .find_map(|(&id, key)| (key == "jumuah_prayer").then_some(id))
+            .unwrap();
+
+        let mut old_phone = Sync::new("old_phone").unwrap();
+        let mut old_records = OwnerData::default();
+        run(old_phone.sync(&mut backend, &mut old_records, || 1000)).unwrap();
+        old_records.set_mark(
+            source,
+            previous_friday,
+            Some(MarkEntry::new(Mark::Done, previous_friday)),
+            3000,
+        );
+        let original = MarkEntry::new(before, friday);
+        old_records.set_mark(source, friday, Some(original), 3000);
+        run(old_phone.sync(&mut backend, &mut old_records, || 3000)).unwrap();
+
+        upgraded.update_today(saturday);
+        apply_flight(&store, &mut backend, &mut upgraded);
+        let copied = MarkEntry::new(after, friday);
+        let saved = store.load().unwrap().unwrap();
+        assert_eq!(saved.marks.get(&(source, friday)), Some(&original));
+        assert_eq!(saved.marks.get(&(replacement, friday)), Some(&copied));
+        assert!(saved.mark_revisions[&(replacement, friday)] > 0);
+
+        upgraded.report_period = Period::Month;
+        let report = upgraded.report().unwrap();
+        let sources = crate::starter::fard_prayer_sources(&upgraded.data);
+        let days = [previous_friday, friday];
+        let rows = werdy_core::prayer_grid(&report, &sources, &days).unwrap();
+        let row = rows.iter().find(|row| row.prayer.0 == "dhuhr").unwrap();
+        assert_eq!(row.days[0].deed_id, Some(source));
+        assert_eq!(row.days[0].dot, DayDot::Done);
+        assert_eq!(row.days[1].deed_id, Some(replacement));
+        assert_eq!(row.days[1].dot, dot);
+        let tally = row.tally();
+        assert_eq!(tally.due, 2);
+        assert_eq!(tally.done, 1 + usize::from(dot == DayDot::Done));
+        assert_eq!(tally.missed, usize::from(dot == DayDot::Missed));
+        assert_eq!(tally.unmarked, 0);
+        assert!(
+            report.per_deed_days[&source]
+                .iter()
+                .all(|entry| entry.day != friday)
+        );
+        assert!(!saved.marks.contains_key(&(replacement, previous_friday)));
+
+        apply_flight(&store, &mut backend, &mut upgraded);
+        let revision = upgraded.data.mark_revisions[&(replacement, friday)];
+        apply_flight(&store, &mut backend, &mut upgraded);
+        assert_eq!(
+            upgraded.data.mark_revisions[&(replacement, friday)],
+            revision
+        );
+        run(old_phone.sync(&mut backend, &mut old_records, || 4000)).unwrap();
+        let old_phone_replacement = old_records
+            .starter_keys
+            .iter()
+            .find_map(|(&id, key)| (key == "jumuah_prayer").then_some(id))
+            .unwrap();
+        assert_eq!(old_records.marks[&(old_phone_replacement, friday)], copied);
+
+        let edited = MarkEntry::new(Mark::Missed, saturday);
+        let mut saved = store.load().unwrap().unwrap();
+        saved.set_mark(replacement, friday, Some(edited), 5000);
+        store.save(&saved).unwrap();
+        apply_flight(&store, &mut backend, &mut upgraded);
+        assert_eq!(upgraded.data.marks[&(replacement, friday)], edited);
+
+        saved = store.load().unwrap().unwrap();
+        saved.set_mark(replacement, friday, None, 6000);
+        store.save(&saved).unwrap();
+        apply_flight(&store, &mut backend, &mut upgraded);
+        assert!(!upgraded.data.marks.contains_key(&(replacement, friday)));
+    }
 }
 
 #[test]
@@ -180,6 +285,7 @@ fn first_sync_keeps_a_pulled_slot_and_a_later_move_back_to_any_time() {
         let mut phone = AppState::start(&store, today, crate::starter::slot_order());
         apply_flight(&store, &mut backend, &mut phone);
         assert!(phone.data.level_group_move_handled.is_empty());
+        assert!(phone.data.friday_upgrade_handled.is_empty());
         assert_eq!(phone.data.deeds[0].rule_on(today), Some(&rule));
         assert_eq!(
             phone.data.deeds[0].rule_versions().count(),
@@ -463,6 +569,7 @@ fn first_sync_leaves_a_level_deed_with_a_held_rule_untouched() {
     assert_eq!(deed.rule_versions().count(), 1);
     assert!(engine.outbox().is_empty());
     assert!(phone.data.level_group_move_handled.is_empty());
+    assert!(phone.data.friday_upgrade_handled.is_empty());
 }
 
 #[test]

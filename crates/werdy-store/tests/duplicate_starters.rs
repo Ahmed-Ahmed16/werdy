@@ -83,6 +83,25 @@ fn oldest_copy_is_kept_and_takes_the_other_copys_marks() -> TestResult {
 }
 
 #[test]
+fn friday_upgrade_marker_follows_the_retained_starter_through_merges() -> TestResult {
+    let mut records = OwnerData::default();
+    add(&mut records, 1, day(20)?, "web", "dhuhr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "dhuhr_on_time");
+    let unmarked = records.clone();
+    records.friday_upgrade_handled.insert(DeedId(2));
+    let stale = records.clone();
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    assert_eq!(records.friday_upgrade_handled, [DeedId(1)].into());
+
+    let mut folded_elsewhere = unmarked;
+    assert!(folded_elsewhere.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    let merged = werdy_store::merge_records(&folded_elsewhere, &stale)?;
+    assert_eq!(merged.friday_upgrade_handled, [DeedId(1)].into());
+    Ok(())
+}
+
+#[test]
 fn merging_starters_keeps_note_credit_on_the_retained_deed() -> TestResult {
     use werdy_core::{DeedNote, ExcuseCredit, NoteId, score};
 

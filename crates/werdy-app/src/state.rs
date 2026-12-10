@@ -397,6 +397,7 @@ enum DeedChange {
         name: DeedName,
         created: bool,
     },
+    FridaySelectionEdit(Box<Deed>),
     Delete,
 }
 
@@ -1128,7 +1129,7 @@ impl AppState {
     pub fn finish_first_run(&mut self, screen: Screen) {
         if !self.data.first_run_complete {
             // A late sign up may still mark the week before today (#170).
-            self.redate_setup_deeds(werdy_core::first_markable_day(self.today));
+            self.redate_setup_deeds(werdy_core::first_markable_day(self.today), self.today);
         }
         self.data.first_run_complete = true;
         self.data.first_run = Default::default();
@@ -1513,7 +1514,7 @@ impl AppState {
         )
         .ok_or(EditorError::RuleChange)?;
         for id in changes.edited {
-            self.record_upsert(id);
+            self.record_friday_selection_edit(id);
         }
         for id in added.into_iter().chain(changes.created) {
             self.record_new_starter(id)?;
@@ -1835,6 +1836,7 @@ impl AppState {
         self.invalidate_kept_days();
         self.data.names.remove(&id);
         self.data.starter_keys.remove(&id);
+        self.data.friday_upgrade_handled.remove(&id);
         self.data
             .mark_revisions
             .retain(|(deed_id, _), _| *deed_id != id);
@@ -1893,6 +1895,7 @@ impl AppState {
 
     /// Reads a fresh day without moving a past day the owner chose.
     pub fn update_today(&mut self, today: WerdyDay) {
+        let rule_day = self.today.max(today);
         let moved = today != self.today;
         self.viewing = viewing_after_today_change(self.today, today, self.viewing);
         self.today = today;
@@ -1901,7 +1904,7 @@ impl AppState {
             self.invalidate_kept_days();
         }
         if moved && !self.data.first_run_complete {
-            self.redate_setup_deeds(today);
+            self.redate_setup_deeds(today, rule_day);
         }
     }
 
@@ -1964,10 +1967,10 @@ impl AppState {
         self.first_run_dirty = true;
     }
 
-    /// Restarts setup deeds that have no marks on `first_day`.
-    fn redate_setup_deeds(&mut self, first_day: WerdyDay) {
+    /// Restarts unmarked setup deeds on `first_day`, keeping rules queued after `rule_day`.
+    fn redate_setup_deeds(&mut self, first_day: WerdyDay, rule_day: WerdyDay) {
         self.backfill_setup_deed_ids();
-        let ids: Vec<_> = self
+        let ids: BTreeSet<_> = self
             .data
             .deeds
             .iter()
@@ -1976,12 +1979,42 @@ impl AppState {
             .filter(|deed| !self.data.marks.keys().any(|(id, _)| *id == deed.id))
             .map(|deed| deed.id)
             .collect();
-        for id in ids {
+        // A source with recorded history keeps its original switch day.
+        let fixed_replacements: BTreeSet<_> = crate::editor_data::catalog()
+            .into_iter()
+            .flat_map(|catalog| &catalog.friday.adds)
+            .filter(|entry| {
+                self.data
+                    .starter_keys
+                    .iter()
+                    .any(|(source, key)| !ids.contains(source) && entry.for_deeds.contains(key))
+            })
+            .map(|entry| &entry.deed)
+            .collect();
+        for &id in &ids {
+            let keep_start = self
+                .data
+                .starter_keys
+                .get(&id)
+                .is_some_and(|key| fixed_replacements.contains(key));
             if let Some(deed) = self.data.deeds.iter_mut().find(|deed| deed.id == id)
-                && let Some(rule) = deed.rule_on(deed.created_on()).cloned()
+                && let Some(rule) = deed.rule_on(rule_day).cloned()
             {
-                *deed = Deed::new(id, first_day, rule);
-                self.record_upsert(id);
+                let start = if keep_start {
+                    first_day.max(deed.created_on())
+                } else {
+                    first_day
+                };
+                let mut restarted = Deed::new(id, start, rule);
+                // An upgrade on Friday can already have Saturday's rule queued.
+                if deed
+                    .rule_versions()
+                    .filter(|(day, _)| *day > rule_day)
+                    .all(|(day, rule)| restarted.change_rule(day, rule.clone()).is_ok())
+                {
+                    *deed = restarted;
+                    self.record_upsert(id);
+                }
             }
         }
     }
@@ -2135,6 +2168,15 @@ impl AppState {
         }
     }
 
+    fn record_friday_selection_edit(&mut self, id: DeedId) {
+        if matches!(self.deed_changes.get(&id), Some(DeedChange::Upsert { .. })) {
+            self.record_upsert(id);
+        } else if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id) {
+            self.deed_changes
+                .insert(id, DeedChange::FridaySelectionEdit(Box::new(deed.clone())));
+        }
+    }
+
     fn rebase_new_deeds(&mut self, stored: &OwnerData) -> bool {
         let collisions: Vec<_> = self
             .deed_changes
@@ -2154,7 +2196,77 @@ impl AppState {
             }
             self.move_deed_id(old_id, new_id);
         }
+        if self.sets_dirty {
+            self.keep_saved_friday_replacements(stored);
+        }
         true
+    }
+
+    fn keep_saved_friday_replacements(&mut self, stored: &OwnerData) {
+        let Ok(catalog) = crate::editor_data::catalog() else {
+            return;
+        };
+        for replacement in &catalog.friday.adds {
+            let Some(&created_id) = self.deed_changes.iter().find_map(|(id, change)| {
+                (matches!(change, DeedChange::Upsert { created: true, .. })
+                    && self.data.starter_keys.get(id) == Some(&replacement.deed))
+                .then_some(id)
+            }) else {
+                continue;
+            };
+            let Some(kept) = stored.deeds.iter().find(|deed| {
+                stored.starter_keys.get(&deed.id) == Some(&replacement.deed)
+                    && !stored.deleted_deeds.contains(&deed.id)
+                    && !self.data.deleted_deeds.contains(&deed.id)
+                    && deed.is_active_on_or_after(self.today)
+            }) else {
+                continue;
+            };
+            self.keep_saved_friday_source_rules(stored, &replacement.for_deeds);
+            self.reuse_saved_friday_deed(created_id, kept, stored);
+        }
+    }
+
+    fn keep_saved_friday_source_rules(&mut self, stored: &OwnerData, source_keys: &[String]) {
+        // The saved replacement already has a start day paired with these source rules.
+        for deed in &mut self.data.deeds {
+            if matches!(
+                self.deed_changes.get(&deed.id),
+                Some(DeedChange::FridaySelectionEdit(_))
+            ) && self
+                .data
+                .starter_keys
+                .get(&deed.id)
+                .is_some_and(|key| source_keys.contains(key))
+                && let Some(saved) = stored.deeds.iter().find(|saved| saved.id == deed.id)
+                && !self.last_saved_data.deeds.contains(saved)
+            {
+                *deed = saved.clone();
+                self.deed_changes.remove(&deed.id);
+            }
+        }
+    }
+
+    fn reuse_saved_friday_deed(&mut self, created_id: DeedId, kept: &Deed, stored: &OwnerData) {
+        // Move local marks and notes to the existing deed, then keep its saved edits.
+        self.move_deed_id(created_id, kept.id);
+        self.deed_changes.remove(&kept.id);
+        if let Some(deed) = self.data.deeds.iter_mut().find(|deed| deed.id == kept.id) {
+            *deed = kept.clone();
+        }
+        self.data.names.remove(&kept.id);
+        if let Some(name) = stored.names.get(&kept.id) {
+            self.data.names.insert(kept.id, name.clone());
+        }
+        self.data.deed_keys.remove(&kept.id);
+        if let Some(key) = stored.deed_keys.get(&kept.id) {
+            self.data.deed_keys.insert(kept.id, key.clone());
+        }
+        self.set_deed_reminder(
+            kept.id,
+            stored.settings.reminders.deeds.get(&kept.id).copied(),
+        );
+        self.pending_settings.deed_reminders.remove(&kept.id);
     }
 
     fn move_deed_id(&mut self, old_id: DeedId, new_id: DeedId) {
@@ -2173,7 +2285,7 @@ impl AppState {
             self.data.deed_keys.insert(new_id, key);
         }
         self.invalidate_kept_days();
-        self.data.last_deed_id = new_id.0;
+        self.data.last_deed_id = self.data.last_deed_id.max(new_id.0);
         let reminder = self.data.settings.reminders.deeds.remove(&old_id);
         self.pending_settings.deed_reminders.remove(&old_id);
         self.set_deed_reminder(new_id, reminder);
@@ -2188,6 +2300,9 @@ impl AppState {
         }
         if self.data.level_group_move_handled.remove(&old_id) {
             self.data.level_group_move_handled.insert(new_id);
+        }
+        if self.data.friday_upgrade_handled.remove(&old_id) {
+            self.data.friday_upgrade_handled.insert(new_id);
         }
         self.move_mark_ids(old_id, new_id);
         for note in &mut self.data.deed_notes {
@@ -2249,6 +2364,13 @@ impl AppState {
                     merged.names.insert(*id, name.clone());
                     if let Some(key) = self.data.starter_keys.get(id) {
                         merged.starter_keys.insert(*id, key.clone());
+                    }
+                }
+                DeedChange::FridaySelectionEdit(deed) => {
+                    if let Some(existing) =
+                        merged.deeds.iter_mut().find(|existing| existing.id == *id)
+                    {
+                        *existing = *deed.clone();
                     }
                 }
                 DeedChange::Delete => {
@@ -2426,6 +2548,12 @@ impl AppState {
                         catalog,
                         self.today,
                         &held,
+                    );
+                    crate::starter::copy_hidden_friday_marks(
+                        &mut merged,
+                        catalog,
+                        &held,
+                        crate::platform::change_time(),
                     );
                     changes.edited.is_empty()
                         && changes.created.is_empty()
@@ -3625,6 +3753,7 @@ mod tests {
             "dhuhr"
         );
         assert!(!saved.level_group_move_handled.contains(&added));
+        assert_eq!(saved.friday_upgrade_handled, [dhuhr, added].into());
         let due_next_friday: Vec<_> = saved
             .deeds
             .iter()
@@ -4609,6 +4738,55 @@ mod tests {
         assert_eq!(state.deed_changes, previous.deed_changes);
         assert_eq!(state.sets_dirty, previous.sets_dirty);
         assert_eq!(state.first_run_dirty, previous.first_run_dirty);
+        Ok(())
+    }
+
+    #[test]
+    fn finishing_old_setup_preserves_the_friday_prayer_schedule() -> TestResult {
+        let thursday = WerdyDay::new(2026, 12, 10)?;
+        let friday = thursday.next()?;
+        let last_friday = WerdyDay::new(2026, 12, 4)?;
+        let next_friday = WerdyDay::new(2026, 12, 18)?;
+        for (upgrade_day, marked_history) in [(thursday, false), (thursday, true), (friday, false)]
+        {
+            let mut old = old_dhuhr_sheet(last_friday);
+            old.first_run_complete = false;
+            let dhuhr = starter_id(&old, "dhuhr_on_time")?;
+            if marked_history {
+                old.marks.insert(
+                    (dhuhr, last_friday),
+                    werdy_core::MarkEntry::new(Mark::Done, last_friday),
+                );
+            }
+            old.chosen_sets.insert("five_prayers".into());
+            old.first_run.setup_deed_ids.insert(dhuhr);
+            let store = MemoryStore::default();
+            store.save(&old)?;
+            let mut state = AppState::start(&store, upgrade_day, slot_order());
+            state.apply_friday_jumuah(&store, &BTreeSet::new());
+            let jumuah = starter_id(&state.data, "jumuah_prayer")?;
+            assert!(state.data.first_run.setup_deed_ids.contains(&jumuah));
+            state.finish_first_run(Screen::Sheet);
+            state.save_to(&store);
+
+            let saved = store.load()?.ok_or("missing completed setup")?;
+            for day in [last_friday, friday, next_friday] {
+                let due: Vec<_> = saved
+                    .deeds
+                    .iter()
+                    .filter(|deed| deed.is_due_on(day, &saved.settings.calendar, &saved.marks))
+                    .map(|deed| deed.id)
+                    .collect();
+                let expected = if (day == last_friday && marked_history)
+                    || (upgrade_day == friday && day <= friday)
+                {
+                    dhuhr
+                } else {
+                    jumuah
+                };
+                assert_eq!(due, [expected], "Friday {day:?}");
+            }
+        }
         Ok(())
     }
 

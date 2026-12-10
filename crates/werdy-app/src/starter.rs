@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, PrayerSource, Schedule, SlotKey, Target, Weekday, WerdyDay,
+    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, PrayerSource, Schedule, SlotKey, Target,
+    Weekday, WerdyDay,
 };
 use werdy_data::{Catalog, Deed as CatalogDeed, Schedule as CatalogSchedule};
 use werdy_store::{DeedName, OwnerData, WATCHER_INSTALL_PREFIX};
@@ -305,7 +306,11 @@ pub fn apply_friday_jumuah(
         .iter()
         .filter_map(|id| data.starter_keys.get(id).cloned())
         .collect();
-    apply_friday_rules(data, catalog, today, &held_keys, None).unwrap_or_default()
+    let changes = apply_friday_rules(data, catalog, today, &held_keys, None).unwrap_or_default();
+    if !data.first_run_complete {
+        data.first_run.setup_deed_ids.extend(&changes.created);
+    }
+    changes
 }
 
 /// Applies the Friday rules after the ordinary set changes.
@@ -420,7 +425,7 @@ impl FridayUpdate<'_> {
                     .is_some_and(|selection| selection.activated.contains(&deed.id));
             if let Some((deed, hidden)) = revised {
                 hid_source |= hidden;
-                edits.push((index, deed));
+                edits.push((index, deed, hidden));
             }
         }
 
@@ -435,14 +440,14 @@ impl FridayUpdate<'_> {
                 }
                 let mut restored = deed.clone();
                 restored.restore(day).ok()?;
-                edits.push((index, restored));
+                edits.push((index, restored, false));
             } else if !marked_replacement_due
                 && self.today.weekday() == Weekday::Friday
                 && source_due_today
                 && self.due_today(data, deed)
             {
                 if day != self.today && !source_keeps_friday && friday_editable(data, deed.id) {
-                    edits.push((index, skip_open_friday(deed, self.today, day)?));
+                    edits.push((index, skip_open_friday(deed, self.today, day)?, false));
                 } else if restored_source_due_today {
                     return None;
                 }
@@ -452,9 +457,13 @@ impl FridayUpdate<'_> {
                 return Some(());
             }
             let id = add_starter_deed(data, self.catalog, &entry.deed, day)?;
+            data.friday_upgrade_handled.insert(id);
             changes.created.push(id);
         }
-        for (index, deed) in edits {
+        for (index, deed, hidden) in edits {
+            if hidden {
+                data.friday_upgrade_handled.insert(deed.id);
+            }
             changes.edited.push(deed.id);
             data.deeds[index] = deed;
         }
@@ -542,7 +551,10 @@ impl FridayUpdate<'_> {
             {
                 continue;
             }
-            if let Some((revised, _)) = self.edit_source(data, deed, key, day) {
+            if let Some((revised, hidden)) = self.edit_source(data, deed, key, day) {
+                if hidden {
+                    data.friday_upgrade_handled.insert(deed.id);
+                }
                 changes.edited.push(deed.id);
                 data.deeds[index] = revised;
             }
@@ -562,18 +574,24 @@ impl FridayUpdate<'_> {
             return None;
         }
         let current = deed.rule_on(day)?;
-        if let Some((rule, hidden)) = friday_rule(
-            current,
-            self.catalog,
-            key,
-            deed.rule_versions().map(|(_, rule)| rule),
-        ) {
+        let handled = data.friday_upgrade_handled.contains(&deed.id);
+        if !handled
+            && let Some((rule, hidden)) = friday_rule(
+                current,
+                self.catalog,
+                key,
+                deed.rule_versions().map(|(_, rule)| rule),
+            )
+        {
             let mut revised = deed.clone();
             if revised.change_rule(day, rule).is_ok() {
                 return Some((revised, hidden));
             }
         }
-        if day.weekday() != Weekday::Friday || day != self.today {
+        if day.weekday() != Weekday::Friday
+            || day != self.today
+            || (handled && self.selection.is_none())
+        {
             return None;
         }
         // Bring Saturday's existing rule forward when the pair switches today.
@@ -737,6 +755,107 @@ fn without_friday(schedule: &Schedule) -> Option<Schedule> {
         _ => return None,
     };
     Some(Schedule::Weekdays(days))
+}
+
+/// Copies Friday marks from hidden sources to their due replacements after a merge.
+pub(crate) fn copy_hidden_friday_marks(
+    records: &mut OwnerData,
+    catalog: &Catalog,
+    held_deed_ids: &BTreeSet<DeedId>,
+    changed_at: u64,
+) {
+    let held_keys: BTreeSet<_> = held_deed_ids
+        .iter()
+        .filter_map(|id| records.starter_keys.get(id))
+        .collect();
+    let mut copies = BTreeMap::new();
+    for pair in &catalog.friday.adds {
+        if held_keys.contains(&pair.deed)
+            || pair.for_deeds.iter().any(|key| held_keys.contains(key))
+        {
+            continue;
+        }
+        for (destination, entry) in friday_mark_copies(records, pair) {
+            copies.entry(destination).or_insert(entry);
+        }
+    }
+    for ((id, day), entry) in copies {
+        records.set_mark(id, day, Some(entry), changed_at);
+    }
+}
+
+fn friday_mark_copies<'a>(
+    records: &'a OwnerData,
+    pair: &'a werdy_data::FridayAddition,
+) -> impl Iterator<Item = ((DeedId, WerdyDay), MarkEntry)> + 'a {
+    let sources = pair
+        .for_deeds
+        .iter()
+        .flat_map(move |key| editable_starter_deeds(records, key));
+    sources
+        .flat_map(move |source| hidden_friday_marks(records, source))
+        .filter_map(move |(day, entry)| {
+            let replacement = editable_starter_deeds(records, &pair.deed)
+                .find(|deed| deed.is_due_on(day, &records.settings.calendar, &records.marks))?;
+            let key = (replacement.id, day);
+            (!records.marks.contains_key(&key) && !records.cleared_marks.contains_key(&key))
+                .then_some((key, entry))
+        })
+}
+
+fn editable_starter_deeds<'a>(
+    records: &'a OwnerData,
+    key: &'a str,
+) -> impl Iterator<Item = &'a Deed> + 'a {
+    records.deeds.iter().filter(move |deed| {
+        friday_editable(records, deed.id)
+            && records
+                .starter_keys
+                .get(&deed.id)
+                .is_some_and(|saved| saved == key)
+    })
+}
+
+fn hidden_friday_marks(records: &OwnerData, source: &Deed) -> Vec<(WerdyDay, MarkEntry)> {
+    let Some(switched_on) = friday_switch_day(records, source) else {
+        return Vec::new();
+    };
+    records
+        .marks
+        .range((source.id, switched_on)..)
+        .take_while(|((id, _), _)| *id == source.id)
+        .filter_map(|(&(_, day), entry)| {
+            if day.weekday() != Weekday::Friday
+                || source.is_archived_on(day)
+                || !source
+                    .rule_on(day)
+                    .is_some_and(|rule| excludes_friday(&rule.schedule))
+            {
+                return None;
+            }
+            let mark = match entry.mark {
+                Mark::Done | Mark::Partial(_) => Mark::Done,
+                Mark::Missed => Mark::Missed,
+                Mark::Count(_) => return None,
+            };
+            Some((day, MarkEntry::new(mark, entry.entered_on)))
+        })
+        .collect()
+}
+
+fn friday_switch_day(records: &OwnerData, source: &Deed) -> Option<WerdyDay> {
+    if records.friday_upgrade_handled.contains(&source.id) {
+        // A change on the day the source was added replaces its first rule in place.
+        return source
+            .rule_versions()
+            .find_map(|(day, rule)| excludes_friday(&rule.schedule).then_some(day));
+    }
+    source
+        .rule_versions()
+        .zip(source.rule_versions().skip(1))
+        .find_map(|((_, before), (day, after))| {
+            (without_friday(&before.schedule).as_ref() == Some(&after.schedule)).then_some(day)
+        })
 }
 
 fn excludes_friday(schedule: &Schedule) -> bool {

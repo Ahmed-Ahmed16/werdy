@@ -15,6 +15,61 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const OLD_ID: DeedId = DeedId(1);
 
+#[test]
+fn stale_unrelated_set_toggle_keeps_saved_jumuah() -> TestResult {
+    let friday = WerdyDay::new(2026, 12, 11)?;
+    let thursday = friday.previous()?;
+    let next_friday = WerdyDay::new(2026, 12, 18)?;
+    let store = MemoryStore::default();
+    let replacement = REPLACEMENTS[0];
+    store.save(&fixture(replacement, Source::Active, thursday)?)?;
+    let mut stale = AppState::start(&store, thursday, slot_order());
+    let mut current = AppState::start(&store, thursday, slot_order());
+    current.apply_friday_jumuah(&store, &BTreeSet::new());
+    let id = current
+        .data
+        .starter_keys
+        .iter()
+        .find_map(|(&id, key)| (key == replacement.friday).then_some(id))
+        .ok_or("missing Jumuah replacement")?;
+    current.update_today(next_friday);
+    let mut draft = current.draft_for(id).ok_or("missing replacement draft")?;
+    draft.name = "Friday at my mosque".into();
+    draft.reminder = Some(werdy_store::ClockTime::new(12, 30)?);
+    current.save_deed(Some(id), &draft)?;
+    current.tap(id, Tap::Done);
+    current.save_to(&store);
+    let before = store.load()?.ok_or("missing upgraded sheet")?;
+
+    stale.update_today(friday);
+    stale.toggle_set("quran")?;
+    stale.save_to(&store);
+
+    assert_eq!(stale.save_status, SaveStatus::Saved);
+    let saved = store.load()?.ok_or("missing sheet after toggle")?;
+    let replacements: Vec<_> = saved
+        .starter_keys
+        .iter()
+        .filter_map(|(&id, key)| (key == replacement.friday).then_some(id))
+        .collect();
+    assert_eq!(
+        (replacements, read_day(&saved, replacement, friday)?),
+        (vec![id], DayRead::only(replacement.friday, false))
+    );
+    assert_eq!(saved.names[&id], before.names[&id]);
+    assert_eq!(
+        saved.settings.reminders.deeds[&id],
+        before.settings.reminders.deeds[&id]
+    );
+    assert_eq!(
+        saved.marks[&(id, next_friday)],
+        before.marks[&(id, next_friday)]
+    );
+    assert!(saved.chosen_sets.contains("quran"));
+    assert_eq!(stale.data, saved);
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 struct Replacement {
     set: &'static str,
@@ -200,6 +255,38 @@ fn probes(today: WerdyDay) -> TestResult<Vec<WerdyDay>> {
         day = day.next()?;
     }
     Ok(days)
+}
+
+#[test]
+fn restoring_friday_to_dhuhr_on_upgrade_day_survives_the_next_sync() -> TestResult {
+    let replacement = REPLACEMENTS[0];
+    let thursday = WerdyDay::new(2026, 12, 10)?;
+    let friday = thursday.next()?;
+    let store = MemoryStore::default();
+    store.save(&fixture(replacement, Source::Active, thursday)?)?;
+    let mut state = AppState::start(&store, thursday, slot_order());
+    state.apply_friday_jumuah(&store, &BTreeSet::new());
+    assert_eq!(state.save_status, SaveStatus::Saved);
+    assert_eq!(
+        read_day(&state.data, replacement, friday)?.due,
+        [replacement.friday]
+    );
+
+    let mut draft = state.draft_for(OLD_ID).ok_or("missing Dhuhr draft")?;
+    draft.schedule = Schedule::EveryDay;
+    state.save_deed(Some(OLD_ID), &draft)?;
+    state.save_to(&store);
+    assert_eq!(state.save_status, SaveStatus::Saved);
+
+    let mut resumed = AppState::start(&store, thursday, slot_order());
+    let saved = store.load()?.ok_or("missing sheet")?;
+    resumed.accept_successful_sync(saved, &store, &BTreeSet::new());
+    assert_eq!(resumed.save_status, SaveStatus::Saved);
+    assert_eq!(
+        read_day(&resumed.data, replacement, friday)?.due,
+        [replacement.source, replacement.friday]
+    );
+    Ok(())
 }
 
 #[test]

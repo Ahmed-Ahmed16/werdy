@@ -241,6 +241,8 @@ pub struct OwnerData {
     pub starter_keys: BTreeMap<DeedId, String>,
     /// Local deed ids that started in a level group or already moved there.
     pub level_group_move_handled: BTreeSet<DeedId>,
+    /// Local ids of deeds hidden on Friday and replacements created by the upgrade.
+    pub friday_upgrade_handled: BTreeSet<DeedId>,
     /// Deeds with their dated rules.
     pub deeds: Vec<Deed>,
     /// Highest id issued, including deeds removed later.
@@ -447,6 +449,15 @@ impl OwnerData {
         }
     }
 
+    /// Keeps Friday upgrade markers on the surviving copies of merged deeds.
+    pub fn resolve_friday_upgrade_markers(&mut self) {
+        self.friday_upgrade_handled = std::mem::take(&mut self.friday_upgrade_handled)
+            .into_iter()
+            .map(|id| resolve_deed_alias(&self.starter_deed_aliases, id))
+            .filter(|id| !self.deleted_deeds.contains(id))
+            .collect();
+    }
+
     /// Keeps one deed per starter key. A sheet set up on one device and an
     /// account set up on another each have their own copy of a starter deed,
     /// so the first sync brings both. Every device picks the same deed to
@@ -496,6 +507,7 @@ impl OwnerData {
         }
         if !merges.is_empty() {
             self.resolve_note_deeds();
+            self.resolve_friday_upgrade_markers();
         }
         !merges.is_empty()
     }
@@ -632,6 +644,9 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
         .level_group_move_handled
         .extend(&local.level_group_move_handled);
     merged
+        .friday_upgrade_handled
+        .extend(&local.friday_upgrade_handled);
+    merged
         .dismissed_milestones
         .extend(&local.dismissed_milestones);
     merged.last_welcome_day = merged.last_welcome_day.max(local.last_welcome_day);
@@ -663,6 +678,7 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
         }
     }
     merged.resolve_note_deeds();
+    merged.resolve_friday_upgrade_markers();
     merged
         .deeds
         .retain(|deed| !merged.deleted_deeds.contains(&deed.id));
@@ -824,6 +840,8 @@ struct DataFile<S = Settings> {
     starter_keys: Vec<StarterKeyEntry>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     level_group_move_handled: BTreeSet<DeedId>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    friday_upgrade_handled: BTreeSet<DeedId>,
     deeds: Vec<Deed>,
     #[serde(default)]
     last_deed_id: u64,
@@ -908,6 +926,7 @@ impl<S> DataFile<S> {
             chosen_sets: self.chosen_sets,
             starter_keys: self.starter_keys,
             level_group_move_handled: self.level_group_move_handled,
+            friday_upgrade_handled: self.friday_upgrade_handled,
             deeds: self.deeds,
             last_deed_id: self.last_deed_id,
             deleted_deeds: self.deleted_deeds,
@@ -1002,6 +1021,7 @@ pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
             })
             .collect(),
         level_group_move_handled: data.level_group_move_handled.clone(),
+        friday_upgrade_handled: data.friday_upgrade_handled.clone(),
         deeds: data.deeds.clone(),
         last_deed_id: data
             .last_deed_id
@@ -1237,6 +1257,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         chosen_sets,
         starter_keys,
         level_group_move_handled: file.level_group_move_handled,
+        friday_upgrade_handled: file.friday_upgrade_handled,
         deeds: file.deeds,
         last_deed_id,
         deleted_deeds,
@@ -1259,6 +1280,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         records.keep_starter_deed_alias(from, into);
     }
     records.resolve_note_deeds();
+    records.resolve_friday_upgrade_markers();
     Ok(records)
 }
 

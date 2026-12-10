@@ -671,6 +671,7 @@ fn project_changes(
     }
     records.deeds.sort_by_key(|deed| deed.id);
     records.resolve_note_deeds();
+    records.resolve_friday_upgrade_markers();
     engine.remember_deed_keys(records);
     validate_records(records)
 }
