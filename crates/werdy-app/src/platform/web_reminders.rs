@@ -140,7 +140,13 @@ pub async fn finish_subscribe(
                     .push_replace(&subscription, &batch)
                     .await
                     .map_err(|error| error.to_string())?;
-                if store.account.borrow().generation != generation {
+                // A sign out that started while the upload was pending has
+                // already cleared the enabled flag. Do not let this finish undo it.
+                let account_moved = {
+                    let account = store.account.borrow();
+                    account.generation != generation || account.signing_out
+                };
+                if account_moved {
                     let _ = backend.push_forget(&subscription.endpoint).await;
                     return Err("account changed".to_owned());
                 }
