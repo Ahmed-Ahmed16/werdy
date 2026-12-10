@@ -103,6 +103,10 @@ pub struct Habit {
     /// Prayer slots and their deed keys.
     #[serde(default)]
     pub prayers: Vec<HabitPrayer>,
+    /// Takes its prayers from `[[sunnah_prayers]]`, so the rawatib are
+    /// written once for both the habit and the sunnah score (#378).
+    #[serde(default)]
+    pub sunnah_prayers: bool,
 }
 
 /// Deeds that count toward a habit for one prayer.
@@ -398,6 +402,8 @@ pub enum Error {
     },
     /// A habit lists no prayers.
     EmptyHabit { habit: String },
+    /// A habit that takes its prayers from `[[sunnah_prayers]]` also lists its own.
+    HabitPrayersTwice { habit: String },
     /// A habit prayer lists no deeds.
     EmptyHabitPrayer { habit: String, slot: String },
     /// A habit uses a slot without a fard prayer.
@@ -483,6 +489,10 @@ impl fmt::Display for Error {
                 write!(f, "fard prayer {slot} names unknown deed {deed}")
             }
             Self::EmptyHabit { habit } => write!(f, "habit {habit} lists no prayers"),
+            Self::HabitPrayersTwice { habit } => write!(
+                f,
+                "habit {habit} takes its prayers from sunnah_prayers and must not list its own"
+            ),
             Self::EmptyHabitPrayer { habit, slot } => {
                 write!(f, "habit {habit} lists no deeds for {slot}")
             }
@@ -599,9 +609,37 @@ impl Catalog {
 
 /// Parses a starter sets file and checks its keys. Names are not checked here.
 pub fn parse(text: &str) -> Result<Catalog, Error> {
-    let catalog: Catalog = toml::from_str(text).map_err(|error| Error::Parse(error.to_string()))?;
+    let mut catalog: Catalog =
+        toml::from_str(text).map_err(|error| Error::Parse(error.to_string()))?;
+    fill_sunnah_habits(&mut catalog)?;
     check_keys(&catalog)?;
     Ok(catalog)
+}
+
+/// Gives each habit marked `sunnah_prayers` the prayers of `[[sunnah_prayers]]`,
+/// so reports read the rawatib from one list (#378).
+fn fill_sunnah_habits(catalog: &mut Catalog) -> Result<(), Error> {
+    let prayers: Vec<HabitPrayer> = catalog
+        .sunnah_prayers
+        .iter()
+        .map(|prayer| HabitPrayer {
+            slot: prayer.slot.clone(),
+            deeds: prayer.deeds.clone(),
+        })
+        .collect();
+    for habit in catalog
+        .habits
+        .iter_mut()
+        .filter(|habit| habit.sunnah_prayers)
+    {
+        if !habit.prayers.is_empty() {
+            return Err(Error::HabitPrayersTwice {
+                habit: habit.key.clone(),
+            });
+        }
+        habit.prayers.clone_from(&prayers);
+    }
+    Ok(())
 }
 
 /// Parses a starter sets file and checks that both locales name everything.
@@ -1172,16 +1210,65 @@ deeds = ["congregation"]
             .prayers;
         let slots: Vec<_> = rawatib.iter().map(|prayer| prayer.slot.as_str()).collect();
         assert_eq!(slots, ["fajr", "dhuhr", "maghrib", "isha"]);
-        let sunnah = catalog
-            .sunnah_prayers
+        Ok(())
+    }
+
+    const SUNNAH_HABIT: &str = r#"
+[[sunnah_prayers]]
+slot = "fajr"
+deeds = ["congregation"]
+
+[[habits]]
+key = "rawatib"
+sunnah_prayers = true
+"#;
+
+    #[test]
+    fn a_sunnah_habit_takes_its_prayers_from_the_sunnah_list() -> Result<(), Error> {
+        let catalog = parse(&format!("{TEST_CATALOG}\n{SUNNAH_HABIT}"))?;
+        let prayers: Vec<_> = catalog
+            .habits
             .iter()
-            .map(|prayer| (&prayer.slot, &prayer.deeds));
-        assert!(
-            rawatib
-                .iter()
-                .map(|prayer| (&prayer.slot, &prayer.deeds))
-                .eq(sunnah)
+            .map(|habit| habit.prayers.clone())
+            .collect();
+        assert_eq!(
+            prayers,
+            [vec![HabitPrayer {
+                slot: "fajr".into(),
+                deeds: vec!["congregation".into()],
+            }]]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_sunnah_habit_cannot_also_list_its_own_prayers() {
+        let toml = format!(
+            "{TEST_CATALOG}\n{SUNNAH_HABIT}\n[[habits.prayers]]\nslot = \"fajr\"\ndeeds = [\"on_time\"]\n"
+        );
+        assert_eq!(
+            parse(&toml).err(),
+            Some(Error::HabitPrayersTwice {
+                habit: "rawatib".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn every_rawatib_deed_stays_under_its_own_prayer_on_the_sheet() -> Result<(), Error> {
+        // Only the report data is shared (#378): on the daily sheet each
+        // sunnah keeps its own prayer, and there is no combined sunnah list.
+        let catalog = builtin()?;
+        assert!(!catalog.sunnah_prayers.is_empty());
+        for prayer in &catalog.sunnah_prayers {
+            for key in &prayer.deeds {
+                let deed = catalog.deed(key).ok_or_else(|| Error::UnknownPrayerDeed {
+                    slot: prayer.slot.clone(),
+                    deed: key.clone(),
+                })?;
+                assert_eq!(deed.slot.as_ref(), Some(&prayer.slot), "{key}");
+            }
+        }
         Ok(())
     }
 }
