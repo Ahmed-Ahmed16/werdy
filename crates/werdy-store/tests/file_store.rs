@@ -44,6 +44,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         category: CategoryKey::new("worship"),
         slot: SlotKey::new("morning"),
         weight: Weight::DEFAULT,
+        catch_up: true,
     };
     let mut reading = Deed::new(DeedId(1), start, initial_rule.clone());
     reading.change_rule(

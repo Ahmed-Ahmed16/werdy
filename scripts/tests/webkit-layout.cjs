@@ -413,6 +413,166 @@ async function checkWeights(browser, device, base) {
   }
 }
 
+async function openDeedRow(page, slot, name) {
+  const section = page.locator(`#slot-${slot}`);
+  const toggle = section.locator(".slot-toggle");
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.tap();
+  const row = section.getByRole("group", { name, exact: true });
+  await row.waitFor();
+  return row;
+}
+
+async function checkCatchUpLayout(page, row, language, caughtUp) {
+  const themes = language === "ar" ? ["light", "dark"] : ["dark", "light"];
+  for (const colorScheme of themes) {
+    await page.emulateMedia({ colorScheme });
+    const problem = await row.evaluate((element, caughtUp) => {
+      const marks = [...element.querySelectorAll(".deed-controls .mark-button")];
+      const extra = [...element.querySelectorAll(".deed-note-button, .sheet-catch-up")];
+      const badges = [...element.querySelectorAll(".sheet-caught-up, .late-sign")];
+      if (marks.length !== 3) return "missing mark controls";
+      const targets = [...marks, ...extra].map(item => item.getBoundingClientRect());
+      const [missed, partial, done] = targets;
+      if (missed.left >= partial.left || partial.left >= done.left) return "mark order changed";
+      if (targets.some(box => box.width < 44 || box.height < 44)) return "a tap target is too small";
+      const boxes = [...targets, ...badges.map(item => item.getBoundingClientRect())];
+      const width = document.documentElement.clientWidth;
+      if (boxes.some(box => box.width <= 0 || box.height <= 0 || box.left < 0 || box.right > width)) {
+        return "a control or badge is outside the phone";
+      }
+      for (const [index, box] of boxes.entries()) {
+        if (boxes.slice(index + 1).some(other =>
+          box.left < other.right && other.left < box.right &&
+          box.top < other.bottom && other.top < box.bottom
+        )) return "controls or badges overlap";
+      }
+      const action = element.querySelector(".sheet-catch-up");
+      if (!caughtUp && (!action || getComputedStyle(action).touchAction !== "manipulation")) {
+        return "catch up touch action changed";
+      }
+      return null;
+    }, caughtUp);
+    if (problem) throw new Error(`${language} ${colorScheme}, caught up ${caughtUp}: ${problem}`);
+  }
+}
+
+function catchUpScore(text) {
+  const digits = text.replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - "٠".charCodeAt(0)));
+  return Number(digits.match(/[0-9]+/)?.[0]);
+}
+
+async function checkCatchUp(browser, device, base) {
+  const languages = [
+    {
+      code: "ar", fajr: "صلاة الفجر في وقتها", dhuhr: "صلاة الظهر في وقتها", asr: "صلاة العصر في وقتها",
+      allow: "السماح بتدارك أمس", action: "تدارك صلاة الفجر في وقتها من أمس", status: "تم تداركه اليوم", late: "أضيف لاحقًا",
+    },
+    {
+      code: "en", fajr: "Fajr on time", dhuhr: "Dhuhr on time", asr: "Asr on time",
+      allow: "Allow catching up yesterday", action: "Catch up Fajr on time from yesterday", status: "Caught up today", late: "Added later",
+    },
+  ];
+  const phone = playwright.devices[device];
+  for (const language of languages) {
+    const page = await browser.newPage({ ...phone, viewport: { ...phone.viewport, width: 320 } });
+    try {
+      await page.clock.setFixedTime(new Date("2026-12-08T12:00:00Z"));
+      await page.goto(`${base}/?demo`);
+      const tabs = page.locator(".bottom-nav button");
+      if (language.code === "en") {
+        await tabs.last().tap();
+        await page.getByRole("button", { name: /اللغة والمظهر/ }).tap();
+        await page.locator('input[name="settings-language"]').nth(1).check();
+      }
+      await page.locator(`.werdy-root[lang="${language.code}"]`).waitFor();
+      await tabs.nth(2).tap();
+      const editAsr = page.locator(".deeds-row-main").filter({ hasText: language.asr });
+      const allow = page.getByRole("checkbox", { name: language.allow, exact: true });
+      await editAsr.tap();
+      await allow.waitFor();
+      if (!(await allow.isChecked())) throw new Error(`${language.code}: catch up starts off`);
+      await allow.uncheck();
+      await page.locator(".editor-header .primary-button").tap();
+      await editAsr.tap();
+      await allow.waitFor();
+      if (await allow.isChecked()) throw new Error(`${language.code}: catch up switch did not stay off`);
+
+      await tabs.first().tap();
+      const deeds = [["fajr", "missed"], ["dhuhr", "done"], ["asr", "partial"]];
+      for (const [slot, kind] of deeds) {
+        const row = await openDeedRow(page, slot, language[slot]);
+        await row.locator(`button[data-kind="${kind}"]`).tap();
+      }
+      await page.locator(".sheet-catch-up").first().waitFor({ state: "hidden" });
+
+      // Move through Fajr and select yesterday's finished sheet.
+      await page.clock.setFixedTime(new Date("2026-12-09T12:00:00Z"));
+      await page.reload();
+      const pastDays = page.locator('.week-ribbon-day[data-today="false"]');
+      const current = page.locator('.week-ribbon-day[aria-current="date"]');
+      const yesterday = pastDays.last();
+      await yesterday.tap();
+      await current.and(yesterday).waitFor();
+      for (const [slot, kind] of deeds.slice(1)) {
+        const row = await openDeedRow(page, slot, language[slot]);
+        await row.locator(`button[data-kind="${kind}"][aria-pressed="true"]`).waitFor();
+        if (await row.locator(".sheet-catch-up").count()) {
+          throw new Error(`${language.code}: catch up offered for ${slot}`);
+        }
+      }
+
+      const row = await openDeedRow(page, "fajr", language.fajr);
+      const partialRow = await openDeedRow(page, "asr", language.asr);
+      const rowTint = deed => deed.evaluate(element => getComputedStyle(element).borderInlineStartColor);
+      const missedMark = row.locator('button[data-kind="missed"][aria-pressed="true"]');
+      await missedMark.waitFor();
+      const score = page.locator(".today-score");
+      const before = catchUpScore(await score.innerText());
+      const action = row.getByRole("button").and(row.locator(".sheet-catch-up"));
+      await action.waitFor();
+      const label = await action.getAttribute("aria-label");
+      if (label?.replace(/[\u2068\u2069]/g, "") !== language.action) {
+        throw new Error(`${language.code}: unexpected catch up label: ${label}`);
+      }
+      await checkCatchUpLayout(page, row, language.code, false);
+      if (await rowTint(row) === await rowTint(partialRow)) {
+        throw new Error(`${language.code}: missed and partial rows have the same color before catch up`);
+      }
+      const status = row.locator(".sheet-caught-up");
+      const late = row.locator(".late-sign");
+      await action.tap();
+      if (await status.innerText() !== language.status || await late.innerText() !== language.late) {
+        throw new Error(`${language.code}: catch up status or added later sign is wrong`);
+      }
+      await action.waitFor({ state: "hidden" });
+      await missedMark.waitFor();
+      await checkCatchUpLayout(page, row, language.code, true);
+      if (await rowTint(row) !== await rowTint(partialRow)) {
+        throw new Error(`${language.code}: catch up should color the missed row as partial`);
+      }
+      const raisedScore = await score.innerText();
+      if (!(catchUpScore(raisedScore) > before)) {
+        throw new Error(`${language.code}: catch up did not raise yesterday's score`);
+      }
+
+      await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+      await page.reload();
+      const older = pastDays.nth(-2);
+      await older.tap();
+      await current.and(older).waitFor();
+      await openDeedRow(page, "fajr", language.fajr);
+      await openDeedRow(page, "asr", language.asr);
+      await late.waitFor();
+      await action.waitFor({ state: "hidden" });
+      await status.waitFor({ state: "hidden" });
+      if (await score.innerText() !== raisedScore) throw new Error(`${language.code}: catch up score lost on reload`);
+      if (await rowTint(row) !== await rowTint(partialRow)) throw new Error(`${language.code}: catch up color lost on reload`);
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function checkOffline(page, network, server) {
   // The first visit installs the worker. A fresh navigation gives it control.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -551,6 +711,7 @@ async function check(engine) {
     await checkLocation(page);
     await checkHabitRows(browser, device, base);
     await checkWeights(browser, device, base);
+    await checkCatchUp(browser, device, base);
     await checkOffline(page, network, server);
   } catch (error) {
     failures.push(`${engine}: ${error.stack ?? error}`);

@@ -17,6 +17,7 @@ fn rule(slot: &str, category: &str, weight: Weight) -> DeedRule {
         slot: SlotKey::new(slot),
         target: None,
         weight,
+        catch_up: true,
     }
 }
 

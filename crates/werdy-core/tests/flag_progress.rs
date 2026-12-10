@@ -28,6 +28,7 @@ fn missed_app_opens_keep_finishing_days_and_a_late_note_breaks_the_run() -> Resu
             category: werdy_core::CategoryKey::new("other"),
             slot: werdy_core::SlotKey::new("any_time"),
             weight: werdy_core::Weight::DEFAULT,
+            catch_up: true,
         },
     )];
     let settings = FlagSettings::new(50, 2)?;
@@ -106,6 +107,7 @@ fn a_very_long_offline_run_is_reported_as_a_lower_bound() -> Result<(), Error> {
             category: werdy_core::CategoryKey::new("other"),
             slot: werdy_core::SlotKey::new("any_time"),
             weight: werdy_core::Weight::DEFAULT,
+            catch_up: true,
         },
     )];
     let records = OwnerRecords {
@@ -174,6 +176,7 @@ fn a_missed_day_is_judged_as_if_it_had_just_finished() -> Result<(), Error> {
             category: werdy_core::CategoryKey::new("other"),
             slot: werdy_core::SlotKey::new("any_time"),
             weight: werdy_core::Weight::DEFAULT,
+            catch_up: true,
         },
     )];
     let records = OwnerRecords {

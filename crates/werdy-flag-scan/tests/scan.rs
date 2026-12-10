@@ -192,6 +192,36 @@ fn a_resumed_scan_matches_a_full_replay() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
+fn a_paused_scan_with_a_legacy_checkpoint_replays_from_the_first_change()
+-> Result<(), Box<dyn std::error::Error>> {
+    let input = input_on(6);
+    let mut prior = FlagScan::resume(&settled_after_day_two()?, &input)?;
+    prior.apply_page(&page(&[note_on_day_two(6 * DAY + 500)]))?;
+    let progress: serde_json::Value = serde_json::from_str(&prior.progress()?)?;
+    assert_eq!(progress["replay"]["through"], 5);
+    let mut checkpoint: serde_json::Value = serde_json::from_str(&prior.checkpoint()?)?;
+    checkpoint
+        .as_object_mut()
+        .ok_or("expected an object checkpoint")?
+        .remove("schema");
+    let saved = serde_json::json!({
+        "checkpoint": checkpoint.to_string(), "base_day": 2, "replay": progress["replay"]
+    });
+
+    let mut resumed = FlagScan::resume(&saved.to_string(), &input)?;
+    assert_eq!(resumed.cursor(), "0");
+    assert!(resumed.checkpoint_changed());
+    let progress: serde_json::Value = serde_json::from_str(&resumed.progress()?)?;
+    assert_eq!(progress["replay"]["through"], 2);
+
+    let mut rows = daily_deed();
+    rows.push(note_on_day_two(6 * DAY + 500));
+    resumed.apply_page(&page(&rows))?;
+    assert_eq!(resumed.finish(&input)?, prior.finish(&input)?);
+    Ok(())
+}
+
+#[test]
 fn a_paused_replay_keeps_its_days_when_the_plan_changes() -> Result<(), Box<dyn std::error::Error>>
 {
     let saved = settled_after_day_two()?;

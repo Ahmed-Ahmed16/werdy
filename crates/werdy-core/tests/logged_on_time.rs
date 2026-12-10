@@ -20,6 +20,7 @@ fn deed(id: u64, start: WerdyDay, schedule: Schedule) -> Deed {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }

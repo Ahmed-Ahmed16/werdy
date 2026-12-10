@@ -1528,17 +1528,20 @@ textarea:focus-visible {
   border-inline-start: 3px solid transparent;
 }
 
-.deed-row:has(.mark-button[data-kind="done"][aria-pressed="true"]) {
+.deed-row[data-catch-up="done"],
+.deed-row:not([data-catch-up]):has(.mark-button[data-kind="done"][aria-pressed="true"]) {
   border-inline-start-color: var(--mark-done);
   background: color-mix(in srgb, var(--mark-done) 6%, transparent);
 }
 
-.deed-row:has(.mark-button[data-kind="partial"][aria-pressed="true"]) {
+.deed-row[data-catch-up="partial"],
+.deed-row:not([data-catch-up]):has(.mark-button[data-kind="partial"][aria-pressed="true"]) {
   border-inline-start-color: var(--mark-partial);
   background: color-mix(in srgb, var(--mark-partial) 6%, transparent);
 }
 
-.deed-row:has(.mark-button[data-kind="missed"][aria-pressed="true"]) {
+.deed-row[data-catch-up="missed"],
+.deed-row:not([data-catch-up]):has(.mark-button[data-kind="missed"][aria-pressed="true"]) {
   border-inline-start-color: var(--mark-missed);
   background: color-mix(in srgb, var(--mark-missed) 6%, transparent);
 }
@@ -1573,6 +1576,40 @@ textarea:focus-visible {
   border: var(--stroke-thin) solid var(--text-muted);
   border-radius: var(--radius-pill);
   color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.sheet-catch-up-line {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  min-block-size: var(--mark-touch);
+}
+
+.sheet-caught-up {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.sheet-catch-up {
+  min-inline-size: var(--mark-touch);
+  min-block-size: var(--mark-touch);
+  padding-inline: var(--gap-s);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--primary);
+  font-size: var(--size-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.sheet-catch-up-error {
+  flex-basis: 100%;
+  padding-block: var(--gap-xs);
+  text-align: end;
+  color: var(--danger);
   font-size: var(--size-caption);
 }
 

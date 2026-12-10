@@ -517,6 +517,7 @@ mod tests {
                     category: werdy_core::CategoryKey::new("other"),
                     slot: werdy_core::SlotKey::new("any_time"),
                     weight: werdy_core::Weight::DEFAULT,
+                    catch_up: true,
                 },
             )
             .unwrap();

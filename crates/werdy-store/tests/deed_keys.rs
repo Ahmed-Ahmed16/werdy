@@ -13,6 +13,7 @@ fn records() -> Result<OwnerData, Box<dyn std::error::Error>> {
                 category: CategoryKey::new("prayer"),
                 slot: SlotKey::new("fajr"),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             },
         ));
         records.deed_keys.insert(

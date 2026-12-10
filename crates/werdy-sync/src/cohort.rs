@@ -267,6 +267,7 @@ mod tests {
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         }
     }
     #[test]

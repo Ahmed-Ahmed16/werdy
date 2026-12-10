@@ -19,10 +19,17 @@ use werdy_sync::{Session, Sync, SyncError};
 pub struct Checkpoint {
     pub owner_id: String,
     pub install_id: String,
+    #[serde(deserialize_with = "read_engine")]
     pub engine: Sync,
     /// Write ahead copy: engine and records commit in one file or storage key.
     pub records: String,
     pub last_sync: Option<u64>,
+}
+
+fn read_engine<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Sync, D::Error> {
+    let mut engine = Sync::deserialize(input)?;
+    engine.upgrade_schema();
+    Ok(engine)
 }
 
 /// Times use monotonic elapsed milliseconds, so a wrong wall clock cannot

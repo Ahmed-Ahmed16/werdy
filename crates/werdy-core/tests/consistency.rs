@@ -22,6 +22,7 @@ fn deed(id: u64, created_on: WerdyDay, schedule: Schedule) -> Deed {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }
@@ -198,6 +199,7 @@ fn consistency_uses_target_values_and_full_day_credit() -> Result<(), Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )];
     let mut marks = Marks::new();

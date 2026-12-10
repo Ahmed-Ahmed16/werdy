@@ -17,6 +17,7 @@ fn rule(slot: &str, schedule: Schedule, target: Option<Target>) -> DeedRule {
         category: CategoryKey::new("other"),
         slot: SlotKey::new(slot),
         weight: Weight::DEFAULT,
+        catch_up: true,
     }
 }
 

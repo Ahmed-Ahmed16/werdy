@@ -151,6 +151,14 @@ pub struct Deed {
     /// Optional daily target.
     #[serde(default)]
     pub target: Option<Target>,
+    /// Whether the deed starts with next day catch up allowed (ADR 0055).
+    /// On unless the file says `catch_up = false`.
+    #[serde(default = "catch_up_default")]
+    pub catch_up: bool,
+}
+
+fn catch_up_default() -> bool {
+    true
 }
 
 /// Rule for the days a deed is due.

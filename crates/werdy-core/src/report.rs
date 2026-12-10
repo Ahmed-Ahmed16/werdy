@@ -306,7 +306,8 @@ fn deed_day_history(
                             value: due_value(records, deed, *day, rule),
                             weight: rule.weight,
                             marked: mark.is_some(),
-                            added_later: mark.is_some_and(|entry| entry.is_late_for(*day))
+                            added_later: mark
+                                .is_some_and(|entry| entry.shows_added_later_sign(*day))
                                 || records
                                     .day_notes
                                     .get(day)

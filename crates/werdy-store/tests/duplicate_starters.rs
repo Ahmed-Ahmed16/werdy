@@ -19,6 +19,7 @@ fn rule() -> DeedRule {
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new("fajr"),
         weight: Weight::DEFAULT,
+        catch_up: true,
     }
 }
 

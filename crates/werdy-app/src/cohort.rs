@@ -8,9 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    Band, CalendarSettings, DeedId, DeedRule, Error, FlagSettings, FlagState, Mark, PrayerPeriod,
-    Report, Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report, flag_progress,
-    pooled_score, prayers_score, sunnah_score,
+    Band, CalendarSettings, DeedId, DeedRule, Error, FlagSettings, FlagState, Fraction,
+    PrayerPeriod, Report, Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report,
+    flag_progress, pooled_score, prayers_score, sunnah_score,
 };
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::CohortFlagContext;
@@ -434,19 +434,15 @@ pub fn deed_rows(student: &StudentInfo, day: WerdyDay) -> Vec<DeedRow> {
         .filter(|deed| deed.is_due_on(day, &calendar, &records.marks))
         .filter_map(|deed| {
             let rule = deed.rule_on(day)?;
-            let mark = match records.marks.get(&(deed.id, day)).map(|entry| entry.mark) {
+            let mark = match records
+                .marks
+                .get(&(deed.id, day))
+                .map(|entry| entry.value(rule))
+            {
                 None => MarkKind::Open,
-                Some(Mark::Done) => MarkKind::Done,
-                Some(mark) => {
-                    let value = mark.value(rule);
-                    if value >= 1.0 {
-                        MarkKind::Done
-                    } else if value <= 0.0 {
-                        MarkKind::Missed
-                    } else {
-                        MarkKind::Partial
-                    }
-                }
+                Some(Fraction::ONE) => MarkKind::Done,
+                Some(Fraction::ZERO) => MarkKind::Missed,
+                Some(_) => MarkKind::Partial,
             };
             Some((
                 place(rule),

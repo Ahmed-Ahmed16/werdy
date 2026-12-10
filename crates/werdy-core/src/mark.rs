@@ -1,4 +1,4 @@
-use crate::{DeedRule, Error, Target, WerdyDay};
+use crate::{CatchUp, DeedRule, Error, Target, WerdyDay};
 use std::cmp::Ordering;
 
 const LATE_AFTER_DAYS: i64 = 2;
@@ -216,6 +216,11 @@ impl Mark {
         self.exact_value(rule).value()
     }
 
+    /// Fraction still open after the base mark under the marked day's rule.
+    pub fn remaining_fraction(self, rule: &DeedRule) -> Fraction {
+        self.exact_value(rule).complement()
+    }
+
     pub(crate) fn exact_value(self, rule: &DeedRule) -> Fraction {
         match self {
             Self::Done => Fraction::ONE,
@@ -268,16 +273,41 @@ pub struct MarkEntry {
     pub mark: Mark,
     /// Werdy day when the owner entered the mark.
     pub entered_on: WerdyDay,
+    /// Optional next day work recorded alongside the base mark.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub catch_up: Option<CatchUp>,
 }
 
 impl MarkEntry {
-    /// Records a mark and its entry day.
+    /// Records an ordinary mark and its entry day. Replacing an entry with this
+    /// mark clears any previous catch up.
     pub fn new(mark: Mark, entered_on: WerdyDay) -> Self {
-        Self { mark, entered_on }
+        Self {
+            mark,
+            entered_on,
+            catch_up: None,
+        }
+    }
+
+    /// Returns exact value under the marked day's rule before any excuse credit.
+    /// If the lift cannot fit, the base mark still counts.
+    pub fn value(&self, rule: &DeedRule) -> Fraction {
+        let base = self.mark.exact_value(rule);
+        self.catch_up
+            .as_ref()
+            .map_or(base, |catch_up| catch_up.lift(base).unwrap_or(base))
     }
 
     /// Says whether the mark was entered more than two days after its werdy day.
     pub fn is_late_for(self, marked_day: WerdyDay) -> bool {
         is_late_for(self.entered_on, marked_day)
+    }
+
+    /// Catch up and ordinary late marks both show the added later sign.
+    pub fn shows_added_later_sign(&self, marked_day: WerdyDay) -> bool {
+        self.catch_up.is_some() || is_late_for(self.entered_on, marked_day)
     }
 }

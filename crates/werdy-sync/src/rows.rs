@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use werdy_core::{
-    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, MarkEntry, NoteId,
-    WerdyDay,
+    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, Fraction, MarkEntry,
+    NoteId, WerdyDay,
 };
 use werdy_store::{DeedName, Digits, OwnerData, Palette, Settings, Theme};
 
@@ -119,6 +119,25 @@ pub enum Setting {
     Palette(Palette),
     Digits(Digits),
     Calendar(CalendarSettings),
+    CatchUpFactor(Fraction),
+    /// Applying defaults is permanent. Only true is valid on the wire.
+    CatchUpDefaultsApplied(#[serde(deserialize_with = "read_applied_catch_up_defaults")] bool),
+}
+
+fn read_applied_catch_up_defaults<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<bool, D::Error> {
+    let applied = bool::deserialize(input)?;
+    validate_applied_catch_up_defaults(applied).map_err(serde::de::Error::custom)?;
+    Ok(applied)
+}
+
+fn validate_applied_catch_up_defaults(applied: bool) -> Result<(), &'static str> {
+    if applied {
+        Ok(())
+    } else {
+        Err("catch up defaults marker must be true")
+    }
 }
 
 /// A deed note with lasting deed identities in place of local deed ids.
@@ -220,6 +239,8 @@ impl Change {
                 Setting::Digits(_) => 2,
                 Setting::Calendar(_) => 3,
                 Setting::Palette(_) => 4,
+                Setting::CatchUpFactor(_) => 5,
+                Setting::CatchUpDefaultsApplied(_) => 6,
             }),
         }
     }
@@ -276,6 +297,9 @@ fn validate_key(key: &str, reason: &str) -> Result<(), SyncError> {
 
 pub(crate) fn validate_limits(change: &Change) -> Result<(), SyncError> {
     match change {
+        Change::Setting(Setting::CatchUpDefaultsApplied(applied)) => {
+            validate_applied_catch_up_defaults(*applied).map_err(invalid)?;
+        }
         Change::Note {
             note: Some(note), ..
         } if note.text().len() > MAX_NOTE_BYTES => {
@@ -444,6 +468,9 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
             }),
     );
     snapshot.extend(settings_snapshot(&records.settings));
+    if records.catch_up_defaults_applied {
+        snapshot.push(Change::Setting(Setting::CatchUpDefaultsApplied(true)));
+    }
     snapshot.extend(records.chosen_sets.iter().map(|key| Change::ChosenSet {
         key: key.clone(),
         chosen: true,
@@ -459,6 +486,7 @@ pub(crate) fn settings_snapshot(settings: &Settings) -> Vec<Change> {
         Setting::Palette(settings.palette),
         Setting::Digits(settings.digits),
         Setting::Calendar(settings.calendar.clone()),
+        Setting::CatchUpFactor(settings.catch_up_factor),
     ]
     .into_iter()
     .map(Change::Setting)
@@ -530,6 +558,7 @@ fn retain_removals(snapshot: &mut Vec<Change>, previous: &[Change]) -> Result<()
                 continue;
             }
             Change::Rule { .. } => return Err(invalid("dated rule removal is not supported")),
+            Change::Setting(Setting::CatchUpDefaultsApplied(true)) => old.clone(),
             Change::Setting(_) => return Err(invalid("setting missing from snapshot")),
         };
         snapshot.push(tombstone);
@@ -854,5 +883,7 @@ fn apply_setting(records: &mut OwnerData, setting: &Setting) {
         Setting::Palette(palette) => records.settings.palette = *palette,
         Setting::Digits(digits) => records.settings.digits = *digits,
         Setting::Calendar(calendar) => records.settings.calendar = calendar.clone(),
+        Setting::CatchUpFactor(factor) => records.settings.catch_up_factor = *factor,
+        Setting::CatchUpDefaultsApplied(applied) => records.catch_up_defaults_applied |= *applied,
     }
 }

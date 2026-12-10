@@ -21,6 +21,7 @@ fn deed(id: u64, created: WerdyDay, schedule: Schedule, slot: &str) -> Deed {
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new(slot),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }

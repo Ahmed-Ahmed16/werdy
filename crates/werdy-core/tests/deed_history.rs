@@ -34,6 +34,7 @@ fn daily() -> DeedRule {
         category: CategoryKey::new("other"),
         slot: SlotKey::new("any_time"),
         weight: Weight::DEFAULT,
+        catch_up: true,
     }
 }
 
@@ -53,6 +54,7 @@ fn score_before_schedule_edit_is_unchanged_after_it() -> Result<(), Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )?;
 
@@ -147,6 +149,7 @@ fn rule_change_before_latest_version_is_an_error() -> Result<(), Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )?;
 
@@ -173,6 +176,7 @@ fn same_day_rule_change_replaces_latest_rule() -> Result<(), Error> {
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )?;
     deed.change_rule(day(24)?, daily())?;
@@ -183,6 +187,31 @@ fn same_day_rule_change_replaces_latest_rule() -> Result<(), Error> {
         &CalendarSettings::default(),
         &werdy_core::Marks::new()
     ));
+    Ok(())
+}
+
+#[test]
+fn a_rule_changed_for_a_past_day_keeps_the_later_version() -> Result<(), Error> {
+    let first = daily();
+    let mut later = daily();
+    later.weight = Weight::new(2)?;
+    let mut inserted = daily();
+    inserted.catch_up = false;
+    let mut deed = Deed::new(DeedId(1), day(21)?, first.clone());
+    deed.change_rule(day(24)?, later.clone())?;
+
+    assert_eq!(
+        deed.change_rule_until_next_version(day(20)?, inserted.clone()),
+        Err(Error::RuleBeforeCreation)
+    );
+    deed.change_rule_until_next_version(day(23)?, inserted.clone())?;
+    assert_eq!(deed.rule_on(day(22)?), Some(&first));
+    assert_eq!(deed.rule_on(day(23)?), Some(&inserted));
+    assert_eq!(deed.rule_on(day(24)?), Some(&later));
+
+    deed.change_rule_until_next_version(day(23)?, first.clone())?;
+    assert_eq!(deed.rule_on(day(23)?), Some(&first));
+    assert_eq!(deed.rule_on(day(24)?), Some(&later));
     Ok(())
 }
 

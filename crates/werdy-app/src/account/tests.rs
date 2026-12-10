@@ -10,7 +10,7 @@ use werdy_core::{
     CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule as DeedSchedule, SlotKey,
     Weight, WerdyDay,
 };
-use werdy_sync::{Backend, Batch, Change, FakeBackend, Pending, SyncError};
+use werdy_sync::{Backend, Batch, Change, FakeBackend, Pending, Setting, SyncError};
 
 fn run<F: Future>(future: F) -> F::Output {
     match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
@@ -40,6 +40,7 @@ fn deed(id: u64) -> Deed {
             category: CategoryKey::new("prayer"),
             slot: SlotKey::new("fajr"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }
@@ -72,6 +73,7 @@ fn legacy_level_sheet() -> OwnerData {
         category: CategoryKey::new("family"),
         slot: SlotKey::new("any_time"),
         weight: Weight::DEFAULT,
+        catch_up: true,
     };
     OwnerData {
         deeds: vec![Deed::new(DeedId(1), day(), rule)],
@@ -82,6 +84,7 @@ fn legacy_level_sheet() -> OwnerData {
         )]
         .into(),
         starter_keys: [(DeedId(1), "lv_parents".into())].into(),
+        catch_up_defaults_applied: true,
         ..OwnerData::default()
     }
 }
@@ -90,6 +93,151 @@ fn apply_flight(store: &AccountStore, backend: &mut impl Backend, state: &mut Ap
     let completed = flight(store, backend);
     let records = store.complete(&completed, 1, 2000).unwrap().unwrap();
     runtime::apply_successful_sync(state, records, store);
+}
+
+#[test]
+fn reopening_a_legacy_checkpoint_replays_without_duplicating_sheet_records() {
+    use werdy_core::{DeedNote, ExcuseCredit, NoteId};
+
+    let store = store();
+    let mut sheet = records();
+    sheet.set_mark(DeedId(1), day(), Some(MarkEntry::new(Mark::Done, day())), 1);
+    let note = DeedNote::new(
+        NoteId(7),
+        day(),
+        "Travel",
+        ExcuseCredit::Full,
+        vec![DeedId(1)],
+        day(),
+    )
+    .unwrap();
+    sheet.set_deed_note(note.id(), Some(note), 1).unwrap();
+    store.sign_in(session(), &sheet).unwrap();
+    let mut backend = FakeBackend::new(1000);
+    let completed = flight(&store, &mut backend);
+    let expected = store.complete(&completed, 1, 1000).unwrap().unwrap();
+    let cursor = completed.engine.cursor();
+    assert!(cursor > 0);
+
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&store.vault.read(File::Sync).unwrap().unwrap()).unwrap();
+    saved["engine"].as_object_mut().unwrap().remove("schema");
+    store.vault.write(File::Sync, &saved.to_string()).unwrap();
+    let reopened = AccountStore::open(store.inner.clone(), store.vault.clone(), true);
+    let (_, mut replay, generation) = reopened.claim_flight(2000).unwrap().unwrap();
+    assert_eq!(replay.engine.cursor(), 0);
+    let mut records = from_json(&replay.records).unwrap();
+    run(replay.engine.sync(&mut backend, &mut records, || 2000)).unwrap();
+    let restored = reopened
+        .complete(&replay, generation, 2000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored, expected);
+    assert!(run(backend.pull(cursor)).unwrap().changes.is_empty());
+
+    let reopened = AccountStore::open(store.inner.clone(), store.vault.clone(), true);
+    assert_eq!(
+        reopened
+            .account
+            .borrow()
+            .checkpoint
+            .as_ref()
+            .unwrap()
+            .engine
+            .cursor(),
+        cursor
+    );
+}
+
+#[test]
+fn another_phone_keeps_the_owners_choice_after_the_adhkar_upgrade() {
+    let first = store();
+    let mut backend = FakeBackend::new(1000);
+    let mut other = records();
+    other.names.insert(
+        DeedId(1),
+        werdy_store::DeedName::Key("deed-morning-adhkar".into()),
+    );
+    let mut rule = other.deeds[0].rule_on(day()).unwrap().clone();
+    rule.weight = Weight::new(4).unwrap();
+    other.deeds[0].change_rule(day(), rule.clone()).unwrap();
+    other
+        .starter_keys
+        .insert(DeedId(1), "morning_adhkar".into());
+    let mut engine = Sync::new("other").unwrap();
+    run(engine.sync(&mut backend, &mut other, || 1000)).unwrap();
+    let cursor = engine.cursor();
+
+    let today = day().next().unwrap();
+    first.sign_in(session(), &OwnerData::default()).unwrap();
+    let mut phone = AppState::start(&first, today, crate::starter::slot_order());
+    apply_flight(&first, &mut backend, &mut phone);
+    apply_flight(&first, &mut backend, &mut phone);
+
+    rule.catch_up = false;
+    let appended = run(backend.pull(cursor)).unwrap().changes;
+    assert_eq!(appended.len(), 2);
+    assert!(appended.iter().any(|row| matches!(
+        &row.accepted().unwrap().pending.change,
+        Change::Rule { from_day, rule: updated, .. } if *from_day == today && *updated == rule
+    )));
+    assert!(
+        appended
+            .iter()
+            .any(|row| row.accepted().unwrap().pending.change
+                == Change::Setting(Setting::CatchUpDefaultsApplied(true)))
+    );
+
+    let tomorrow = today.next().unwrap();
+    phone.update_today(tomorrow);
+    let id = phone.data.deeds[0].id;
+    let mut draft = phone.draft_for(id).unwrap();
+    draft.catch_up = true;
+    phone.save_deed(Some(id), &draft).unwrap();
+    phone.save_to(&first);
+    apply_flight(&first, &mut backend, &mut phone);
+
+    let second = store();
+    second.sign_in(session(), &OwnerData::default()).unwrap();
+    let mut fresh = AppState::start(
+        &second,
+        tomorrow.next().unwrap(),
+        crate::starter::slot_order(),
+    );
+    apply_flight(&second, &mut backend, &mut fresh);
+    assert!(fresh.data.deeds[0].rule_on(fresh.today).unwrap().catch_up);
+    assert!(fresh.data.catch_up_defaults_applied);
+    assert_eq!(
+        fresh.data.deeds[0].rule_versions().count(),
+        phone.data.deeds[0].rule_versions().count()
+    );
+    assert!(
+        second
+            .account
+            .borrow()
+            .checkpoint
+            .as_ref()
+            .unwrap()
+            .engine
+            .outbox()
+            .is_empty()
+    );
+}
+
+#[test]
+fn first_push_after_catalog_setup_publishes_the_catch_up_defaults_setting() {
+    let store = store();
+    let mut state = AppState::start(&store, day(), crate::starter::slot_order());
+    state.toggle_set("morning_evening").unwrap();
+    state.save_to(&store);
+    assert!(state.data.catch_up_defaults_applied);
+
+    store.sign_in(session(), &state.data).unwrap();
+    let mut backend = FakeBackend::new(1000);
+    apply_flight(&store, &mut backend, &mut state);
+    let rows = run(backend.pull(0)).unwrap().changes;
+    assert!(rows.iter().any(|row| row.accepted().unwrap().pending.change
+        == Change::Setting(Setting::CatchUpDefaultsApplied(true))));
 }
 
 #[test]

@@ -517,6 +517,22 @@ mod tests {
     }
 
     #[test]
+    fn catch_up_action_label_includes_the_deed_name() {
+        let texts = Texts::load();
+        for (language, name, expected) in [
+            (Language::English, "Fajr", "Catch up Fajr from yesterday"),
+            (Language::Arabic, "الفجر", "تدارك الفجر من أمس"),
+        ] {
+            let label = texts.get(
+                language,
+                "sheet-catch-up-aria",
+                &[("deed", FluentValue::from(name))],
+            );
+            assert_eq!(label.replace(['\u{2068}', '\u{2069}'], ""), expected);
+        }
+    }
+
+    #[test]
     fn weight_option_uses_the_interface_language_and_digit_setting() {
         let texts = Texts::load();
         for (language, digits, expected) in [

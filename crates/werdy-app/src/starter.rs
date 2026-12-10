@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use werdy_core::{
     CategoryKey, DeedId, DeedRule, PrayerSource, Schedule, SlotKey, Target, Weekday, Weight,
+    WerdyDay,
 };
 use werdy_data::{Catalog, Deed as CatalogDeed, Schedule as CatalogSchedule};
 use werdy_store::{DeedName, OwnerData};
@@ -45,6 +46,34 @@ pub fn migrate_legacy_prayers(data: &mut OwnerData) -> bool {
         data.chosen_sets.insert("five_prayers".to_owned());
     }
     changed
+}
+
+/// Applies catalog catch up defaults to eligible older deeds from today.
+pub fn apply_catch_up_defaults(
+    records: &mut OwnerData,
+    catalog: &Catalog,
+    today: WerdyDay,
+) -> Result<(), werdy_core::Error> {
+    for deed in &mut records.deeds {
+        let default_is_off = records
+            .starter_keys
+            .get(&deed.id)
+            .and_then(|key| catalog.deed(key))
+            .is_some_and(|starter| !starter.catch_up);
+        if !default_is_off
+            || records.cohort_locked_deeds.contains(&deed.id)
+            || deed.is_archived_on(today)
+        {
+            continue;
+        }
+        if let Some(rule) = deed.rule_on(today).filter(|rule| rule.catch_up) {
+            let mut rule = rule.clone();
+            rule.catch_up = false;
+            deed.change_rule_until_next_version(today, rule)?;
+        }
+    }
+    records.catch_up_defaults_applied = true;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -329,6 +358,7 @@ pub fn rule(deed: &CatalogDeed) -> Option<DeedRule> {
         category: CategoryKey::new(&deed.category),
         slot: SlotKey::new(deed.place()),
         weight: Weight::DEFAULT,
+        catch_up: deed.catch_up,
     })
 }
 
@@ -527,6 +557,7 @@ mod tests {
                 category: CategoryKey::new("family"),
                 slot: SlotKey::new(place),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             }
         }
 

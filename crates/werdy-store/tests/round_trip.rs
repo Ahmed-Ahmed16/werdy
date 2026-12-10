@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit,
-    HijriOffset, Mark, MarkEntry, NoteId, Period, Schedule, ScoreBands, SlotKey, Target, Weight,
-    WerdyDay, build_report,
+    CalendarSettings, CatchUp, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule,
+    ExcuseCredit, Fraction, HijriOffset, Mark, MarkEntry, NoteId, Period, Schedule, ScoreBands,
+    SlotKey, Target, Weight, WerdyDay, build_report,
 };
 use werdy_store::{
     DeedName, Digits, MemoryStore, OwnerData, SCHEMA_VERSION, Settings, Store, StoreError, Theme,
@@ -45,6 +45,7 @@ fn rule(slot: &str, target: Option<Target>) -> DeedRule {
         category: CategoryKey::new("prayer"),
         slot: SlotKey::new(slot),
         weight: Weight::DEFAULT,
+        catch_up: true,
     }
 }
 
@@ -83,6 +84,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         first_run: Default::default(),
         chosen_sets: ["five_prayers".to_owned()].into(),
         starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
+        catch_up_defaults_applied: false,
         level_group_move_handled: Default::default(),
         deeds: vec![fajr, quran],
         last_deed_id: 2,
@@ -109,6 +111,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
             palette: werdy_store::Palette::Cream,
             digits: Digits::ArabicIndic,
             calendar: CalendarSettings::new(HijriOffset::PLUS_ONE),
+            catch_up_factor: Settings::DEFAULT_CATCH_UP_FACTOR,
             location: werdy_store::Location::new(
                 Some("cairo".to_owned()),
                 Some("EG".to_owned()),
@@ -143,6 +146,56 @@ fn old_saved_rule_keeps_weight_one_when_a_later_rule_changes_weight() -> TestRes
     let loaded = from_json(&saved)?;
     assert_eq!(loaded.deeds[0].rule_on(yesterday), Some(&first));
     assert_eq!(loaded.deeds[0].rule_on(today), Some(&weighted));
+    Ok(())
+}
+
+#[test]
+fn old_settings_and_marks_load_without_catch_up_fields() -> TestResult {
+    let old = r#"{"mark":"done","entered_on":20727}"#;
+    let mut file: serde_json::Value = serde_json::from_str(&to_json(&sample()?)?)?;
+    file["settings"]
+        .as_object_mut()
+        .ok_or("settings missing")?
+        .remove("catch_up_factor");
+    file["marks"][0]["entry"] = serde_json::from_str(old)?;
+
+    let loaded = from_json(&file.to_string())?;
+    assert_eq!(loaded.settings.catch_up_factor, Fraction::HALF);
+    let mark = loaded.marks.values().next().ok_or("mark missing")?;
+    assert_eq!(mark.catch_up, None);
+    assert_eq!(serde_json::to_string(mark)?, old);
+    Ok(())
+}
+
+#[test]
+fn saved_catch_up_keeps_its_factor_when_the_setting_changes() -> TestResult {
+    let mut records = sample()?;
+    let deed = &records.deeds[0];
+    let id = deed.id;
+    let yesterday = deed.created_on();
+    let today = yesterday.next()?;
+    let entry = MarkEntry {
+        catch_up: Some(CatchUp {
+            part: Fraction::from_ratio(1, 3)?,
+            factor: records.settings.catch_up_factor,
+            made_on: today,
+        }),
+        ..MarkEntry::new(Mark::partial_without_target(), today)
+    };
+    records.set_mark(id, yesterday, Some(entry), 1);
+    records.settings.catch_up_factor = Fraction::from_ratio(3, 4)?;
+
+    let saved = to_json(&records)?;
+    let loaded = from_json(&saved)?;
+    assert_eq!(loaded.settings.catch_up_factor, Fraction::from_ratio(3, 4)?);
+    assert_eq!(loaded.marks.get(&(id, yesterday)), Some(&entry));
+
+    let mut file: serde_json::Value = serde_json::from_str(&saved)?;
+    file["settings"]["catch_up_factor"]["denominator"] = 0.into();
+    assert!(matches!(
+        from_json(&file.to_string()),
+        Err(StoreError::Corrupt(_))
+    ));
     Ok(())
 }
 
@@ -473,6 +526,21 @@ fn both_version_seven_formats_still_load() -> TestResult {
     without_first_run.settings.location = None;
     without_first_run.settings.prayer_method = werdy_store::PrayerMethod::default();
     assert_eq!(from_json(&branch.to_string())?, without_first_run);
+    Ok(())
+}
+
+#[test]
+fn catch_up_defaults_applied_survives_a_round_trip_and_defaults_to_false() -> TestResult {
+    let mut records = sample()?;
+    records.catch_up_defaults_applied = true;
+    let json = to_json(&records)?;
+    assert!(from_json(&json)?.catch_up_defaults_applied);
+    let mut legacy: serde_json::Value = serde_json::from_str(&json)?;
+    legacy
+        .as_object_mut()
+        .ok_or("expected object")?
+        .remove("catch_up_defaults_applied");
+    assert!(!from_json(&legacy.to_string())?.catch_up_defaults_applied);
     Ok(())
 }
 

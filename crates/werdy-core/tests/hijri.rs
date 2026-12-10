@@ -28,6 +28,7 @@ fn hijri_deed(range: HijriRange, created_on: WerdyDay) -> Deed {
             category: CategoryKey::new("fasting"),
             slot: SlotKey::new("any_time"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     )
 }

@@ -10,7 +10,8 @@ use super::icons::{CheckIcon, CrossIcon, FoldChevron, LineIcon, NoteIcon, line};
 use super::marks::{CountEntry, CountTag, MarkButton};
 use crate::platform;
 use crate::sheet_view::{
-    FoldChoices, SlotProgress, fold_all_opens, folds_on_its_own, nearest_slot, section_views,
+    FoldChoices, SlotProgress, catch_up_tint, caught_up_today, fold_all_opens, folds_on_its_own,
+    nearest_slot, section_views,
 };
 use crate::starter::place_name_key;
 use crate::state::{AppState, Tap};
@@ -82,19 +83,28 @@ pub fn Sheet() -> Element {
         },
     ));
 
-    let yellow = state.read().note_candidates(viewed_day);
-    let opens: Vec<bool> = sections
-        .iter()
-        .map(|section| {
-            let slot = &section.slot;
-            choices.read().open(
-                today,
-                viewed_day,
-                &slot.slot,
-                folds_on_its_own(slot, &yellow),
-            )
-        })
-        .collect();
+    let opens: Vec<bool> = {
+        let app = state.read();
+        let yellow = app.note_candidates(viewed_day);
+        let read_only = super::sharing::read_only();
+        sections
+            .iter()
+            .map(|section| {
+                let slot = &section.slot;
+                let caught_up = !read_only
+                    && slot
+                        .rows
+                        .iter()
+                        .any(|row| caught_up_today(&app, viewed_day, row.deed_id));
+                choices.read().open(
+                    today,
+                    viewed_day,
+                    &slot.slot,
+                    folds_on_its_own(slot, &yellow) && !caught_up,
+                )
+            })
+            .collect()
+    };
     let open_all = fold_all_opens(&opens);
 
     let mut pending_jump = use_signal(|| None::<SlotKey>);
@@ -507,6 +517,9 @@ fn SlotGroup(
 fn DeedRow(row: SheetRow) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
+    let actions = use_actions();
+    let read_only = super::sharing::read_only();
+    let mut catch_up_failed_on = use_signal(|| None::<WerdyDay>);
     let name = match state.read().deed_name(row.deed_id) {
         Some(DeedName::Key(key)) => i18n.t(key),
         Some(DeedName::Text(text)) => text.clone(),
@@ -516,20 +529,29 @@ fn DeedRow(row: SheetRow) -> Element {
     let mark = row.mark;
     let target = row.target.as_ref().map(|target| target.amount());
     // Yellow deeds get a note button: the main way into notes per deed.
-    let note_open = super::note::use_note_open().filter(|_| !super::sharing::read_only());
-    let (day, yellow, noted) = {
+    let note_open = super::note::use_note_open().filter(|_| !read_only);
+    let (day, yellow, noted, caught_up, can_catch_up, catch_up_tint) = {
         let app = state.read();
         let day = app.viewing;
+        let caught_up = !read_only && caught_up_today(&app, day, deed_id);
         (
             day,
             app.note_candidates(day).contains(&deed_id),
             app.note_covering(day, deed_id).is_some(),
+            caught_up,
+            !read_only
+                && !caught_up
+                && app.today.previous().ok() == Some(day)
+                && app.can_catch_up(deed_id, day),
+            catch_up_tint(&app, day, deed_id),
         )
     };
+    let catch_up_failed = catch_up_failed_on() == Some(day) && !caught_up;
 
     rsx! {
         li {
             div { class: "deed-row", role: "group", aria_labelledby: "deed-name-{deed_id.0}",
+                "data-catch-up": catch_up_tint,
                 div { class: "deed-identity",
                     span { class: "deed-name", id: "deed-name-{deed_id.0}", "{name}" }
                     if let Some(target) = target {
@@ -574,6 +596,34 @@ fn DeedRow(row: SheetRow) -> Element {
                         MarkButton { deed_id, tap: Tap::Partial, mark, target: None }
                     }
                     MarkButton { deed_id, tap: Tap::Done, mark, target }
+                }
+                if can_catch_up || caught_up || catch_up_failed {
+                    div { class: "sheet-catch-up-line",
+                        if can_catch_up {
+                            button {
+                                r#type: "button",
+                                class: "sheet-catch-up",
+                                aria_label: i18n.t_with("sheet-catch-up-aria", &[("deed", FluentValue::from(name.clone()))]),
+                                onclick: move |_| {
+                                    let mut applied = false;
+                                    actions.change(|app| {
+                                        if app.viewing == day {
+                                            applied = caught_up_today(app, day, deed_id)
+                                                || app.catch_up_remaining(deed_id, day).is_ok();
+                                        }
+                                    });
+                                    catch_up_failed_on.set((!applied).then_some(day));
+                                },
+                                {i18n.t("sheet-catch-up")}
+                            }
+                        }
+                        if caught_up {
+                            span { class: "sheet-caught-up", role: "status", {i18n.t("sheet-caught-up")} }
+                        }
+                        if catch_up_failed {
+                            span { class: "sheet-catch-up-error", role: "alert", {i18n.t("sheet-catch-up-error")} }
+                        }
+                    }
                 }
             }
         }
@@ -762,6 +812,7 @@ mod tests {
                     category: CategoryKey::new("worship"),
                     slot: SlotKey::new("fajr"),
                     weight: Weight::DEFAULT,
+                    catch_up: true,
                 },
             )
         };
@@ -819,6 +870,7 @@ mod tests {
                         category: CategoryKey::new("worship"),
                         slot: SlotKey::new("fajr"),
                         weight: Weight::DEFAULT,
+                        catch_up: true,
                     },
                 ),
                 Deed::new(
@@ -830,6 +882,7 @@ mod tests {
                         category: CategoryKey::new("worship"),
                         slot: SlotKey::new("fajr"),
                         weight: Weight::DEFAULT,
+                        catch_up: true,
                     },
                 ),
             ],
@@ -934,6 +987,90 @@ mod tests {
         assert!(!render_slot(false, false, unmarked_rows.clone()).contains("slot-done-rest"));
         assert!(!render_slot(true, true, unmarked_rows).contains("slot-done-rest"));
         assert!(!render_slot(true, false, marked_rows).contains("slot-done-rest"));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn yesterday_row_shows_catch_up_action_then_saved_status() {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::{DeedId, Mark, MarkEntry, WerdyDay};
+        use werdy_store::{MemoryStore, Store};
+
+        use super::{AppState, DeedRow};
+        use crate::starter::{five_prayers, slot_order};
+        use crate::ui::context::Actions;
+        use crate::ui::sharing::ReadOnly;
+
+        #[component]
+        fn Harness(read_only: bool, caught_up: bool, next_day: bool) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let yesterday = WerdyDay::new(2026, 12, 8).unwrap();
+            let today = WerdyDay::new(2026, 12, 9).unwrap();
+            let deed_id = DeedId(1);
+            let store = use_hook(|| {
+                let store = Rc::new(MemoryStore::default());
+                let mut records = five_prayers(yesterday).unwrap();
+                records.set_mark(
+                    deed_id,
+                    yesterday,
+                    Some(MarkEntry::new(Mark::Missed, yesterday)),
+                    1,
+                );
+                store.save(&records).unwrap();
+                store as Rc<dyn Store>
+            });
+            let state = use_signal(|| {
+                let mut app = AppState::start(store.as_ref(), today, slot_order());
+                app.data.settings.language = "en".into();
+                app.viewing = yesterday;
+                if caught_up {
+                    app.catch_up_remaining(deed_id, yesterday).unwrap();
+                }
+                if next_day {
+                    app.update_today(today.next().unwrap());
+                }
+                app
+            });
+            let store_signal = use_signal(|| store);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store_signal));
+            use_context_provider(|| ReadOnly(read_only));
+            let row = state.read().sheet().slots[0].rows[0].clone();
+            rsx! { DeedRow { row } }
+        }
+
+        for (read_only, caught_up, next_day) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, false),
+            (false, true, true),
+        ] {
+            let mut dom = VirtualDom::new_with_props(
+                Harness,
+                HarnessProps {
+                    read_only,
+                    caught_up,
+                    next_day,
+                },
+            );
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert_eq!(
+                html.contains("class=\"sheet-catch-up\""),
+                !caught_up && !read_only
+            );
+            assert_eq!(
+                html.contains("Caught up today"),
+                caught_up && !read_only && !next_day
+            );
+            assert_eq!(html.contains("Added later"), caught_up);
+            assert_eq!(html.contains("data-catch-up="), caught_up);
+            assert_eq!(html.contains("data-catch-up=\"partial\""), caught_up);
+            assert!(html.contains("data-kind=\"done\""));
+        }
     }
 
     #[test]

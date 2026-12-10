@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use werdy_core::{
-    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, HijriOffset, MarkEntry, NoteId,
-    OwnerRecords, WerdyDay,
+    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, Fraction, HijriOffset, MarkEntry,
+    NoteId, OwnerRecords, WerdyDay,
 };
 
 /// Version of the JSON layout written by this code.
@@ -191,6 +191,9 @@ pub struct Settings {
     pub digits: Digits,
     /// Dated local moon sighting corrections for Hijri dates and schedules.
     pub calendar: CalendarSettings,
+    /// Factor to save with each new catch up.
+    #[serde(default = "default_catch_up_factor")]
+    pub catch_up_factor: Fraction,
     #[serde(default)]
     pub location: Option<Location>,
     #[serde(default)]
@@ -203,6 +206,15 @@ fn default_calendar() -> CalendarSettings {
     CalendarSettings::new(HijriOffset::PLUS_ONE)
 }
 
+fn default_catch_up_factor() -> Fraction {
+    Settings::DEFAULT_CATCH_UP_FACTOR
+}
+
+impl Settings {
+    /// Factor for new records and older files that did not store it.
+    pub const DEFAULT_CATCH_UP_FACTOR: Fraction = Fraction::HALF;
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -211,6 +223,7 @@ impl Default for Settings {
             palette: Palette::default(),
             digits: Digits::Western,
             calendar: default_calendar(),
+            catch_up_factor: Self::DEFAULT_CATCH_UP_FACTOR,
             location: None,
             prayer_method: PrayerMethod::default(),
             reminders: ReminderSettings::default(),
@@ -239,6 +252,8 @@ pub struct OwnerData {
     pub chosen_sets: BTreeSet<String>,
     /// Catalog key of each deed added from a set.
     pub starter_keys: BTreeMap<DeedId, String>,
+    /// This sheet has applied the starter catch up defaults.
+    pub catch_up_defaults_applied: bool,
     /// Local deed ids that started in a level group or already moved there.
     pub level_group_move_handled: BTreeSet<DeedId>,
     /// Deeds with their dated rules.
@@ -628,6 +643,7 @@ impl OwnerData {
 /// Conflicting deed identities return an error without changing either copy.
 pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData, StoreError> {
     let mut merged = stored.clone();
+    merged.catch_up_defaults_applied |= local.catch_up_defaults_applied;
     merged
         .level_group_move_handled
         .extend(&local.level_group_move_handled);
@@ -822,6 +838,8 @@ struct DataFile<S = Settings> {
     chosen_sets: Vec<String>,
     #[serde(default)]
     starter_keys: Vec<StarterKeyEntry>,
+    #[serde(default)]
+    catch_up_defaults_applied: bool,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     level_group_move_handled: BTreeSet<DeedId>,
     deeds: Vec<Deed>,
@@ -887,6 +905,7 @@ impl From<LegacySettings> for Settings {
             palette: Palette::default(),
             digits: Digits::Western,
             calendar: CalendarSettings::new(old.hijri_offset),
+            catch_up_factor: Self::DEFAULT_CATCH_UP_FACTOR,
             location: None,
             prayer_method: PrayerMethod::default(),
             reminders: ReminderSettings::default(),
@@ -907,6 +926,7 @@ impl<S> DataFile<S> {
             first_run: self.first_run,
             chosen_sets: self.chosen_sets,
             starter_keys: self.starter_keys,
+            catch_up_defaults_applied: self.catch_up_defaults_applied,
             level_group_move_handled: self.level_group_move_handled,
             deeds: self.deeds,
             last_deed_id: self.last_deed_id,
@@ -1002,6 +1022,7 @@ pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
             })
             .collect(),
         level_group_move_handled: data.level_group_move_handled.clone(),
+        catch_up_defaults_applied: data.catch_up_defaults_applied,
         deeds: data.deeds.clone(),
         last_deed_id: data
             .last_deed_id
@@ -1236,6 +1257,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         first_run: file.first_run,
         chosen_sets,
         starter_keys,
+        catch_up_defaults_applied: file.catch_up_defaults_applied,
         level_group_move_handled: file.level_group_move_handled,
         deeds: file.deeds,
         last_deed_id,

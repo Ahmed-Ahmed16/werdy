@@ -59,6 +59,7 @@ fn owner() -> Result<OwnerData, Box<dyn std::error::Error>> {
                 category: CategoryKey::new("other"),
                 slot: SlotKey::new("morning"),
                 weight: Weight::DEFAULT,
+                catch_up: true,
             },
         ));
         owner
@@ -410,6 +411,7 @@ fn a_group_clock_reminder_is_titled_with_the_group_name() -> TestResult {
             category: CategoryKey::new("quran"),
             slot: SlotKey::new("quran"),
             weight: Weight::DEFAULT,
+            catch_up: true,
         },
     ));
     owner.settings.reminders.slots.insert(

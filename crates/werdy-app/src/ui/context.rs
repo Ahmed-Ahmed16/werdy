@@ -362,6 +362,7 @@ mod tests {
                         category: CategoryKey::new("other"),
                         slot: SlotKey::new("any_time"),
                         weight: Weight::DEFAULT,
+                        catch_up: true,
                     },
                 ));
                 records.set_mark(
