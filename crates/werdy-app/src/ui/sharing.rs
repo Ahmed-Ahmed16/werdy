@@ -773,6 +773,7 @@ mod tests {
             let html = dioxus_ssr::render(&dom);
             assert_eq!(html.contains("class=\"report-header\""), report);
             assert_eq!(html.contains("class=\"day-header\""), !report);
+            assert!(!html.contains("Weight and catch up"));
         }
     }
 

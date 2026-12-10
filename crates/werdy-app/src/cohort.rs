@@ -93,7 +93,6 @@ pub trait CohortSource {
     ) -> Result<usize, CohortError>;
     fn rename_deed(&mut self, student: &str, deed: DeedId, name: &str) -> Result<(), CohortError>;
     /// Sets or releases either field for one student from today.
-    #[allow(dead_code, reason = "The Support editor is part B of issue 230")]
     fn tune_deed(
         &mut self,
         student: &str,
@@ -510,6 +509,7 @@ pub fn support_picks(catalog: &werdy_data::Catalog) -> Vec<PickGroup> {
 }
 
 mod fake;
+pub const DEMO_MENTOR_ID: &str = "demo-support";
 pub mod live;
 pub use fake::FakeCohorts;
 

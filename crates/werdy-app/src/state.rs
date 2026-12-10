@@ -500,6 +500,8 @@ pub struct AppState {
     pub save_status: SaveStatus,
     /// Screen on view.
     pub screen: Screen,
+    /// Fields ignored by the last deed save, shown on the deeds list.
+    pub ignored_deed_fields: IgnoredPinnedFields,
     /// Selected Academy level before its deeds are added.
     pub pending_level: Option<String>,
     /// Level whose extra ticks were last shown.
@@ -590,6 +592,7 @@ impl AppState {
             today,
             viewing: today,
             pending_note_prompt: None,
+            ignored_deed_fields: IgnoredPinnedFields::default(),
             slot_order,
             save_status,
             screen,
@@ -1067,6 +1070,7 @@ impl AppState {
         if self.screen != screen {
             // The prompt belongs to the mark just made on the sheet (#258).
             self.pending_note_prompt = None;
+            self.ignored_deed_fields = IgnoredPinnedFields::default();
         }
         self.screen = screen;
         if !self.data.first_run_complete {
@@ -1630,14 +1634,19 @@ impl AppState {
         self.data.names.get(&deed_id)
     }
 
+    pub(crate) fn deed_pending_creation(&self, id: DeedId) -> bool {
+        matches!(
+            self.deed_changes.get(&id),
+            Some(DeedChange::Upsert { created: true, .. })
+        )
+    }
+
     /// The Support weight pin in force on the viewed day.
-    #[allow(dead_code, reason = "The pin label is part B of issue 230")]
     pub fn weight_pin(&self, id: DeedId) -> Option<PinInfo<Weight>> {
         self.pins_on(id, self.viewing).0
     }
 
     /// The Support catch up pin in force on the viewed day.
-    #[allow(dead_code, reason = "The pin label is part B of issue 230")]
     pub fn catch_up_pin(&self, id: DeedId) -> Option<PinInfo<bool>> {
         self.pins_on(id, self.viewing).1
     }
@@ -2585,6 +2594,7 @@ impl AppState {
         self.last_saved_data.clone_from(stored);
         self.viewing = self.today;
         self.screen = Screen::Sheet;
+        self.ignored_deed_fields = IgnoredPinnedFields::default();
         self.report_steps_back = 0;
         self.welcome_visible = false;
         self.whats_new.clear();
@@ -3410,6 +3420,7 @@ mod tests {
             Some(PinInfo {
                 value: Weight::new(5)?,
                 by: "mentor".into(),
+                from_day: pinned_on,
                 at: 123
             })
         );

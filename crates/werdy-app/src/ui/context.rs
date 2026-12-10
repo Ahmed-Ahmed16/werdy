@@ -7,8 +7,7 @@ use fluent_bundle::FluentValue;
 use werdy_store::{Digits, Store};
 
 use crate::i18n::{Language, Texts};
-use crate::state::EditorError;
-use crate::state::{AppState, NoteError};
+use crate::state::{AppState, EditorDraft, EditorError, NoteError, SaveStatus, Screen};
 use werdy_core::{Consistency, DeedId, Error, ExcuseCredit, NoteId, Schedule, WerdyDay};
 
 /// Text lookup in the current language.
@@ -152,6 +151,54 @@ impl Actions {
         Ok(changed)
     }
 
+    pub fn save_editor_deed(
+        self,
+        id: Option<DeedId>,
+        mut draft: EditorDraft,
+        tuning_changed: (bool, bool),
+    ) -> Result<(), EditorError> {
+        if let Some(id) = id
+            && !self.read_only
+            && !self.state.read().deed_pending_creation(id)
+        {
+            let store = self.store.read().clone();
+            let mut signal = self.state;
+            let mut state = signal.write();
+            let owner_changed = state.owner_changed(store.as_ref());
+            let mut refreshed = state.clone();
+            // Another tab may have received a pin while this editor stayed open.
+            refreshed.reload_from(store.as_ref());
+            if matches!(
+                refreshed.save_status,
+                SaveStatus::LoadFailed | SaveStatus::SaveFailed
+            ) {
+                return Err(EditorError::RuleChange);
+            }
+            let demo_reset = state.data.demo_generation != refreshed.data.demo_generation;
+            *state = refreshed;
+            if owner_changed || demo_reset {
+                return Err(EditorError::RuleChange);
+            }
+        }
+        let saved = self.change_deed(|state| {
+            // Untouched fields follow the new value if a pin changed or was released.
+            if let Some(current) = id.and_then(|id| state.draft_for(id)) {
+                if !tuning_changed.0 {
+                    draft.weight = current.weight;
+                }
+                if !tuning_changed.1 {
+                    draft.catch_up = current.catch_up;
+                }
+            }
+            state.save_deed(id, &draft)
+        })?;
+        self.view(|state| {
+            state.show_screen(Screen::Deeds);
+            state.ignored_deed_fields = saved.ignored;
+        });
+        Ok(())
+    }
+
     fn change_note(
         self,
         day: WerdyDay,
@@ -263,6 +310,76 @@ mod tests {
 
     use super::{I18n, Language, Texts};
     use werdy_core::Consistency;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn stale_deed_editor_keeps_remote_pins_and_unsaved_work() {
+        use dioxus::prelude::*;
+        use werdy_core::{DeedId, Mark, MarkEntry, Pin, PinEvent, Weight};
+        use werdy_store::{MemoryStore, Store};
+
+        fn root() -> Element {
+            let day =
+                crate::platform::today_with_settings(&werdy_store::Settings::default()).unwrap();
+            let memory = use_hook(|| {
+                let store = Rc::new(MemoryStore::default());
+                let records = crate::starter::five_prayers(day.previous().unwrap()).unwrap();
+                store.save(&records).unwrap();
+                store
+            });
+            let mut state =
+                use_signal(|| crate::state::AppState::start(memory.as_ref(), day, vec![]));
+            let store = use_signal::<Rc<dyn Store>>(|| memory.clone());
+            let actions = super::Actions::new(state, store);
+            use_hook(move || {
+                let id = DeedId(1);
+                let mut draft = state.read().draft_for(id).unwrap();
+                draft.weight = Weight::new(3).unwrap();
+                draft.catch_up = false;
+                draft.name = "My prayer".into();
+                // This tab has an unsaved mark while another tab receives the pins.
+                let mark_id = DeedId(2);
+                state
+                    .write()
+                    .data
+                    .set_mark(mark_id, day, Some(MarkEntry::new(Mark::Done, day)), 7);
+                let mut remote = memory.load().unwrap().unwrap();
+                let owner = remote.owner_deed(id).unwrap().clone();
+                remote.project_deed_pins(
+                    owner,
+                    vec![PinEvent {
+                        from_day: day,
+                        weight: Some(Pin::Set(Weight::new(5).unwrap())),
+                        catch_up: Some(Pin::Set(true)),
+                        by: "mentor".into(),
+                        at: 123,
+                    }],
+                );
+                memory.save(&remote).unwrap();
+
+                actions
+                    .save_editor_deed(Some(id), draft, (true, true))
+                    .unwrap();
+
+                let app = state.read();
+                assert_eq!(app.screen, crate::state::Screen::Deeds);
+                assert!(app.ignored_deed_fields.weight);
+                assert!(app.ignored_deed_fields.catch_up);
+                let saved = memory.load().unwrap().unwrap();
+                let owner_rule = saved.owner_deed(id).unwrap().rule_on(day).unwrap();
+                assert_eq!(owner_rule.weight, Weight::DEFAULT);
+                assert!(owner_rule.catch_up);
+                assert_eq!(
+                    saved.names.get(&id),
+                    Some(&werdy_store::DeedName::Text("My prayer".into()))
+                );
+                assert_eq!(saved.marks[&(mark_id, day)].mark, Mark::Done);
+            });
+            rsx! {}
+        }
+
+        VirtualDom::new(root).rebuild_in_place();
+    }
 
     #[test]
     #[allow(clippy::unwrap_used, clippy::panic)]

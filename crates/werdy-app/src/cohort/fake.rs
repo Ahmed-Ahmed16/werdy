@@ -284,7 +284,7 @@ impl CohortSource for FakeCohorts {
             from_day: today,
             weight,
             catch_up,
-            by: "demo-support".into(),
+            by: super::DEMO_MENTOR_ID.into(),
             at: crate::platform::change_time(),
         });
         records.project_deed_pins(owner, events);

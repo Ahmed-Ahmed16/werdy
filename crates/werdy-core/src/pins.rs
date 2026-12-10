@@ -32,6 +32,7 @@ pub struct PinEvent {
 pub struct PinInfo<T> {
     pub value: T,
     pub by: PinAuthor,
+    pub from_day: WerdyDay,
     /// Server receipt time in Unix milliseconds.
     pub at: u64,
 }
@@ -66,6 +67,7 @@ pub fn pinned_by(
         Some(PinInfo {
             value: pin.value()?,
             by: event.by.clone(),
+            from_day: event.from_day,
             at: event.at,
         })
     }
