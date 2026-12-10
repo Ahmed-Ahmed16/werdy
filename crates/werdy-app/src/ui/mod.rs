@@ -91,7 +91,9 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
         state.save_status = SaveStatus::SaveFailed;
     }
     if mode == platform::DataMode::Normal && store.account.borrow().session.is_none() {
-        state.move_level_deeds_to_groups(store, &BTreeSet::new());
+        let held = BTreeSet::new();
+        state.move_level_deeds_to_groups(store, &held);
+        state.apply_friday_jumuah(store, &held);
     }
     state.show_welcome_on_open(store);
     if mode == platform::DataMode::Normal {

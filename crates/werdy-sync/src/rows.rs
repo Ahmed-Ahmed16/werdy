@@ -28,6 +28,9 @@ pub struct DeedRow {
     pub past_archives: Vec<(WerdyDay, WerdyDay)>,
     pub name: Option<DeedName>,
     pub starter_key: Option<String>,
+    /// Omission lets older headers leave the Friday upgrade marker intact.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub friday_upgraded: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starter_edit: Option<StarterEdit>,
 }
@@ -191,11 +194,12 @@ impl Change {
                 ..
             },
         ) = (self, previous)
-            && row.cohort_locked.is_none()
-            && row.added_by.is_none()
         {
-            row.cohort_locked = previous.cohort_locked;
-            row.added_by.clone_from(&previous.added_by);
+            if row.cohort_locked.is_none() && row.added_by.is_none() {
+                row.cohort_locked = previous.cohort_locked;
+                row.added_by.clone_from(&previous.added_by);
+            }
+            row.friday_upgraded |= previous.friday_upgraded;
         }
     }
 
@@ -371,6 +375,7 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
                 past_archives: deed.past_archives().to_vec(),
                 name: records.names.get(&deed.id).cloned(),
                 starter_key: records.starter_keys.get(&deed.id).cloned(),
+                friday_upgraded: records.friday_upgrade_handled.contains(&deed.id),
                 starter_edit: None,
             }),
         });
@@ -671,6 +676,7 @@ fn project_changes(
     }
     records.deeds.sort_by_key(|deed| deed.id);
     records.resolve_note_deeds();
+    records.resolve_friday_upgrade_markers();
     engine.remember_deed_keys(records);
     validate_records(records)
 }
@@ -744,6 +750,9 @@ fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Dee
         }
         if let Some(key) = &header.starter_key {
             records.starter_keys.insert(local, key.clone());
+        }
+        if header.friday_upgraded {
+            records.friday_upgrade_handled.insert(local);
         }
     } else {
         records.added_by.remove(&local);

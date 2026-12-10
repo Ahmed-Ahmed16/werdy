@@ -159,6 +159,7 @@ fn on_time(id: u64) -> PrayerSource {
         prayer: SlotKey::new("fajr"),
         on_time: Some(DeedId(id)),
         congregation: Vec::new(),
+        binary_congregation: None,
     }
 }
 
@@ -272,6 +273,7 @@ fn prayer_grid_tries_congregation_deeds_in_order() -> Result<(), Error> {
         prayer: SlotKey::new("fajr"),
         on_time: None,
         congregation: vec![DeedId(9), DeedId(1)],
+        binary_congregation: None,
     };
     let grid = prayer_grid(&week.report()?, &[fajr], &days)?;
     assert_eq!(sources(&grid), [Some(1); 7]);
@@ -290,6 +292,7 @@ fn prayer_grid_counts_praying_alone_separately_from_missing_a_prayer() -> Result
         prayer: SlotKey::new("fajr"),
         on_time: None,
         congregation: vec![DeedId(1)],
+        binary_congregation: None,
     };
 
     let grid = prayer_grid(&week.report()?, &[fajr], &days)?;
@@ -349,6 +352,7 @@ fn prayer_grid_hides_a_prayer_with_no_deed_of_either_kind() -> Result<(), Error>
         prayer: SlotKey::new("fajr"),
         on_time: Some(DeedId(8)),
         congregation: vec![DeedId(9)],
+        binary_congregation: None,
     };
     assert!(prayer_grid(&week.report()?, &[fajr], &days)?.is_empty());
     Ok(())

@@ -84,6 +84,7 @@ fn fard() -> Vec<PrayerSource> {
         .map(|(slot, id)| PrayerSource {
             prayer: SlotKey::new(slot),
             congregation: Vec::new(),
+            binary_congregation: None,
             on_time: Some(DeedId(id)),
         })
         .collect()

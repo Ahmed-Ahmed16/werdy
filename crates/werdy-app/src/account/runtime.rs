@@ -2,7 +2,7 @@ use super::{AccountStore, Checkpoint, config, storage_error};
 use crate::state::{AppState, SaveStatus};
 use dioxus::prelude::*;
 use std::{rc::Rc, time::Duration};
-use werdy_store::{OwnerData, StoreError};
+use werdy_store::{OwnerData, Store, StoreError};
 use werdy_sync::{Session, SupabaseAuth, SupabaseBackend, SyncError};
 
 #[derive(Clone)]
@@ -97,7 +97,7 @@ pub fn use_background(mut state: Signal<AppState>) {
                                             if state.owner_changed(store.as_ref()) {
                                                 state.reload_from(store.as_ref());
                                             } else {
-                                                state.accept_sync(records);
+                                                state.accept_sync(records, &store.held_deed_ids());
                                             }
                                             store.account.borrow_mut().error =
                                                 Some(error_key(&SyncError::OperationReused));
@@ -213,14 +213,7 @@ pub(super) fn apply_successful_sync(
     records: OwnerData,
     store: &AccountStore,
 ) {
-    let held_deed_ids = store
-        .account
-        .borrow()
-        .checkpoint
-        .as_ref()
-        .map(|checkpoint| checkpoint.engine.held_deed_ids())
-        .unwrap_or_default();
-    state.accept_successful_sync(records, store, &held_deed_ids);
+    state.accept_successful_sync(records, store, &store.held_deed_ids());
 }
 
 pub(super) enum Attempt {

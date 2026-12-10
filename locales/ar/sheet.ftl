@@ -37,6 +37,7 @@ slot-isha = العشاء
 slot-night = الليل
 slot-any_time = أي وقت
 group-situational_adhkar = الأذكار المقيدة
+group-jumuah = الجمعة
 group-quran = القرآن
 group-dua = الدعاء
 group-heart_and_character = القلب والأخلاق

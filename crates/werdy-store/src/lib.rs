@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use werdy_core::{
     CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, HijriOffset, MarkEntry, NoteId,
-    OwnerRecords, WerdyDay,
+    OwnerRecords, Schedule, Weekday, WerdyDay,
 };
 
 /// Version of the JSON layout written by this code.
@@ -241,6 +241,8 @@ pub struct OwnerData {
     pub starter_keys: BTreeMap<DeedId, String>,
     /// Local deed ids that started in a level group or already moved there.
     pub level_group_move_handled: BTreeSet<DeedId>,
+    /// Local ids of deeds hidden on Friday and replacements created by the upgrade.
+    pub friday_upgrade_handled: BTreeSet<DeedId>,
     /// Deeds with their dated rules.
     pub deeds: Vec<Deed>,
     /// Highest id issued, including deeds removed later.
@@ -447,6 +449,27 @@ impl OwnerData {
         }
     }
 
+    /// Transfers Friday upgrade markers when the surviving rule keeps the exclusion.
+    pub fn resolve_friday_upgrade_markers(&mut self) {
+        self.friday_upgrade_handled = std::mem::take(&mut self.friday_upgrade_handled)
+            .into_iter()
+            .filter_map(|id| {
+                let retained = resolve_deed_alias(&self.starter_deed_aliases, id);
+                if self.deleted_deeds.contains(&retained) {
+                    return None;
+                }
+                if id == retained {
+                    return Some(retained);
+                }
+                self.deeds
+                    .iter()
+                    .find(|deed| deed.id == retained)
+                    .and_then(|deed| deed.rule_versions().last())
+                    .and_then(|(_, rule)| excludes_friday(&rule.schedule).then_some(retained))
+            })
+            .collect();
+    }
+
     /// Keeps one deed per starter key. A sheet set up on one device and an
     /// account set up on another each have their own copy of a starter deed,
     /// so the first sync brings both. Every device picks the same deed to
@@ -496,6 +519,7 @@ impl OwnerData {
         }
         if !merges.is_empty() {
             self.resolve_note_deeds();
+            self.resolve_friday_upgrade_markers();
         }
         !merges.is_empty()
     }
@@ -595,29 +619,87 @@ impl OwnerData {
         }
     }
 
-    /// Replays rule edits made on the copy. Its first rule is the starter's
-    /// own. `change_rule` refuses an edit dated before the kept deed's
-    /// creation or latest rule; there the kept history wins.
+    /// Replays rule edits made on the copy. An edit dated before the kept
+    /// deed's latest rule leaves the kept history in place.
     fn fold_rule_edits(&mut self, copy: DeedId, kept: DeedId) {
-        let copy_edits: Vec<(WerdyDay, DeedRule)> = self
-            .deeds
-            .iter()
-            .find(|deed| deed.id == copy)
-            .map(|deed| {
-                deed.rule_versions()
-                    .skip(1)
-                    .map(|(day, rule)| (day, rule.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
+            return;
+        };
+        let upgrade_day = if self.friday_upgrade_handled.contains(&copy) {
+            copy_deed
+                .rule_versions()
+                .find_map(|(day, rule)| excludes_friday(&rule.schedule).then_some(day))
+        } else {
+            None
+        };
         if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept) {
-            for (day, rule) in copy_edits {
-                if kept_deed.rule_on(day) != Some(&rule) {
-                    kept_deed.change_rule(day, rule).ok();
+            let mut previous = None;
+            for (day, rule) in copy_deed.rule_versions() {
+                let before = previous.replace(rule);
+                // On creation day the upgrade replaces the first rule in place.
+                if Some(day) == upgrade_day
+                    && before.is_none_or(|old| {
+                        old.schedule.without_weekday(Weekday::Friday).as_ref()
+                            == Some(&rule.schedule)
+                    })
+                {
+                    if !self.friday_upgrade_handled.contains(&kept)
+                        && let Some(revised) = fold_friday_edit(kept_deed, day)
+                    {
+                        *kept_deed = revised;
+                    }
+                } else if before.is_some() && kept_deed.rule_on(day) != Some(rule) {
+                    kept_deed.change_rule(day, rule.clone()).ok();
+                }
+            }
+            if let Some(friday) = upgrade_day.and_then(friday_on_or_after) {
+                self.friday_upgrade_handled.remove(&copy);
+                if kept_deed
+                    .rule_on(friday)
+                    .is_some_and(|rule| excludes_friday(&rule.schedule))
+                {
+                    self.friday_upgrade_handled.insert(kept);
                 }
             }
         }
     }
+}
+
+fn excludes_friday(schedule: &Schedule) -> bool {
+    matches!(schedule, Schedule::Weekdays(days) if !days.contains(&Weekday::Friday))
+}
+
+fn friday_on_or_after(mut day: WerdyDay) -> Option<WerdyDay> {
+    while day.weekday() != Weekday::Friday {
+        day = day.next().ok()?;
+    }
+    Some(day)
+}
+
+fn fold_friday_edit(kept: &Deed, day: WerdyDay) -> Option<Deed> {
+    // An owner who put Friday back on the retained copy keeps that choice.
+    if kept
+        .rule_versions()
+        .any(|(from, rule)| from <= day && excludes_friday(&rule.schedule))
+    {
+        return None;
+    }
+    let current = kept.rule_on(day)?;
+    let schedule = current.schedule.without_weekday(Weekday::Friday)?;
+    // A target or slot edit retains the exclusion until the schedule itself changes.
+    let later = kept.rule_versions().filter(|(from, _)| *from > day);
+    let edits = std::iter::once((day, current))
+        .chain(later.take_while(|(_, rule)| rule.schedule == current.schedule))
+        .map(|(from, rule)| {
+            (
+                from,
+                DeedRule {
+                    schedule: schedule.clone(),
+                    ..rule.clone()
+                },
+            )
+        });
+    kept.with_rule_edits(edits)
 }
 
 /// Combines marks, notes, deleted deeds and issued ids from tab copies.
@@ -631,6 +713,9 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
     merged
         .level_group_move_handled
         .extend(&local.level_group_move_handled);
+    merged
+        .friday_upgrade_handled
+        .extend(&local.friday_upgrade_handled);
     merged
         .dismissed_milestones
         .extend(&local.dismissed_milestones);
@@ -663,6 +748,7 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
         }
     }
     merged.resolve_note_deeds();
+    merged.resolve_friday_upgrade_markers();
     merged
         .deeds
         .retain(|deed| !merged.deleted_deeds.contains(&deed.id));
@@ -824,6 +910,8 @@ struct DataFile<S = Settings> {
     starter_keys: Vec<StarterKeyEntry>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     level_group_move_handled: BTreeSet<DeedId>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    friday_upgrade_handled: BTreeSet<DeedId>,
     deeds: Vec<Deed>,
     #[serde(default)]
     last_deed_id: u64,
@@ -908,6 +996,7 @@ impl<S> DataFile<S> {
             chosen_sets: self.chosen_sets,
             starter_keys: self.starter_keys,
             level_group_move_handled: self.level_group_move_handled,
+            friday_upgrade_handled: self.friday_upgrade_handled,
             deeds: self.deeds,
             last_deed_id: self.last_deed_id,
             deleted_deeds: self.deleted_deeds,
@@ -1002,6 +1091,7 @@ pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
             })
             .collect(),
         level_group_move_handled: data.level_group_move_handled.clone(),
+        friday_upgrade_handled: data.friday_upgrade_handled.clone(),
         deeds: data.deeds.clone(),
         last_deed_id: data
             .last_deed_id
@@ -1237,6 +1327,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         chosen_sets,
         starter_keys,
         level_group_move_handled: file.level_group_move_handled,
+        friday_upgrade_handled: file.friday_upgrade_handled,
         deeds: file.deeds,
         last_deed_id,
         deleted_deeds,
@@ -1259,6 +1350,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         records.keep_starter_deed_alias(from, into);
     }
     records.resolve_note_deeds();
+    records.resolve_friday_upgrade_markers();
     Ok(records)
 }
 
@@ -1268,6 +1360,10 @@ pub trait Store {
     /// Stores with a single owner keep the default.
     fn owner_generation(&self) -> u64 {
         0
+    }
+    /// Deeds held for sync in the checkpoint corresponding to the most recent load.
+    fn held_deed_ids(&self) -> BTreeSet<DeedId> {
+        BTreeSet::new()
     }
     /// Loads the records, or `None` when nothing was saved yet.
     fn load(&self) -> Result<Option<OwnerData>, StoreError>;
