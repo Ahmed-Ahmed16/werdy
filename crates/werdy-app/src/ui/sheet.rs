@@ -539,8 +539,8 @@ fn SlotGroup(
     }
 }
 
-/// One deed: its name and its mark controls. Yes or no deeds get done,
-/// partial and missed; counted deeds get done, a typed count and missed.
+/// One deed and its mark controls. Jumuah takes done or missed.
+/// Other deeds also take a partial mark or a count when they have a target.
 #[component]
 fn DeedRow(row: SheetRow) -> Element {
     let i18n = use_i18n();
@@ -620,7 +620,7 @@ fn DeedRow(row: SheetRow) -> Element {
                     MarkButton { deed_id, tap: Tap::Missed, mark, target }
                     if let Some(target) = target {
                         CountEntry { deed_id, mark, target }
-                    } else {
+                    } else if !state.read().is_binary_congregation(deed_id) {
                         MarkButton { deed_id, tap: Tap::Partial, mark, target: None }
                     }
                     MarkButton { deed_id, tap: Tap::Done, mark, target }

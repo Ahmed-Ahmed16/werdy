@@ -66,6 +66,7 @@ pub fn check_landing(landing: &Path) -> Result<Vec<String>, String> {
             let source = read(path)?;
             problems.extend(page(&name, &source));
             problems.extend(card_file(&dist, &name, &source));
+            problems.extend(internal_links(&dist, &name, &source));
         } else if has_extension(path, "css") {
             problems.extend(stylesheet(&name, &read(path)?));
         }
@@ -167,6 +168,11 @@ fn leaves(
             if text.trim().is_empty() {
                 problems.push(format!("key {path} in {lang}.json has no text"));
             }
+            if has_joining_dash(text) {
+                problems.push(format!(
+                    "key {path} in {lang}.json has a dash joining words (AGENTS.md writing rules)"
+                ));
+            }
             keys.insert(path.to_string());
         }
         _ => {
@@ -216,6 +222,7 @@ pub fn page(name: &str, source: &str) -> Vec<String> {
         problems.push(format!("{name}: no description"));
     }
     problems.extend(link_preview(name, lang, &tags));
+    problems.extend(other_language_images(name, lang, &tags));
     for tag in &tags {
         for url in resource_urls(tag) {
             if from_another_host(&url) {
@@ -270,6 +277,95 @@ const PREVIEW_TAGS: [(&str, &str); 9] = [
     ("name", "twitter:title"),
     ("name", "twitter:image"),
 ];
+
+/// An em dash or an en dash anywhere, or a hyphen with a letter on both sides
+/// ("local-first"). A hyphen next to a digit ("SHA-256") is syntax, not prose.
+fn has_joining_dash(text: &str) -> bool {
+    if text.contains(['\u{2014}', '\u{2013}']) {
+        return true;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .windows(3)
+        .any(|w| w[1] == '-' && w[0].is_alphabetic() && w[2].is_alphabetic())
+}
+
+/// A page shows only screenshots in its own language. Shots are named
+/// `<screen>-<ar|en>[-dark].<hash>.<ext>` (docs/readme/README.md).
+fn other_language_images(name: &str, lang: &str, tags: &[Tag]) -> Vec<String> {
+    let other = if lang == "ar" { "en" } else { "ar" };
+    let mut problems = Vec::new();
+    for tag in tags
+        .iter()
+        .filter(|tag| matches!(tag.name.as_str(), "img" | "source"))
+    {
+        for url in resource_urls(tag) {
+            let file = url.rsplit('/').next().unwrap_or("");
+            if file.contains(&format!("-{other}.")) || file.contains(&format!("-{other}-dark.")) {
+                problems.push(format!(
+                    "{name}: shows {url}, a screenshot in the other language"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Every internal link must reach a built page or file, and a `#fragment`
+/// must name an id on that page. Links to other sites, `mailto:` and `tel:`
+/// are not checked.
+fn internal_links(dist: &Path, name: &str, source: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for tag in html::tags(source).iter().filter(|tag| tag.name == "a") {
+        let Some(href) = tag.attr("href") else {
+            continue;
+        };
+        let lower = href.to_ascii_lowercase();
+        if from_another_host(href) || lower.starts_with("mailto:") || lower.starts_with("tel:") {
+            continue;
+        }
+        let (before_fragment, fragment) = href.split_once('#').unwrap_or((href, ""));
+        let path = before_fragment.split('?').next().unwrap_or("");
+        let target = if path.is_empty() {
+            Some(dist.join(name))
+        } else if let Some(absolute) = path.strip_prefix('/') {
+            built_file(dist, absolute)
+        } else {
+            let folder = name.rsplit_once('/').map_or("", |(folder, _)| folder);
+            built_file(dist, &format!("{folder}/{path}"))
+        };
+        let Some(target) = target.filter(|target| target.is_file()) else {
+            problems.push(format!(
+                "{name}: link {href} points to no built page or file"
+            ));
+            continue;
+        };
+        if fragment.is_empty() || !has_extension(&target, "html") {
+            continue;
+        }
+        let found = fs::read_to_string(&target).is_ok_and(|text| {
+            html::tags(&text)
+                .iter()
+                .any(|t| t.attr("id") == Some(fragment))
+        });
+        if !found {
+            problems.push(format!(
+                "{name}: link {href} points to an id that is not on the page"
+            ));
+        }
+    }
+    problems
+}
+
+/// The file a site path maps to: the file itself, or `index.html` in a folder.
+fn built_file(dist: &Path, path: &str) -> Option<PathBuf> {
+    let path = path.trim_matches('/');
+    let direct = dist.join(path);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    Some(direct.join("index.html"))
+}
 
 /// Checks one built stylesheet for fonts, images or imports from another host.
 pub fn stylesheet(name: &str, css: &str) -> Vec<String> {
@@ -589,7 +685,10 @@ mod tests {
         let setup = || -> Result<(), String> {
             write("src/i18n/ar.json", r#"{"a": "أ"}"#)?;
             write("src/i18n/en.json", r#"{"a": "a"}"#)?;
-            write("dist/index.html", GOOD_AR)?;
+            write(
+                "dist/index.html",
+                &GOOD_AR.replace("</body>", r#"<a href="/gone/">x</a></body>"#),
+            )?;
             write("dist/en/index.html", GOOD_AR)?;
             write("dist/og/werdy-card-ar.png", "png")?;
             write(
@@ -607,6 +706,7 @@ mod tests {
                 "en/index.html: <html dir> is \"rtl\", expected \"ltr\"".to_string(),
                 "en/index.html: og:image is \"https://werdy-app.vercel.app/og/werdy-card-ar.png\", expected an https address ending in /og/werdy-card-en.png".to_string(),
                 "en/index.html: twitter:image is \"https://werdy-app.vercel.app/og/werdy-card-ar.png\", expected an https address ending in /og/werdy-card-en.png".to_string(),
+                "index.html: link /gone/ points to no built page or file".to_string(),
             ])
         );
     }
@@ -628,6 +728,69 @@ mod tests {
             )
         );
         assert_eq!(present, None);
+    }
+
+    #[test]
+    fn a_dash_joining_words_in_a_text_value_fails() {
+        let problems = text_keys(
+            r#"{"a": "local-first", "b": "one — two", "c": "SHA-256", "d": "fine"}"#,
+            r#"{"a": "local first", "b": "one – two", "c": "SHA-256", "d": "x - y"}"#,
+        );
+        let tail = "dash joining words (AGENTS.md writing rules)";
+        assert_eq!(
+            problems,
+            [
+                format!("key a in ar.json has a {tail}"),
+                format!("key b in ar.json has a {tail}"),
+                format!("key b in en.json has a {tail}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_screenshot_in_the_other_language_fails() {
+        let own = r#"<img src="/_astro/today-ar.abc.webp" srcset="/_astro/today-ar.abc.webp 1x">"#;
+        assert_eq!(
+            page(
+                "index.html",
+                &GOOD_AR.replace("<img", &format!("{own}<img"))
+            ),
+            Vec::<String>::new()
+        );
+        let mixed = r#"<picture><source srcset="/_astro/reports-en-dark.x.webp 1x"><img src="/_astro/month-en.y.webp"></picture>"#;
+        assert_eq!(
+            page(
+                "index.html",
+                &GOOD_AR.replace("<img", &format!("{mixed}<img"))
+            ),
+            [
+                "index.html: shows /_astro/reports-en-dark.x.webp, a screenshot in the other language",
+                "index.html: shows /_astro/month-en.y.webp, a screenshot in the other language",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_broken_internal_link_or_fragment_fails() {
+        let root = std::env::temp_dir().join(format!("werdy-site-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let made = fs::create_dir_all(root.join("get"))
+            .and_then(|()| fs::write(root.join("get/index.html"), r#"<h2 id="android">A</h2>"#))
+            .and_then(|()| fs::write(root.join("index.html"), "<p id=top>x</p>"));
+        let links = r##"<a href="/get/#android">ok</a><a href="/get/">ok</a><a href="#top">ok</a>
+            <a href="/gone/">a</a><a href="/get/#nope">b</a><a href="/get/missing.png">c</a>
+            <a href="https://example.com/x">out</a><a href="mailto:a@b.c">mail</a>"##;
+        let problems = internal_links(&root, "index.html", links);
+        let _ = fs::remove_dir_all(&root);
+        assert!(made.is_ok());
+        assert_eq!(
+            problems,
+            [
+                "index.html: link /gone/ points to no built page or file",
+                "index.html: link /get/#nope points to an id that is not on the page",
+                "index.html: link /get/missing.png points to no built page or file",
+            ]
+        );
     }
 
     #[test]

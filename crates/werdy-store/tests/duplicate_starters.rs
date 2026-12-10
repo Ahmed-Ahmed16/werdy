@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
-use werdy_core::Target;
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Pin, PinEvent, Schedule, SlotKey, Weight,
-    WerdyDay,
+    CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Pin, PinEvent,
+    Schedule, SlotKey, Target, Weekday, Weight, WerdyDay,
 };
 use werdy_store::{ClockTime, DeedKey, DeedName, OwnerData};
 
@@ -124,6 +123,232 @@ fn merging_starters_folds_owner_rules_without_moving_pins_between_deeds() -> Tes
     );
     assert!(records.deleted_deeds.contains(&copy));
     assert!(!records.pin_events.contains_key(&copy));
+    Ok(())
+}
+
+#[test]
+fn friday_upgrade_on_creation_day_survives_duplicate_merge() -> TestResult {
+    let mut records = OwnerData::default();
+    let thursday = day(29)?;
+    let friday = day(30)?;
+    add(&mut records, 1, day(20)?, "web", "dhuhr_congregation");
+    add(&mut records, 2, thursday, "phone", "dhuhr_congregation");
+    add(&mut records, 3, thursday, "phone", "jumuah_prayer");
+    let retained_rule = DeedRule {
+        target: Some(Target::new(2, "rakah")?),
+        slot: SlotKey::new("dhuhr"),
+        ..rule()
+    };
+    records.deeds[0].change_rule(day(20)?, retained_rule.clone())?;
+    let later_target = Some(Target::new(3, "rakah")?);
+    let saturday = day(31)?;
+    let later_rule = DeedRule {
+        target: later_target,
+        ..retained_rule.clone()
+    };
+    records.deeds[0].change_rule(saturday, later_rule.clone())?;
+    let next_week = WerdyDay::new(2026, 11, 6)?;
+    let friday_only = DeedRule {
+        schedule: Schedule::Weekdays([Weekday::Friday].into()),
+        ..later_rule.clone()
+    };
+    records.deeds[0].change_rule(next_week, friday_only.clone())?;
+    records.deeds[1].change_rule(thursday, dhuhr_without_friday())?;
+    records.deeds[2].change_rule(
+        thursday,
+        DeedRule {
+            schedule: Schedule::Weekdays([Weekday::Friday].into()),
+            slot: SlotKey::new("dhuhr"),
+            ..rule()
+        },
+    )?;
+    records.friday_upgrade_handled.insert(DeedId(2));
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    let ids: Vec<_> = records.deeds.iter().map(|deed| deed.id).collect();
+    assert_eq!(ids, [DeedId(1), DeedId(3)]);
+    assert_eq!(records.deeds[0].rule_on(day(23)?), Some(&retained_rule));
+    assert_eq!(
+        records.deeds[0].rule_on(thursday),
+        Some(&DeedRule {
+            schedule: dhuhr_without_friday().schedule,
+            ..retained_rule
+        })
+    );
+    let due: Vec<_> = records
+        .deeds
+        .iter()
+        .filter(|deed| deed.is_due_on(friday, &CalendarSettings::default(), &records.marks))
+        .map(|deed| deed.id)
+        .collect();
+    assert_eq!(due, [DeedId(3)]);
+    assert_eq!(
+        records.deeds[0].rule_on(saturday),
+        Some(&DeedRule {
+            schedule: dhuhr_without_friday().schedule,
+            ..later_rule
+        })
+    );
+    assert_eq!(records.deeds[0].rule_on(next_week), Some(&friday_only));
+    assert_eq!(records.friday_upgrade_handled, [DeedId(1)].into());
+    Ok(())
+}
+
+#[test]
+fn friday_upgrade_folds_into_owner_history_and_keeps_retained_pin() -> TestResult {
+    let mut records = OwnerData::default();
+    let kept = DeedId(1);
+    let copy = DeedId(2);
+    let thursday = day(29)?;
+    let friday = day(30)?;
+    add(&mut records, kept.0, day(20)?, "web", "dhuhr_congregation");
+    add(
+        &mut records,
+        copy.0,
+        day(25)?,
+        "phone",
+        "dhuhr_congregation",
+    );
+    let mut copy_deed = records.deeds[1].clone();
+    copy_deed.change_rule(thursday, dhuhr_without_friday())?;
+    let pin_day = day(27)?;
+    let mentor_pin = |weight| PinEvent {
+        from_day: pin_day,
+        weight: Some(Pin::Set(weight)),
+        catch_up: None,
+        by: "mentor".to_owned(),
+        at: 1_000,
+    };
+    let retained_weight = Weight::new(4)?;
+    records.project_deed_pins(records.deeds[0].clone(), vec![mentor_pin(retained_weight)]);
+    records.project_deed_pins(copy_deed, vec![mentor_pin(Weight::new(5)?)]);
+    records.friday_upgrade_handled.insert(copy);
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+
+    let expected_owner_rule = DeedRule {
+        schedule: dhuhr_without_friday().schedule,
+        ..rule()
+    };
+    assert_eq!(
+        records
+            .owner_deed(kept)
+            .and_then(|deed| deed.rule_on(friday)),
+        Some(&expected_owner_rule)
+    );
+    assert_eq!(
+        records.deeds[0].rule_on(friday),
+        Some(&DeedRule {
+            weight: retained_weight,
+            ..expected_owner_rule
+        })
+    );
+    assert_eq!(records.friday_upgrade_handled, [kept].into());
+    Ok(())
+}
+
+#[test]
+fn later_friday_upgrade_preserves_retained_starter_customizations() -> TestResult {
+    let mut records = OwnerData::default();
+    let kept_start = day(20)?;
+    let monday = day(26)?;
+    let wednesday = day(28)?;
+    let thursday = day(29)?;
+    let friday = day(30)?;
+    add(&mut records, 1, kept_start, "web", "dhuhr_congregation");
+    add(&mut records, 2, monday, "phone", "dhuhr_congregation");
+    let retained_rule = DeedRule {
+        target: Some(Target::new(5, "rakah")?),
+        category: CategoryKey::new("custom_prayer"),
+        slot: SlotKey::new("custom_dhuhr"),
+        ..rule()
+    };
+    let upgraded_copy_rule = dhuhr_without_friday();
+    let copy_rule = DeedRule {
+        schedule: Schedule::EveryDay,
+        ..upgraded_copy_rule.clone()
+    };
+    records.deeds[0].change_rule(kept_start, retained_rule.clone())?;
+    records.deeds[1].change_rule(monday, copy_rule)?;
+    records.deeds[1].change_rule(thursday, upgraded_copy_rule.clone())?;
+    records.friday_upgrade_handled.insert(DeedId(2));
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+
+    assert_eq!(records.deeds.len(), 1);
+    let kept = &records.deeds[0];
+    assert_eq!(kept.id, DeedId(1));
+    assert_eq!(kept.rule_on(wednesday), Some(&retained_rule));
+    let upgraded_retained_rule = DeedRule {
+        schedule: upgraded_copy_rule.schedule,
+        ..retained_rule
+    };
+    assert_eq!(kept.rule_on(thursday), Some(&upgraded_retained_rule));
+    assert_eq!(kept.rule_on(friday), Some(&upgraded_retained_rule));
+    assert!(!kept.is_due_on(friday, &CalendarSettings::default(), &records.marks));
+    Ok(())
+}
+
+fn dhuhr_without_friday() -> DeedRule {
+    DeedRule {
+        schedule: Schedule::Weekdays(
+            [
+                Weekday::Monday,
+                Weekday::Tuesday,
+                Weekday::Wednesday,
+                Weekday::Thursday,
+                Weekday::Saturday,
+                Weekday::Sunday,
+            ]
+            .into(),
+        ),
+        slot: SlotKey::new("dhuhr"),
+        ..rule()
+    }
+}
+
+#[test]
+fn friday_upgrade_marker_follows_the_retained_starter_through_merges() -> TestResult {
+    let mut records = OwnerData::default();
+    add(&mut records, 1, day(20)?, "web", "dhuhr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "dhuhr_on_time");
+    records.deeds[0].change_rule(day(20)?, dhuhr_without_friday())?;
+    records.deeds[1].change_rule(day(25)?, dhuhr_without_friday())?;
+    let unmarked = records.clone();
+    records.friday_upgrade_handled.insert(DeedId(2));
+    let stale = records.clone();
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    assert_eq!(records.friday_upgrade_handled, [DeedId(1)].into());
+
+    let mut folded_elsewhere = unmarked;
+    assert!(folded_elsewhere.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    let merged = werdy_store::merge_records(&folded_elsewhere, &stale)?;
+    assert_eq!(merged.friday_upgrade_handled, [DeedId(1)].into());
+    Ok(())
+}
+
+#[test]
+fn merged_upgrade_marker_cannot_override_retained_friday_rule() -> TestResult {
+    let mut records = OwnerData::default();
+    add(&mut records, 1, day(20)?, "web", "dhuhr_on_time");
+    add(&mut records, 2, day(29)?, "phone", "dhuhr_on_time");
+    let friday = day(30)?;
+    let retained_rule = DeedRule {
+        schedule: Schedule::Weekdays([Weekday::Friday].into()),
+        slot: SlotKey::new("dhuhr"),
+        ..rule()
+    };
+    records.deeds[0].change_rule(friday, retained_rule.clone())?;
+    records.deeds[1].change_rule(day(29)?, dhuhr_without_friday())?;
+    records.friday_upgrade_handled.insert(DeedId(2));
+    let stale = records.clone();
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    assert_eq!(records.deeds[0].rule_on(friday), Some(&retained_rule));
+    assert!(records.friday_upgrade_handled.is_empty());
+    let merged = werdy_store::merge_records(&records, &stale)?;
+    assert!(merged.friday_upgrade_handled.is_empty());
     Ok(())
 }
 

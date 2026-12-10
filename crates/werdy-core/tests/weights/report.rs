@@ -106,6 +106,7 @@ fn report_pools_dated_weights_and_keeps_per_deed_rates_plain() -> Result<(), Err
         Some(SeriesEntry::Month { year: 2026, month: 10, score, .. }) if *score == report.overall
     ));
     let sources = [PrayerSource {
+        binary_congregation: None,
         prayer: SlotKey::new("fajr"),
         congregation: vec![changing_id],
         on_time: None,

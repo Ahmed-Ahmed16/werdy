@@ -310,16 +310,18 @@ mod tests {
         }
     }
     #[test]
-    fn editing_a_pulled_header_drops_server_metadata() {
+    fn editing_a_pulled_header_preserves_friday_marker_and_drops_server_metadata() {
         let mut ops = ops();
         let id = ops.new_deed_key().unwrap();
         let mut header = row();
         header.added_by = Some("mentor".to_owned());
         header.cohort_locked = Some(true);
+        header.friday_upgraded = true;
         let mut pending = ops.edit_deed(&id, header).unwrap();
         let encoded = serde_json::to_value(&pending).unwrap();
         assert!(encoded.pointer("/change/Deed/row/added_by").is_none());
         assert!(encoded.pointer("/change/Deed/row/cohort_locked").is_none());
+        assert_eq!(encoded["change"]["Deed"]["row"]["friday_upgraded"], true);
 
         if let Change::Deed { row: Some(row), .. } = &mut pending.change {
             row.cohort_locked = Some(false);
@@ -336,6 +338,7 @@ mod tests {
             past_archives: vec![],
             name: None,
             starter_key: None,
+            friday_upgraded: false,
             starter_edit: None,
         }
     }
