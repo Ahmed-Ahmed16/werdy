@@ -201,6 +201,55 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
 }
 
 #[test]
+fn first_sync_upgrades_older_dhuhr_when_jumuah_already_exists() {
+    let thursday = WerdyDay::new(2026, 12, 10).unwrap();
+    let friday = thursday.next().unwrap();
+    let source = DeedId(1);
+    let catalog = crate::editor_data::catalog().unwrap();
+    let starter = catalog.deed("dhuhr_on_time").unwrap();
+    let mut old_rule = crate::starter::rule(starter).unwrap();
+    old_rule.schedule = DeedSchedule::EveryDay;
+    let mut older = OwnerData {
+        deeds: vec![Deed::new(source, day(), old_rule)],
+        last_deed_id: source.0,
+        starter_keys: [(source, starter.key.clone())].into(),
+        chosen_sets: ["five_prayers".into()].into(),
+        first_run_complete: true,
+        ..OwnerData::default()
+    };
+    let mut backend = FakeBackend::new(1000);
+    run(Sync::new("older_phone")
+        .unwrap()
+        .sync(&mut backend, &mut older, || 1000))
+    .unwrap();
+
+    let newer = crate::starter::five_prayers(thursday.previous().unwrap()).unwrap();
+    let store = store();
+    store.sign_in(session(), &newer).unwrap();
+    let mut state = AppState::start(&store, thursday, crate::starter::slot_order());
+    apply_flight(&store, &mut backend, &mut state);
+
+    let data = &state.data;
+    let deeds_with_key = |key: &str| {
+        data.deeds
+            .iter()
+            .filter(|deed| {
+                data.starter_keys
+                    .get(&deed.id)
+                    .is_some_and(|stored| stored == key)
+            })
+            .collect::<Vec<_>>()
+    };
+    let dhuhr = deeds_with_key("dhuhr_on_time");
+    let jumuah = deeds_with_key("jumuah_prayer");
+    assert_eq!(dhuhr.len(), 1);
+    assert_eq!(jumuah.len(), 1);
+    assert_eq!(dhuhr[0].created_on(), day());
+    let due = |deed: &Deed| deed.is_due_on(friday, &data.settings.calendar, &data.marks);
+    assert_eq!((due(dhuhr[0]), due(jumuah[0])), (false, true));
+}
+
+#[test]
 fn first_sync_preserves_a_same_day_edit_after_the_friday_upgrade() {
     let thursday = WerdyDay::new(2026, 12, 10).unwrap();
     let friday = thursday.next().unwrap();

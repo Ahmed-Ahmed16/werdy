@@ -414,9 +414,9 @@ impl FridayUpdate<'_> {
                 } else {
                     day
                 };
-            // A same day owner edit can replace the synced upgrade rule.
+            // An older sheet can bring an untouched first rule into the merge.
             let already_paired = replacement_start
-                .is_some_and(|start| deed.created_on() <= start && !deed.is_archived_on(start));
+                .is_some_and(|start| deed.rule_versions().skip(1).any(|(day, _)| day >= start));
             let revised = self.edit_source(data, deed, key, source_day, already_paired);
             let effective = revised.as_ref().map_or(deed, |(revised, _)| revised);
             source_keeps_friday |= source_can_count_on_friday(effective, day);
@@ -1658,11 +1658,11 @@ mod tests {
         }
 
         #[test]
-        fn archived_replacement_preserves_source_schedule() -> TestResult {
+        fn archived_replacement_blocks_creation_but_not_the_first_source_edit() -> TestResult {
             let catalog = werdy_data::builtin()?;
             let today = WerdyDay::new(2026, 12, 4)?;
             let mut data = OwnerData::default();
-            add(
+            let dhuhr = add(
                 &mut data,
                 Some("dhuhr_on_time"),
                 today,
@@ -1683,9 +1683,9 @@ mod tests {
             let before = data.clone();
 
             let changes = apply_friday_jumuah(&mut data, &catalog, today, &BTreeSet::new());
-            assert!(changes.edited.is_empty());
+            assert_eq!(changes.edited, [dhuhr]);
             assert!(changes.created.is_empty());
-            assert_eq!(data.deeds, before.deeds);
+            assert_eq!(data.deeds.last(), before.deeds.last());
             Ok(())
         }
 
