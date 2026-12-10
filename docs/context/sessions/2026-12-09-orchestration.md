@@ -100,9 +100,46 @@ Artifacts: `C:\Users\ahmad\.cache\debate-review\Ahmed-Ahmed16__werdy\366\5b2af57
   Sessions were told to skip the CodeRabbit wait, run only the affected tests while iterating, and run the full gates once.
 * Landing site grilling waits on the owner's answer to Q18 (contact line).
 
+## 2026-12-10, later, and 2026-12-11
+
+### Merged into `main`
+
+* #377 (cache fixes), #370 (reminders: a tap opens that prayer, a one time card, a short push question) and #380 (Settings: "Star on GitHub" and "werdy website" at the bottom).
+* #373 (Friday, #356). It took ten debate review rounds. Its "upgrade already ran" marker started local only, and two P1s came from that. The owner chose a synced marker over known limits: "Do this and light review rerun only then merge". It adds one migration, `20261210100000_friday_upgraded.sql`. The file was first dated `20261210000000`, the same version as `deed_weight.sql` on `feature/weights`, and was renamed before merge. The round 10 P1 (a duplicate starter merge replayed a whole rule over the kept deed) was fixed without another round; the orchestrator read the fix. The Supabase deploy succeeded. Known limits are in the PR body.
+* #409 (release 0.8.0): app version 0.8.0, the in-app What's new for 0.8.0 in both languages (no weights), and `landing/ignore-build.sh`. Vercel's `ignoreCommand` failed with `fatal: bad object` on shallow clones of app pull requests; the script now builds when the previous commit is missing.
+* Landing site, all merged: #400 skeleton, #398 screenshots, #397 stable release flow, #401 glass surface (default), #403 Get werdy page, #402 link preview cards, #407 full Home page. The owner approved the Arabic copy of #407 in this session.
+
+### Landing site on Vercel
+
+* The project is `werdy` in the team `ahmad-hossams-projects`. `werdy.vercel.app` belongs to another team, so the site is `https://werdy-app.vercel.app`.
+* The owner connected the repo in Vercel. A "Redeploy" only rebuilt the first upload made by hand; a deployment created from `main` brought the real site. Root Directory must be `landing`, with files outside it included, because the layout imports tokens and icons from `crates/werdy-app`.
+* `WEBSITE_URL` in `crates/werdy-app/src/links.rs` still points to `/werdy/get/`. It switches at launch (#392), together with the README and `/werdy/get/`.
+
+### Weights, held on `feature/weights`
+
+* All five tickets are merged into `feature/weights`: #394 (#224), #395 (#225), #396 (#227), #399 (#228), #404 (#230), plus #408 ("Set by a mentor" wording) and the `main` merges #406 and #410.
+* Owner rules recorded: Q4, catch up starts off for moment bound starter deeds and for all adhkar ("azkar cant carry on to next day"); Q5, "mentor wins and student cant adjust what mentor does". A departed mentor's pins stay until a current mentor releases them.
+* Before `feature/weights` merges into `main`, the three migrations `20261210000000_deed_weight.sql`, `20261210010000_catch_up.sql` and `20261210020000_deed_tune.sql` must get timestamps newer than `20261210100000_friday_upgraded.sql`. `supabase db push` runs without `--include-all` and would refuse them. The SQL tests already pass in that future order.
+* Known limits are in `docs/context/sessions/2026-12-10-weights.md` on `feature/weights`.
+
+### Release 0.8.0 halted
+
+* Tag `v0.8.0` was pushed on `89dac6f`. The release workflow failed at "Check the APK": "the signer's SHA-256 could not be read" (run 48563643716). No GitHub release was created and no APK was published.
+* The owner then said "Halt the production". Nothing was retried. The tag stays on GitHub. The web app on Pages already runs everything merged above.
+* The changelog for the release, Arabic then English, is in the body of #409 under "Release notes".
+
+### Other
+
+* New issues: #378 (one rawatib list for reports), #379 (custom deeds joining a habit, undecided), #411 (stale edits can overwrite a newer rule change; found by the reviews of #373 and #410, already on `main`).
+* Process rules from the owner: implementation sessions run on Sonnet 5.5 at medium effort; never change a running session's model; CodeRabbit is no longer a wait or a requirement.
+* The app refuses to start a session from a turn that did not begin with the owner's message over Remote Control. Work then went to an existing session by message, or waited for the owner.
+* All finished sessions were archived. `clean merged` left 200 GB free on D:.
+
 ## Pending
 
-* The owner answers the "What did I miss" order for #224.
-* A spec for #356.
-* A discussion of #355 and #357.
-* The cache purge needs answers to the three questions above before an issue is written.
+* The owner decides what "halt" covers. The APK release is stopped; rolling back the web app was offered and not answered.
+* Fix the APK signer check failure before any new tag. Check the signing secrets and `cargo xtask apk inspect` on the release APK.
+* Launch (#392) after the owner checks the site on an iPhone and an Android phone.
+* Mark v0.1.2 as a pre-release on GitHub, and add the repo secret `VERCEL_LANDING_DEPLOY_HOOK` (owner).
+* Real device checks for reminders (#370), the Settings buttons (#380) and Friday (#373).
+* Weights go live only on the owner's word, after the migration rename above.
