@@ -256,51 +256,60 @@ test("cancelled inside touch falls back to clearing pointerInside after the 400m
     assert.deepEqual(submitted, ["submit"]);
 });
 
-test("tapping done or missed on the same row does not save the typed count first (#353)", () => {
-    // Touch and mouse order: pointerdown, focusout, pointerup, capture click, then the button's click.
+test("tapping done or missed on the same row leaves the mark to the button, not the typed count (#353)", () => {
+    // iOS order: pointerdown, focusout(null), pointerup, a 0ms tick, then capture click.
     for (const target of ["doneButton", "doneIcon"]) {
         const harness = createStepperHarness();
-        const { stepperListeners, documentListeners, submitted, flushTimers } = harness;
+        const { stepperListeners, documentListeners, submitted, timers, flushTimers } = harness;
         documentListeners.pointerdown({ target: harness[target] });
         stepperListeners.focusout({ relatedTarget: null });
         documentListeners.pointerup({ target: harness[target] });
-        flushTimers();
-        documentListeners.click({ target: harness[target] });
-        flushTimers();
+        flushTimers(0);
         assert.deepEqual(submitted, [], target);
+        documentListeners.click({ target: harness[target] });
+        assert.deepEqual(submitted, [], target);
+        assert.equal(timers.size, 0, target);
         assert.equal(documentListeners.pointerdown, undefined, target);
         assert.equal(documentListeners.click, undefined, target);
     }
 });
 
-test("moving focus by keyboard to a mark button on the same row keeps the draft unsaved (#353)", () => {
-    const { doneButton, stepperListeners, documentListeners, submitted } = createStepperHarness();
-    stepperListeners.focusout({ relatedTarget: doneButton });
-    assert.deepEqual(submitted, []);
-    // Pressing Enter on the button fires click without a pointer.
-    documentListeners.click({ target: doneButton });
-    assert.deepEqual(submitted, []);
-    assert.equal(documentListeners.click, undefined);
-});
-
-test("a mark button on another row still saves the typed count first", () => {
-    const { otherRowButton, stepperListeners, documentListeners, submitted } = createStepperHarness();
-    documentListeners.pointerdown({ target: otherRowButton });
-    stepperListeners.focusout({ relatedTarget: null });
-    documentListeners.pointerup({ target: otherRowButton });
-    documentListeners.click({ target: otherRowButton });
-    assert.deepEqual(submitted, ["submit"]);
-});
-
-test("a cancelled tap on a row mark button does not block a later outside save", () => {
-    const { doneButton, outsideNode, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
+test("a released press on a row mark button with no click still saves the typed count", () => {
+    const { doneButton, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
     documentListeners.pointerdown({ target: doneButton });
     stepperListeners.focusout({ relatedTarget: null });
-    documentListeners.pointercancel({ target: doneButton });
-    flushTimers();
+    documentListeners.pointerup({ target: doneButton });
+    flushTimers(0);
     assert.deepEqual(submitted, []);
-    documentListeners.pointerdown({ target: outsideNode });
-    documentListeners.pointerup({ target: outsideNode });
-    documentListeners.click({ target: outsideNode });
+    flushTimers(400);
     assert.deepEqual(submitted, ["submit"]);
+});
+
+test("a cancelled press or a drag off a row mark button still saves the typed count", () => {
+    const cancelled = createStepperHarness();
+    cancelled.documentListeners.pointerdown({ target: cancelled.doneButton });
+    cancelled.stepperListeners.focusout({ relatedTarget: null });
+    cancelled.documentListeners.pointercancel({ target: cancelled.doneButton });
+    cancelled.flushTimers(0);
+    assert.deepEqual(cancelled.submitted, ["submit"]);
+
+    const dragged = createStepperHarness();
+    dragged.documentListeners.pointerdown({ target: dragged.doneButton });
+    dragged.stepperListeners.focusout({ relatedTarget: null });
+    dragged.documentListeners.pointerup({ target: dragged.outsideNode });
+    dragged.documentListeners.click({ target: dragged.outsideNode });
+    assert.deepEqual(dragged.submitted, ["submit"]);
+});
+
+test("a mark button on another row, or keyboard focus on a row button, still saves first", () => {
+    const other = createStepperHarness();
+    other.documentListeners.pointerdown({ target: other.otherRowButton });
+    other.stepperListeners.focusout({ relatedTarget: null });
+    other.documentListeners.pointerup({ target: other.otherRowButton });
+    other.documentListeners.click({ target: other.otherRowButton });
+    assert.deepEqual(other.submitted, ["submit"]);
+
+    const keyboard = createStepperHarness();
+    keyboard.stepperListeners.focusout({ relatedTarget: keyboard.doneButton });
+    assert.deepEqual(keyboard.submitted, ["submit"]);
 });

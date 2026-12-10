@@ -544,6 +544,8 @@ fn DeedRow(row: SheetRow) -> Element {
     let deed_id = row.deed_id;
     let mark = row.mark;
     let target = row.target.as_ref().map(|target| target.amount());
+    // Whether the count field is open, shared with done and missed (#353).
+    let count_editing = use_signal(|| false);
     // Yellow deeds get a note button: the main way into notes per deed.
     let note_open = super::note::use_note_open().filter(|_| !super::sharing::read_only());
     let (day, yellow, noted) = {
@@ -596,13 +598,13 @@ fn DeedRow(row: SheetRow) -> Element {
                     }
                 }
                 div { class: "deed-controls", dir: "ltr",
-                    MarkButton { deed_id, tap: Tap::Missed, mark, target }
+                    MarkButton { deed_id, tap: Tap::Missed, mark, target, count_editing }
                     if let Some(target) = target {
-                        CountEntry { deed_id, mark, target }
+                        CountEntry { deed_id, mark, target, editing: count_editing }
                     } else if !state.read().is_binary_congregation(deed_id) {
                         MarkButton { deed_id, tap: Tap::Partial, mark, target: None }
                     }
-                    MarkButton { deed_id, tap: Tap::Done, mark, target }
+                    MarkButton { deed_id, tap: Tap::Done, mark, target, count_editing }
                 }
             }
         }

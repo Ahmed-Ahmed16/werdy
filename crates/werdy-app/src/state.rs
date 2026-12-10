@@ -81,6 +81,17 @@ pub fn tapped_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Ma
     }
 }
 
+/// Returns the mark after a done or missed tap made while the count field is
+/// open. The tap sets its mark and drops the typed draft, so it never clears
+/// the deed (#353).
+pub fn set_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Mark> {
+    match tap {
+        Tap::Done => Some(Mark::Count(target)),
+        Tap::Partial => current,
+        Tap::Missed => Some(Mark::Missed),
+    }
+}
+
 /// Says whether done or missed shows as on for a deed with a target.
 /// A count at or above the target shows as done.
 pub fn is_on_counted(current: Option<Mark>, tap: Tap, target: u32) -> bool {
@@ -2129,6 +2140,12 @@ impl AppState {
         self.set_mark(deed_id, mark);
     }
 
+    /// Applies a done or missed tap made while the deed's count field is open.
+    pub fn set_counted(&mut self, deed_id: DeedId, tap: Tap, target: u32) {
+        let mark = set_counted(self.mark(deed_id), tap, target);
+        self.set_mark(deed_id, mark);
+    }
+
     /// Invalid text leaves the old mark intact. Zero records an explicit miss.
     pub fn type_count(&mut self, deed_id: DeedId, text: &str) -> bool {
         let Some(count) = parse_count(text) else {
@@ -2797,7 +2814,7 @@ mod tests {
 
     use super::{
         AppState, EditorDraft, EditorError, LocationRequest, SaveStatus, Screen, SettingsPage, Tap,
-        is_on, is_on_counted, tapped, tapped_counted,
+        is_on, is_on_counted, set_counted, tapped, tapped_counted,
     };
     use crate::starter::{five_prayers, slot_order};
 
@@ -4614,6 +4631,30 @@ mod tests {
         );
         assert_eq!(tapped_counted(Some(Mark::Missed), Tap::Missed, 100), None);
         assert_eq!(tapped_counted(Some(Mark::Count(0)), Tap::Missed, 100), None);
+    }
+
+    #[test]
+    fn done_or_missed_with_the_count_field_open_sets_the_mark_and_never_clears_it() {
+        // #353: the typed draft gives way to the tapped button, even when that
+        // button already showed as on when the field opened.
+        for current in [
+            None,
+            Some(Mark::Count(0)),
+            Some(Mark::Count(40)),
+            Some(Mark::Count(100)),
+            Some(Mark::Missed),
+        ] {
+            assert_eq!(
+                set_counted(current, Tap::Done, 100),
+                Some(Mark::Count(100)),
+                "{current:?}"
+            );
+            assert_eq!(
+                set_counted(current, Tap::Missed, 100),
+                Some(Mark::Missed),
+                "{current:?}"
+            );
+        }
     }
 
     #[test]

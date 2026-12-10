@@ -65,8 +65,8 @@ if (input) {
             }
         };
         const isInside = node => Boolean(node && typeof stepper.contains === "function" && stepper.contains(node));
-        // A done or missed button on the same deed row replaces the typed count,
-        // so tapping one must not save the draft first and then toggle it off (#353).
+        // Done and missed on the same deed row set the mark themselves while the
+        // field is open, so a tap on one must not save the typed count first (#353).
         const controls = typeof stepper.closest === "function" ? stepper.closest(".deed-controls") : null;
         const isRowMarkButton = node => {
             if (!controls || !node || isInside(node) || typeof node.closest !== "function") {
@@ -75,16 +75,25 @@ if (input) {
             const button = node.closest(".mark-button");
             return Boolean(button && typeof controls.contains === "function" && controls.contains(button));
         };
-        let markTapPending = false;
+        let markTapTimer = null;
+        const clearMarkTapTimer = () => {
+            if (markTapTimer !== null) {
+                if (typeof clearTimeout === "function") {
+                    clearTimeout(markTapTimer);
+                }
+                markTapTimer = null;
+            }
+        };
         const cleanupOutside = () => {
             clearPointerInsideTimer();
+            clearMarkTapTimer();
             if (!outsideAttached) {
                 return;
             }
             outsideAttached = false;
             if (typeof document.removeEventListener === "function") {
                 document.removeEventListener("pointerdown", onOutsidePointerDown, true);
-                document.removeEventListener("pointerup", onOutsidePointerFinish, true);
+                document.removeEventListener("pointerup", onOutsidePointerUp, true);
                 document.removeEventListener("pointercancel", onOutsidePointerFinish, true);
                 document.removeEventListener("click", onOutsideClick, true);
             }
@@ -95,12 +104,11 @@ if (input) {
             }
             outsideAttached = true;
             document.addEventListener("pointerdown", onOutsidePointerDown, true);
-            document.addEventListener("pointerup", onOutsidePointerFinish, true);
+            document.addEventListener("pointerup", onOutsidePointerUp, true);
             document.addEventListener("pointercancel", onOutsidePointerFinish, true);
             document.addEventListener("click", onOutsideClick, true);
         };
         const submitStepper = () => {
-            markTapPending = false;
             resetPointerInside();
             outsidePending = false;
             closingOutside = false;
@@ -124,16 +132,7 @@ if (input) {
                 cleanupOutside();
                 return;
             }
-            markTapPending = false;
             if (isInside(event.target)) {
-                return;
-            }
-            if (isRowMarkButton(event.target)) {
-                // Let the mark button's own click decide the mark, without saving the draft.
-                resetPointerInside();
-                outsidePending = false;
-                closingOutside = false;
-                markTapPending = true;
                 return;
             }
             // Wait until pointerup and capture click so layout stays still before the tap target is resolved.
@@ -148,21 +147,20 @@ if (input) {
                 cleanupOutside();
                 return;
             }
-            if (markTapPending || isRowMarkButton(event.target)) {
-                // The mark changes and the field closes on its own once the button runs.
-                markTapPending = false;
+            if ((!outsidePending && !closingOutside) || isInside(event.target)) {
+                return;
+            }
+            if (isRowMarkButton(event.target)) {
+                // The mark button sets done or missed and closes the field itself.
                 outsidePending = false;
                 closingOutside = false;
                 cleanupOutside();
                 return;
             }
-            if ((!outsidePending && !closingOutside) || isInside(event.target)) {
-                return;
-            }
             // Save synchronously in capture click before a day switch or tab button unmounts the stepper.
             submitStepper();
         };
-        const onOutsidePointerFinish = event => {
+        const onOutsidePointerFinish = (event, released = false) => {
             if (stepper.isConnected === false) {
                 resetPointerInside();
                 outsidePending = false;
@@ -179,6 +177,24 @@ if (input) {
             }
             outsidePending = false;
             closingOutside = true;
+            if (released && isRowMarkButton(event?.target) && typeof setTimeout === "function") {
+                // iOS can run a 0ms timer before the click, so wait longer for the
+                // mark button's click, and save the draft only if none comes.
+                clearMarkTapTimer();
+                markTapTimer = setTimeout(() => {
+                    markTapTimer = null;
+                    if (!closingOutside) {
+                        return;
+                    }
+                    closingOutside = false;
+                    if (stepper.isConnected === false) {
+                        cleanupOutside();
+                        return;
+                    }
+                    submitStepper();
+                }, POINTER_INSIDE_FALLBACK_MS);
+                return;
+            }
             // Fallback when a pointer gesture ends without a click, such as a drag or cancel.
             defer(() => {
                 if (!closingOutside) {
@@ -192,6 +208,8 @@ if (input) {
                 submitStepper();
             });
         };
+
+        const onOutsidePointerUp = event => onOutsidePointerFinish(event, true);
 
         stepper.addEventListener("pointerdown", onStepperPointerDown);
         stepper.addEventListener("mousedown", onStepperPointerDown);
@@ -220,7 +238,7 @@ if (input) {
                 cleanupOutside();
                 return;
             }
-            if (pointerInside || outsidePending || closingOutside || markTapPending || isInside(event.relatedTarget) || isRowMarkButton(event.relatedTarget)) {
+            if (pointerInside || outsidePending || closingOutside || isInside(event.relatedTarget)) {
                 return;
             }
             submitStepper();

@@ -12,7 +12,15 @@ use crate::state::{AppState, Tap, is_on, is_on_counted, parse_count, shown_count
 /// A second tap on a button that is on clears the mark. With a target, done
 /// and missed follow ADR 0040.
 #[component]
-pub fn MarkButton(deed_id: DeedId, tap: Tap, mark: Option<Mark>, target: Option<u32>) -> Element {
+pub fn MarkButton(
+    deed_id: DeedId,
+    tap: Tap,
+    mark: Option<Mark>,
+    target: Option<u32>,
+    // Whether this row's count field is open. Then done and missed set their
+    // mark instead of toggling it, and close the field (#353).
+    #[props(default)] count_editing: Option<Signal<bool>>,
+) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let (kind, label_key) = match tap {
@@ -33,10 +41,17 @@ pub fn MarkButton(deed_id: DeedId, tap: Tap, mark: Option<Mark>, target: Option<
             aria_pressed: if on { "true" } else { "false" },
             aria_label: i18n.t(label_key),
             title: i18n.t(label_key),
-            onclick: move |_| actions.change(|state| match target {
-                Some(target) => state.tap_counted(deed_id, tap, target),
-                None => state.tap(deed_id, tap),
-            }),
+            onclick: move |_| {
+                let editing = count_editing.filter(|editing| *editing.peek());
+                actions.change(|state| match target {
+                    Some(target) if editing.is_some() => state.set_counted(deed_id, tap, target),
+                    Some(target) => state.tap_counted(deed_id, tap, target),
+                    None => state.tap(deed_id, tap),
+                });
+                if let Some(mut editing) = editing {
+                    editing.set(false);
+                }
+            },
             span { class: "mark-face",
                 match tap {
                     Tap::Done => rsx! { CheckIcon {} },
@@ -52,7 +67,13 @@ pub fn MarkButton(deed_id: DeedId, tap: Tap, mark: Option<Mark>, target: Option<
 /// quick stepper and numeric field to enter the count (ADR 0040). It sits where
 /// partial sits on other deeds.
 #[component]
-pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
+pub fn CountEntry(
+    deed_id: DeedId,
+    mark: Option<Mark>,
+    target: u32,
+    // Shared with the row's mark buttons, so they know the field is open.
+    #[props(default)] editing: Option<Signal<bool>>,
+) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let read_only = super::sharing::read_only();
@@ -63,7 +84,8 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
     } else {
         i18n.t("count-empty")
     };
-    let mut editing = use_signal(|| false);
+    let own_editing = use_signal(|| false);
+    let mut editing = editing.unwrap_or(own_editing);
     let mut draft = use_signal(String::new);
     let mut invalid = use_signal(|| false);
     // Whether anything was typed since the field opened. A number field reports
