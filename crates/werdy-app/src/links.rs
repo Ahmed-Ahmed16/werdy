@@ -1,8 +1,8 @@
 //! Destinations and labels for the project links in Settings.
 
 pub const REPO_URL: &str = "https://github.com/Ahmed-Ahmed16/werdy";
-// Use the download page until the project website is ready. An empty string hides the button.
-pub const WEBSITE_URL: &str = "https://ahmed-ahmed16.github.io/werdy/get/";
+// The landing site (#382, #392). An empty string hides the button.
+pub const WEBSITE_URL: &str = "https://werdy-app.vercel.app/";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProjectLinkKind {
@@ -61,6 +61,11 @@ mod tests {
         assert_eq!(website.kind, ProjectLinkKind::Website);
         assert_eq!(website.url, WEBSITE_URL);
         assert!(links.iter().all(|link| link.url.starts_with("https://")));
+    }
+
+    #[test]
+    fn the_website_button_opens_the_landing_site() {
+        assert_eq!(WEBSITE_URL, "https://werdy-app.vercel.app/");
     }
 
     #[test]

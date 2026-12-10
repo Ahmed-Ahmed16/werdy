@@ -9,15 +9,15 @@ const RELEASE = {
   apkUrl: null,
 };
 
-// Set `movedTo` to a full https address when werdy gets its own website. This
-// page then sends every visitor there, and old links keep working.
+// `movedTo` holds the landing site's Get werdy page in each language (#392).
+// This page sends every visitor there in their language, so old links keep
+// working. Set it to null to show this page again.
 const SITE = {
-  movedTo: null,
+  movedTo: {
+    ar: "https://werdy-app.vercel.app/get/",
+    en: "https://werdy-app.vercel.app/en/get/",
+  },
 };
-
-if (SITE.movedTo) {
-  location.replace(SITE.movedTo);
-}
 
 const STRINGS = {
   en: {
@@ -224,7 +224,14 @@ function markPlatform() {
   card.parentElement.prepend(card);
 }
 
+// Forward to the landing site before the page sets itself up.
+const movedTo = SITE.movedTo ? SITE.movedTo[pickLanguage()] : null;
+if (movedTo) {
+  location.replace(movedTo);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  if (movedTo) return;
   let lang = pickLanguage();
   markPlatform();
   applyLanguage(lang);

@@ -1,6 +1,6 @@
 # Download page
 
-The page at https://ahmed-ahmed16.github.io/werdy/get/ that sends people to the right install for their phone. It is plain HTML, CSS and JavaScript with no build tool and no libraries.
+The old download page at https://ahmed-ahmed16.github.io/werdy/get/. Since #392 it forwards every visitor to the Get werdy page on the landing site at https://werdy-app.vercel.app, in their language. Before that it sent people to the right install for their phone. It is plain HTML, CSS and JavaScript with no build tool and no libraries.
 
 | File | Holds |
 | --- | --- |
@@ -11,7 +11,7 @@ The page at https://ahmed-ahmed16.github.io/werdy/get/ that sends people to the 
 ## Two settings in `site.js`
 
 * `RELEASE.apkUrl`: set it to the APK address when there is a stable Android release. Until then the Android card says the app is coming soon.
-* `SITE.movedTo`: set it to a full `https` address when werdy gets its own website. The page then sends every visitor there, so old links keep working.
+* `SITE.movedTo`: the landing site's Get werdy page in Arabic and in English. The page sends every visitor to the one in their language, so old links keep working. Set it to `null` to show this page again.
 
 ## How it is built and deployed
 
