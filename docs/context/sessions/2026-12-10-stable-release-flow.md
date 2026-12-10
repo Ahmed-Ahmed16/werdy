@@ -20,12 +20,13 @@ Ticket #390, a part of the landing site spec (#382): implement decision 0065 in 
 
 ## Files changed
 
-`.github/workflows/release.yml`, `.github/workflows/landing-rebuild.yml`, `.github/release-notes.md`, this note.
+`.github/workflows/release.yml`, `.github/workflows/landing-rebuild.yml`, `.github/release-notes.md`, `crates/werdy-app/README.md`, `docs/context/codebase-map.md`, `.claude/skills/werdy-cli/SKILL.md`, this note.
 
 ## Verified
 
 * Both workflows parse as YAML with the expected triggers.
 * The rebuild step passes `bash -n`.
+* After the review fix, a secret that is blank or holds only whitespace also skips, and a URL with a trailing newline still works.
 * Empty secret: notice, exit 0. Dead hook URL: exit 1, URL not in the output. Local server answering 201: exit 0, URL not in the output.
 
 ## Pending
@@ -33,4 +34,4 @@ Ticket #390, a part of the landing site spec (#382): implement decision 0065 in 
 * Owner: mark v0.1.2 as a pre release; save the deploy hook as the repo secret `VERCEL_LANDING_DEPLOY_HOOK`.
 * The Vercel project did not exist yet when this was written (#385 owns it), so no deploy hook was created.
 * A real end to end test needs a real tag and the owner unticking pre release. Not done.
-* Debate review before merge.
+* The debate review was not run from this session. `/code-review high` ran instead: it found four nits (a secret with a trailing newline, three docs that still said tags publish a stable release, curl retrying a POST, release note links that depend on the final Vercel address). The first two are fixed; the retry is harmless; the links wait on #385. The orchestrator decides whether to run the debate review before merge.

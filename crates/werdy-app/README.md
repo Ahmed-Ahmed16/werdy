@@ -67,8 +67,10 @@ need no runner. See the [runner guide](https://wasm-bindgen.github.io/wasm-bindg
 
 The usual way to release (#93). Pushing a tag runs `.github/workflows/release.yml`,
 which checks the tag against the app version, builds the signed ARM APK with the
-wrapper below, runs `cargo xtask apk inspect`, and publishes a GitHub release
-with install notes from `.github/release-notes.md`.
+wrapper below, runs `cargo xtask apk inspect`, and publishes a GitHub pre release
+with install notes from `.github/release-notes.md`. A pre release is a test build.
+The owner makes it stable by unticking `Set as a pre-release` on GitHub (decision
+0065), which also rebuilds the landing site (`.github/workflows/landing-rebuild.yml`).
 
 1. Raise `version` in `crates/werdy-app/Cargo.toml` in a pull request and merge it.
 2. Tag the merged commit and push the tag:

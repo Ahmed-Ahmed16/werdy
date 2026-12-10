@@ -32,13 +32,15 @@ jobs:
           VERCEL_LANDING_DEPLOY_HOOK: ${{ secrets.VERCEL_LANDING_DEPLOY_HOOK }}
         shell: bash
         run: |
-          if [[ -z "$VERCEL_LANDING_DEPLOY_HOOK" ]]; then
+          # A pasted secret can carry a trailing newline; it would break the config line.
+          hook=${VERCEL_LANDING_DEPLOY_HOOK//[[:space:]]/}
+          if [[ -z "$hook" ]]; then
             echo "::notice title=Landing site not rebuilt::The repo secret VERCEL_LANDING_DEPLOY_HOOK is not set, so the site was not rebuilt. Save the Vercel deploy hook URL under that name, then run this workflow again."
             exit 0
           fi
           # The URL goes in through a config on stdin, not the command line, and
           # the answer body is dropped. curl's own errors name only the host.
-          status=$(printf 'url = "%s"\n' "$VERCEL_LANDING_DEPLOY_HOOK" |
+          status=$(printf 'url = "%s"\n' "$hook" |
             curl --config - --silent --show-error \
               --retry 3 --retry-delay 10 --max-time 30 \
               --request POST --output /dev/null --write-out '%{http_code}') || status=''
