@@ -18,13 +18,11 @@
 }
 
 .get-card {
-  /* Clear room for the browser bar when a jump link scrolls here. */
-  scroll-margin-block-start: var(--gap-l);
+  /* Clear room for the sticky header when a jump link scrolls here. */
+  scroll-margin-block-start: calc(var(--touch-min) + var(--gap-l) * 2 + env(safe-area-inset-top));
   margin-block-start: var(--gap-l);
   padding: var(--gap-l);
-  border: var(--stroke-thin) solid var(--border);
   border-radius: var(--radius-card);
-  background: var(--surface);
 }
 
 .get-card h2 {

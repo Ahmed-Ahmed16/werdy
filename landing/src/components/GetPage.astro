@@ -25,12 +25,12 @@ const size = release.status === "stable" ? formatSizeMb(release.sizeBytes) : nul
   <p class="lead">{t.get.intro}</p>
 
   <nav class="get-jump" aria-label={t.get.nav_label}>
-    <a class="button" href="#ios">{t.get.ios.heading}</a>
-    <a class="button" href="#android">{t.get.android.heading}</a>
-    <a class="button" href="#computer">{t.get.computer.heading}</a>
+    <a class="button surface-button" href="#ios">{t.get.ios.heading}</a>
+    <a class="button surface-button" href="#android">{t.get.android.heading}</a>
+    <a class="button surface-button" href="#computer">{t.get.computer.heading}</a>
   </nav>
 
-  <section class="get-card" id="ios" aria-labelledby="ios-heading">
+  <section class="get-card surface-card" id="ios" aria-labelledby="ios-heading">
     <h2 id="ios-heading">{t.get.ios.heading}</h2>
     <p>{t.get.ios.lead}</p>
     <ol class="steps">
@@ -65,11 +65,11 @@ const size = release.status === "stable" ? formatSizeMb(release.sizeBytes) : nul
     </ol>
     <p class="note">{t.get.ios.reminders}</p>
     <div class="actions">
-      <a class="button primary" href={APP_URL}>{t.hero.open}</a>
+      <a class="button surface-button-primary" href={APP_URL}>{t.hero.open}</a>
     </div>
   </section>
 
-  <section class="get-card" id="android" aria-labelledby="android-heading">
+  <section class="get-card surface-card" id="android" aria-labelledby="android-heading">
     <h2 id="android-heading">{t.get.android.heading}</h2>
     <p>{t.get.android.lead}</p>
 
@@ -80,7 +80,7 @@ const size = release.status === "stable" ? formatSizeMb(release.sizeBytes) : nul
       <li><span>{t.get.android.web_step3}</span></li>
     </ol>
     <div class="actions">
-      <a class="button primary" href={APP_URL}>{t.hero.open}</a>
+      <a class="button surface-button-primary" href={APP_URL}>{t.hero.open}</a>
     </div>
 
     <h3>{t.get.android.apk_heading}</h3>
@@ -109,7 +109,7 @@ const size = release.status === "stable" ? formatSizeMb(release.sizeBytes) : nul
             )}
           </dl>
           <div class="actions">
-            <a class="button primary" href={release.downloadUrl}>{t.get.android.download}</a>
+            <a class="button surface-button-primary" href={release.downloadUrl}>{t.get.android.download}</a>
           </div>
           <h4>{t.get.android.sha256}</h4>
           {release.sha256 ? (
@@ -142,7 +142,7 @@ const size = release.status === "stable" ? formatSizeMb(release.sizeBytes) : nul
     }
   </section>
 
-  <section class="get-card" id="computer" aria-labelledby="computer-heading">
+  <section class="get-card surface-card" id="computer" aria-labelledby="computer-heading">
     <h2 id="computer-heading">{t.get.computer.heading}</h2>
     <p>{t.get.computer.lead}</p>
     <ol class="steps">
@@ -150,7 +150,7 @@ const size = release.status === "stable" ? formatSizeMb(release.sizeBytes) : nul
       <li><span>{t.get.computer.step2}</span></li>
     </ol>
     <div class="actions">
-      <a class="button primary" href={APP_URL}>{t.hero.open}</a>
+      <a class="button surface-button-primary" href={APP_URL}>{t.hero.open}</a>
     </div>
   </section>
 </div>
