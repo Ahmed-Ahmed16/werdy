@@ -23,6 +23,47 @@
   },
   "get": {
     "heading": "Get werdy",
-    "soon": "Install steps for each device are coming soon. Until then, open werdy in your browser and add it to your home screen."
+    "intro": "Pick your device. werdy is free, and your records stay on your own device first.",
+    "nav_label": "Install steps by device",
+    "ios": {
+      "heading": "iPhone",
+      "lead": "Use Safari. werdy sits on your home screen like an app, works offline and can send prayer reminders.",
+      "step1": "Open werdy in Safari.",
+      "step2": "Tap Share, the square with an arrow pointing up. If you do not see it, tap the three dots first.",
+      "step3": "Scroll down and tap Add to Home Screen.",
+      "step4": "Tap Add, then open werdy from its new icon on your home screen.",
+      "reminders": "Prayer reminders work only when you open werdy from the home screen icon, on iOS 16.4 or later. In a Safari tab they stay off."
+    },
+    "android": {
+      "heading": "Android",
+      "lead": "Two ways: the web app in Chrome, or the Android app once a stable one is out.",
+      "web_heading": "Install the web app from Chrome",
+      "web_step1": "Open werdy in Chrome.",
+      "web_step2": "Tap the three dots menu, then Install app (or Add to Home screen).",
+      "web_step3": "Confirm. werdy joins your apps and works offline.",
+      "apk_heading": "The Android app (APK)",
+      "apk_lead": "A file you install yourself, from outside the Play Store.",
+      "soon": "The Android app is coming soon. Until then, use the web app above: it works the same and runs offline.",
+      "unknown": "We could not check for the Android app just now. See the releases on GitHub, or use the web app above.",
+      "releases_link": "werdy releases on GitHub",
+      "version": "Version",
+      "published": "Published",
+      "size": "Size",
+      "size_unit": "MB",
+      "sha256": "SHA-256 checksum",
+      "sha256_missing": "This release has no checksum listed.",
+      "download": "Download the APK",
+      "verify": "To check the file, compute its SHA-256 on a computer and compare it with the checksum above:",
+      "permission_heading": "Allow the install",
+      "permission": "Open the downloaded file. Android asks you to allow installs from your browser: tap Settings, turn on Allow from this source, go back, then tap Install. This is normal for an app outside the Play Store. Works on Android 7 and later.",
+      "update_heading": "Update",
+      "update": "To update, download the newer file and open it the same way. Android installs it over the old version and keeps your records. Do not uninstall first: removing the app removes the records stored on the phone, unless you signed in to sync them."
+    },
+    "computer": {
+      "heading": "Computer",
+      "lead": "Nothing to download. werdy runs in your browser and works offline after your first visit.",
+      "step1": "Open werdy in your browser.",
+      "step2": "To install it as an app, in Chrome or Edge click the install icon at the right end of the address bar. In Safari on a Mac, choose File, then Add to Dock."
+    }
   }
 }

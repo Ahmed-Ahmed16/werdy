@@ -1,0 +1,156 @@
+---
+// The Get werdy page: install steps for iPhone, Android and a computer.
+// The Android section depends on the stable release resolved at build time
+// (decision 0065): the APK when there is one, "coming soon" when there is not,
+// and a link to the releases page when GitHub did not answer.
+import "../styles/get.css";
+import { textFor, type Lang } from "../i18n";
+import { formatDate, formatSizeMb } from "../lib/format.mjs";
+import { stableApk } from "../lib/stable-apk.mjs";
+import { APP_URL } from "../links";
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = textFor(lang);
+const release = await stableApk;
+const published = release.status === "stable" ? formatDate(release.publishedAt, lang) : null;
+const size = release.status === "stable" ? formatSizeMb(release.sizeBytes) : null;
+---
+
+<div class="get-page">
+  <h1>{t.get.heading}</h1>
+  <p class="lead">{t.get.intro}</p>
+
+  <nav class="get-jump" aria-label={t.get.nav_label}>
+    <a class="button" href="#ios">{t.get.ios.heading}</a>
+    <a class="button" href="#android">{t.get.android.heading}</a>
+    <a class="button" href="#computer">{t.get.computer.heading}</a>
+  </nav>
+
+  <section class="get-card" id="ios" aria-labelledby="ios-heading">
+    <h2 id="ios-heading">{t.get.ios.heading}</h2>
+    <p>{t.get.ios.lead}</p>
+    <ol class="steps">
+      <li>
+        <svg class="step-art" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <circle cx="32" cy="32" r="22" />
+          <path d="M40 24 L35 35 L24 40 L29 29 Z" />
+        </svg>
+        <span>{t.get.ios.step1}</span>
+      </li>
+      <li>
+        <svg class="step-art" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <path d="M24 28h-6a2 2 0 0 0-2 2v24a2 2 0 0 0 2 2h28a2 2 0 0 0 2-2V30a2 2 0 0 0-2-2h-6" />
+          <path d="M32 40V10M23 19l9-9 9 9" />
+        </svg>
+        <span>{t.get.ios.step2}</span>
+      </li>
+      <li>
+        <svg class="step-art" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <rect x="14" y="14" width="36" height="36" rx="8" />
+          <path d="M32 24v16M24 32h16" />
+        </svg>
+        <span>{t.get.ios.step3}</span>
+      </li>
+      <li>
+        <svg class="step-art" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <rect x="18" y="6" width="28" height="52" rx="6" />
+          <rect class="fill" x="25" y="15" width="14" height="14" rx="4" />
+        </svg>
+        <span>{t.get.ios.step4}</span>
+      </li>
+    </ol>
+    <p class="note">{t.get.ios.reminders}</p>
+    <div class="actions">
+      <a class="button primary" href={APP_URL}>{t.hero.open}</a>
+    </div>
+  </section>
+
+  <section class="get-card" id="android" aria-labelledby="android-heading">
+    <h2 id="android-heading">{t.get.android.heading}</h2>
+    <p>{t.get.android.lead}</p>
+
+    <h3>{t.get.android.web_heading}</h3>
+    <ol class="steps">
+      <li><span>{t.get.android.web_step1}</span></li>
+      <li><span>{t.get.android.web_step2}</span></li>
+      <li><span>{t.get.android.web_step3}</span></li>
+    </ol>
+    <div class="actions">
+      <a class="button primary" href={APP_URL}>{t.hero.open}</a>
+    </div>
+
+    <h3>{t.get.android.apk_heading}</h3>
+    <p>{t.get.android.apk_lead}</p>
+    {
+      release.status === "stable" && (
+        <div class="apk" data-state="stable">
+          <dl class="facts">
+            <div>
+              <dt>{t.get.android.version}</dt>
+              <dd dir="ltr">{release.version}</dd>
+            </div>
+            {published && (
+              <div>
+                <dt>{t.get.android.published}</dt>
+                <dd>{published}</dd>
+              </div>
+            )}
+            {size && (
+              <div>
+                <dt>{t.get.android.size}</dt>
+                <dd>
+                  <bdi dir="ltr">{size}</bdi> {t.get.android.size_unit}
+                </dd>
+              </div>
+            )}
+          </dl>
+          <div class="actions">
+            <a class="button primary" href={release.downloadUrl}>{t.get.android.download}</a>
+          </div>
+          <h4>{t.get.android.sha256}</h4>
+          {release.sha256 ? (
+            <>
+              <code class="checksum" dir="ltr">{release.sha256}</code>
+              <p class="note">{t.get.android.verify}</p>
+              <code class="checksum" dir="ltr">sha256sum werdy-{release.version}.apk</code>
+            </>
+          ) : (
+            <p class="note">{t.get.android.sha256_missing}</p>
+          )}
+          <h4>{t.get.android.permission_heading}</h4>
+          <p>{t.get.android.permission}</p>
+          <h4>{t.get.android.update_heading}</h4>
+          <p>{t.get.android.update}</p>
+        </div>
+      )
+    }
+    {
+      release.status === "none" && (
+        <p class="apk" data-state="none">{t.get.android.soon}</p>
+      )
+    }
+    {
+      release.status === "unknown" && (
+        <p class="apk" data-state="unknown">
+          {t.get.android.unknown} <a href={release.fallbackUrl}>{t.get.android.releases_link}</a>
+        </p>
+      )
+    }
+  </section>
+
+  <section class="get-card" id="computer" aria-labelledby="computer-heading">
+    <h2 id="computer-heading">{t.get.computer.heading}</h2>
+    <p>{t.get.computer.lead}</p>
+    <ol class="steps">
+      <li><span>{t.get.computer.step1}</span></li>
+      <li><span>{t.get.computer.step2}</span></li>
+    </ol>
+    <div class="actions">
+      <a class="button primary" href={APP_URL}>{t.hero.open}</a>
+    </div>
+  </section>
+</div>

@@ -1,0 +1,137 @@
+/* The Get werdy page. Colours, type and spacing are the app's tokens; logical
+   properties keep Arabic mirrored without extra rules. */
+
+.get-page {
+  max-width: 44rem;
+  padding-block: calc(var(--gap-l) * 2) calc(var(--gap-l) * 3);
+}
+
+.get-page h1 {
+  margin-block-end: var(--gap-m);
+}
+
+.get-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+  margin-block: var(--gap-l);
+}
+
+.get-card {
+  /* Clear room for the browser bar when a jump link scrolls here. */
+  scroll-margin-block-start: var(--gap-l);
+  margin-block-start: var(--gap-l);
+  padding: var(--gap-l);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.get-card h2 {
+  margin: 0 0 var(--gap-s);
+  font-size: var(--size-screen);
+}
+
+.get-card h3 {
+  margin: calc(var(--gap-l) * 1.5) 0 var(--gap-s);
+  font-size: var(--size-title);
+}
+
+.get-card h4 {
+  margin: var(--gap-l) 0 var(--gap-xs);
+  font-size: var(--size-label);
+}
+
+.get-card p {
+  margin: var(--gap-s) 0;
+}
+
+.note {
+  color: var(--text-muted);
+  font-size: var(--size-label);
+}
+
+.steps {
+  display: grid;
+  gap: var(--gap-m);
+  margin: var(--gap-m) 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-m);
+  counter-increment: step;
+}
+
+/* The number badge, drawn from the list counter. */
+.steps li::before {
+  content: counter(step);
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-pill);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: var(--weight-bold);
+}
+
+.step-art {
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.step-art .fill {
+  fill: var(--primary);
+}
+
+.get-card .actions {
+  margin-block-start: var(--gap-m);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-m) calc(var(--gap-l) * 2);
+  margin: var(--gap-m) 0;
+}
+
+.facts div {
+  min-width: 6rem;
+}
+
+.facts dt {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: var(--weight-semibold);
+}
+
+.checksum {
+  display: block;
+  margin-block: var(--gap-s);
+  padding: var(--gap-s) var(--gap-m);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: var(--size-label);
+  overflow-wrap: anywhere;
+  text-align: left;
+  -webkit-user-select: all;
+  user-select: all;
+}

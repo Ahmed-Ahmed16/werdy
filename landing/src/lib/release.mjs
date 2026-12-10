@@ -97,6 +97,8 @@ export function pickStableApk(releases) {
  */
 export async function resolveStableApk({ repo = REPO, fetch: fetchFn = globalThis.fetch, token } = {}) {
   const unknown = { status: "unknown", fallbackUrl: releasesPageUrl(repo) };
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
   try {
     const headers = {
       Accept: "application/vnd.github+json",
@@ -105,7 +107,7 @@ export async function resolveStableApk({ repo = REPO, fetch: fetchFn = globalThi
     if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetchFn(`${API_ROOT}/repos/${repo}/releases?per_page=100`, {
       headers,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: timeout.signal,
     });
     if (!response || !response.ok) return unknown;
     const releases = await response.json();
@@ -113,5 +115,7 @@ export async function resolveStableApk({ repo = REPO, fetch: fetchFn = globalThi
     return pickStableApk(releases);
   } catch {
     return unknown;
+  } finally {
+    clearTimeout(timer);
   }
 }
