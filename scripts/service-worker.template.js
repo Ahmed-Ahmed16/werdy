@@ -225,19 +225,31 @@ self.addEventListener("notificationclick", (event) => {
   const targetUrl = resolveNotificationUrl(url);
   event.waitUntil((async () => {
     const windows = await clients.matchAll({ type: "window", includeUncontrolled: true });
-    const open = windows.find((client) => {
+    const underRoot = (client) => {
       try {
         const url = new URL(client.url);
         return url.origin === self.location.origin && url.pathname.startsWith(APP_ROOT);
       } catch (_error) {
         return false;
       }
-    });
+    };
+    // The app page itself, as opposed to privacy.html or delete-account.html,
+    // which share the folder but cannot read an OPEN_PRAYER message.
+    const isAppPage = (client) => {
+      try {
+        const path = new URL(client.url).pathname;
+        return path === APP_ROOT || path === APP_ROOT + "index.html";
+      } catch (_error) {
+        return false;
+      }
+    };
+    const open = windows.find((client) => underRoot(client) && isAppPage(client))
+      ?? windows.find(underRoot);
     if (open) {
       // A demo window leaves the demo: a reminder is about real data.
       let inDemo = false;
       try { inDemo = new URL(open.url).searchParams.has("demo"); } catch (_error) { inDemo = false; }
-      if (PRAYER_NAMES.has(prayer) && !inDemo) {
+      if (PRAYER_NAMES.has(prayer) && !inDemo && isAppPage(open)) {
         if (typeof open.postMessage === "function") {
           open.postMessage({ type: "OPEN_PRAYER", prayer });
         }

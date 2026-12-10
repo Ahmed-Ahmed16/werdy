@@ -487,6 +487,51 @@ test("prayer notification click moves an open demo window to the real app", asyn
   assert.deepEqual(steps, [`navigate:${ORIGIN}/werdy/?reminder=asr`, "focus"]);
 });
 
+test("prayer notification click prefers the app window over another page in the folder", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const privacy = {
+    url: `${ORIGIN}/werdy/privacy.html`,
+    navigate: async () => { steps.push("privacy:navigate"); return privacy; },
+    postMessage: () => { steps.push("privacy:post"); },
+    focus: async () => { steps.push("privacy:focus"); },
+  };
+  const app = {
+    url: `${ORIGIN}/werdy/`,
+    postMessage: (message) => { steps.push(structuredClone(message)); },
+    focus: async () => { steps.push("app:focus"); },
+  };
+  worker.clients.windows = [privacy, app];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, [{ type: "OPEN_PRAYER", prayer: "asr" }, "app:focus"]);
+});
+
+test("prayer notification click navigates a non app page when no app window is open", async () => {
+  const worker = await installed();
+  const { options } = await pushNotification(worker, {
+    tag: "asr-2026-12-09",
+    navigate: `${ORIGIN}/werdy/`,
+  });
+  const steps = [];
+  const privacy = {
+    url: `${ORIGIN}/werdy/delete-account.html`,
+    navigate: async (url) => { steps.push(`navigate:${url}`); return privacy; },
+    postMessage: () => { steps.push("post"); },
+    focus: async () => { steps.push("focus"); },
+  };
+  worker.clients.windows = [privacy];
+  await dispatch(worker, "notificationclick", {
+    notification: { data: options.data, close: () => {} },
+  });
+  assert.deepEqual(steps, [`navigate:${ORIGIN}/werdy/?reminder=asr`, "focus"]);
+});
+
 test("prayer notification click focuses an open window when postMessage is absent", async () => {
   const worker = await installed();
   const { options } = await pushNotification(worker, {
