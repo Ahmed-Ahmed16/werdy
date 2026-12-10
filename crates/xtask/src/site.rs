@@ -67,7 +67,6 @@ pub fn check_landing(landing: &Path) -> Result<Vec<String>, String> {
             problems.extend(page(&name, &source));
             problems.extend(card_file(&dist, &name, &source));
             problems.extend(internal_links(&dist, &name, &source));
-            problems.extend(internal_links(&dist, &name, &source));
         } else if has_extension(path, "css") {
             problems.extend(stylesheet(&name, &read(path)?));
         }
@@ -686,7 +685,10 @@ mod tests {
         let setup = || -> Result<(), String> {
             write("src/i18n/ar.json", r#"{"a": "أ"}"#)?;
             write("src/i18n/en.json", r#"{"a": "a"}"#)?;
-            write("dist/index.html", GOOD_AR)?;
+            write(
+                "dist/index.html",
+                &GOOD_AR.replace("</body>", r#"<a href="/gone/">x</a></body>"#),
+            )?;
             write("dist/en/index.html", GOOD_AR)?;
             write("dist/og/werdy-card-ar.png", "png")?;
             write(
@@ -704,6 +706,7 @@ mod tests {
                 "en/index.html: <html dir> is \"rtl\", expected \"ltr\"".to_string(),
                 "en/index.html: og:image is \"https://werdy-app.vercel.app/og/werdy-card-ar.png\", expected an https address ending in /og/werdy-card-en.png".to_string(),
                 "en/index.html: twitter:image is \"https://werdy-app.vercel.app/og/werdy-card-ar.png\", expected an https address ending in /og/werdy-card-en.png".to_string(),
+                "index.html: link /gone/ points to no built page or file".to_string(),
             ])
         );
     }
