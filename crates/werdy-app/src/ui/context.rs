@@ -164,10 +164,11 @@ impl Actions {
             let store = self.store.read().clone();
             let mut signal = self.state;
             let mut state = signal.write();
-            let owner_changed = state.owner_changed(store.as_ref());
             let mut refreshed = state.clone();
             // Another tab may have received a pin while this editor stayed open.
             refreshed.reload_from(store.as_ref());
+            // Check after the reload: it is what notices an account switch in another tab.
+            let owner_changed = state.owner_changed(store.as_ref());
             if matches!(
                 refreshed.save_status,
                 SaveStatus::LoadFailed | SaveStatus::SaveFailed
