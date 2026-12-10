@@ -18,7 +18,11 @@ const TEXT_FILES: [&str; 2] = ["src/i18n/ar.json", "src/i18n/en.json"];
 pub fn check() -> Result<(), String> {
     let landing = workspace_root().join(LANDING);
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
-    for args in [&["ci", "--no-audit", "--no-fund"][..], &["test"], &["run", "build"]] {
+    for args in [
+        &["ci", "--no-audit", "--no-fund"][..],
+        &["test"],
+        &["run", "build"],
+    ] {
         println!("> {npm} {}", args.join(" "));
         let status = Command::new(npm)
             .args(args)

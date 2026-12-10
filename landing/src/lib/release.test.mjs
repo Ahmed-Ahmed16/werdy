@@ -208,5 +208,44 @@ test("the token goes in an Authorization header only when given", async () => {
   await resolveStableApk({ fetch: spy, token: "tok" });
   assert.equal(seen[0].headers.Authorization, undefined);
   assert.equal(seen[1].headers.Authorization, "Bearer tok");
-  assert.equal(seen[0].url, "https://api.github.com/repos/Ahmed-Ahmed16/werdy/releases?per_page=100");
+  assert.equal(seen[0].url, "https://api.github.com/repos/Ahmed-Ahmed16/werdy/releases?per_page=100&page=1");
+});
+
+function pagedFetch(pages) {
+  const asked = [];
+  const fetchPage = async (url) => {
+    asked.push(url);
+    const page = Number(new URL(url).searchParams.get("page"));
+    const body = pages[page - 1];
+    if (body === "error") return { ok: false, status: 500, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => body ?? [] };
+  };
+  return { fetchPage, asked };
+}
+
+const preReleases = (count) =>
+  Array.from({ length: count }, (_, i) => release(`0.9.${i}`, { prerelease: true }));
+
+test("a stable APK on page two is found behind a full page of pre releases", async () => {
+  const { fetchPage, asked } = pagedFetch([preReleases(100), [release("0.1.0")]]);
+  const result = await resolveStableApk({ fetch: fetchPage });
+  assert.equal(result.version, "0.1.0");
+  assert.equal(asked.length, 2);
+});
+
+test("a short page ends the search without asking for more", async () => {
+  const { fetchPage, asked } = pagedFetch([preReleases(3)]);
+  assert.deepEqual(await resolveStableApk({ fetch: fetchPage }), { status: "none" });
+  assert.equal(asked.length, 1);
+});
+
+test("a later page that fails gives unknown, not none", async () => {
+  const { fetchPage } = pagedFetch([preReleases(100), "error"]);
+  assert.equal((await resolveStableApk({ fetch: fetchPage })).status, "unknown");
+});
+
+test("the search stops after a few pages", async () => {
+  const { fetchPage, asked } = pagedFetch(Array.from({ length: 9 }, () => preReleases(100)));
+  assert.deepEqual(await resolveStableApk({ fetch: fetchPage }), { status: "none" });
+  assert.equal(asked.length, 5);
 });

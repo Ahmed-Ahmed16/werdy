@@ -15,6 +15,8 @@ export const REPO = "Ahmed-Ahmed16/werdy";
 
 const API_ROOT = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 10_000;
+const PAGE_SIZE = 100;
+const MAX_PAGES = 5;
 
 // The release workflow names the file werdy-<version>.apk, for example
 // werdy-0.1.2.apk. The version part is a plain semver.
@@ -105,14 +107,18 @@ export async function resolveStableApk({ repo = REPO, fetch: fetchFn = globalThi
       "X-GitHub-Api-Version": "2022-11-28",
     };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetchFn(`${API_ROOT}/repos/${repo}/releases?per_page=100`, {
-      headers,
-      signal: timeout.signal,
-    });
-    if (!response || !response.ok) return unknown;
-    const releases = await response.json();
-    if (!Array.isArray(releases)) return unknown;
-    return pickStableApk(releases);
+    // Newest first. Keep reading pages until a stable APK turns up or the
+    // list ends, so many newer pre releases cannot hide a stable one.
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const url = `${API_ROOT}/repos/${repo}/releases?per_page=${PAGE_SIZE}&page=${page}`;
+      const response = await fetchFn(url, { headers, signal: timeout.signal });
+      if (!response || !response.ok) return unknown;
+      const releases = await response.json();
+      if (!Array.isArray(releases)) return unknown;
+      const found = pickStableApk(releases);
+      if (found.status === "stable" || releases.length < PAGE_SIZE) return found;
+    }
+    return { status: "none" };
   } catch {
     return unknown;
   } finally {
