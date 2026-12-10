@@ -190,6 +190,38 @@ fn rounds_once_after_summing_three_finished_days() -> Result<(), Error> {
 }
 
 #[test]
+fn the_score_does_not_depend_on_deed_order_near_the_exact_limit() -> Result<(), Error> {
+    let day = WerdyDay::new(2026, 10, 1)?;
+    let today = day.next()?;
+    let denominator = u128::MAX;
+    let light = Deed::new(DeedId(1), day, rule(1)?);
+    let heavy = Deed::new(DeedId(2), day, rule(2)?);
+    let mut marks = Marks::new();
+    for (id, numerator) in [(1, denominator - 2), (2, 4)] {
+        marks.insert(
+            (DeedId(id), day),
+            MarkEntry::new(
+                Mark::Partial(Fraction::from_ratio(numerator, denominator)?),
+                day,
+            ),
+        );
+    }
+    let notes = BTreeMap::new();
+    let forward = scored(
+        &[light.clone(), heavy.clone()],
+        &marks,
+        &notes,
+        &[day],
+        today,
+    )?;
+    let backward = scored(&[heavy, light], &marks, &notes, &[day], today)?;
+    assert_eq!(forward, backward);
+    assert_eq!(forward.possible, 3);
+    assert_eq!(forward.percent, Some(33));
+    Ok(())
+}
+
+#[test]
 fn large_weighted_sum_returns_overflow() -> Result<(), Error> {
     let first = WerdyDay::new(2026, 10, 1)?;
     let days = (1..=31)

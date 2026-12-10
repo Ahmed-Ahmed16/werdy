@@ -103,13 +103,15 @@ impl ScoreValue {
             self.add_fraction(value)?;
             return Ok(self);
         }
+        // Add the whole term in one step, so the result never depends on deed order.
         // Cancel common factors first so a large fraction can still fit.
         let weight = u128::from(weight.get());
         let divisor = gcd(weight, value.denominator());
-        let denominator = value.denominator() / divisor;
-        for _ in 0..weight / divisor {
-            self.add_ratio(value.numerator(), denominator)?;
-        }
+        let numerator = value
+            .numerator()
+            .checked_mul(weight / divisor)
+            .ok_or(Error::ScoreOverflow)?;
+        self.add_ratio(numerator, value.denominator() / divisor)?;
         Ok(self)
     }
 
