@@ -504,6 +504,7 @@ pub struct AppState {
     first_run_dirty: bool,
     deed_changes: BTreeMap<DeedId, DeedChange>,
     /// Held deeds for a Friday upgrade waiting for a successful save.
+    held_deed_ids: BTreeSet<DeedId>,
     pending_friday_upgrade: Option<BTreeSet<DeedId>>,
     checked_starter_rules_after_sync: bool,
 }
@@ -511,8 +512,9 @@ pub struct AppState {
 impl AppState {
     /// The account coordinator already preserved edits made during the request.
     /// Do not merge server revisions against phone times here.
-    pub fn accept_sync(&mut self, records: OwnerData) {
+    pub fn accept_sync(&mut self, records: OwnerData, held_deed_ids: &BTreeSet<DeedId>) {
         self.data = records;
+        self.held_deed_ids.clone_from(held_deed_ids);
         self.last_saved_data.clone_from(&self.data);
         self.pending_settings = PendingSettings::default();
         self.sets_dirty = false;
@@ -531,9 +533,13 @@ impl AppState {
         held_deed_ids: &BTreeSet<DeedId>,
     ) {
         if self.owner_changed(store) {
-            self.replace_owner(Some(records), store.owner_generation());
+            self.replace_owner(
+                Some(records),
+                store.owner_generation(),
+                held_deed_ids.clone(),
+            );
         } else {
-            self.accept_sync(records);
+            self.accept_sync(records, held_deed_ids);
         }
         if !self.checked_starter_rules_after_sync {
             self.checked_starter_rules_after_sync = true;
@@ -545,7 +551,9 @@ impl AppState {
     /// Loads saved data. Empty storage opens setup. Unreadable data is never overwritten.
     pub fn start(store: &dyn Store, today: WerdyDay, slot_order: Vec<SlotKey>) -> Self {
         let loaded = store.load();
-        Self::from_loaded(loaded, store.owner_generation(), today, slot_order)
+        let mut state = Self::from_loaded(loaded, store.owner_generation(), today, slot_order);
+        state.held_deed_ids = store.held_deed_ids();
+        state
     }
 
     fn from_loaded(
@@ -588,6 +596,7 @@ impl AppState {
             sets_dirty: migrated,
             first_run_dirty: false,
             deed_changes: BTreeMap::new(),
+            held_deed_ids: BTreeSet::new(),
             pending_friday_upgrade: None,
             checked_starter_rules_after_sync: false,
         };
@@ -1471,99 +1480,71 @@ impl AppState {
             selected.remove(key);
         }
         let wanted = crate::starter::selected_deeds(catalog, &selected);
-        let added = self.add_selected_deeds(catalog, &selected)?;
-        let restored = self.restore_selected_deeds(&wanted)?;
+        // Deselecting a deed can delete the starter key that identifies a held copy.
+        let held_keys = self
+            .held_deed_ids
+            .iter()
+            .filter_map(|id| self.data.starter_keys.get(id).cloned())
+            .collect();
         self.remove_unselected_deeds(&wanted)?;
-        let activated: BTreeSet<_> = added.into_iter().chain(restored).collect();
-        let edited = crate::starter::edit_selected_friday_deeds(
+        let mut ordinary_keys = wanted.clone();
+        for entry in &catalog.friday.adds {
+            ordinary_keys.remove(&entry.deed);
+        }
+        let restored = self.restore_selected_deeds(&ordinary_keys)?;
+        let mut added = Vec::new();
+        for key in crate::starter::missing_deeds(catalog, &self.data, &selected) {
+            if ordinary_keys.contains(&key) {
+                let id =
+                    crate::starter::add_starter_deed(&mut self.data, catalog, &key, self.today)
+                        .ok_or(EditorError::RuleChange)?;
+                added.push(id);
+            }
+        }
+        let activated = restored.into_iter().chain(added.iter().copied()).collect();
+        let changes = crate::starter::apply_selected_friday_jumuah(
             &mut self.data,
             catalog,
             self.today,
-            &activated,
-        );
-        for id in edited {
+            crate::starter::FridaySelection {
+                wanted: &wanted,
+                activated: &activated,
+                held_keys: &held_keys,
+            },
+        )
+        .ok_or(EditorError::RuleChange)?;
+        for id in changes.edited {
             self.record_upsert(id);
+        }
+        for id in added.into_iter().chain(changes.created) {
+            self.record_new_starter(id)?;
         }
         self.data.chosen_sets = selected;
         self.sets_dirty = true;
         Ok(())
     }
 
-    fn add_selected_deeds(
-        &mut self,
-        catalog: &werdy_data::Catalog,
-        selected: &BTreeSet<String>,
-    ) -> Result<Vec<DeedId>, EditorError> {
-        let mut added = Vec::new();
-        let missing = crate::starter::missing_deeds(catalog, &self.data, selected);
-        let deferred_replacements = self.friday_replacements_to_defer(catalog);
-        for key in missing {
-            let deed = catalog.deed(&key).ok_or(EditorError::RuleChange)?;
-            let rule = crate::starter::rule(deed).ok_or(EditorError::RuleChange)?;
-            let id = self.data.next_deed_id();
-            if id.0 <= self.data.last_deed_id {
-                return Err(EditorError::RuleChange);
-            }
-            self.data.last_deed_id = id.0;
-            let start = if deferred_replacements.contains(key.as_str()) {
-                self.today.next().unwrap_or(self.today)
-            } else {
-                self.today
-            };
-            let created_deed = Deed::new(id, start, rule);
-            self.data.deeds.push(created_deed.clone());
-            self.data.names.insert(id, DeedName::Key(deed.name.clone()));
-            if catalog.group_of(&key).is_some() {
-                self.data.level_group_move_handled.insert(id);
-            }
-            self.data.starter_keys.insert(id, key);
-            if !self.data.first_run_complete {
-                self.data.first_run.setup_deed_ids.insert(id);
-                self.first_run_dirty = true;
-            }
-            self.deed_changes.insert(
-                id,
-                DeedChange::Upsert {
-                    deed: Box::new(created_deed),
-                    name: DeedName::Key(deed.name.clone()),
-                    created: true,
-                },
-            );
-            added.push(id);
-        }
-        Ok(added)
-    }
-
-    fn friday_replacements_to_defer<'a>(
-        &self,
-        catalog: &'a werdy_data::Catalog,
-    ) -> BTreeSet<&'a str> {
-        if self.today.weekday() != Weekday::Friday {
-            return BTreeSet::new();
-        }
-        // A Friday already open for Dhuhr still needs to count its marks.
-        let due_starter_keys: BTreeSet<_> = self
+    fn record_new_starter(&mut self, id: DeedId) -> Result<(), EditorError> {
+        let deed = self
             .data
             .deeds
             .iter()
-            .filter(|deed| !self.data.deleted_deeds.contains(&deed.id))
-            .filter(|deed| {
-                deed.is_due_on(self.today, &self.data.settings.calendar, &self.data.marks)
-            })
-            .filter_map(|deed| self.data.starter_keys.get(&deed.id))
-            .collect();
-        catalog
-            .friday
-            .adds
-            .iter()
-            .filter(|entry| {
-                entry
-                    .for_deeds
-                    .iter()
-                    .any(|key| due_starter_keys.contains(key))
-            })
-            .map(|entry| entry.deed.as_str())
-            .collect()
+            .find(|deed| deed.id == id)
+            .ok_or(EditorError::MissingDeed)?;
+        let name = self.data.names.get(&id).ok_or(EditorError::MissingDeed)?;
+        if !self.data.first_run_complete {
+            self.data.first_run.setup_deed_ids.insert(id);
+            self.first_run_dirty = true;
+        }
+        self.deed_changes.insert(
+            id,
+            DeedChange::Upsert {
+                deed: Box::new(deed.clone()),
+                name: name.clone(),
+                created: true,
+            },
+        );
+        Ok(())
     }
 
     fn restore_selected_deeds(
@@ -2344,7 +2325,12 @@ impl AppState {
         self.records_generation != store.owner_generation()
     }
 
-    fn replace_owner(&mut self, stored: Option<OwnerData>, generation: u64) {
+    fn replace_owner(
+        &mut self,
+        stored: Option<OwnerData>,
+        generation: u64,
+        held_deed_ids: BTreeSet<DeedId>,
+    ) {
         // Keep the request counter so a reply from the former account cannot
         // complete a fresh location request with the same number.
         let screen = self.screen;
@@ -2356,6 +2342,7 @@ impl AppState {
             self.today,
             std::mem::take(&mut self.slot_order),
         );
+        self.held_deed_ids = held_deed_ids;
         self.location_request = location_request;
         if self.data.first_run_complete
             && matches!(
@@ -2380,7 +2367,7 @@ impl AppState {
         self.save_status = match store.load() {
             Ok(stored) => {
                 if self.owner_changed(store) {
-                    self.replace_owner(stored, store.owner_generation());
+                    self.replace_owner(stored, store.owner_generation(), store.held_deed_ids());
                     return;
                 }
                 if stored
@@ -2480,9 +2467,10 @@ impl AppState {
         }
         match store.load() {
             Ok(stored) if self.owner_changed(store) => {
-                self.replace_owner(stored, store.owner_generation());
+                self.replace_owner(stored, store.owner_generation(), store.held_deed_ids());
             }
             Ok(Some(stored)) => {
+                self.held_deed_ids = store.held_deed_ids();
                 if !self.data.first_run_complete
                     && (stored.first_run_complete
                         || stored.first_run.step != self.data.first_run.step
@@ -2557,6 +2545,9 @@ impl AppState {
         true
     }
 }
+
+#[cfg(test)]
+mod friday_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4677,7 +4668,7 @@ mod tests {
                 if source == "reload" {
                     loaded.reload_from(&store);
                 } else {
-                    loaded.accept_sync(store.load()?.ok_or("missing old save")?);
+                    loaded.accept_sync(store.load()?.ok_or("missing old save")?, &BTreeSet::new());
                 }
                 loaded
             };
@@ -4806,7 +4797,7 @@ mod tests {
             .insert(imported_id, werdy_store::DeedName::Text("Read".into()));
         synced.last_deed_id = imported_id.0;
         store.save(&synced)?;
-        state.accept_sync(synced);
+        state.accept_sync(synced, &BTreeSet::new());
         assert_eq!(state.screen, Screen::FirstRunWatcher);
         state.finish_first_run(Screen::Sheet);
         state.save_to(&store);

@@ -1,0 +1,449 @@
+use std::collections::BTreeSet;
+
+use werdy_core::{
+    CategoryKey, Deed, DeedId, Fraction, Mark, MarkEntry, Period, Schedule, Weekday, WerdyDay,
+};
+use werdy_store::{DeedName, MemoryStore, OwnerData, Store};
+
+use super::{AppState, SaveStatus};
+use crate::{
+    editor_data::catalog,
+    starter::{rule, slot_order},
+};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+const OLD_ID: DeedId = DeedId(1);
+
+#[derive(Clone, Copy)]
+struct Replacement {
+    set: &'static str,
+    source: &'static str,
+    friday: &'static str,
+}
+
+const REPLACEMENTS: [Replacement; 4] = [
+    Replacement {
+        set: "five_prayers",
+        source: "dhuhr_on_time",
+        friday: "jumuah_prayer",
+    },
+    Replacement {
+        set: "sunnah_prayers",
+        source: "sunnah_before_dhuhr",
+        friday: "sunnah_after_jumuah",
+    },
+    Replacement {
+        set: "mosque_prayer",
+        source: "dhuhr_opening_takbir",
+        friday: "jumuah_opening_takbir",
+    },
+    Replacement {
+        set: "with_every_prayer",
+        source: "dhuhr_dua_before_iqama",
+        friday: "jumuah_dua_between",
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Active,
+    ActiveMarked,
+    Archived,
+    ArchivedMarked,
+    Absent,
+    Migrated,
+}
+
+impl Source {
+    fn marked_today(self) -> bool {
+        matches!(self, Self::ActiveMarked | Self::ArchivedMarked)
+    }
+
+    fn archived(self) -> bool {
+        matches!(self, Self::Archived | Self::ArchivedMarked)
+    }
+
+    fn selected(self) -> bool {
+        matches!(self, Self::Active | Self::ActiveMarked | Self::Migrated)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    Automatic,
+    UnrelatedToggle,
+    Reselect,
+}
+
+fn add_catalog_deed(
+    data: &mut OwnerData,
+    key: &str,
+    created: WerdyDay,
+    legacy: bool,
+) -> TestResult<DeedId> {
+    let definition = catalog()?.deed(key).ok_or("missing starter deed")?;
+    let mut deed_rule = rule(definition).ok_or("invalid starter rule")?;
+    if legacy {
+        deed_rule.schedule = Schedule::EveryDay;
+    }
+    let id = data.next_deed_id();
+    data.deeds.push(Deed::new(id, created, deed_rule));
+    data.names
+        .insert(id, DeedName::Key(definition.name.clone()));
+    data.starter_keys.insert(id, key.into());
+    data.last_deed_id = id.0;
+    Ok(id)
+}
+
+fn fixture(replacement: Replacement, source: Source, today: WerdyDay) -> TestResult<OwnerData> {
+    let mut data = OwnerData {
+        first_run_complete: true,
+        ..OwnerData::default()
+    };
+    if source == Source::Absent {
+        return Ok(data);
+    }
+    let created = WerdyDay::new(2026, 11, 20)?;
+    let source_id = add_catalog_deed(&mut data, replacement.source, created, true)?;
+    if source.selected() {
+        data.chosen_sets.insert(replacement.set.into());
+    }
+    if source.archived() {
+        data.deeds[0].archive(today)?;
+    }
+    let previous_friday = WerdyDay::new(2026, 12, 4)?;
+    let previously_due = if source == Source::Migrated {
+        let migrated = WerdyDay::new(2026, 11, 28)?;
+        let definition = catalog()?
+            .deed(replacement.source)
+            .ok_or("missing source")?;
+        data.deeds[0].change_rule(migrated, rule(definition).ok_or("invalid source rule")?)?;
+        add_catalog_deed(&mut data, replacement.friday, migrated, false)?
+    } else {
+        source_id
+    };
+    data.marks.insert(
+        (previously_due, previous_friday),
+        MarkEntry::new(Mark::Done, previous_friday),
+    );
+    if source.marked_today() {
+        data.marks
+            .insert((source_id, today), MarkEntry::new(Mark::Done, today));
+    }
+    Ok(data)
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct DayRead {
+    due: Vec<String>,
+    counted: Vec<(String, bool, Fraction)>,
+}
+
+impl DayRead {
+    fn only(key: &str, marked: bool) -> Self {
+        Self {
+            due: vec![key.into()],
+            counted: vec![(
+                key.into(),
+                marked,
+                if marked {
+                    Fraction::ONE
+                } else {
+                    Fraction::ZERO
+                },
+            )],
+        }
+    }
+}
+
+fn read_day(data: &OwnerData, replacement: Replacement, day: WerdyDay) -> TestResult<DayRead> {
+    let report = werdy_core::build_report(
+        &data.records(),
+        Period::Week,
+        0,
+        day.next()?,
+        Default::default(),
+    )?;
+    let mut read = DayRead::default();
+    for deed in &data.deeds {
+        let Some(key) = data.starter_keys.get(&deed.id) else {
+            continue;
+        };
+        if key != replacement.source && key != replacement.friday {
+            continue;
+        }
+        if deed.is_due_on(day, &data.settings.calendar, &data.marks) {
+            read.due.push(key.clone());
+        }
+        if let Some(entry) = report
+            .per_deed_days
+            .get(&deed.id)
+            .and_then(|entries| entries.iter().find(|entry| entry.day == day))
+        {
+            read.counted.push((key.clone(), entry.marked, entry.value));
+        }
+    }
+    Ok(read)
+}
+
+fn probes(today: WerdyDay) -> TestResult<Vec<WerdyDay>> {
+    let mut day = today;
+    for _ in 0..14 {
+        day = day.previous()?;
+    }
+    let mut days = Vec::new();
+    for _ in -14..=21 {
+        if day <= today || day.weekday() == Weekday::Friday {
+            days.push(day);
+        }
+        day = day.next()?;
+    }
+    Ok(days)
+}
+
+#[test]
+fn friday_upgrade_and_set_selection_preserve_due_days_and_reports() -> TestResult {
+    let mut failures = Vec::new();
+    for replacement in REPLACEMENTS {
+        for date in [10, 11, 12, 16] {
+            let today = WerdyDay::new(2026, 12, date)?;
+            for source in [
+                Source::Active,
+                Source::ActiveMarked,
+                Source::Archived,
+                Source::ArchivedMarked,
+                Source::Absent,
+                Source::Migrated,
+            ] {
+                for trigger in [
+                    Trigger::Automatic,
+                    Trigger::UnrelatedToggle,
+                    Trigger::Reselect,
+                ] {
+                    let context = format!(
+                        "{} {:?} {source:?} {trigger:?}",
+                        replacement.source,
+                        today.date_parts()
+                    );
+                    for failure in check_case(replacement, today, source, trigger)
+                        .map_err(|error| format!("{context}: {error}"))?
+                    {
+                        failures.push(format!("{context} {failure}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn restoring_marked_friday_dhuhr_keeps_existing_jumuah_history() -> TestResult {
+    let replacement = REPLACEMENTS[0];
+    let friday = WerdyDay::new(2026, 12, 11)?;
+    let last_friday = WerdyDay::new(2026, 12, 4)?;
+    let next_friday = WerdyDay::new(2026, 12, 18)?;
+    let future_edit = WerdyDay::new(2026, 12, 25)?;
+    let created = last_friday.previous()?;
+    let mut before = fixture(replacement, Source::ArchivedMarked, friday)?;
+    before.deeds[0].restore(friday)?;
+    before.deeds[0].archive(created)?;
+    before.chosen_sets.insert("mosque_prayer".into());
+    let jumuah = add_catalog_deed(&mut before, replacement.friday, created, false)?;
+    let original_jumuah = before.deeds.last_mut().ok_or("missing Jumuah deed")?;
+    let mut future_rule = original_jumuah
+        .rule_on(future_edit)
+        .ok_or("missing Jumuah rule")?
+        .clone();
+    future_rule.category = CategoryKey::new("personal");
+    original_jumuah.change_rule(future_edit, future_rule.clone())?;
+    before.marks.insert(
+        (jumuah, last_friday),
+        MarkEntry::new(Mark::Done, last_friday),
+    );
+
+    let store = MemoryStore::default();
+    store.save(&before)?;
+    let mut state = AppState::start(&store, friday, slot_order());
+    state.toggle_set(replacement.set)?;
+    state.save_to(&store);
+    let saved = store.load()?.ok_or("set toggle did not save")?;
+    state.accept_successful_sync(saved.clone(), &store, &BTreeSet::new());
+    for (stage, data) in [("before sync", &saved), ("after sync", &state.data)] {
+        assert_eq!(data.marks, before.marks, "{stage}");
+        assert_eq!(
+            read_day(data, replacement, last_friday)?,
+            read_day(&before, replacement, last_friday)?,
+            "{stage}"
+        );
+        assert_eq!(
+            read_day(data, replacement, friday)?,
+            DayRead::only(replacement.source, true),
+            "{stage}"
+        );
+        assert_eq!(
+            read_day(data, replacement, next_friday)?,
+            DayRead::only(replacement.friday, false),
+            "{stage}"
+        );
+        let restored_jumuah = data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == jumuah)
+            .ok_or("existing Jumuah deed missing")?;
+        assert_eq!(restored_jumuah.created_on(), created, "{stage}");
+        assert_eq!(
+            restored_jumuah.rule_on(future_edit),
+            Some(&future_rule),
+            "{stage}"
+        );
+    }
+    Ok(())
+}
+
+fn check_case(
+    replacement: Replacement,
+    today: WerdyDay,
+    source: Source,
+    trigger: Trigger,
+) -> TestResult<Vec<String>> {
+    let before = fixture(replacement, source, today)?;
+    let store = MemoryStore::default();
+    store.save(&before)?;
+    let mut state = AppState::start(&store, today, slot_order());
+    let mut failures = Vec::new();
+    match trigger {
+        Trigger::Automatic => state.apply_friday_jumuah(&store, &BTreeSet::new()),
+        Trigger::UnrelatedToggle => state.toggle_set("quran")?,
+        Trigger::Reselect => {
+            if source.selected() {
+                state.toggle_set(replacement.set)?;
+            }
+            state.toggle_set(replacement.set)?;
+        }
+    }
+    let stage = if trigger == Trigger::Automatic {
+        "automatic"
+    } else {
+        "before sync"
+    };
+    let checks = Checks {
+        replacement,
+        source,
+        trigger,
+        today,
+        before: &before,
+    };
+    failures.extend(checks.verify(&state.data, stage)?);
+    if trigger != Trigger::Automatic {
+        state.save_to(&store);
+        let saved = store.load()?.ok_or("set toggle did not save")?;
+        state.accept_successful_sync(saved, &store, &BTreeSet::new());
+        failures.extend(checks.verify(&state.data, "after sync")?);
+    }
+    if state.save_status != SaveStatus::Saved {
+        failures.push(format!("save status {:?}", state.save_status));
+    }
+    Ok(failures)
+}
+
+struct Checks<'a> {
+    replacement: Replacement,
+    source: Source,
+    trigger: Trigger,
+    today: WerdyDay,
+    before: &'a OwnerData,
+}
+
+impl Checks<'_> {
+    fn verify(&self, data: &OwnerData, stage: &str) -> TestResult<Vec<String>> {
+        let reselected = self.trigger == Trigger::Reselect;
+        let activated = self.source.selected() || reselected;
+        let preserve_open_friday = self.today.weekday() == Weekday::Friday
+            && match self.trigger {
+                Trigger::Automatic | Trigger::UnrelatedToggle => self.source.selected(),
+                Trigger::Reselect => self.source.marked_today(),
+            };
+        let cutover = if self.source == Source::Migrated {
+            Some(WerdyDay::new(2026, 11, 28)?)
+        } else if !activated {
+            None
+        } else if preserve_open_friday {
+            Some(self.today.next()?)
+        } else {
+            Some(self.today)
+        };
+        let existing = self.source != Source::Absent;
+        let expected_source_created = if existing {
+            Some(WerdyDay::new(2026, 11, 20)?)
+        } else {
+            reselected.then_some(self.today)
+        };
+        let deeds = |key: &'static str| {
+            data.deeds.iter().filter(move |deed| {
+                data.starter_keys
+                    .get(&deed.id)
+                    .is_some_and(|value| value == key)
+            })
+        };
+        let old = deeds(self.replacement.source).next();
+        let replacement_dates: Vec<_> = deeds(self.replacement.friday)
+            .map(Deed::created_on)
+            .collect();
+        let expected_replacement_dates: Vec<_> = cutover.into_iter().collect();
+        let actual_source_created = old.map(Deed::created_on);
+        let source_version = old.and_then(|deed| deed.rule_versions().last().map(|(day, _)| day));
+        let expected_source_version = cutover.or(expected_source_created);
+        let mut failures = Vec::new();
+        if actual_source_created != expected_source_created
+            || existing && old.is_some_and(|deed| deed.id != OLD_ID)
+        {
+            failures.push(format!("source creation {actual_source_created:?}, expected {expected_source_created:?} and original ID when present"));
+        }
+        if source_version != expected_source_version {
+            failures.push(format!(
+                "source rule version {source_version:?}, expected {expected_source_version:?}"
+            ));
+        }
+        if replacement_dates != expected_replacement_dates {
+            failures.push(format!("replacement creation {replacement_dates:?}, expected {expected_replacement_dates:?}"));
+        }
+        if old.is_some_and(|deed| deed.is_archived_on(self.today))
+            != (self.source.archived() && !reselected)
+        {
+            failures.push("unexpected archive state".into());
+        }
+        if self.before.marks != data.marks {
+            failures.push("existing marks changed".into());
+        }
+        for day in probes(self.today)? {
+            let expected = if day < self.today {
+                read_day(self.before, self.replacement, day)?
+            } else if !activated {
+                // A mark on an archived deed stays stored and counts only after restoration.
+                DayRead::default()
+            } else if day.weekday() == Weekday::Friday && cutover.is_some_and(|start| day >= start)
+            {
+                DayRead::only(self.replacement.friday, false)
+            } else {
+                DayRead::only(
+                    self.replacement.source,
+                    day == self.today && self.source.marked_today(),
+                )
+            };
+            let actual = read_day(data, self.replacement, day)?;
+            if actual != expected {
+                failures.push(format!(
+                    "{:?} due and report {actual:?}, expected {expected:?}",
+                    day.date_parts()
+                ));
+            }
+        }
+        Ok(failures
+            .into_iter()
+            .map(|failure| format!("{stage}: {failure}"))
+            .collect())
+    }
+}

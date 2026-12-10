@@ -1269,6 +1269,10 @@ pub trait Store {
     fn owner_generation(&self) -> u64 {
         0
     }
+    /// Deeds held for sync in the checkpoint corresponding to the most recent load.
+    fn held_deed_ids(&self) -> BTreeSet<DeedId> {
+        BTreeSet::new()
+    }
     /// Loads the records, or `None` when nothing was saved yet.
     fn load(&self) -> Result<Option<OwnerData>, StoreError>;
     /// Saves the records, replacing what was there.

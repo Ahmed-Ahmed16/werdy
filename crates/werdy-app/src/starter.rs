@@ -1,6 +1,6 @@
 //! Pure catalog conversion and set selection.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
     CategoryKey, Deed, DeedId, DeedRule, PrayerSource, Schedule, SlotKey, Target, Weekday, WerdyDay,
@@ -277,10 +277,20 @@ pub fn move_level_deeds_to_groups(
 /// Deeds changed by the Friday starter rules, for the caller to save and sync.
 #[derive(Default)]
 pub struct FridayChanges {
-    /// Existing deeds whose schedule or group changed.
+    /// Existing deeds edited or restored by the Friday rules.
     pub edited: Vec<DeedId>,
     /// New Jumuah deeds added to replace Dhuhr deeds on Friday.
     pub created: Vec<DeedId>,
+}
+
+/// The selected keys and ordinary deed changes from a set selection.
+pub(crate) struct FridaySelection<'a> {
+    /// Starter keys still wanted after the selection, including replacement keys.
+    pub wanted: &'a BTreeSet<String>,
+    /// Ordinary deeds added or restored during this selection.
+    pub activated: &'a BTreeSet<DeedId>,
+    /// Starter keys waiting for a duplicate merge.
+    pub held_keys: &'a BTreeSet<String>,
 }
 
 /// Applies the Friday starter rules from today, or from Saturday on a Friday.
@@ -290,120 +300,314 @@ pub fn apply_friday_jumuah(
     today: WerdyDay,
     held_deed_ids: &BTreeSet<DeedId>,
 ) -> FridayChanges {
-    // A tab opened before the upgrade can still record Dhuhr on this Friday.
-    let start_day = if today.weekday() == Weekday::Friday {
-        today.next().unwrap_or(today)
-    } else {
-        today
-    };
     // A held copy can have an earlier edit that still needs to fold into the kept deed.
-    let held_starter_keys: BTreeSet<_> = held_deed_ids
+    let held_keys = held_deed_ids
         .iter()
         .filter_map(|id| data.starter_keys.get(id).cloned())
         .collect();
-    let mut blocked_keys: BTreeSet<_> = held_starter_keys.iter().map(String::as_str).collect();
-    // Keep an eligible source for the run that can also add its replacement.
-    for entry in &catalog.friday.adds {
-        if held_starter_keys.contains(&entry.deed)
-            || entry
-                .for_deeds
-                .iter()
-                .any(|key| held_starter_keys.contains(key))
-        {
-            blocked_keys.extend(entry.for_deeds.iter().map(String::as_str));
-        }
-    }
-    let (edited, hidden_keys) = edit_friday_deeds(data, |deed, key| {
-        if blocked_keys.contains(key) || deed.is_archived_on(today) {
-            return None;
-        }
-        edit_friday_rule(deed, catalog, key, start_day)
-    });
-    let created = add_friday_replacements(data, catalog, start_day, &hidden_keys);
-    FridayChanges { edited, created }
+    apply_friday_rules(data, catalog, today, &held_keys, None).unwrap_or_default()
 }
 
-/// Updates only deeds activated by a set selection. The set supplies its replacements.
-pub(crate) fn edit_selected_friday_deeds(
+/// Applies the Friday rules after the ordinary set changes.
+/// Returns `None` when the caller must roll those changes back.
+pub(crate) fn apply_selected_friday_jumuah(
     data: &mut OwnerData,
     catalog: &Catalog,
     today: WerdyDay,
-    activated: &BTreeSet<DeedId>,
-) -> Vec<DeedId> {
-    let friday = today.weekday() == Weekday::Friday;
-    let mut awaiting_replacements = BTreeSet::new();
-    if friday {
-        for entry in &catalog.friday.adds {
-            if !data.deeds.iter().any(|deed| {
-                data.starter_keys.get(&deed.id) == Some(&entry.deed)
-                    && deed.is_due_on(today, &data.settings.calendar, &data.marks)
-            }) {
-                awaiting_replacements.extend(entry.for_deeds.iter().map(String::as_str));
+    selection: FridaySelection<'_>,
+) -> Option<FridayChanges> {
+    apply_friday_rules(data, catalog, today, selection.held_keys, Some(selection))
+}
+
+fn apply_friday_rules(
+    data: &mut OwnerData,
+    catalog: &Catalog,
+    today: WerdyDay,
+    held_keys: &BTreeSet<String>,
+    selection: Option<FridaySelection<'_>>,
+) -> Option<FridayChanges> {
+    let update = FridayUpdate {
+        catalog,
+        today,
+        selection,
+        held_keys,
+    };
+    let mut changes = FridayChanges::default();
+    for entry in &catalog.friday.adds {
+        let applied = update.apply_pair(data, entry, &mut changes);
+        if update.selection.is_some() {
+            applied?;
+        }
+    }
+    update.edit_unpaired_deeds(data, &mut changes);
+    let edited: BTreeSet<_> = changes.edited.into_iter().collect();
+    changes.edited = data
+        .deeds
+        .iter()
+        .map(|deed| deed.id)
+        .filter(|id| edited.contains(id))
+        .collect();
+    Some(changes)
+}
+
+struct FridayUpdate<'a> {
+    catalog: &'a Catalog,
+    today: WerdyDay,
+    selection: Option<FridaySelection<'a>>,
+    held_keys: &'a BTreeSet<String>,
+}
+
+impl FridayUpdate<'_> {
+    fn apply_pair(
+        &self,
+        data: &mut OwnerData,
+        entry: &werdy_data::FridayAddition,
+        changes: &mut FridayChanges,
+    ) -> Option<()> {
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|selection| !selection.wanted.contains(&entry.deed))
+            || self.held_keys.contains(&entry.deed)
+            || entry
+                .for_deeds
+                .iter()
+                .any(|key| self.held_keys.contains(key))
+        {
+            return Some(());
+        }
+
+        let sources: Vec<_> = data
+            .deeds
+            .iter()
+            .enumerate()
+            .filter_map(|(index, deed)| {
+                let key = data.starter_keys.get(&deed.id)?;
+                (!data.deleted_deeds.contains(&deed.id) && entry.for_deeds.contains(key))
+                    .then_some((index, deed, key.as_str()))
+            })
+            .collect();
+        let replacement = self.existing_replacement(data, &entry.deed);
+        let day = self.pair_start(data, &sources, replacement);
+        let mut edits = Vec::new();
+        let mut hid_source = false;
+        let mut source_keeps_friday = false;
+        let mut source_due_today = false;
+        let mut restored_source_due_today = false;
+        for (index, deed, key) in sources {
+            let revised = self.edit_source(data, deed, key, day);
+            let effective = revised.as_ref().map_or(deed, |(revised, _)| revised);
+            source_keeps_friday |= source_can_count_on_friday(effective, day);
+            let due_today = self.due_today(data, effective);
+            source_due_today |= due_today;
+            restored_source_due_today |= due_today
+                && self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|selection| selection.activated.contains(&deed.id));
+            if let Some((deed, hidden)) = revised {
+                hid_source |= hidden;
+                edits.push((index, deed));
+            }
+        }
+
+        if let Some(index) = replacement {
+            let deed = &data.deeds[index];
+            if self.selection.is_some() && !deed.is_active_on_or_after(self.today) {
+                if source_keeps_friday
+                    || !deed.is_archived_on(self.today)
+                    || !friday_editable(data, deed.id)
+                {
+                    return Some(());
+                }
+                let mut restored = deed.clone();
+                restored.restore(day).ok()?;
+                edits.push((index, restored));
+            } else if self.today.weekday() == Weekday::Friday
+                && source_due_today
+                && self.due_today(data, deed)
+            {
+                if day != self.today && !source_keeps_friday && friday_editable(data, deed.id) {
+                    edits.push((index, skip_open_friday(deed, self.today, day)?));
+                } else if restored_source_due_today {
+                    return None;
+                }
+            }
+        } else if self.selection.is_some() || hid_source {
+            if source_keeps_friday {
+                return Some(());
+            }
+            let id = add_starter_deed(data, self.catalog, &entry.deed, day)?;
+            changes.created.push(id);
+        }
+        for (index, deed) in edits {
+            changes.edited.push(deed.id);
+            data.deeds[index] = deed;
+        }
+        Some(())
+    }
+
+    fn existing_replacement(&self, data: &OwnerData, key: &str) -> Option<usize> {
+        data.deeds
+            .iter()
+            .enumerate()
+            .filter(|(_, deed)| {
+                !data.deleted_deeds.contains(&deed.id)
+                    && data
+                        .starter_keys
+                        .get(&deed.id)
+                        .is_some_and(|stored| stored == key)
+            })
+            .min_by_key(|(_, deed)| {
+                // An active or scheduled copy takes precedence over a restore.
+                (
+                    !self.due_today(data, deed),
+                    !deed.is_active_on_or_after(self.today),
+                    !friday_editable(data, deed.id),
+                )
+            })
+            .map(|(index, _)| index)
+    }
+
+    fn pair_start(
+        &self,
+        data: &OwnerData,
+        sources: &[(usize, &Deed, &str)],
+        replacement: Option<usize>,
+    ) -> WerdyDay {
+        if self.today.weekday() != Weekday::Friday {
+            return self.today;
+        }
+        let Some(selection) = &self.selection else {
+            return self.start_day(true);
+        };
+        let source_marked = sources
+            .iter()
+            .any(|(_, deed, _)| data.marks.contains_key(&(deed.id, self.today)));
+        let replacement = replacement.map(|index| &data.deeds[index]);
+        if !source_marked
+            && replacement.is_some_and(|deed| {
+                data.marks.contains_key(&(deed.id, self.today)) && self.due_today(data, deed)
+            })
+        {
+            return self.today;
+        }
+        let source_open = sources.iter().any(|(_, deed, _)| {
+            !selection.activated.contains(&deed.id) && self.due_today(data, deed)
+        });
+        let replacement_starts_later = replacement.is_some_and(|deed| {
+            deed.is_active_on_or_after(self.today) && !self.due_today(data, deed)
+        });
+        self.start_day(source_marked || source_open || replacement_starts_later)
+    }
+
+    fn due_today(&self, data: &OwnerData, deed: &Deed) -> bool {
+        deed.is_due_on(self.today, &data.settings.calendar, &data.marks)
+    }
+
+    fn start_day(&self, keep_open_friday: bool) -> WerdyDay {
+        // A tab opened before the upgrade can still record Dhuhr on this Friday.
+        if self.today.weekday() == Weekday::Friday && keep_open_friday {
+            self.today.next().unwrap_or(self.today)
+        } else {
+            self.today
+        }
+    }
+
+    fn edit_unpaired_deeds(&self, data: &mut OwnerData, changes: &mut FridayChanges) {
+        let day = self.start_day(self.selection.is_none());
+        for index in 0..data.deeds.len() {
+            let deed = &data.deeds[index];
+            let Some(key) = data.starter_keys.get(&deed.id) else {
+                continue;
+            };
+            if self.held_keys.contains(key)
+                || self
+                    .catalog
+                    .friday
+                    .adds
+                    .iter()
+                    .any(|entry| entry.for_deeds.contains(key))
+                || self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|selection| !selection.activated.contains(&deed.id))
+            {
+                continue;
+            }
+            if let Some((revised, _)) = self.edit_source(data, deed, key, day) {
+                changes.edited.push(deed.id);
+                data.deeds[index] = revised;
             }
         }
     }
-    let (edited, _) = edit_friday_deeds(data, |deed, key| {
-        if !activated.contains(&deed.id) {
+
+    fn edit_source(
+        &self,
+        data: &OwnerData,
+        deed: &Deed,
+        key: &str,
+        day: WerdyDay,
+    ) -> Option<(Deed, bool)> {
+        if !friday_editable(data, deed.id)
+            || (self.selection.is_none() && deed.is_archived_on(self.today))
+        {
             return None;
         }
-        edit_friday_rule(deed, catalog, key, today).or_else(|| {
-            if !friday {
-                return None;
+        let current = deed.rule_on(day)?;
+        if let Some((rule, hidden)) = friday_rule(
+            current,
+            self.catalog,
+            key,
+            deed.rule_versions().map(|(_, rule)| rule),
+        ) {
+            let mut revised = deed.clone();
+            if revised.change_rule(day, rule).is_ok() {
+                return Some((revised, hidden));
             }
-            // A set selection can activate replacements before the automatic change starts.
-            let history = deed
-                .rule_versions()
-                .filter_map(|(day, rule)| (day <= today).then_some(rule));
-            let (rule, hidden) = friday_rule(deed.rule_on(today)?, catalog, key, history)?;
-            if hidden && awaiting_replacements.contains(key) {
-                return None;
-            }
-            *deed = copy_friday_rule_into_today(deed, today, &rule)?;
-            Some(hidden)
-        })
-    });
-    edited
-}
-
-/// Returns the edited deed IDs and the starter keys whose schedules lost Friday.
-fn edit_friday_deeds(
-    data: &mut OwnerData,
-    edit: impl Fn(&mut Deed, &str) -> Option<bool>,
-) -> (Vec<DeedId>, BTreeSet<String>) {
-    let mut edited = Vec::new();
-    let mut hidden_keys = BTreeSet::new();
-    for deed in &mut data.deeds {
-        let id = deed.id;
-        if data.deleted_deeds.contains(&id)
-            || data.cohort_locked_deeds.contains(&id)
-            || data.added_by.contains_key(&id)
-            || data
-                .deed_keys
-                .get(&id)
-                .is_some_and(|key| key.install.starts_with(WATCHER_INSTALL_PREFIX))
-        {
-            continue;
         }
-        let Some(key) = data.starter_keys.get(&id) else {
-            continue;
-        };
-        let Some(hidden) = edit(deed, key) else {
-            continue;
-        };
-        edited.push(id);
-        if hidden {
-            hidden_keys.insert(key.clone());
+        if self.selection.is_none() || day.weekday() != Weekday::Friday || day != self.today {
+            return None;
         }
+        // A set can restore a replacement before the automatic Saturday edit starts.
+        let history = deed
+            .rule_versions()
+            .filter_map(|(from, rule)| (from <= day).then_some(rule));
+        let (rule, hidden) = friday_rule(current, self.catalog, key, history)?;
+        Some((copy_friday_rule_into_today(deed, day, &rule)?, hidden))
     }
-
-    (edited, hidden_keys)
 }
 
-fn edit_friday_rule(deed: &mut Deed, catalog: &Catalog, key: &str, day: WerdyDay) -> Option<bool> {
-    let history = deed.rule_versions().map(|(_, rule)| rule);
-    let (rule, hidden) = friday_rule(deed.rule_on(day)?, catalog, key, history)?;
-    deed.change_rule(day, rule).ok()?;
-    Some(hidden)
+fn friday_editable(data: &OwnerData, id: DeedId) -> bool {
+    !data.deleted_deeds.contains(&id)
+        && !data.cohort_locked_deeds.contains(&id)
+        && !data.added_by.contains_key(&id)
+        && !data
+            .deed_keys
+            .get(&id)
+            .is_some_and(|key| key.install.starts_with(WATCHER_INSTALL_PREFIX))
+}
+
+fn source_can_count_on_friday(deed: &Deed, start: WerdyDay) -> bool {
+    // A retained owner rule can start later, or take effect again after an archive ends.
+    std::iter::once(start)
+        .chain(deed.rule_versions().map(|(day, _)| day))
+        .chain(deed.past_archives().iter().map(|&(_, end)| end))
+        .filter(|&day| day >= start)
+        .filter_map(friday_on_or_after)
+        .any(|friday| {
+            !deed.is_archived_on(friday)
+                && deed
+                    .rule_on(friday)
+                    .is_some_and(|rule| !excludes_friday(&rule.schedule))
+        })
+}
+
+fn friday_on_or_after(mut day: WerdyDay) -> Option<WerdyDay> {
+    while day.weekday() != Weekday::Friday {
+        day = day.next().ok()?;
+    }
+    Some(day)
 }
 
 fn copy_friday_rule_into_today(
@@ -418,14 +622,31 @@ fn copy_friday_rule_into_today(
     {
         return None;
     }
-    let mut versions = deed.rule_versions();
+    rebuild_with_rules(deed, [(today, tomorrow_rule.clone())])
+}
+
+fn skip_open_friday(deed: &Deed, friday: WerdyDay, saturday: WerdyDay) -> Option<Deed> {
+    let mut friday_rule = deed.rule_on(friday)?.clone();
+    let saturday_rule = deed.rule_on(saturday)?.clone();
+    // Saturday's rule ends this exclusion before the temporary schedule can be due.
+    friday_rule.schedule = Schedule::Weekdays([Weekday::Saturday].into());
+    rebuild_with_rules(deed, [(friday, friday_rule), (saturday, saturday_rule)])
+}
+
+fn rebuild_with_rules(
+    deed: &Deed,
+    inserted: impl IntoIterator<Item = (WerdyDay, DeedRule)>,
+) -> Option<Deed> {
+    let mut versions: BTreeMap<_, _> = deed
+        .rule_versions()
+        .map(|(day, rule)| (day, rule.clone()))
+        .collect();
+    versions.extend(inserted);
+    let mut versions = versions.into_iter();
     let (created, first_rule) = versions.next()?;
-    let mut revised = Deed::new(deed.id, created, first_rule.clone());
+    let mut revised = Deed::new(deed.id, created, first_rule);
     for (day, rule) in versions {
-        if day == tomorrow {
-            revised.change_rule(today, tomorrow_rule.clone()).ok()?;
-        }
-        revised.change_rule(day, rule.clone()).ok()?;
+        revised.change_rule(day, rule).ok()?;
     }
     for &(start, end) in deed.past_archives() {
         revised.archive(start).ok()?;
@@ -467,46 +688,27 @@ fn friday_rule<'a>(
     (hidden || move_group).then_some((rule, hidden))
 }
 
-fn add_friday_replacements(
+/// Allocates a deed and records its catalog name and starter identity.
+pub(crate) fn add_starter_deed(
     data: &mut OwnerData,
     catalog: &Catalog,
-    start_day: WerdyDay,
-    hidden_keys: &BTreeSet<String>,
-) -> Vec<DeedId> {
-    let mut created = Vec::new();
-    let mut existing_keys: BTreeSet<_> = data
-        .deeds
-        .iter()
-        .filter(|deed| !data.deleted_deeds.contains(&deed.id))
-        .filter_map(|deed| data.starter_keys.get(&deed.id).cloned())
-        .collect();
-    for entry in &catalog.friday.adds {
-        if existing_keys.contains(&entry.deed)
-            || !entry.for_deeds.iter().any(|key| hidden_keys.contains(key))
-        {
-            continue;
-        }
-        let Some(deed) = catalog.deed(&entry.deed) else {
-            continue;
-        };
-        let Some(rule) = rule(deed) else {
-            continue;
-        };
-        let id = data.next_deed_id();
-        if id.0 <= data.last_deed_id {
-            break;
-        }
-        data.last_deed_id = id.0;
-        data.deeds.push(Deed::new(id, start_day, rule));
-        data.names.insert(id, DeedName::Key(deed.name.clone()));
-        if catalog.group_of(&entry.deed).is_some() {
-            data.level_group_move_handled.insert(id);
-        }
-        data.starter_keys.insert(id, entry.deed.clone());
-        existing_keys.insert(entry.deed.clone());
-        created.push(id);
+    key: &str,
+    start: WerdyDay,
+) -> Option<DeedId> {
+    let starter = catalog.deed(key)?;
+    let rule = rule(starter)?;
+    let id = data.next_deed_id();
+    if id.0 <= data.last_deed_id {
+        return None;
     }
-    created
+    data.last_deed_id = id.0;
+    data.deeds.push(Deed::new(id, start, rule));
+    data.names.insert(id, DeedName::Key(starter.name.clone()));
+    if catalog.group_of(key).is_some() {
+        data.level_group_move_handled.insert(id);
+    }
+    data.starter_keys.insert(id, key.to_owned());
+    Some(id)
 }
 
 fn without_friday(schedule: &Schedule) -> Option<Schedule> {

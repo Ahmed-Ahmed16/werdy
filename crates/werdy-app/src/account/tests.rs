@@ -363,6 +363,76 @@ impl Backend for HeldRuleBackend {
 }
 
 #[test]
+fn set_toggle_before_sync_respects_a_dhuhr_hold_in_the_checkpoint() {
+    let thursday = day().next().unwrap();
+    let friday = thursday.next().unwrap();
+    let rule = DeedRule {
+        schedule: DeedSchedule::EveryDay,
+        target: None,
+        category: CategoryKey::new("prayer"),
+        slot: SlotKey::new("dhuhr"),
+    };
+    let mut remote = OwnerData {
+        deeds: vec![Deed::new(DeedId(1), thursday, rule.clone())],
+        last_deed_id: 1,
+        starter_keys: [(DeedId(1), "dhuhr_on_time".into())].into(),
+        ..OwnerData::default()
+    };
+    let mut edit = rule.clone();
+    edit.schedule = DeedSchedule::WhenItComesUp;
+    remote.deeds[0].change_rule(friday, edit).unwrap();
+    let mut backend = HeldRuleBackend {
+        inner: FakeBackend::new(1000),
+        edit_day: friday,
+    };
+    run(Sync::new("other_phone")
+        .unwrap()
+        .sync(&mut backend.inner, &mut remote, || 1000))
+    .unwrap();
+
+    let store = store();
+    let local = OwnerData {
+        first_run_complete: true,
+        chosen_sets: ["five_prayers".into(), "friday".into()].into(),
+        ..OwnerData::default()
+    };
+    store.sign_in(session(), &local).unwrap();
+    let completed = flight(&store, &mut backend);
+    let synced = store.complete(&completed, 1, 2000).unwrap().unwrap();
+    let source = synced.deeds[0].id;
+    assert_eq!(completed.engine.held_deed_ids(), [source].into());
+
+    let mut opened = AppState::start(&store, thursday, crate::starter::slot_order());
+    opened.toggle_set("quran").unwrap();
+    opened.save_to(&store);
+    let saved = store.load().unwrap().unwrap();
+    assert!(saved.chosen_sets.contains("quran"));
+    assert!(
+        saved
+            .starter_keys
+            .values()
+            .all(|key| key != "jumuah_prayer")
+    );
+    let dhuhr = saved.deeds.iter().find(|deed| deed.id == source).unwrap();
+    assert_eq!(dhuhr.rule_on(friday), Some(&rule));
+    assert!(dhuhr.is_due_on(friday, &saved.settings.calendar, &saved.marks));
+
+    opened.toggle_set("five_prayers").unwrap();
+    opened.save_to(&store);
+    let saved = store.load().unwrap().unwrap();
+    assert!(saved.chosen_sets.contains("friday"));
+    assert!(!saved.chosen_sets.contains("five_prayers"));
+    assert!(saved.deleted_deeds.contains(&source));
+    assert!(!saved.starter_keys.contains_key(&source));
+    assert!(
+        saved
+            .starter_keys
+            .values()
+            .all(|key| key != "jumuah_prayer")
+    );
+}
+
+#[test]
 fn first_sync_leaves_a_level_deed_with_a_held_rule_untouched() {
     let edit_day = day().next().unwrap();
     let today = edit_day.next().unwrap();
