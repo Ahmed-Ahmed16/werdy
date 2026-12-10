@@ -1933,24 +1933,27 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn reports_show_habit_scores_in_both_languages() {
-        for (language, slot_title, habit_title, names, due) in [
+        // Friday has one Jumuah sunnah in place of two Dhuhr sunnah deeds.
+        for (language, slot_title, habit_title, rows) in [
             (
                 "en",
                 "Deeds by prayer time",
                 "Habits across the prayers",
                 [
-                    "Opening takbir",
-                    "Regular sunnah prayers",
-                    "Dua between adhan and iqama",
+                    ("Opening takbir", "35 due deeds", 14),
+                    ("Regular sunnah prayers", "34 due deeds", 15),
+                    ("Dua between adhan and iqama", "35 due deeds", 14),
                 ],
-                "35 due deeds",
             ),
             (
                 "ar",
                 "الأعمال حسب وقت الصلاة",
                 "العادات عبر الصلوات",
-                ["تكبيرة الإحرام", "السنن الرواتب", "الدعاء بين الأذان والإقامة"],
-                "35 عملًا مستحقًا",
+                [
+                    ("تكبيرة الإحرام", "35 عملًا مستحقًا", 14),
+                    ("السنن الرواتب", "34 عملًا مستحقًا", 15),
+                    ("الدعاء بين الأذان والإقامة", "35 عملًا مستحقًا", 14),
+                ],
             ),
         ] {
             let html = rendered_reports(
@@ -1961,10 +1964,13 @@ mod tests {
             let (_, block) = html.split_once(habit_title).unwrap();
             let (block, _) = block.split_once("</section>").unwrap();
             let buttons: Vec<_> = block.split("<button ").skip(1).collect();
-            assert_eq!(buttons.len(), names.len());
-            for (button, name) in buttons.iter().zip(names) {
+            assert_eq!(buttons.len(), rows.len());
+            for (button, (name, due, percent)) in buttons.iter().zip(rows) {
                 assert!(button.contains(&format!(">{name}<")), "{button}");
-                assert!(button.contains(">14%</strong>"), "{button}");
+                assert!(
+                    button.contains(&format!(">{percent}%</strong>")),
+                    "{button}"
+                );
                 assert!(button.contains(due), "{button}");
                 assert!(button.contains("aria-expanded=\"false\""), "{button}");
             }

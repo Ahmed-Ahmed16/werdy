@@ -600,6 +600,9 @@ pub struct PrayerSource {
     /// Congregation deeds, in the order they are tried. The first one due
     /// that day wins.
     pub congregation: Vec<DeedId>,
+    /// A member of `congregation` with prayed or missed marks. An explicit
+    /// miss counts as a missed prayer.
+    pub binary_congregation: Option<DeedId>,
     /// The on time deed, used on a day no congregation deed is due.
     pub on_time: Option<DeedId>,
 }
@@ -621,7 +624,7 @@ pub struct PrayerDay {
     pub dot: DayDot,
     /// The prayer was due and had neither a mark nor credit.
     pub unmarked: bool,
-    /// The day uses a congregation deed.
+    /// This deed distinguishes first congregation, later congregation and praying alone.
     pub congregation: bool,
     /// A mark or day note for this day was added more than two days late.
     pub added_later: bool,
@@ -651,7 +654,7 @@ pub struct PrayerTally {
     pub partial: usize,
     /// Days marked as prayed alone on a congregation deed.
     pub alone: usize,
-    /// Unmarked misses and marked misses on the on time deed.
+    /// Unmarked misses and explicit misses on on time or binary congregation deeds.
     pub missed: usize,
     /// The subset of missed days without a mark.
     pub unmarked: usize,
@@ -680,7 +683,7 @@ impl PrayerRow {
     }
 }
 
-/// Counts unmarked misses and marked misses on the on time deed across rows.
+/// Counts missed prayers across rows, including an explicit miss for Jumuah.
 pub fn missed_prayers(rows: &[PrayerRow]) -> usize {
     rows.iter()
         .map(|row| row.tally().missed)
@@ -690,11 +693,11 @@ pub fn missed_prayers(rows: &[PrayerRow]) -> usize {
 /// Builds a row of dots for each prayer over the given days.
 ///
 /// Each day uses the first congregation deed due that day, else the on time
-/// deed when it is due (decision 0049). A congregation mark tells the whole
-/// story: done is the first congregation, partial a later one, missed alone. Each
-/// row score uses the weight of the selected deed on each due day. Rows keep
-/// the caller's order. A prayer none of whose deeds is in this report is
-/// skipped. Returns `ScoreOverflow` if a row total cannot fit.
+/// deed when it is due (decision 0049). An ordinary congregation deed records
+/// first congregation, later congregation or praying alone. A binary congregation
+/// deed records prayed or missed. Each due day uses the selected deed's weight.
+/// Rows keep the caller's order. Prayers with no deeds in the report are skipped.
+/// Returns `ScoreOverflow` if a row total cannot fit.
 pub fn prayer_grid(
     report: &Report,
     prayers: &[PrayerSource],
@@ -727,8 +730,10 @@ pub fn prayer_grid(
                 deed_id: found.map(|(deed_id, _)| deed_id),
                 dot,
                 unmarked: dot == DayDot::Missed && found.is_some_and(|(_, entry)| !entry.marked),
-                congregation: found
-                    .is_some_and(|(deed_id, _)| source.congregation.contains(&deed_id)),
+                congregation: found.is_some_and(|(deed_id, _)| {
+                    source.binary_congregation != Some(deed_id)
+                        && source.congregation.contains(&deed_id)
+                }),
                 added_later: found.is_some_and(|(_, entry)| entry.added_later),
                 noted: report.noted_days.contains(day),
             });

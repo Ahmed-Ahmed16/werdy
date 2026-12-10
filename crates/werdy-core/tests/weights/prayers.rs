@@ -55,6 +55,7 @@ fn prayer_report() -> Result<(Report, [WerdyDay; 2]), Error> {
 
 fn fard(prayer: &str, deed_id: u64) -> PrayerSource {
     PrayerSource {
+        binary_congregation: None,
         prayer: SlotKey::new(prayer),
         congregation: Vec::new(),
         on_time: Some(DeedId(deed_id)),

@@ -1,0 +1,23 @@
+---
+// Rust, the repo, the license, how to start, and one short thank you.
+import { textFor, type Lang } from "../i18n";
+import { LICENSE_URL, REPO_URL, START_URL } from "../links";
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = textFor(lang);
+---
+
+<section class="section" aria-labelledby="contributors-heading">
+  <h2 id="contributors-heading">{t.contributors.heading}</h2>
+  <p class="section-lead">{t.contributors.lead}</p>
+  <ul class="link-row">
+    <li><a class="button surface-button" href={REPO_URL}>{t.contributors.repo}</a></li>
+    <li><a class="button surface-button" href={START_URL}>{t.contributors.start}</a></li>
+    <li><a class="button surface-button" href={LICENSE_URL}>{t.contributors.license}</a></li>
+  </ul>
+  <p class="thanks">{t.contributors.thanks}</p>
+</section>

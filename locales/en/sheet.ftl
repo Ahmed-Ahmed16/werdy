@@ -38,6 +38,7 @@ slot-isha = Isha
 slot-night = Night
 slot-any_time = Any time
 group-situational_adhkar = Situational adhkar
+group-jumuah = Jumuah
 group-quran = Quran
 group-dua = Dua
 group-heart_and_character = Heart and character

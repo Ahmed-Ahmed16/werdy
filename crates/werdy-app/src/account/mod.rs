@@ -10,8 +10,9 @@ pub mod storage;
 
 use crate::platform::tab_lock::{self, TabLock};
 use serde::{Deserialize, Serialize};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 use storage::{File, Vault};
+use werdy_core::DeedId;
 use werdy_store::{OwnerData, Store, StoreError, from_json, to_json};
 use werdy_sync::{Session, Sync, SyncError};
 
@@ -595,6 +596,15 @@ impl AccountStore {
 impl Store for AccountStore {
     fn owner_generation(&self) -> u64 {
         self.account.borrow().generation
+    }
+
+    fn held_deed_ids(&self) -> BTreeSet<DeedId> {
+        self.account
+            .borrow()
+            .checkpoint
+            .as_ref()
+            .map(|checkpoint| checkpoint.engine.held_deed_ids())
+            .unwrap_or_default()
     }
 
     fn load(&self) -> Result<Option<OwnerData>, StoreError> {
