@@ -47,6 +47,7 @@ function fakeCaches(stores = new Map(), { rejectPut = false, failSecondPut = fal
     added,
     open,
     keys: async () => [...stores.keys()],
+    has: async (name) => stores.has(name),
     delete: async (name) => stores.delete(name),
     match: async (request) => {
       for (const name of stores.keys()) {
@@ -194,6 +195,19 @@ test("activate purges old werdy caches, leaves foreign caches alone and claims c
   const worker = await installed("two", stores);
   assert.deepEqual([...stores.keys()].sort(), ["fonts-v1", "stray-cache", "werdy-two"]);
   assert.equal(worker.clients.claimed, 1);
+});
+
+test("a worker whose cache an older worker deleted while it waited refills it on activation", async () => {
+  const stores = new Map();
+  await installed("two", stores);
+  const newer = loadWorker("three", stores);
+  await dispatch(newer, "install");
+  // The older worker activates after the newer one installed and purges it.
+  stores.delete("werdy-three");
+  await dispatch(newer, "activate");
+  assert.ok(stores.has("werdy-three"));
+  newer.network.mode = "offline";
+  assert.equal(await body(newer, "/werdy/", "navigate"), "cached /werdy/index.html");
 });
 
 test("SKIP_WAITING message activates a waiting worker", async () => {

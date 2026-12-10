@@ -23,6 +23,18 @@ async function purgeOldCaches() {
   );
 }
 
+async function refillIfMissing() {
+  // An older worker that activates after this one installed purges this
+  // release's cache. Fill it again, and never let a weak signal block activation.
+  try {
+    if (await caches.has(CACHE_NAME)) return;
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(PRECACHE.map(precacheRequest));
+  } catch (_error) {
+    // The app then loads from the network until the next release installs.
+  }
+}
+
 async function purgeAndRecache() {
   // Read every body before writing so a dropped signal leaves the offline copy intact.
   const entries = await Promise.all(
@@ -71,7 +83,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    purgeOldCaches().then(() => (
+    refillIfMissing().then(purgeOldCaches).then(() => (
       typeof clients?.claim === "function" ? clients.claim() : undefined
     ))
   );
