@@ -718,14 +718,42 @@ mod tests {
     fn mentor_pin_labels_include_the_date_in_both_languages() {
         let texts = Texts::load();
         for language in [Language::Arabic, Language::English] {
-            for key in [
-                "editor-pinned-by-mentor",
-                "support-tuning-you",
-                "support-tuning-other",
-            ] {
+            for key in ["support-tuning-you", "support-tuning-other"] {
                 let rendered =
                     texts.get(language, key, &[("date", FluentValue::from("2026/12/10"))]);
                 assert!(rendered.contains("2026/12/10"), "{key}: {rendered}");
+            }
+        }
+    }
+
+    #[test]
+    fn student_pin_messages_attribute_changes_to_a_mentor() {
+        let texts = Texts::load();
+        let args = [("date", FluentValue::from("2026/12/10"))];
+        for (key, english, arabic) in [
+            (
+                "editor-pinned-by-mentor",
+                "Set by a mentor on 2026/12/10.",
+                "حدّد أحد المشرفين هذه القيمة في 2026/12/10.",
+            ),
+            (
+                "editor-weight-change-ignored",
+                "A mentor sets the weight, so it was not changed.",
+                "يحدّد أحد المشرفين الوزن، لذا لم يتغيّر.",
+            ),
+            (
+                "editor-catch-up-change-ignored",
+                "A mentor sets catch up, so it was not changed.",
+                "يحدّد أحد المشرفين إعداد التدارك، لذا لم يتغيّر.",
+            ),
+        ] {
+            for (language, expected) in [(Language::English, english), (Language::Arabic, arabic)] {
+                let rendered = texts.get(language, key, &args);
+                assert_eq!(
+                    rendered.replace(['\u{2068}', '\u{2069}'], ""),
+                    expected,
+                    "{language:?} {key}"
+                );
             }
         }
     }
