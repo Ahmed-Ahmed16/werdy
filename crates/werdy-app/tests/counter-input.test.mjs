@@ -60,8 +60,14 @@ function createStepperHarness() {
     const submitted = [];
     const stepButton = { closest: selector => (selector === "button" ? stepButton : null) };
     const outsideNode = { closest: () => null };
+    // Done and missed buttons on the same deed row, and a mark button on another row.
+    const doneButton = { closest: selector => (selector === ".mark-button" ? doneButton : null) };
+    const doneIcon = { closest: selector => (selector === ".mark-button" ? doneButton : null) };
+    const otherRowButton = { closest: selector => (selector === ".mark-button" ? otherRowButton : null) };
+    const controls = { contains: node => node === doneButton || node === stepper };
     const stepper = {
         isConnected: true,
+        closest: selector => (selector === ".deed-controls" ? controls : null),
         contains: node => node === input || node === stepButton || node === stepper,
         addEventListener(kind, listener) { stepperListeners[kind] = listener; },
         dispatchEvent(event) { submitted.push(event.type); return true; }
@@ -110,7 +116,7 @@ function createStepperHarness() {
             entry.fn();
         }
     };
-    return { input, stepper, stepButton, outsideNode, stepperListeners, documentListeners, submitted, timers, flushTimers };
+    return { input, stepper, stepButton, outsideNode, doneButton, doneIcon, otherRowButton, stepperListeners, documentListeners, submitted, timers, flushTimers };
 }
 
 test("tapping a stepper button keeps the inline stepper open", () => {
@@ -247,5 +253,54 @@ test("cancelled inside touch falls back to clearing pointerInside after the 400m
     assert.deepEqual(submitted, []);
     flushTimers(400);
     stepperListeners.focusout({ relatedTarget: outsideNode });
+    assert.deepEqual(submitted, ["submit"]);
+});
+
+test("tapping done or missed on the same row does not save the typed count first (#353)", () => {
+    // Touch and mouse order: pointerdown, focusout, pointerup, capture click, then the button's click.
+    for (const target of ["doneButton", "doneIcon"]) {
+        const harness = createStepperHarness();
+        const { stepperListeners, documentListeners, submitted, flushTimers } = harness;
+        documentListeners.pointerdown({ target: harness[target] });
+        stepperListeners.focusout({ relatedTarget: null });
+        documentListeners.pointerup({ target: harness[target] });
+        flushTimers();
+        documentListeners.click({ target: harness[target] });
+        flushTimers();
+        assert.deepEqual(submitted, [], target);
+        assert.equal(documentListeners.pointerdown, undefined, target);
+        assert.equal(documentListeners.click, undefined, target);
+    }
+});
+
+test("moving focus by keyboard to a mark button on the same row keeps the draft unsaved (#353)", () => {
+    const { doneButton, stepperListeners, documentListeners, submitted } = createStepperHarness();
+    stepperListeners.focusout({ relatedTarget: doneButton });
+    assert.deepEqual(submitted, []);
+    // Pressing Enter on the button fires click without a pointer.
+    documentListeners.click({ target: doneButton });
+    assert.deepEqual(submitted, []);
+    assert.equal(documentListeners.click, undefined);
+});
+
+test("a mark button on another row still saves the typed count first", () => {
+    const { otherRowButton, stepperListeners, documentListeners, submitted } = createStepperHarness();
+    documentListeners.pointerdown({ target: otherRowButton });
+    stepperListeners.focusout({ relatedTarget: null });
+    documentListeners.pointerup({ target: otherRowButton });
+    documentListeners.click({ target: otherRowButton });
+    assert.deepEqual(submitted, ["submit"]);
+});
+
+test("a cancelled tap on a row mark button does not block a later outside save", () => {
+    const { doneButton, outsideNode, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
+    documentListeners.pointerdown({ target: doneButton });
+    stepperListeners.focusout({ relatedTarget: null });
+    documentListeners.pointercancel({ target: doneButton });
+    flushTimers();
+    assert.deepEqual(submitted, []);
+    documentListeners.pointerdown({ target: outsideNode });
+    documentListeners.pointerup({ target: outsideNode });
+    documentListeners.click({ target: outsideNode });
     assert.deepEqual(submitted, ["submit"]);
 });

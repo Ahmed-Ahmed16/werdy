@@ -65,6 +65,17 @@ if (input) {
             }
         };
         const isInside = node => Boolean(node && typeof stepper.contains === "function" && stepper.contains(node));
+        // A done or missed button on the same deed row replaces the typed count,
+        // so tapping one must not save the draft first and then toggle it off (#353).
+        const controls = typeof stepper.closest === "function" ? stepper.closest(".deed-controls") : null;
+        const isRowMarkButton = node => {
+            if (!controls || !node || isInside(node) || typeof node.closest !== "function") {
+                return false;
+            }
+            const button = node.closest(".mark-button");
+            return Boolean(button && typeof controls.contains === "function" && controls.contains(button));
+        };
+        let markTapPending = false;
         const cleanupOutside = () => {
             clearPointerInsideTimer();
             if (!outsideAttached) {
@@ -89,6 +100,7 @@ if (input) {
             document.addEventListener("click", onOutsideClick, true);
         };
         const submitStepper = () => {
+            markTapPending = false;
             resetPointerInside();
             outsidePending = false;
             closingOutside = false;
@@ -112,7 +124,16 @@ if (input) {
                 cleanupOutside();
                 return;
             }
+            markTapPending = false;
             if (isInside(event.target)) {
+                return;
+            }
+            if (isRowMarkButton(event.target)) {
+                // Let the mark button's own click decide the mark, without saving the draft.
+                resetPointerInside();
+                outsidePending = false;
+                closingOutside = false;
+                markTapPending = true;
                 return;
             }
             // Wait until pointerup and capture click so layout stays still before the tap target is resolved.
@@ -122,6 +143,14 @@ if (input) {
         const onOutsideClick = event => {
             if (stepper.isConnected === false) {
                 resetPointerInside();
+                outsidePending = false;
+                closingOutside = false;
+                cleanupOutside();
+                return;
+            }
+            if (markTapPending || isRowMarkButton(event.target)) {
+                // The mark changes and the field closes on its own once the button runs.
+                markTapPending = false;
                 outsidePending = false;
                 closingOutside = false;
                 cleanupOutside();
@@ -191,7 +220,7 @@ if (input) {
                 cleanupOutside();
                 return;
             }
-            if (pointerInside || outsidePending || closingOutside || isInside(event.relatedTarget)) {
+            if (pointerInside || outsidePending || closingOutside || markTapPending || isInside(event.relatedTarget) || isRowMarkButton(event.relatedTarget)) {
                 return;
             }
             submitStepper();
