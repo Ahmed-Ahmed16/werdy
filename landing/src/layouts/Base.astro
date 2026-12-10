@@ -5,7 +5,7 @@ import "../styles/site.css";
 import appleTouchIcon from "../../../crates/werdy-app/public/apple-touch-icon.png?url";
 import icon from "../../../crates/werdy-app/assets/icon/icon.svg?url";
 import Header from "../components/Header.astro";
-import { dir, other, pathFor, textFor, type Lang, type Page } from "../i18n";
+import { cardPath, dir, locale, other, pathFor, textFor, type Lang, type Page } from "../i18n";
 import { themeColor } from "../theme";
 
 interface Props {
@@ -18,6 +18,7 @@ const t = textFor(lang);
 const title = page === "home" ? t.meta.home_title : t.meta.get_title;
 const description = page === "home" ? t.meta.home_description : t.meta.get_description;
 const here = new URL(pathFor(lang, page), Astro.site);
+const card = new URL(cardPath[lang], Astro.site);
 const there = new URL(pathFor(other[lang], page), Astro.site);
 ---
 
@@ -34,6 +35,23 @@ const there = new URL(pathFor(other[lang], page), Astro.site);
     <link rel="canonical" href={here.href} />
     <link rel="alternate" hreflang={lang} href={here.href} />
     <link rel="alternate" hreflang={other[lang]} href={there.href} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={t.header.brand} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={here.href} />
+    <meta property="og:locale" content={locale[lang]} />
+    <meta property="og:locale:alternate" content={locale[other[lang]]} />
+    <meta property="og:image" content={card.href} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={t.meta.card_alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={card.href} />
+    <meta name="twitter:image:alt" content={t.meta.card_alt} />
     <link rel="icon" type="image/svg+xml" href={icon} />
     <link rel="apple-touch-icon" href={appleTouchIcon} />
   </head>
