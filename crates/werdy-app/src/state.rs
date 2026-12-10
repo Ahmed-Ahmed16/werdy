@@ -503,9 +503,8 @@ pub struct AppState {
     sets_dirty: bool,
     first_run_dirty: bool,
     deed_changes: BTreeMap<DeedId, DeedChange>,
-    /// Held deeds for a Friday upgrade waiting for a successful save.
     held_deed_ids: BTreeSet<DeedId>,
-    pending_friday_upgrade: Option<BTreeSet<DeedId>>,
+    pending_friday_upgrade: bool,
     checked_starter_rules_after_sync: bool,
 }
 
@@ -597,7 +596,7 @@ impl AppState {
             first_run_dirty: false,
             deed_changes: BTreeMap::new(),
             held_deed_ids: BTreeSet::new(),
-            pending_friday_upgrade: None,
+            pending_friday_upgrade: false,
             checked_starter_rules_after_sync: false,
         };
         state.backfill_setup_deed_ids();
@@ -1939,8 +1938,8 @@ impl AppState {
         if self.save_status == SaveStatus::LoadFailed {
             return;
         }
-        self.pending_friday_upgrade = Some(held_deed_ids.clone());
-        self.save_to(store);
+        self.pending_friday_upgrade = true;
+        self.save_to_with_friday_holds(store, held_deed_ids);
     }
 
     fn backfill_setup_deed_ids(&mut self) {
@@ -2285,7 +2284,7 @@ impl AppState {
             || self.first_run_dirty
             || self.sets_dirty
             || !self.deed_changes.is_empty()
-            || self.pending_friday_upgrade.is_some()
+            || self.pending_friday_upgrade
     }
 
     fn local_records_for_merge(&self) -> OwnerData {
@@ -2361,6 +2360,10 @@ impl AppState {
 
     /// Saves the data, unless saved data could not be read at start.
     pub fn save_to(&mut self, store: &dyn Store) {
+        self.save_to_with_friday_holds(store, &BTreeSet::new());
+    }
+
+    fn save_to_with_friday_holds(&mut self, store: &dyn Store, held_deed_ids: &BTreeSet<DeedId>) {
         if self.save_status == SaveStatus::LoadFailed {
             return;
         }
@@ -2411,13 +2414,19 @@ impl AppState {
                     .cleared_marks
                     .retain(|(id, _), _| live_ids.contains(id));
                 // Another tab may already have upgraded this sheet and edited its replacement.
-                let already_saved = if let Some(held) = &self.pending_friday_upgrade {
+                let already_saved = if self.pending_friday_upgrade {
                     let Ok(catalog) = crate::editor_data::catalog() else {
                         self.save_status = SaveStatus::SaveFailed;
                         return;
                     };
-                    let changes =
-                        crate::starter::apply_friday_jumuah(&mut merged, catalog, self.today, held);
+                    let mut held = store.held_deed_ids();
+                    held.extend(held_deed_ids);
+                    let changes = crate::starter::apply_friday_jumuah(
+                        &mut merged,
+                        catalog,
+                        self.today,
+                        &held,
+                    );
                     changes.edited.is_empty()
                         && changes.created.is_empty()
                         && &merged == stored.as_ref().unwrap_or(&self.last_saved_data)
@@ -2436,7 +2445,7 @@ impl AppState {
                 };
                 match saved {
                     Ok(()) => {
-                        self.pending_friday_upgrade = None;
+                        self.pending_friday_upgrade = false;
                         let adopt_first_run = !self.first_run_dirty;
                         if history_changed {
                             self.invalidate_kept_days();
@@ -2502,7 +2511,7 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
-                if merged == stored && self.pending_friday_upgrade.is_none() {
+                if merged == stored && !self.pending_friday_upgrade {
                     self.data = stored;
                     self.last_saved_data.clone_from(&self.data);
                     self.invalidate_kept_days();
@@ -2535,7 +2544,7 @@ impl AppState {
         self.report_steps_back = 0;
         self.welcome_visible = false;
         self.whats_new.clear();
-        self.pending_friday_upgrade = None;
+        self.pending_friday_upgrade = false;
         self.pending_settings = PendingSettings::default();
         self.sets_dirty = false;
         self.first_run_dirty = false;
@@ -3518,10 +3527,7 @@ mod tests {
     #[test]
     fn failed_friday_upgrade_retries_after_reloading_the_sheet() -> TestResult {
         let day = WerdyDay::new(2026, 12, 11)?;
-        let store = FailOnceStore {
-            inner: MemoryStore::default(),
-            fail_next: Cell::new(false),
-        };
+        let store = FailOnceStore::default();
         store.save(&old_dhuhr_sheet(day.previous()?))?;
         let mut state = AppState::start(&store, day, slot_order());
         store.fail_next.set(true);
@@ -3532,6 +3538,54 @@ mod tests {
         assert_eq!(state.save_status, SaveStatus::Saved);
         let saved = store.load()?.ok_or("missing sheet")?;
         assert_eq!(saved.deeds.len(), 2);
+        assert_eq!(starter_id(&saved, "jumuah_prayer")?, saved.deeds[1].id);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_friday_upgrade_waits_for_new_hold_and_preserves_the_merged_edit() -> TestResult {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let yesterday = friday.previous()?;
+        let mut sheet = old_dhuhr_sheet(yesterday.previous()?.previous()?);
+        let kept = starter_id(&sheet, "dhuhr_on_time")?;
+        let store = FailOnceStore::default();
+        store.save(&sheet)?;
+        let mut state = AppState::start(&store, friday, slot_order());
+        store.fail_next.set(true);
+        state.apply_friday_jumuah(&store, &BTreeSet::new());
+        assert_eq!(state.save_status, SaveStatus::SaveFailed);
+
+        let copy = sheet.next_deed_id();
+        let rule = sheet.deeds[0]
+            .rule_on(yesterday)
+            .cloned()
+            .ok_or("missing Dhuhr rule")?;
+        sheet.last_deed_id = copy.0;
+        sheet
+            .deeds
+            .push(Deed::new(copy, yesterday.previous()?, rule.clone()));
+        sheet.names.insert(copy, sheet.names[&kept].clone());
+        sheet.starter_keys.insert(copy, "dhuhr_on_time".into());
+        store.save(&sheet)?;
+        store.held_deed_ids.replace([copy].into());
+        state.reload_from(&store);
+        assert_eq!(state.save_status, SaveStatus::Saved);
+        let mut released = store.load()?.ok_or("missing held sheet")?;
+        assert_eq!(released.deeds, sheet.deeds);
+
+        let owner_edit = DeedRule {
+            target: Some(Target::new(4, "rakah")?),
+            ..rule
+        };
+        released.deeds[1].change_rule(yesterday, owner_edit.clone())?;
+        store.held_deed_ids.borrow_mut().clear();
+        assert!(released.merge_duplicate_starters(&BTreeSet::new(), &store.held_deed_ids()));
+        store.save(&released)?;
+        state.accept_successful_sync(released, &store, &store.held_deed_ids());
+        let saved = store.load()?.ok_or("missing sheet")?;
+        assert_eq!(saved.deeds.len(), 2);
+        assert_eq!(saved.deeds[0].id, kept);
+        assert_eq!(saved.deeds[0].rule_on(yesterday), Some(&owner_edit));
         assert_eq!(starter_id(&saved, "jumuah_prayer")?, saved.deeds[1].id);
         Ok(())
     }
@@ -4082,12 +4136,18 @@ mod tests {
         Ok(())
     }
 
+    #[derive(Default)]
     struct FailOnceStore {
         inner: MemoryStore,
         fail_next: Cell<bool>,
+        held_deed_ids: std::cell::RefCell<BTreeSet<DeedId>>,
     }
 
     impl Store for FailOnceStore {
+        fn held_deed_ids(&self) -> BTreeSet<DeedId> {
+            self.held_deed_ids.borrow().clone()
+        }
+
         fn load(&self) -> Result<Option<OwnerData>, StoreError> {
             self.inner.load()
         }
@@ -4103,10 +4163,7 @@ mod tests {
 
     #[test]
     fn failed_deed_save_retry_keeps_another_tabs_deed_and_mark() -> TestResult {
-        let store = FailOnceStore {
-            inner: MemoryStore::default(),
-            fail_next: Cell::new(false),
-        };
+        let store = FailOnceStore::default();
         let mut first = started(&store)?;
         let mut second = started(&store)?;
         let local = first.save_deed(

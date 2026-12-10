@@ -5,7 +5,7 @@ use werdy_core::{
 };
 use werdy_store::{DeedName, MemoryStore, OwnerData, Store};
 
-use super::{AppState, SaveStatus};
+use super::{AppState, SaveStatus, Tap};
 use crate::{
     editor_data::catalog,
     starter::{rule, slot_order},
@@ -299,6 +299,89 @@ fn restoring_marked_friday_dhuhr_keeps_existing_jumuah_history() -> TestResult {
             Some(&future_rule),
             "{stage}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn syncing_restored_friday_dhuhr_preserves_jumuah_and_any_dhuhr_mark() -> TestResult {
+    let friday = WerdyDay::new(2026, 12, 11)?;
+    let thursday = friday.previous()?;
+    let next_friday = WerdyDay::new(2026, 12, 18)?;
+    let replacement = Replacement {
+        source: "dhuhr_congregation",
+        ..REPLACEMENTS[0]
+    };
+    for mark_dhuhr in [false, true] {
+        let mut data = fixture(REPLACEMENTS[0], Source::Active, thursday)?;
+        let created = data.deeds[0].created_on();
+        let dhuhr = add_catalog_deed(&mut data, replacement.source, created, true)?;
+        data.deeds
+            .last_mut()
+            .ok_or("missing Dhuhr deed")?
+            .archive(thursday)?;
+        let level_dhuhr = add_catalog_deed(&mut data, "lv_dhuhr_congregation", created, true)?;
+        data.deeds
+            .last_mut()
+            .ok_or("missing level Dhuhr deed")?
+            .archive(thursday)?;
+        let store = MemoryStore::default();
+        store.save(&data)?;
+        let mut state = AppState::start(&store, thursday, slot_order());
+        state.apply_friday_jumuah(&store, &BTreeSet::new());
+        let jumuah = state
+            .data
+            .starter_keys
+            .iter()
+            .find_map(|(&id, key)| (key == replacement.friday).then_some(id))
+            .ok_or("missing Jumuah deed")?;
+
+        state.update_today(friday);
+        state.tap(jumuah, Tap::Done);
+        state.restore_deed(dhuhr)?;
+        if mark_dhuhr {
+            state.restore_deed(level_dhuhr)?;
+            state.tap(dhuhr, Tap::Done);
+        }
+        state.save_to(&store);
+        let saved = store.load()?.ok_or("restore did not save")?;
+        let marks = saved.marks.clone();
+        state.accept_successful_sync(saved, &store, &BTreeSet::new());
+
+        let mut expected = DayRead::only(replacement.friday, true);
+        if mark_dhuhr {
+            expected.due.insert(0, replacement.source.into());
+            expected
+                .counted
+                .insert(0, (replacement.source.into(), true, Fraction::ONE));
+        }
+        assert_eq!(state.data.marks, marks);
+        assert_eq!(read_day(&state.data, replacement, friday)?, expected);
+        assert_eq!(
+            read_day(&state.data, replacement, next_friday)?,
+            DayRead::only(replacement.friday, false),
+        );
+
+        state.update_today(friday.next()?);
+        let sources = crate::starter::fard_prayer_sources(&state.data);
+        let report = state.report()?;
+        assert!(
+            !report
+                .per_deed_days
+                .get(&level_dhuhr)
+                .is_some_and(|days| { days.iter().any(|entry| entry.day == friday) })
+        );
+        let grid = werdy_core::prayer_grid(&report, &sources, &[friday])?;
+        let row = grid
+            .iter()
+            .find(|row| row.prayer.0 == "dhuhr")
+            .ok_or("missing Dhuhr row")?;
+        // The first due congregation deed in catalog order supplies the grid cell.
+        assert_eq!(
+            row.days[0].deed_id,
+            Some(if mark_dhuhr { dhuhr } else { jumuah })
+        );
+        assert_eq!(row.days[0].dot, werdy_core::DayDot::Done);
     }
     Ok(())
 }

@@ -293,7 +293,7 @@ pub(crate) struct FridaySelection<'a> {
     pub held_keys: &'a BTreeSet<String>,
 }
 
-/// Applies the Friday starter rules from today, or from Saturday on a Friday.
+/// Applies the Friday starter rules while preserving marks on an open Friday.
 pub fn apply_friday_jumuah(
     data: &mut OwnerData,
     catalog: &Catalog,
@@ -389,13 +389,26 @@ impl FridayUpdate<'_> {
             .collect();
         let replacement = self.existing_replacement(data, &entry.deed);
         let day = self.pair_start(data, &sources, replacement);
+        // With both marked, keep both due. The prayer grid takes the first due
+        // congregation in catalog order, so marked Dhuhr congregation precedes Jumuah.
+        let marked_replacement_due = self.today.weekday() == Weekday::Friday
+            && replacement.is_some_and(|index| {
+                let deed = &data.deeds[index];
+                self.due_today(data, deed) && data.marks.contains_key(&(deed.id, self.today))
+            });
         let mut edits = Vec::new();
         let mut hid_source = false;
         let mut source_keeps_friday = false;
         let mut source_due_today = false;
         let mut restored_source_due_today = false;
         for (index, deed, key) in sources {
-            let revised = self.edit_source(data, deed, key, day);
+            let source_day =
+                if marked_replacement_due && !data.marks.contains_key(&(deed.id, self.today)) {
+                    self.today
+                } else {
+                    day
+                };
+            let revised = self.edit_source(data, deed, key, source_day);
             let effective = revised.as_ref().map_or(deed, |(revised, _)| revised);
             source_keeps_friday |= source_can_count_on_friday(effective, day);
             let due_today = self.due_today(data, effective);
@@ -423,7 +436,8 @@ impl FridayUpdate<'_> {
                 let mut restored = deed.clone();
                 restored.restore(day).ok()?;
                 edits.push((index, restored));
-            } else if self.today.weekday() == Weekday::Friday
+            } else if !marked_replacement_due
+                && self.today.weekday() == Weekday::Friday
                 && source_due_today
                 && self.due_today(data, deed)
             {
@@ -485,13 +499,6 @@ impl FridayUpdate<'_> {
             .iter()
             .any(|(_, deed, _)| data.marks.contains_key(&(deed.id, self.today)));
         let replacement = replacement.map(|index| &data.deeds[index]);
-        if !source_marked
-            && replacement.is_some_and(|deed| {
-                data.marks.contains_key(&(deed.id, self.today)) && self.due_today(data, deed)
-            })
-        {
-            return self.today;
-        }
         let source_open = sources.iter().any(|(_, deed, _)| {
             !selection.activated.contains(&deed.id) && self.due_today(data, deed)
         });
@@ -566,10 +573,10 @@ impl FridayUpdate<'_> {
                 return Some((revised, hidden));
             }
         }
-        if self.selection.is_none() || day.weekday() != Weekday::Friday || day != self.today {
+        if day.weekday() != Weekday::Friday || day != self.today {
             return None;
         }
-        // A set can restore a replacement before the automatic Saturday edit starts.
+        // Bring Saturday's existing rule forward when the pair switches today.
         let history = deed
             .rule_versions()
             .filter_map(|(from, rule)| (from <= day).then_some(rule));
