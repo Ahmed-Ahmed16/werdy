@@ -134,19 +134,10 @@ h1 {
   justify-content: center;
   min-height: var(--touch-min);
   padding: 0 calc(var(--gap-l) * 1.25);
-  border: var(--stroke-thin) solid var(--border-strong);
   border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--primary);
   font-weight: var(--weight-semibold);
   text-decoration: none;
   text-align: center;
-}
-
-.button.primary {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--on-primary);
 }
 
 .small-link {

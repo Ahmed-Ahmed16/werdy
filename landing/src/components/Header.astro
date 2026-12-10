@@ -14,7 +14,8 @@ const t = textFor(lang);
 const switchTo = other[lang];
 ---
 
-<header class="topbar">
+<header class="surface-header">
+  <div class="topbar">
   <a class="brand" href={pathFor(lang, "home")} aria-label={t.header.home_label}>
     <img src={logo} alt="" width="32" height="32" />
     <span>{t.header.brand}</span>
@@ -25,4 +26,5 @@ const switchTo = other[lang];
     </a>
     <a class="text-link" href={REPO_URL} aria-label={t.header.github_label}>{t.header.github}</a>
   </nav>
+  </div>
 </header>

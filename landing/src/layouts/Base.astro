@@ -2,6 +2,7 @@
 // The page frame: language, direction, head tags, header and the app's look.
 import "../../../crates/werdy-app/assets/tokens.css";
 import "../styles/site.css";
+import "../styles/surface.css";
 import appleTouchIcon from "../../../crates/werdy-app/public/apple-touch-icon.png?url";
 import icon from "../../../crates/werdy-app/assets/icon/icon.svg?url";
 import Header from "../components/Header.astro";
@@ -13,6 +14,10 @@ interface Props {
   page: Page;
 }
 
+// The surface style for everyone. Change this one word to "solid" to flip the
+// default; there is no visible switch (decision 0064, #387).
+const surface: "glass" | "solid" = "glass";
+
 const { lang, page } = Astro.props;
 const t = textFor(lang);
 const title = page === "home" ? t.meta.home_title : t.meta.get_title;
@@ -22,7 +27,7 @@ const there = new URL(pathFor(other[lang], page), Astro.site);
 ---
 
 <!doctype html>
-<html lang={lang} dir={dir[lang]}>
+<html lang={lang} dir={dir[lang]} data-surface={surface}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

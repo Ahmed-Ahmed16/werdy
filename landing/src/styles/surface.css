@@ -104,7 +104,7 @@ body::before {
 .surface-header {
   position: sticky;
   top: 0;
-  padding-block-start: env(safe-area-inset-top);
+  z-index: 10;
   border-inline: 0;
   border-block-start: 0;
 }
