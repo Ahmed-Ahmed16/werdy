@@ -1,0 +1,139 @@
+/*
+ * Landing site surface styles (#387, decision 0064).
+ *
+ * One root attribute picks the style: <html data-surface="glass"> (the
+ * default, also when the attribute is missing) or data-surface="solid".
+ * Flipping the default is the one line in the layout that sets the attribute.
+ * There is no visible switch.
+ *
+ * Every colour is read from the app tokens (crates/werdy-app/assets/tokens.css,
+ * imported before this file) through var(--...). No colour value is copied.
+ * Light and dark come from the tokens, which follow prefers-color-scheme.
+ *
+ * Solid is the base. Glass is added only where the browser supports both
+ * backdrop-filter (with the -webkit- form for iOS Safari) and color-mix.
+ * Everywhere else, and when data-surface="solid", the page shows solid
+ * surfaces. This is the same as "@supports not backdrop-filter falls back to
+ * solid", written so that old browsers need no override.
+ *
+ * Classes for the layout:
+ *   .surface-header         sticky header bar
+ *   .surface-button         secondary button (text on a tinted surface)
+ *   .surface-button-primary main button (on-primary text on the primary tint)
+ *   .surface-card           frame around a screenshot
+ *   .reveal                 calm entrance (only with motion allowed)
+ *
+ * Contrast table: see the pull request. Glass surfaces keep 90% opacity so
+ * text passes WCAG AA even over the worst case behind them (pure black in
+ * light mode, pure white in dark mode, for example a screenshot scrolling
+ * under the header).
+ */
+
+/* ---- Solid: the base, token surfaces ---- */
+:root {
+  --surface-fill: var(--surface);
+  --surface-line: var(--border);
+  --surface-filter: none;
+  --surface-shadow: none;
+  --button-fill: var(--surface-muted);
+  --button-primary-fill: var(--primary);
+  --page-shapes: none;
+}
+
+/* ---- Glass: only when supported and not switched to solid ---- */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))
+  and (color: color-mix(in srgb, red 50%, transparent)) {
+  :root:not([data-surface="solid"]) {
+    --glass-opacity: 90%;
+    --glass-blur: 18px;
+    --glass-saturate: 160%;
+    --surface-fill: color-mix(in srgb, var(--surface) var(--glass-opacity), transparent);
+    --surface-line: color-mix(in srgb, var(--border-strong) 55%, transparent);
+    --surface-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    --surface-shadow: 0 6px 24px color-mix(in srgb, var(--text) 10%, transparent);
+    --button-fill: color-mix(in srgb, var(--surface-muted) var(--glass-opacity), transparent);
+    --button-primary-fill: color-mix(in srgb, var(--primary) 88%, transparent);
+    /* Soft Golden horizon: a gold shape and a sky blue shape. Kept faint so
+       muted text stays AA on the page itself. */
+    --shape-gold: color-mix(in srgb, var(--mark-partial) 16%, transparent);
+    --shape-sky: color-mix(in srgb, var(--primary) 10%, transparent);
+    --page-shapes:
+      radial-gradient(40rem 32rem at 12% 8%, var(--shape-gold), transparent 70%),
+      radial-gradient(36rem 30rem at 92% 30%, var(--shape-sky), transparent 70%),
+      radial-gradient(44rem 30rem at 30% 100%, var(--shape-gold), transparent 70%);
+  }
+}
+
+/* Shapes sit on a fixed layer: iOS Safari ignores background-attachment fixed. */
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--page-shapes);
+  pointer-events: none;
+}
+
+.surface-header,
+.surface-button,
+.surface-button-primary,
+.surface-card {
+  background-color: var(--surface-fill);
+  border: 1px solid var(--surface-line);
+  box-shadow: var(--surface-shadow);
+  -webkit-backdrop-filter: var(--surface-filter);
+  backdrop-filter: var(--surface-filter);
+  color: var(--text);
+}
+
+.surface-button {
+  background-color: var(--button-fill);
+}
+
+.surface-button-primary {
+  background-color: var(--button-primary-fill);
+  color: var(--on-primary);
+}
+
+/* The sticky bar. The notch inset is added by .topbar in site.css. */
+.surface-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border-inline: 0;
+  border-block-start: 0;
+}
+
+/* ---- Calm motion: nothing moves unless the person allows it ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal {
+    animation: reveal 600ms ease-out both;
+  }
+
+  .surface-button,
+  .surface-button-primary {
+    transition: transform 160ms ease-out;
+  }
+
+  .surface-button:hover,
+  .surface-button-primary:hover {
+    transform: translateY(-1px);
+  }
+
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}

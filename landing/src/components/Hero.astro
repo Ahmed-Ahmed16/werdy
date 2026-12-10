@@ -11,12 +11,12 @@ const { lang } = Astro.props;
 const t = textFor(lang);
 ---
 
-<section class="hero">
+<section class="hero reveal">
   <h1>{t.hero.line}</h1>
   <p class="lead">{t.hero.lead}</p>
   <div class="actions">
-    <a class="button primary" href={APP_URL}>{t.hero.open}</a>
-    <a class="button" href={DEMO_URL}>{t.hero.demo}</a>
+    <a class="button surface-button-primary" href={APP_URL}>{t.hero.open}</a>
+    <a class="button surface-button" href={DEMO_URL}>{t.hero.demo}</a>
   </div>
   <a class="small-link" href={pathFor(lang, "get")}>{t.hero.android}</a>
   <p class="meta">{t.hero.meta}</p>
