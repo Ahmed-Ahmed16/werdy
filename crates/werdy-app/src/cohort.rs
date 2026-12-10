@@ -8,8 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    Band, CalendarSettings, DeedId, DeedRule, Error, FlagSettings, FlagState, Fraction,
-    PrayerPeriod, Report, Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report,
+    Band, CalendarSettings, DeedId, DeedRule, Error, FlagSettings, FlagState, Fraction, Pin,
+    PrayerPeriod, Report, Score, ScoreBands, SeriesEntry, SlotKey, Weight, WerdyDay, build_report,
     flag_progress, pooled_score, prayers_score, sunnah_score,
 };
 use werdy_store::{DeedName, OwnerData};
@@ -92,6 +92,16 @@ pub trait CohortSource {
         today: WerdyDay,
     ) -> Result<usize, CohortError>;
     fn rename_deed(&mut self, student: &str, deed: DeedId, name: &str) -> Result<(), CohortError>;
+    /// Sets or releases either field for one student from today.
+    #[allow(dead_code, reason = "The Support editor is part B of issue 230")]
+    fn tune_deed(
+        &mut self,
+        student: &str,
+        deed: DeedId,
+        today: WerdyDay,
+        weight: Option<Pin<Weight>>,
+        catch_up: Option<Pin<bool>>,
+    ) -> Result<(), CohortError>;
     /// Archives a deed from this day on. Past scores never move (0020).
     fn archive_deed(
         &mut self,

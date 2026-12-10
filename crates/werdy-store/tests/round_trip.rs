@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use werdy_core::{
     CalendarSettings, CatchUp, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule,
-    ExcuseCredit, Fraction, HijriOffset, Mark, MarkEntry, NoteId, Period, Schedule, ScoreBands,
-    SlotKey, Target, Weight, WerdyDay, build_report,
+    ExcuseCredit, Fraction, HijriOffset, Mark, MarkEntry, NoteId, Period, Pin, PinEvent, Schedule,
+    ScoreBands, SlotKey, Target, Weight, WerdyDay, build_report,
 };
 use werdy_store::{
     DeedName, Digits, MemoryStore, OwnerData, SCHEMA_VERSION, Settings, Store, StoreError, Theme,
@@ -11,6 +11,50 @@ use werdy_store::{
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn saving_pins_requires_matching_live_deed_history() -> TestResult {
+    let mut records = sample()?;
+    let raw = records.deeds[0].clone();
+    let from_day = raw.created_on();
+    records.project_deed_pins(
+        raw.clone(),
+        vec![PinEvent {
+            from_day,
+            weight: Some(Pin::Set(Weight::new(3)?)),
+            catch_up: None,
+            by: "mentor".to_owned(),
+            at: 100,
+        }],
+    );
+    let mut saved: serde_json::Value = serde_json::from_str(&to_json(&records)?)?;
+    saved["deeds"][0] = serde_json::to_value(&raw)?;
+    assert_eq!(from_json(&saved.to_string())?, records);
+
+    let mut mismatched = saved.clone();
+    mismatched["owner_deeds"]["1"]["id"] = 2.into();
+    let mut no_events = saved.clone();
+    no_events["pin_events"] = serde_json::json!({});
+    let mut orphan = saved;
+    orphan["owner_deeds"]["99"] = orphan["owner_deeds"]["1"].take();
+    orphan["owner_deeds"]["99"]["id"] = 99.into();
+    orphan["pin_events"]["99"] = orphan["pin_events"]["1"].take();
+    orphan["owner_deeds"]
+        .as_object_mut()
+        .ok_or("owner deeds")?
+        .remove("1");
+    orphan["pin_events"]
+        .as_object_mut()
+        .ok_or("pin events")?
+        .remove("1");
+    for invalid in [mismatched, no_events, orphan] {
+        assert!(matches!(
+            from_json(&invalid.to_string()),
+            Err(StoreError::Corrupt(_))
+        ));
+    }
+    Ok(())
+}
 
 #[test]
 fn old_first_run_progress_loads_without_a_location_choice() -> TestResult {
@@ -87,6 +131,8 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         catch_up_defaults_applied: false,
         level_group_move_handled: Default::default(),
         deeds: vec![fajr, quran],
+        owner_deeds: BTreeMap::new(),
+        pin_events: BTreeMap::new(),
         last_deed_id: 2,
         deleted_deeds: Default::default(),
         names: BTreeMap::from([

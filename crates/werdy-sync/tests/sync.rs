@@ -103,6 +103,134 @@ fn wire_rule(rows: &[serde_json::Value]) -> serde_json::Value {
 }
 
 #[test]
+fn mentor_tune_replays_from_schema_two_and_projects_owner_and_watch_scores() {
+    let mut rows = wire_history();
+    let first = rows.len() as u64 + 1;
+    let today = day().next().unwrap();
+    let tomorrow = today.next().unwrap();
+    let original = wire_rule(&rows);
+    let mut owner_edit = original.clone();
+    owner_edit["from_day"] = serde_json::to_value(today).unwrap();
+    owner_edit["rule"]["weight"] = 2.into();
+    let id = &original["id"];
+    let tune = |sequence, body| {
+        let mut row = wire_row(sequence, serde_json::json!({"Tune":body}));
+        row["pending"]["install"] = "cohort_session".into();
+        row["added_by"] = "mentor".into();
+        row
+    };
+    let held = wire_row(first, serde_json::json!({"FutureKind":{}}));
+    let unknown_pin = tune(
+        first + 1,
+        serde_json::json!({"id":id,"from_day":today,"weight":"future_action"}),
+    );
+    let weight = tune(
+        first + 2,
+        serde_json::json!({"id":id,"from_day":today,"weight":{"set":5}}),
+    );
+    let switch = tune(
+        first + 3,
+        serde_json::json!({"id":id,"from_day":today,"catch_up":{"set":false}}),
+    );
+    let release = tune(
+        first + 5,
+        serde_json::json!({"id":id,"from_day":tomorrow,"weight":"release"}),
+    );
+    rows.extend([
+        held.clone(),
+        unknown_pin.clone(),
+        weight.clone(),
+        switch,
+        wire_row(first + 4, serde_json::json!({"Rule":owner_edit})),
+        release,
+    ]);
+    let cursor = rows.len() as u64;
+    let mut legacy_rows = rows.clone();
+    for row in &mut legacy_rows {
+        let change = &mut row["pending"]["change"];
+        if change.get("Tune").is_some() {
+            *change = serde_json::json!({"FutureKind":{}});
+        }
+    }
+
+    let mut engine = Sync::new("reader").unwrap();
+    let mut owner = OwnerData::default();
+    sync(
+        &mut engine,
+        &mut WirePull(wire_page(cursor, legacy_rows)),
+        &mut owner,
+    );
+    let mut checkpoint = serde_json::to_value(&engine).unwrap();
+    checkpoint["schema"] = 2.into();
+    let mut upgraded: Sync = serde_json::from_value(checkpoint).unwrap();
+    assert!(upgraded.upgrade_schema());
+    assert_eq!(upgraded.cursor(), 0);
+    assert!(!upgraded.upgrade_schema());
+
+    let page = wire_page(cursor, rows);
+    sync(&mut upgraded, &mut WirePull(page.clone()), &mut owner);
+    assert!(upgraded.outbox().is_empty());
+    assert_eq!(
+        serde_json::to_value(&upgraded).unwrap()["held"],
+        serde_json::json!([held, unknown_pin])
+    );
+    let weight_row: BatchRow = serde_json::from_value(weight.clone()).unwrap();
+    assert!(matches!(weight_row, BatchRow::Readable(_)));
+    assert_eq!(serde_json::to_value(weight_row).unwrap(), weight);
+
+    let mut watch = werdy_sync::WatchView::new().unwrap();
+    watch.apply(serde_json::from_value(page).unwrap()).unwrap();
+    for records in [&owner, watch.records()] {
+        let deed = &records.deeds[0];
+        assert_eq!(deed.rule_on(day()).unwrap().weight.get(), 1);
+        assert_eq!(deed.rule_on(today).unwrap().weight.get(), 5);
+        assert!(!deed.rule_on(today).unwrap().catch_up);
+        assert_eq!(deed.rule_on(tomorrow).unwrap().weight.get(), 2);
+        assert!(!deed.rule_on(tomorrow).unwrap().catch_up);
+        let pins = &records.pin_events[&deed.id];
+        assert_eq!(pins.len(), 3);
+        assert_eq!(pins[0].by, "mentor");
+        assert_eq!(pins[0].at, 1_000);
+        assert_eq!(
+            pins[0].weight,
+            Some(werdy_core::Pin::Set(Weight::new(5).unwrap()))
+        );
+        assert_eq!(pins[1].catch_up, Some(werdy_core::Pin::Set(false)));
+        assert_eq!(
+            werdy_core::score(&records.records(), &[day(), today], tomorrow)
+                .unwrap()
+                .percent,
+            Some(17)
+        );
+    }
+    assert_eq!(
+        werdy_store::from_json(&werdy_store::to_json(&owner).unwrap()).unwrap(),
+        owner
+    );
+    assert_eq!(
+        werdy_sync::WatchView::restore(&watch.save().unwrap())
+            .unwrap()
+            .records(),
+        watch.records()
+    );
+    upgraded.capture(&owner).unwrap();
+    assert!(upgraded.outbox().is_empty());
+
+    let deed = owner.deeds[0].id;
+    let mut raw = owner.owner_deed(deed).unwrap().clone();
+    let mut edited = raw.rule_on(today).unwrap().clone();
+    edited.slot = SlotKey::new("night");
+    raw.change_rule(today, edited.clone()).unwrap();
+    owner.replace_owner_deed(raw);
+    upgraded.capture(&owner).unwrap();
+    assert!(matches!(
+        upgraded.outbox(),
+        [Pending { change: Change::Rule { from_day, rule, .. }, .. }]
+            if *from_day == today && rule == &edited && rule.weight.get() == 2 && rule.catch_up
+    ));
+}
+
+#[test]
 fn dated_weight_round_trips_without_changing_the_legacy_rule() {
     let mut backend = FakeBackend::new(1_000);
     let mut engine = Sync::new("source").unwrap();
@@ -392,7 +520,7 @@ fn legacy_sync_replays_weight_and_catch_up_without_resending_history() {
     assert_eq!(loaded.cursor(), appended.cursor);
 
     let checkpoint = serde_json::to_value(&loaded).unwrap();
-    assert_eq!(checkpoint["schema"], 2);
+    assert_eq!(checkpoint["schema"], werdy_sync::SYNC_SCHEMA);
     let mut reopened: Sync = serde_json::from_value(checkpoint.clone()).unwrap();
     assert_eq!(reopened.cursor(), appended.cursor);
     sync(&mut reopened, &mut backend, &mut records);

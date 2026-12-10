@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use werdy_core::{Deed, DeedId, Mark, MarkEntry, WerdyDay};
+use werdy_core::{Deed, DeedId, Mark, MarkEntry, Pin, PinEvent, Weight, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
 
 use super::{CohortError, CohortInfo, CohortSource, DeedScope, NewDeed, StudentInfo};
@@ -255,6 +255,42 @@ impl CohortSource for FakeCohorts {
         Ok(())
     }
 
+    fn tune_deed(
+        &mut self,
+        student: &str,
+        deed: DeedId,
+        today: WerdyDay,
+        weight: Option<Pin<Weight>>,
+        catch_up: Option<Pin<bool>>,
+    ) -> Result<(), CohortError> {
+        let student = self
+            .students
+            .iter_mut()
+            .find(|candidate| candidate.id == student)
+            .ok_or(CohortError::UnknownStudent)?;
+        let records = &mut student.records;
+        let owner = records
+            .owner_deed(deed)
+            .cloned()
+            .ok_or(CohortError::UnknownDeed)?;
+        if today < owner.created_on() {
+            return Err(CohortError::UnknownDeed);
+        }
+        if weight.is_none() && catch_up.is_none() {
+            return Err(CohortError::Unavailable);
+        }
+        let mut events = records.pin_events.get(&deed).cloned().unwrap_or_default();
+        events.push(PinEvent {
+            from_day: today,
+            weight,
+            catch_up,
+            by: "demo-support".into(),
+            at: crate::platform::change_time(),
+        });
+        records.project_deed_pins(owner, events);
+        Ok(())
+    }
+
     fn archive_deed(
         &mut self,
         student: &str,
@@ -266,14 +302,14 @@ impl CohortSource for FakeCohorts {
             .iter_mut()
             .find(|candidate| candidate.id == student)
             .ok_or(CohortError::UnknownStudent)?;
-        student
+        let mut owner = student
             .records
-            .deeds
-            .iter_mut()
-            .find(|candidate| candidate.id == deed)
-            .ok_or(CohortError::UnknownDeed)?
-            .archive(today)
-            .map_err(CohortError::Day)
+            .owner_deed(deed)
+            .cloned()
+            .ok_or(CohortError::UnknownDeed)?;
+        owner.archive(today).map_err(CohortError::Day)?;
+        student.records.replace_owner_deed(owner);
+        Ok(())
     }
 
     fn locked_deeds(&self, own: &OwnerData) -> BTreeSet<DeedId> {

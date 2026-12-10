@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use werdy_core::Target;
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule, SlotKey, Weight, WerdyDay,
+    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Pin, PinEvent, Schedule, SlotKey, Weight,
+    WerdyDay,
 };
 use werdy_store::{ClockTime, DeedKey, DeedName, OwnerData};
 
@@ -81,6 +82,48 @@ fn oldest_copy_is_kept_and_takes_the_other_copys_marks() -> TestResult {
     assert_eq!(records.marks.len(), 2);
     assert!(records.deleted_deeds.contains(&DeedId(1)));
     assert!(!records.starter_keys.contains_key(&DeedId(1)));
+    Ok(())
+}
+
+#[test]
+fn merging_starters_folds_owner_rules_without_moving_pins_between_deeds() -> TestResult {
+    let mut records = OwnerData::default();
+    let kept = DeedId(1);
+    let copy = DeedId(2);
+    let today = day(30)?;
+    add(&mut records, kept.0, day(20)?, "web", "fajr_on_time");
+    add(&mut records, copy.0, day(25)?, "phone", "fajr_on_time");
+    let mut raw_copy = records.deeds[1].clone();
+    let edited = DeedRule {
+        weight: Weight::new(2)?,
+        ..rule()
+    };
+    raw_copy.change_rule(today, edited.clone())?;
+    let mentor_pin = |weight| PinEvent {
+        from_day: today,
+        weight: Some(Pin::Set(weight)),
+        catch_up: None,
+        by: "mentor".to_owned(),
+        at: 1_000,
+    };
+    records.project_deed_pins(records.deeds[0].clone(), vec![mentor_pin(Weight::new(4)?)]);
+    records.project_deed_pins(raw_copy, vec![mentor_pin(Weight::new(5)?)]);
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    assert_eq!(
+        records
+            .owner_deed(kept)
+            .and_then(|deed| deed.rule_on(today)),
+        Some(&edited)
+    );
+    assert_eq!(
+        records.deeds[0]
+            .rule_on(today)
+            .map(|rule| rule.weight.get()),
+        Some(4)
+    );
+    assert!(records.deleted_deeds.contains(&copy));
+    assert!(!records.pin_events.contains_key(&copy));
     Ok(())
 }
 
