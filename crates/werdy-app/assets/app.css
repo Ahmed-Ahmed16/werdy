@@ -54,10 +54,6 @@ textarea:focus-visible {
   transform: scaleX(-1);
 }
 
-.settings-link-external:dir(rtl) {
-  transform: scaleX(-1);
-}
-
 /* Page frame */
 
 .werdy-root {
@@ -3254,11 +3250,6 @@ button.report-dot-button:focus-visible {
   border-top: var(--stroke-thin) solid var(--border);
 }
 
-a.settings-link {
-  text-decoration: none;
-  touch-action: manipulation;
-}
-
 .settings-link-icon {
   width: 40px;
   height: 40px;
@@ -3282,14 +3273,64 @@ a.settings-link {
   font-weight: var(--weight-semibold);
 }
 
-.settings-link > .chevron,
-.settings-link-external {
+.settings-link > .chevron {
   flex: none;
   color: var(--text-muted);
 }
 
 .settings-link:disabled {
   color: var(--text-muted);
+}
+
+.settings-project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-m);
+}
+
+.settings-project-button {
+  flex: 1 1 calc(10 * var(--size-body));
+  min-inline-size: 0;
+  min-block-size: var(--touch-min);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-s);
+  padding: var(--gap-m);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+
+.settings-project-marks {
+  min-block-size: var(--mark-face);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-s);
+}
+
+.project-github-mark {
+  inline-size: var(--size-screen);
+  block-size: var(--size-screen);
+}
+
+.settings-project-marks .icon {
+  inline-size: var(--size-body);
+  block-size: var(--size-body);
+  color: var(--primary);
+}
+
+.project-werdy-logo {
+  inline-size: var(--mark-face);
+  block-size: var(--mark-face);
 }
 
 /* Account page: who is signed in, then the session and danger groups. */

@@ -1,37 +1,32 @@
 //! Destinations and labels for the project links in Settings.
 
-use crate::ui::icons::line;
-
 pub const REPO_URL: &str = "https://github.com/Ahmed-Ahmed16/werdy";
-// Use the download page until the project website is ready. An empty string hides the row.
+// Use the download page until the project website is ready. An empty string hides the button.
 pub const WEBSITE_URL: &str = "https://ahmed-ahmed16.github.io/werdy/get/";
 
-const STAR_TITLE: &str = "settings-project-star";
-const WEBSITE_TITLE: &str = "settings-project-website";
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProjectLinkKind {
+    GitHub,
+    Website,
+}
 
 pub struct ProjectLink<'a> {
-    pub key: &'static str,
+    pub kind: ProjectLinkKind,
     pub url: &'a str,
-    pub title: &'static str,
-    pub summary: &'static str,
-    pub icon: &'static str,
+    pub label: &'static str,
 }
 
 pub(crate) fn project_links(website: &str) -> Vec<ProjectLink<'_>> {
     let mut links = vec![ProjectLink {
-        key: STAR_TITLE,
+        kind: ProjectLinkKind::GitHub,
         url: REPO_URL,
-        title: STAR_TITLE,
-        summary: "settings-project-star-summary",
-        icon: line::STAR,
+        label: "settings-project-star-button",
     }];
     if is_https_website(website) {
         links.push(ProjectLink {
-            key: WEBSITE_TITLE,
+            kind: ProjectLinkKind::Website,
             url: website,
-            title: WEBSITE_TITLE,
-            summary: "settings-project-website-summary",
-            icon: line::BROWSER,
+            label: "settings-project-website-button",
         });
     }
     links
@@ -52,7 +47,7 @@ fn is_https_website(website: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{project_links, project_links_now};
+    use super::{ProjectLinkKind, REPO_URL, WEBSITE_URL, project_links, project_links_now};
     use crate::i18n::{Language, Texts};
 
     #[test]
@@ -61,10 +56,10 @@ mod tests {
         assert_eq!(links.len(), 2, "expected two project links");
         let (star, website) = (&links[0], &links[1]);
 
-        assert_eq!(star.key, "settings-project-star");
-        assert_eq!(star.url, "https://github.com/Ahmed-Ahmed16/werdy");
-        assert_eq!(website.key, "settings-project-website");
-        assert_eq!(website.url, "https://ahmed-ahmed16.github.io/werdy/get/");
+        assert_eq!(star.kind, ProjectLinkKind::GitHub);
+        assert_eq!(star.url, REPO_URL);
+        assert_eq!(website.kind, ProjectLinkKind::Website);
+        assert_eq!(website.url, WEBSITE_URL);
         assert!(links.iter().all(|link| link.url.starts_with("https://")));
     }
 
@@ -86,7 +81,7 @@ mod tests {
         ] {
             let links = project_links(website);
             assert_eq!(links.len(), 1, "{website:?}");
-            assert_eq!(links[0].key, "settings-project-star", "{website:?}");
+            assert_eq!(links[0].kind, ProjectLinkKind::GitHub, "{website:?}");
         }
     }
 
@@ -98,16 +93,18 @@ mod tests {
     }
 
     #[test]
-    fn each_project_link_has_english_and_arabic_text() {
+    fn project_links_have_the_expected_labels_in_order() {
         let texts = Texts::load();
-        for link in project_links_now() {
-            for key in [link.title, link.summary] {
-                for language in [Language::English, Language::Arabic] {
-                    let value = texts.get(language, key, &[]);
-                    assert!(!value.trim().is_empty(), "{} {key}", language.code());
-                    assert_ne!(value, key, "{} {key}", language.code());
-                }
-            }
+        let links = project_links_now();
+        for (language, expected) in [
+            (Language::English, ["Star on GitHub", "werdy website"]),
+            (Language::Arabic, ["ضع نجمة على GitHub", "موقع وِردي"]),
+        ] {
+            let labels: Vec<_> = links
+                .iter()
+                .map(|link| texts.get(language, link.label, &[]))
+                .collect();
+            assert_eq!(labels, expected, "{}", language.code());
         }
     }
 }

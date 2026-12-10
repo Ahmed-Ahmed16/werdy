@@ -6,9 +6,9 @@ use werdy_core::HijriOffset;
 use werdy_store::{Digits, Palette, PrayerMethod, Theme};
 
 use super::context::{use_actions, use_i18n};
-use super::icons::{ChevronBack, ChevronForward, LineIcon, line};
+use super::icons::{ChevronBack, ChevronForward, GitHubMark, LineIcon, WerdyLogo, line};
 use crate::i18n::Language;
-use crate::links::project_links_now;
+use crate::links::{ProjectLinkKind, project_links_now};
 use crate::state::{AppState, EditorError, Screen, SettingsPage};
 
 /// A group of rows on the Settings home, in the order they show.
@@ -164,7 +164,7 @@ pub fn SettingsScreen() -> Element {
                 }
             }
             {web_update_section()}
-            SettingsProjectLinks {}
+            SettingsProjectActions {}
         }
     }
 }
@@ -182,27 +182,26 @@ fn web_update_section() -> Element {
 }
 
 #[component]
-fn SettingsProjectLinks() -> Element {
+fn SettingsProjectActions() -> Element {
     let i18n = use_i18n();
     rsx! {
-        div { class: "settings-group",
-            h2 { class: "settings-group-title", {i18n.t("settings-group-project")} }
-            div { class: "settings-list",
-                for link in project_links_now() {
-                    a { class: "settings-link", key: "{link.key}",
-                        href: link.url,
-                        target: "_blank",
-                        rel: "noopener noreferrer",
-                        ..project_link_events(link.url),
-                        span { class: "settings-link-icon", LineIcon { path: link.icon } }
-                        span { class: "settings-link-copy",
-                            strong { {i18n.t(link.title)} }
-                            span { class: "settings-help", {i18n.t(link.summary)} }
-                        }
-                        span { class: "settings-link-external", aria_hidden: "true",
-                            LineIcon { path: line::EXTERNAL_LINK }
+        div { class: "settings-project-actions",
+            for link in project_links_now() {
+                a { class: "settings-project-button", key: "{link.label}",
+                    href: link.url,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    ..project_link_events(link.url),
+                    span { class: "settings-project-marks",
+                        match link.kind {
+                            ProjectLinkKind::GitHub => rsx! {
+                                GitHubMark {}
+                                LineIcon { path: line::STAR }
+                            },
+                            ProjectLinkKind::Website => rsx! { WerdyLogo {} },
                         }
                     }
+                    span { {i18n.t(link.label)} }
                 }
             }
         }
@@ -504,7 +503,7 @@ mod tests {
     use crate::account::runtime::AccountHandle;
     use crate::account::storage::MemoryVault;
     use crate::i18n::{Language, Texts};
-    use crate::links::project_links_now;
+    use crate::links::{REPO_URL, WEBSITE_URL};
     use crate::state::{AppState, SettingsPage};
     use crate::ui::context::Actions;
 
@@ -538,29 +537,41 @@ mod tests {
     }
 
     #[test]
-    fn settings_home_ends_with_the_localized_project_links() {
-        let urls = [
-            "https://github.com/Ahmed-Ahmed16/werdy",
-            "https://ahmed-ahmed16.github.io/werdy/get/",
-        ];
-        for (language, heading) in [("en", "The project"), ("ar", "المشروع")] {
+    fn settings_home_ends_with_two_localized_project_buttons() {
+        for (language, [github_label, website_label]) in [
+            ("en", ["Star on GitHub", "werdy website"]),
+            ("ar", ["ضع نجمة على GitHub", "موقع وِردي"]),
+        ] {
             let html = render_settings(language);
             let project = html
-                .rsplit("class=\"settings-group\"")
-                .next()
-                .unwrap_or_default();
+                .split_once("<div class=\"settings-project-actions\">")
+                .map_or("", |(_, actions)| actions);
+            assert!(!project.is_empty(), "{language}: project actions missing");
             assert!(
-                project.contains(&format!(">{heading}</h2>")),
-                "{language}: last settings group must be {heading}"
+                !project.contains("<h2"),
+                "{language}: unexpected project heading"
+            );
+            assert!(
+                project.ends_with("</a></div></section>"),
+                "{language}: project actions must end Settings"
             );
             let anchors: Vec<_> = project
                 .split("<a ")
                 .skip(1)
-                .filter_map(|anchor| anchor.split_once('>'))
-                .map(|(attributes, _)| attributes)
+                .filter_map(|anchor| anchor.split_once("</a>"))
+                .filter_map(|(anchor, _)| anchor.split_once('>'))
                 .collect();
-            assert_eq!(anchors.len(), urls.len(), "{language}: project link count");
-            for (anchor, url) in anchors.into_iter().zip(urls) {
+            let expected = [(REPO_URL, github_label, 2), (WEBSITE_URL, website_label, 1)];
+            assert_eq!(
+                anchors.len(),
+                expected.len(),
+                "{language}: project link count"
+            );
+            for ((anchor, content), (url, label, icon_count)) in anchors.into_iter().zip(expected) {
+                assert!(
+                    anchor.contains("class=\"settings-project-button\""),
+                    "{language}: {anchor}"
+                );
                 assert!(
                     anchor.contains(&format!("href=\"{url}\"")),
                     "{language}: {anchor}"
@@ -569,6 +580,25 @@ mod tests {
                 assert!(
                     anchor.contains("rel=\"noopener noreferrer\""),
                     "{language}: {anchor}"
+                );
+                let (marks, text) = content
+                    .strip_prefix("<span class=\"settings-project-marks\">")
+                    .and_then(|content| content.split_once("</span>"))
+                    .unwrap_or_default();
+                assert_eq!(
+                    marks.matches("<svg ").count(),
+                    icon_count,
+                    "{language}: {label} icons"
+                );
+                assert_eq!(
+                    marks.matches("aria-hidden=\"true\"").count(),
+                    icon_count,
+                    "{language}: {label} icons must be hidden from screen readers"
+                );
+                assert_eq!(
+                    text,
+                    format!("<span>{label}</span>"),
+                    "{language}: {label} must be the only visible copy"
                 );
             }
         }
@@ -603,7 +633,6 @@ mod tests {
     fn every_row_has_text_in_both_languages_and_its_own_icon() {
         let texts = Texts::load();
         let rows = settings_rows(true);
-        let links = project_links_now();
         for (index, row) in rows.iter().enumerate() {
             for key in [row.title, row.summary, row.group.label()] {
                 for language in [Language::Arabic, Language::English] {
@@ -620,18 +649,9 @@ mod tests {
                 row.title
             );
         }
-        for (index, link) in links.iter().enumerate() {
-            assert!(
-                rows.iter().all(|row| row.icon != link.icon)
-                    && links[..index].iter().all(|other| other.icon != link.icon),
-                "{} repeats an icon",
-                link.title
-            );
-        }
         for language in [Language::Arabic, Language::English] {
             for key in [
                 "settings-page-back",
-                "settings-group-project",
                 "settings-palette-gold",
                 "settings-palette-fajr",
                 "settings-palette-green",
