@@ -90,18 +90,16 @@ fn weight_can_cancel_a_large_denominator() -> Result<(), Error> {
 #[test]
 fn stored_weights_are_numbers_and_old_rules_default_to_one()
 -> Result<(), Box<dyn std::error::Error>> {
-    for invalid in ["0", "6", "255"] {
+    for invalid in ["0", "6", "255", r#""3""#, "2.5", "null"] {
         assert!(serde_json::from_str::<Weight>(invalid).is_err());
     }
     assert_eq!(serde_json::to_string(&Weight::new(4)?)?, "4");
     assert_eq!(serde_json::from_str::<Weight>("5")?, Weight::new(5)?);
     let wire_rule = serde_json::to_value(rule(4)?)?;
-    assert!(wire_rule.get("weight").is_none());
-    assert_eq!(
-        serde_json::from_value::<DeedRule>(wire_rule)?.weight,
-        Weight::DEFAULT
-    );
+    assert_eq!(wire_rule["weight"], 4);
+    assert_eq!(serde_json::from_value::<DeedRule>(wire_rule)?, rule(4)?);
     let old = r#"{"schedule":"every_day","target":null,"category":"other","slot":"any_time"}"#;
+    assert_eq!(serde_json::to_string(&rule(1)?)?, old);
     assert_eq!(
         serde_json::from_str::<DeedRule>(old)?.weight,
         Weight::DEFAULT

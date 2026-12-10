@@ -122,6 +122,31 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn old_saved_rule_keeps_weight_one_when_a_later_rule_changes_weight() -> TestResult {
+    let old = r#"{"schedule":"every_day","target":null,"category":"prayer","slot":"fajr"}"#;
+    let mut file: serde_json::Value = serde_json::from_str(&to_json(&sample()?)?)?;
+    file["deeds"][0]["first_rule"]["rule"] = serde_json::from_str(old)?;
+    let mut data = from_json(&file.to_string())?;
+    let deed = &mut data.deeds[0];
+    let yesterday = deed.created_on();
+    let today = yesterday.next()?;
+    let first = rule("fajr", None);
+    assert_eq!(deed.rule_on(yesterday), Some(&first));
+    let weighted = DeedRule {
+        weight: Weight::new(3)?,
+        ..first.clone()
+    };
+    deed.change_rule(today, weighted.clone())?;
+
+    let saved = to_json(&data)?;
+    assert!(saved.contains(old));
+    let loaded = from_json(&saved)?;
+    assert_eq!(loaded.deeds[0].rule_on(yesterday), Some(&first));
+    assert_eq!(loaded.deeds[0].rule_on(today), Some(&weighted));
+    Ok(())
+}
+
+#[test]
 fn save_then_load_returns_identical_data() -> TestResult {
     let data = sample()?;
     let store = MemoryStore::default();

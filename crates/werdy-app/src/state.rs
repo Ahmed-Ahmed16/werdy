@@ -258,6 +258,7 @@ pub struct EditorDraft {
     pub original_name: Option<String>,
     pub category: CategoryKey,
     pub slot: SlotKey,
+    pub weight: Weight,
     pub schedule: Schedule,
     pub target_enabled: bool,
     pub target_amount: u32,
@@ -272,6 +273,7 @@ impl Default for EditorDraft {
             original_name: None,
             category: CategoryKey::new("other"),
             slot: SlotKey::new("any_time"),
+            weight: Weight::DEFAULT,
             schedule: Schedule::EveryDay,
             target_enabled: false,
             target_amount: 1,
@@ -308,7 +310,7 @@ impl EditorDraft {
             target,
             category: self.category.clone(),
             slot: self.slot.clone(),
-            weight: Weight::DEFAULT,
+            weight: self.weight,
         })
     }
 }
@@ -1614,6 +1616,7 @@ impl AppState {
             reminder: self.data.settings.reminders.deeds.get(&id).copied(),
             category: rule.category.clone(),
             slot: rule.slot.clone(),
+            weight: rule.weight,
             schedule: rule.schedule.clone(),
             target_enabled: rule.target.is_some(),
             target_amount: rule.target.as_ref().map_or(1, Target::amount),
@@ -3010,6 +3013,45 @@ mod tests {
         assert_eq!(
             deed.rule_on(today()?).map(|rule| &rule.schedule),
             Some(&Schedule::OnceAWeek)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn changing_slot_keeps_weight_in_the_new_rule_version() -> TestResult {
+        let store = MemoryStore::default();
+        let today = today()?;
+        let yesterday = today.previous()?;
+        let mut data = five_prayers(yesterday)?;
+        let id = DeedId(1);
+        let deed = data
+            .deeds
+            .iter_mut()
+            .find(|deed| deed.id == id)
+            .ok_or("missing deed")?;
+        let mut original = deed.rule_on(yesterday).ok_or("missing rule")?.clone();
+        original.weight = Weight::new(3)?;
+        deed.change_rule(yesterday, original.clone())?;
+        store.save(&data)?;
+
+        let mut state = AppState::start(&store, today, slot_order());
+        let mut draft = state.draft_for(id).ok_or("missing deed draft")?;
+        draft.slot = SlotKey::new("any_time");
+        state.save_deed(Some(id), &draft)?;
+        state.save_to(&store);
+
+        let saved = AppState::start(&store, today, slot_order());
+        let deed = saved
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == id)
+            .ok_or("missing deed")?;
+        assert_eq!(deed.rule_on(yesterday), Some(&original));
+        assert_eq!(
+            deed.rule_on(today)
+                .map(|rule| (rule.slot.0.as_str(), rule.weight.get())),
+            Some(("any_time", 3))
         );
         Ok(())
     }
