@@ -12,3 +12,8 @@ Thumbs.db
 /target-release-signing/
 *.signing.local.*
 /supabase/functions/flag-scan/generated/
+
+# Vercel CLI link for the landing site (decision 0064)
+# and the token file vercel link writes next to it.
+.vercel/
+.env*.local

@@ -9,10 +9,12 @@ mod cli;
 mod cohort;
 mod disk;
 mod gates;
+mod html;
 mod pages;
 mod pr;
 mod process;
 mod release;
+mod site;
 
 use std::process::ExitCode;
 
@@ -49,6 +51,7 @@ fn run(command: Command) -> Result<(), String> {
             timeout_mins,
         } => pr::wait_review(number, timeout_mins),
         Command::ReleaseCheckTag { tag } => release::run_check_tag(&tag),
+        Command::SiteCheck => site::check(),
         Command::CleanMerged { yes } => clean::merged(yes),
         Command::Disk => disk::run(),
         Command::CohortList => cohort::list(),

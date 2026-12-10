@@ -1,0 +1,28 @@
+---
+// Logo, the switch to the same page in the other language, and GitHub.
+import { other, pathFor, textFor, type Lang, type Page } from "../i18n";
+import { REPO_URL } from "../links";
+
+interface Props {
+  lang: Lang;
+  page: Page;
+  logo: string;
+}
+
+const { lang, page, logo } = Astro.props;
+const t = textFor(lang);
+const switchTo = other[lang];
+---
+
+<header class="topbar">
+  <a class="brand" href={pathFor(lang, "home")} aria-label={t.header.home_label}>
+    <img src={logo} alt="" width="32" height="32" />
+    <span>{t.header.brand}</span>
+  </a>
+  <nav class="topbar-links" aria-label={t.header.nav_label}>
+    <a class="text-link" href={pathFor(switchTo, page)} hreflang={switchTo} lang={switchTo}>
+      {t.header.switch}
+    </a>
+    <a class="text-link" href={REPO_URL} aria-label={t.header.github_label}>{t.header.github}</a>
+  </nav>
+</header>
