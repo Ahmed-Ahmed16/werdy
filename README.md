@@ -8,7 +8,8 @@
 <p align="center">
   <a href="https://ahmed-ahmed16.github.io/werdy/"><b>Open werdy</b></a> ·
   <a href="https://ahmed-ahmed16.github.io/werdy/?demo"><b>Try the demo</b></a> ·
-  <a href="https://ahmed-ahmed16.github.io/werdy/get/">Download page</a> ·
+  <a href="https://werdy-app.vercel.app/en/">Website</a> ·
+  <a href="https://werdy-app.vercel.app/en/get/">Get werdy</a> ·
   <a href="#contributing">Contribute</a>
 </p>
 
