@@ -15,13 +15,13 @@ returns boolean language plpgsql immutable set search_path = '' as $$
 declare
     catch_up jsonb;
 begin
-    if kind = 'pending' and (v #> '{change,Setting}') ? 'CatchUpFactor' then
+    if kind = 'pending' and (v #> '{change,Setting}') ?| array['CatchUpFactor','CatchUpDefaultsApplied'] then
         return werdy_private.sync_object(v, array['install','operation','change'])
             and werdy_private.sync_valid_before_catch_up(v->'install', 'install')
             and werdy_private.sync_valid_before_catch_up(v->'operation', 'positive_u64')
             and werdy_private.sync_valid(v->'change', 'change');
     end if;
-    if kind = 'change' and (v->'Setting') ? 'CatchUpFactor' then
+    if kind = 'change' and (v->'Setting') ?| array['CatchUpFactor','CatchUpDefaultsApplied'] then
         return werdy_private.sync_object(v, array['Setting'])
             and werdy_private.sync_valid(v->'Setting', 'setting');
     end if;
@@ -44,6 +44,10 @@ begin
         return werdy_private.sync_object(v, array['CatchUpFactor'])
             and werdy_private.sync_valid_before_catch_up(
                 pg_catalog.jsonb_build_object('partial', v->'CatchUpFactor'), 'mark');
+    end if;
+    if kind = 'setting' and v ? 'CatchUpDefaultsApplied' then
+        return werdy_private.sync_object(v, array['CatchUpDefaultsApplied'])
+            and v->'CatchUpDefaultsApplied' = 'true'::jsonb;
     end if;
     return werdy_private.sync_valid_before_catch_up(v, kind);
 end

@@ -230,6 +230,80 @@ fn dated_catch_up_rule_mark_and_factor_round_trip() {
 }
 
 #[test]
+fn catch_up_defaults_applied_round_trips_on_first_sync() {
+    let mut backend = FakeBackend::new(1_000);
+    let mut source = OwnerData {
+        catch_up_defaults_applied: true,
+        ..OwnerData::default()
+    };
+    sync(&mut Sync::new("source").unwrap(), &mut backend, &mut source);
+
+    let page = serde_json::to_value(run(backend.pull(0)).unwrap()).unwrap();
+    let mut received = OwnerData::default();
+    sync(
+        &mut Sync::new("reader").unwrap(),
+        &mut WirePull(page),
+        &mut received,
+    );
+
+    assert!(received.catch_up_defaults_applied);
+}
+
+#[test]
+fn invalid_markers_are_held_and_preserve_applied_defaults() {
+    let invalid_markers = vec![
+        wire_row(
+            2,
+            serde_json::json!({"Setting": {"CatchUpDefaultsApplied": false}}),
+        ),
+        wire_row(
+            3,
+            serde_json::json!({"Setting": {"CatchUpDefaultsApplied": null}}),
+        ),
+        wire_row(
+            4,
+            serde_json::json!({"Setting": {"CatchUpDefaultsApplied": "true"}}),
+        ),
+    ];
+    let page = wire_page(
+        4,
+        std::iter::once(wire_row(
+            1,
+            serde_json::json!({"Setting": {"CatchUpDefaultsApplied": true}}),
+        ))
+        .chain(invalid_markers.iter().cloned())
+        .collect(),
+    );
+    let mut engine = Sync::new("reader").unwrap();
+    let mut received = OwnerData::default();
+    sync(&mut engine, &mut WirePull(page), &mut received);
+
+    assert!(received.catch_up_defaults_applied);
+    assert_eq!(engine.cursor(), 4);
+    let saved = serde_json::to_value(&engine).unwrap();
+    assert_eq!(saved["held"], serde_json::json!(invalid_markers));
+}
+
+#[test]
+fn missing_local_marker_does_not_clear_an_observed_marker() {
+    let mut backend = FakeBackend::new(1_000);
+    let mut engine = Sync::new("source").unwrap();
+    let mut records = OwnerData::default();
+    sync(&mut engine, &mut backend, &mut records);
+    assert_eq!(engine.cursor(), 0);
+
+    records.catch_up_defaults_applied = true;
+    sync(&mut engine, &mut backend, &mut records);
+    let cursor = engine.cursor();
+
+    records.catch_up_defaults_applied = false;
+    sync(&mut engine, &mut backend, &mut records);
+
+    assert_eq!(engine.cursor(), cursor);
+    assert!(records.catch_up_defaults_applied);
+}
+
+#[test]
 fn legacy_sync_replays_weight_and_catch_up_without_resending_history() {
     let mut backend = FakeBackend::new(1_000);
     let yesterday = day();

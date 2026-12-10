@@ -41,6 +41,8 @@ begin
             '{"numerator":340282366920938463463374607431768211455,
               "denominator":340282366920938463463374607431768211455}'::jsonb
         )) as cases(value)
+        union all
+        select '{"Setting":{"CatchUpDefaultsApplied":true}}'::jsonb
     loop
         operation_id := operation_id + 1;
         batch := batch || pg_catalog.jsonb_build_object(
@@ -100,6 +102,14 @@ begin
         union all
         select pg_catalog.jsonb_build_object('Setting', pg_catalog.jsonb_build_object('CatchUpFactor', half),
             'ChosenSet', '{"key":"test","chosen":true}'::jsonb)
+        union all
+        select pg_catalog.jsonb_build_object('Setting', pg_catalog.jsonb_build_object('CatchUpDefaultsApplied', value))
+        from pg_catalog.jsonb_array_elements('[false, null, "true", "false", 1, [], {}]') as cases(value)
+        union all
+        select pg_catalog.jsonb_build_object('Setting',
+            pg_catalog.jsonb_build_object('CatchUpDefaultsApplied', true, 'CatchUpFactor', half))
+        union all
+        select '{"Setting":{"CatchUpDefaultsApplied":true},"ChosenSet":{"key":"test","chosen":true}}'::jsonb
     loop
         invalid_operations := invalid_operations || pg_catalog.jsonb_build_object(
             'install', 'catch_up_test', 'operation', operation_id + 1, 'change', change);
