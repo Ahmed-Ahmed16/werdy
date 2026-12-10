@@ -100,7 +100,7 @@ body::before {
   color: var(--on-primary);
 }
 
-/* Header keeps its text legible with the safe area on iPhone. */
+/* The sticky bar. The notch inset is added by .topbar in site.css. */
 .surface-header {
   position: sticky;
   top: 0;
