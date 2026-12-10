@@ -157,3 +157,21 @@ _Avoid_: points, importance, priority
 **Catch up**:
 A mark made on the next werdy day for yesterday's deed, which raises yesterday's fraction by the caught up part times the catch up factor (stored as data, default 0.5). On by default, with a switch per deed. Only the next day counts.
 _Avoid_: backfill, makeup, qada (that is a prayer)
+
+## Getting werdy
+
+**Web app**:
+werdy running in a browser, which a person can also add to the home screen. It is the app itself, not a page about it.
+_Avoid_: website, site
+
+**Landing site**:
+The public pages about werdy, for sharing and onboarding: a Home page and a Get werdy page in Arabic and English. It links to the web app but is not the app.
+_Avoid_: website (ambiguous with the web app), homepage, marketing site
+
+**Get werdy page**:
+The landing site page with install steps for each kind of phone and for a computer.
+_Avoid_: download page (it covers more than downloads), install page
+
+**Stable release**:
+An Android release the owner has tested and marked stable. Every other release is a test build. Only stable releases are offered to people.
+_Avoid_: latest (GitHub's label), production build, final
