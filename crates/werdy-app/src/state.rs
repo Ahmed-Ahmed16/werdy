@@ -2054,8 +2054,24 @@ impl AppState {
         );
     }
 
+    /// Records all of yesterday's outstanding work with today's catch up factor.
+    pub fn catch_up_remaining(&mut self, deed_id: DeedId, day: WerdyDay) -> Result<(), Error> {
+        let rule = self
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == deed_id)
+            .and_then(|deed| deed.rule_on(day))
+            .ok_or(Error::CatchUpNotDue)?;
+        let mark = self
+            .data
+            .marks
+            .get(&(deed_id, day))
+            .map_or(Mark::Missed, |entry| entry.mark);
+        self.catch_up(deed_id, day, mark.remaining_fraction(rule))
+    }
+
     /// Records yesterday's catch up using the factor in settings today.
-    #[cfg_attr(not(test), allow(dead_code))] // The catch up screen uses this in Part B.
     pub fn catch_up(
         &mut self,
         deed_id: DeedId,
@@ -2082,7 +2098,6 @@ impl AppState {
     }
 
     /// Says whether yesterday's mark still has room for catch up.
-    #[cfg_attr(not(test), allow(dead_code))] // The catch up screen uses this in Part B.
     pub fn can_catch_up(&self, deed_id: DeedId, day: WerdyDay) -> bool {
         self.data
             .deeds
@@ -3119,6 +3134,35 @@ mod tests {
     }
 
     #[test]
+    fn switching_catch_up_off_only_changes_the_rule_from_today() -> TestResult {
+        let store = MemoryStore::default();
+        let today = today()?;
+        let yesterday = today.previous()?;
+        let mut state = AppState::start(&store, yesterday, slot_order());
+        let id = state.save_deed(
+            None,
+            &EditorDraft {
+                name: "Read Quran".to_owned(),
+                ..EditorDraft::default()
+            },
+        )?;
+        state.save_to(&store);
+
+        let mut state = AppState::start(&store, today, slot_order());
+        let mut draft = state.draft_for(id).ok_or("missing deed draft")?;
+        assert!(draft.catch_up);
+        draft.catch_up = false;
+        state.save_deed(Some(id), &draft)?;
+        state.save_to(&store);
+
+        let saved = AppState::start(&store, today, slot_order());
+        assert!(!saved.draft_for(id).ok_or("missing saved draft")?.catch_up);
+        let old = AppState::start(&store, yesterday, slot_order());
+        assert!(old.draft_for(id).ok_or("missing old draft")?.catch_up);
+        Ok(())
+    }
+
+    #[test]
     fn catch_up_saves_the_current_factor_with_each_mark() -> TestResult {
         use werdy_core::Fraction;
         let store = MemoryStore::default();
@@ -3164,10 +3208,68 @@ mod tests {
         );
         state.show_previous_day();
         assert_eq!(state.viewing_score()?, Some(original_score));
-        state.show_next_day();
+        Ok(())
+    }
+
+    #[test]
+    fn a_counted_catch_up_uses_remaining_work_under_yesterdays_target() -> TestResult {
+        use werdy_core::{Fraction, MarkEntry};
+
+        let store = MemoryStore::default();
+        let today = today()?;
+        let yesterday = today.previous()?;
+        let id = DeedId(1);
+        let mut records = five_prayers(yesterday)?;
+        let deed = records
+            .deeds
+            .iter_mut()
+            .find(|deed| deed.id == id)
+            .ok_or("missing deed")?;
+        let mut rule = deed.rule_on(yesterday).ok_or("missing rule")?.clone();
+        rule.target = Some(Target::new(3, "times")?);
+        deed.change_rule(yesterday, rule.clone())?;
+        rule.target = Some(Target::new(5, "times")?);
+        deed.change_rule(today, rule)?;
+        records.set_mark(
+            id,
+            yesterday,
+            Some(MarkEntry::new(Mark::Count(1), yesterday)),
+            1,
+        );
+        store.save(&records)?;
+        let mut state = AppState::start(&store, today, slot_order());
+
+        state.catch_up_remaining(id, yesterday)?;
+
+        let entry = state.data.marks[&(id, yesterday)];
+        assert_eq!(entry.mark, Mark::Count(1));
+        assert_eq!(
+            entry.catch_up.ok_or("missing catch up")?.part,
+            Fraction::from_ratio(2, 3)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn tapping_done_replaces_yesterdays_catch_up() -> TestResult {
+        let store = MemoryStore::default();
+        let today = today()?;
+        let yesterday = today.previous()?;
+        store.save(&five_prayers(yesterday)?)?;
+        let id = DeedId(1);
+        let mut state = AppState::start(&store, today, slot_order());
+        state.show_previous_day();
+        state.tap(id, Tap::Partial);
+        state.catch_up(id, yesterday, werdy_core::Fraction::HALF)?;
+        assert!(state.data.marks[&(id, yesterday)].shows_added_later_sign(yesterday));
+
         state.tap(id, Tap::Done);
-        assert!(state.data.marks[&(id, today)].catch_up.is_none());
-        assert!(!state.can_catch_up(id, today));
+
+        assert_eq!(
+            state.data.marks[&(id, yesterday)],
+            werdy_core::MarkEntry::new(Mark::Done, today)
+        );
+        assert!(!state.can_catch_up(id, yesterday));
         Ok(())
     }
 

@@ -2,7 +2,34 @@
 
 use std::collections::BTreeMap;
 
-use werdy_core::{DailySheet, DeedId, SheetRow, SheetSlot, SlotKey, WerdyDay};
+use werdy_core::{DailySheet, DeedId, Fraction, SheetRow, SheetSlot, SlotKey, WerdyDay};
+
+use crate::state::AppState;
+
+pub fn caught_up_today(app: &AppState, day: WerdyDay, deed_id: DeedId) -> bool {
+    app.data
+        .marks
+        .get(&(deed_id, day))
+        .and_then(|entry| entry.catch_up)
+        .is_some_and(|entry| entry.made_on == app.today)
+}
+
+/// The row tint follows total credit while the buttons keep showing the base mark.
+pub fn catch_up_tint(app: &AppState, day: WerdyDay, deed_id: DeedId) -> Option<&'static str> {
+    let entry = app.data.marks.get(&(deed_id, day))?;
+    entry.catch_up?;
+    let rule = app
+        .data
+        .deeds
+        .iter()
+        .find(|deed| deed.id == deed_id)?
+        .rule_on(day)?;
+    Some(match entry.value(rule) {
+        Fraction::ONE => "done",
+        Fraction::ZERO => "missed",
+        _ => "partial",
+    })
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct SlotProgress {

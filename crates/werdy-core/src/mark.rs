@@ -216,6 +216,11 @@ impl Mark {
         self.exact_value(rule).value()
     }
 
+    /// Fraction still open after the base mark under the marked day's rule.
+    pub fn remaining_fraction(self, rule: &DeedRule) -> Fraction {
+        self.exact_value(rule).complement()
+    }
+
     pub(crate) fn exact_value(self, rule: &DeedRule) -> Fraction {
         match self {
             Self::Done => Fraction::ONE,

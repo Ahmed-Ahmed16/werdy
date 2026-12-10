@@ -366,6 +366,18 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
                     }
                 }
             }
+            div { class: "editor-card target-card",
+                label { class: "target-toggle",
+                    input {
+                        r#type: "checkbox",
+                        checked: selected.catch_up,
+                        aria_describedby: "editor-catch-up-help",
+                        onchange: move |event| draft.write().catch_up = event.checked(),
+                    }
+                    span { {i18n.t("editor-catch-up")} }
+                }
+                p { id: "editor-catch-up-help", class: "deeds-meta", {i18n.t("editor-catch-up-help")} }
+            }
             {reminder}
             p { class: "deeds-meta", {i18n.t("editor-from-today")} }
             if let Some(id) = id {
