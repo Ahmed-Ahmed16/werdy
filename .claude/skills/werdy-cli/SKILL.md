@@ -53,4 +53,4 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 
 ## Releases
 
-Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed (#93), using `scripts/build-android-release.ps1` and the keystore from repository secrets. Never ask for or print a keystore password. Pushing a tag publishes a release, so ask the owner first.
+Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed (#93), using `scripts/build-android-release.ps1` and the keystore from repository secrets. Never ask for or print a keystore password. Pushing a tag publishes a pre release (a test build; only the owner marks one stable, decision 0065), so ask the owner first.
