@@ -191,6 +191,31 @@ fn same_day_rule_change_replaces_latest_rule() -> Result<(), Error> {
 }
 
 #[test]
+fn a_rule_changed_for_a_past_day_keeps_the_later_version() -> Result<(), Error> {
+    let first = daily();
+    let mut later = daily();
+    later.weight = Weight::new(2)?;
+    let mut inserted = daily();
+    inserted.catch_up = false;
+    let mut deed = Deed::new(DeedId(1), day(21)?, first.clone());
+    deed.change_rule(day(24)?, later.clone())?;
+
+    assert_eq!(
+        deed.change_rule_until_next_version(day(20)?, inserted.clone()),
+        Err(Error::RuleBeforeCreation)
+    );
+    deed.change_rule_until_next_version(day(23)?, inserted.clone())?;
+    assert_eq!(deed.rule_on(day(22)?), Some(&first));
+    assert_eq!(deed.rule_on(day(23)?), Some(&inserted));
+    assert_eq!(deed.rule_on(day(24)?), Some(&later));
+
+    deed.change_rule_until_next_version(day(23)?, first.clone())?;
+    assert_eq!(deed.rule_on(day(23)?), Some(&first));
+    assert_eq!(deed.rule_on(day(24)?), Some(&later));
+    Ok(())
+}
+
+#[test]
 fn archive_before_creation_is_an_error() -> Result<(), Error> {
     let mut deed = Deed::new(DeedId(1), day(24)?, daily());
 

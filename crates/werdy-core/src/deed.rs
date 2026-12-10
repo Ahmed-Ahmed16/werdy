@@ -277,27 +277,39 @@ impl Deed {
         if from_day < self.created_on() {
             return Err(Error::RuleBeforeCreation);
         }
-        let latest_day = self
+        if self
             .later_rules
             .last()
-            .map_or(self.created_on(), |version| version.from_day);
-        if from_day < latest_day {
+            .is_some_and(|version| from_day < version.from_day)
+        {
             return Err(Error::RuleBeforeLatest);
         }
-        if from_day == latest_day {
-            self.replace_latest_rule(rule);
-        } else {
-            self.later_rules.push(RuleVersion { from_day, rule });
-        }
-        Ok(())
+        self.change_rule_until_next_version(from_day, rule)
     }
 
-    fn replace_latest_rule(&mut self, rule: DeedRule) {
-        if let Some(latest) = self.later_rules.last_mut() {
-            latest.rule = rule;
-        } else {
-            self.first_rule.rule = rule;
+    /// Changes the rule from this day until the next dated rule, if it exists.
+    /// Replaces a rule already dated this day. Errors before deed creation.
+    pub fn change_rule_until_next_version(
+        &mut self,
+        from_day: WerdyDay,
+        rule: DeedRule,
+    ) -> Result<(), Error> {
+        match from_day.cmp(&self.created_on()) {
+            std::cmp::Ordering::Less => return Err(Error::RuleBeforeCreation),
+            std::cmp::Ordering::Equal => self.first_rule.rule = rule,
+            std::cmp::Ordering::Greater => {
+                match self
+                    .later_rules
+                    .binary_search_by_key(&from_day, |version| version.from_day)
+                {
+                    Ok(index) => self.later_rules[index].rule = rule,
+                    Err(index) => self
+                        .later_rules
+                        .insert(index, RuleVersion { from_day, rule }),
+                }
+            }
         }
+        Ok(())
     }
 
     /// Stops this deed being due from this day.

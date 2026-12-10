@@ -1,4 +1,4 @@
-use crate::{Batch, Sync, SyncError, rows};
+use crate::{Batch, SYNC_SCHEMA, Sync, SyncError, rows};
 use werdy_store::OwnerData;
 
 /// An isolated projection of one owner's stream. No capture, push or mutable
@@ -37,9 +37,15 @@ impl WatchView {
 
     /// Rebuilds a view saved by [`Self::save`]. A view never captures or
     /// pushes, so saved state with local rows is refused.
+    /// A checkpoint from another sync schema needs a replay from the first row.
     pub fn restore(saved: &str) -> Result<Self, SyncError> {
         let mut engine: Sync =
             serde_json::from_str(saved).map_err(|error| SyncError::Invalid(error.to_string()))?;
+        if engine.schema != SYNC_SCHEMA {
+            return Err(SyncError::Invalid(
+                "watch checkpoint uses a different sync schema".to_owned(),
+            ));
+        }
         if !engine.outbox.is_empty() || !engine.local_only.is_empty() {
             return Err(SyncError::Invalid(
                 "a watch view has no local rows".to_owned(),

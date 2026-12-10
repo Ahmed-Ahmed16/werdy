@@ -545,6 +545,7 @@ impl AppState {
         } else {
             self.accept_sync(records);
         }
+        self.apply_starter_catch_up_defaults(store);
         if !self.checked_level_group_move_after_sync {
             self.checked_level_group_move_after_sync = true;
             self.move_level_deeds_to_groups(store, held_deed_ids);
@@ -1490,6 +1491,7 @@ impl AppState {
         selected: &BTreeSet<String>,
     ) -> Result<(), EditorError> {
         let missing = crate::starter::missing_deeds(catalog, &self.data, selected);
+        let seeds_first_starters = self.data.starter_keys.is_empty() && !missing.is_empty();
         for key in missing {
             let deed = catalog.deed(&key).ok_or(EditorError::RuleChange)?;
             let rule = crate::starter::rule(deed).ok_or(EditorError::RuleChange)?;
@@ -1518,6 +1520,7 @@ impl AppState {
                 },
             );
         }
+        self.data.catch_up_defaults_applied |= seeds_first_starters;
         Ok(())
     }
 
@@ -2363,6 +2366,20 @@ impl AppState {
 
     /// Saves the data, unless saved data could not be read at start.
     pub fn save_to(&mut self, store: &dyn Store) {
+        self.save_records(store, None);
+    }
+
+    pub(crate) fn apply_starter_catch_up_defaults(&mut self, store: &dyn Store) {
+        // An empty sheet can still receive older starters on first sync.
+        if self.data.catch_up_defaults_applied || self.data.deeds.is_empty() {
+            return;
+        }
+        if let Ok(catalog) = crate::editor_data::catalog() {
+            self.save_records(store, Some(catalog));
+        }
+    }
+
+    fn save_records(&mut self, store: &dyn Store, catch_up_catalog: Option<&werdy_data::Catalog>) {
         if self.save_status == SaveStatus::LoadFailed {
             return;
         }
@@ -2401,6 +2418,14 @@ impl AppState {
                     merged.chosen_sets = self.data.chosen_sets.clone();
                 }
                 if self.apply_deed_changes(&mut merged).is_err() {
+                    self.save_status = SaveStatus::SaveFailed;
+                    return;
+                }
+                if let Some(catalog) = catch_up_catalog
+                    && !merged.catch_up_defaults_applied
+                    && crate::starter::apply_catch_up_defaults(&mut merged, catalog, self.today)
+                        .is_err()
+                {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
@@ -2532,7 +2557,7 @@ mod tests {
     use std::collections::BTreeSet;
     use werdy_core::{
         CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, HijriOffset, Mark,
-        Period, Schedule, ScoreValue, SeriesEntry, SlotKey, Target, Weight, WerdyDay,
+        MarkEntry, Period, Schedule, ScoreValue, SeriesEntry, SlotKey, Target, Weight, WerdyDay,
     };
     use werdy_store::{
         Digits, Location, MemoryStore, OwnerData, PrayerMethod, Store, StoreError, Theme,
@@ -2981,6 +3006,150 @@ mod tests {
         let mut reopened = AppState::start(&store, today()?, slot_order());
         reopened.move_level_deeds_to_groups(&store, &BTreeSet::new());
         assert_eq!(place(&reopened, today()?).as_deref(), Some("any_time"));
+        Ok(())
+    }
+
+    #[test]
+    fn sync_turns_off_catch_up_for_old_starters_once() -> TestResult {
+        let store = MemoryStore::default();
+        let today = today()?;
+        let yesterday = today.previous()?;
+        let mut data = OwnerData {
+            first_run_complete: true,
+            ..OwnerData::default()
+        };
+        let catalog = crate::editor_data::catalog()?;
+        let starters = [
+            (DeedId(1), "morning_adhkar", true),
+            (DeedId(2), "fajr_opening_takbir", true),
+            (DeedId(3), "fajr_first_row", true),
+            (DeedId(4), "dhuhr_congregation", false),
+            (DeedId(5), "fajr_on_time", true),
+            (DeedId(6), "evening_adhkar", true),
+            (DeedId(7), "asr_congregation", true),
+        ];
+        for (id, key, catch_up) in starters {
+            let starter = catalog.deed(key).ok_or("missing catalog deed")?;
+            let mut rule = crate::starter::rule(starter).ok_or("missing rule")?;
+            rule.catch_up = catch_up;
+            data.deeds.push(Deed::new(id, yesterday, rule));
+            data.names
+                .insert(id, werdy_store::DeedName::Key(starter.name.clone()));
+            data.starter_keys.insert(id, key.to_owned());
+        }
+        let custom = DeedId(8);
+        let rule = data.deeds[0]
+            .rule_on(yesterday)
+            .ok_or("missing rule")?
+            .clone();
+        data.deeds.push(Deed::new(custom, yesterday, rule));
+        data.names
+            .insert(custom, werdy_store::DeedName::Text("Custom".to_owned()));
+        data.last_deed_id = custom.0;
+        let upgraded = DeedId(1);
+        data.cohort_locked_deeds.insert(DeedId(2));
+        data.deeds[2].archive(today)?;
+        let tomorrow = today.next()?;
+        let mut future_rule = data.deeds[5].rule_on(today).ok_or("missing rule")?.clone();
+        future_rule.weight = Weight::new(2)?;
+        data.deeds[5].change_rule(tomorrow, future_rule)?;
+        data.deeds[6].archive(tomorrow)?;
+        data.set_mark(
+            upgraded,
+            yesterday,
+            Some(MarkEntry::new(Mark::Missed, yesterday)),
+            1,
+        );
+        store.save(&data)?;
+
+        let mut state = AppState::start(&store, today, slot_order());
+        assert!(state.can_catch_up(upgraded, yesterday));
+        state.accept_successful_sync(data.clone(), &store, &BTreeSet::new());
+        let saved = store.load()?.ok_or("missing sheet")?;
+        assert!(saved.catch_up_defaults_applied);
+        assert_eq!(
+            saved.deeds[0].rule_on(yesterday),
+            data.deeds[0].rule_on(yesterday)
+        );
+        let mut expected = data.deeds[0]
+            .rule_on(yesterday)
+            .ok_or("missing rule")?
+            .clone();
+        expected.catch_up = false;
+        assert_eq!(saved.deeds[0].rule_on(today), Some(&expected));
+        assert_eq!(saved.deeds[1..5], data.deeds[1..5]);
+        assert_eq!(saved.deeds[7], data.deeds[7]);
+        for index in [5, 6] {
+            let original = &data.deeds[index];
+            let updated = &saved.deeds[index];
+            let mut expected = original.rule_on(today).ok_or("missing rule")?.clone();
+            expected.catch_up = false;
+            assert_eq!(updated.rule_on(yesterday), original.rule_on(yesterday));
+            assert_eq!(updated.rule_on(today), Some(&expected));
+        }
+        assert_eq!(
+            saved.deeds[5].rule_on(tomorrow),
+            data.deeds[5].rule_on(tomorrow)
+        );
+        assert!(saved.deeds[6].is_archived_on(tomorrow));
+        assert_eq!(saved.marks, data.marks);
+        assert!(!state.can_catch_up(upgraded, yesterday));
+
+        state.update_today(tomorrow);
+        let mut draft = state.draft_for(upgraded).ok_or("missing deed draft")?;
+        draft.catch_up = true;
+        state.save_deed(Some(upgraded), &draft)?;
+        state.save_to(&store);
+        let edited = store.load()?.ok_or("missing sheet")?;
+        let mut reopened = AppState::start(&store, tomorrow, slot_order());
+        reopened.accept_successful_sync(edited.clone(), &store, &BTreeSet::new());
+        assert!(reopened.can_catch_up(upgraded, today));
+        assert_eq!(store.load()?.as_ref(), Some(&edited));
+        Ok(())
+    }
+
+    #[test]
+    fn a_custom_only_sheet_records_the_upgrade_without_changing_its_deeds() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = AppState::start(&store, today()?, slot_order());
+        state.save_deed(
+            None,
+            &EditorDraft {
+                name: "Walk".to_owned(),
+                ..EditorDraft::default()
+            },
+        )?;
+        state.save_to(&store);
+        let before = store.load()?.ok_or("missing sheet")?;
+        assert!(!before.catch_up_defaults_applied);
+
+        state.apply_starter_catch_up_defaults(&store);
+        let after = store.load()?.ok_or("missing sheet")?;
+        assert!(after.catch_up_defaults_applied);
+        assert_eq!(after.deeds, before.deeds);
+        Ok(())
+    }
+
+    #[test]
+    fn new_starters_keep_a_catch_up_choice_made_before_the_first_restart() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = AppState::start(&store, today()?, slot_order());
+        state.toggle_set("morning_evening")?;
+        let id = state
+            .data
+            .starter_keys
+            .iter()
+            .find_map(|(id, key)| (key == "morning_adhkar").then_some(*id))
+            .ok_or("missing morning adhkar")?;
+        let mut draft = state.draft_for(id).ok_or("missing deed draft")?;
+        assert!(!draft.catch_up);
+        draft.catch_up = true;
+        state.save_deed(Some(id), &draft)?;
+        state.save_to(&store);
+
+        let mut reopened = AppState::start(&store, today()?.next()?, slot_order());
+        reopened.apply_starter_catch_up_defaults(&store);
+        assert!(reopened.can_catch_up(id, today()?));
         Ok(())
     }
 

@@ -95,6 +95,90 @@ fn apply_flight(store: &AccountStore, backend: &mut impl Backend, state: &mut Ap
 }
 
 #[test]
+fn reopening_a_legacy_checkpoint_replays_without_duplicating_sheet_records() {
+    use werdy_core::{DeedNote, ExcuseCredit, NoteId};
+
+    let store = store();
+    let mut sheet = records();
+    sheet.set_mark(DeedId(1), day(), Some(MarkEntry::new(Mark::Done, day())), 1);
+    let note = DeedNote::new(
+        NoteId(7),
+        day(),
+        "Travel",
+        ExcuseCredit::Full,
+        vec![DeedId(1)],
+        day(),
+    )
+    .unwrap();
+    sheet.set_deed_note(note.id(), Some(note), 1).unwrap();
+    store.sign_in(session(), &sheet).unwrap();
+    let mut backend = FakeBackend::new(1000);
+    let completed = flight(&store, &mut backend);
+    let expected = store.complete(&completed, 1, 1000).unwrap().unwrap();
+    let cursor = completed.engine.cursor();
+    assert!(cursor > 0);
+
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&store.vault.read(File::Sync).unwrap().unwrap()).unwrap();
+    saved["engine"].as_object_mut().unwrap().remove("schema");
+    store.vault.write(File::Sync, &saved.to_string()).unwrap();
+    let reopened = AccountStore::open(store.inner.clone(), store.vault.clone(), true);
+    let (_, mut replay, generation) = reopened.claim_flight(2000).unwrap().unwrap();
+    assert_eq!(replay.engine.cursor(), 0);
+    let mut records = from_json(&replay.records).unwrap();
+    run(replay.engine.sync(&mut backend, &mut records, || 2000)).unwrap();
+    let restored = reopened
+        .complete(&replay, generation, 2000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored, expected);
+    assert!(run(backend.pull(cursor)).unwrap().changes.is_empty());
+
+    let reopened = AccountStore::open(store.inner.clone(), store.vault.clone(), true);
+    assert_eq!(
+        reopened
+            .account
+            .borrow()
+            .checkpoint
+            .as_ref()
+            .unwrap()
+            .engine
+            .cursor(),
+        cursor
+    );
+}
+
+#[test]
+fn sync_sends_the_adhkar_default_with_the_pulled_weight() {
+    let store = store();
+    let mut backend = FakeBackend::new(1000);
+    let mut other = records();
+    let mut rule = other.deeds[0].rule_on(day()).unwrap().clone();
+    rule.weight = Weight::new(4).unwrap();
+    other.deeds[0].change_rule(day(), rule.clone()).unwrap();
+    other
+        .starter_keys
+        .insert(DeedId(1), "morning_adhkar".into());
+    let mut engine = Sync::new("other").unwrap();
+    run(engine.sync(&mut backend, &mut other, || 1000)).unwrap();
+    let cursor = engine.cursor();
+
+    let today = day().next().unwrap();
+    store.sign_in(session(), &OwnerData::default()).unwrap();
+    let mut phone = AppState::start(&store, today, crate::starter::slot_order());
+    apply_flight(&store, &mut backend, &mut phone);
+    apply_flight(&store, &mut backend, &mut phone);
+
+    rule.catch_up = false;
+    let appended = run(backend.pull(cursor)).unwrap().changes;
+    assert_eq!(appended.len(), 1);
+    assert!(matches!(
+        &appended[0].accepted().unwrap().pending.change,
+        Change::Rule { from_day, rule: updated, .. } if *from_day == today && *updated == rule
+    ));
+}
+
+#[test]
 fn first_sync_moves_the_pulled_rule_and_queues_it_for_the_next_sync() {
     let store = store();
     let mut local = legacy_level_sheet();

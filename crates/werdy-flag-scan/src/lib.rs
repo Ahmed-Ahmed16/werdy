@@ -223,6 +223,8 @@ impl FlagScan {
             .as_deref()
             .filter(|_| !start_over)
             .and_then(|checkpoint| WatchView::restore(checkpoint).ok());
+        // A replay can keep its judged days only with the view that judged them.
+        let stored_replay = stored_replay.filter(|_| restored.is_some());
         let mut scan = Self::new()?;
         if let Some(view) = restored {
             scan.view = view;

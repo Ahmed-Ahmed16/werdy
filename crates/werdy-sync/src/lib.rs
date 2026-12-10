@@ -56,6 +56,15 @@ use werdy_store::OwnerData;
 
 use incoming::DeedDependency;
 
+/// Version of the saved sync row cache. Version 2 replays rows decoded
+/// before weight and catch up fields were supported.
+/// Increase this when a synced row gains a field that older builds silently drop.
+pub const SYNC_SCHEMA: u32 = 2;
+
+fn legacy_sync_schema() -> u32 {
+    1
+}
+
 /// Failures leave local records and queued operations available for retry.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SyncError {
@@ -192,6 +201,8 @@ struct Binding {
 /// and choose marks by phone time, so it cannot implement this account merge.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Sync {
+    #[serde(default = "legacy_sync_schema")]
+    schema: u32,
     install: String,
     next_deed: u64,
     next_operation: u64,
@@ -240,6 +251,7 @@ impl Sync {
     pub fn new(install: &str) -> Result<Self, SyncError> {
         rows::validate_install(install)?;
         Ok(Self {
+            schema: SYNC_SCHEMA,
             install: install.to_owned(),
             next_deed: 1,
             next_operation: 1,
@@ -251,6 +263,21 @@ impl Sync {
             held: Vec::new(),
             cursor: 0,
         })
+    }
+
+    /// Resets the server cache for a one time replay after an upgrade.
+    /// Local observations, queued edits and identities stay available for capture.
+    /// Call when loading a checkpoint that will receive a background result.
+    /// Returns whether the checkpoint changed.
+    pub fn upgrade_schema(&mut self) -> bool {
+        if self.schema >= SYNC_SCHEMA {
+            return false;
+        }
+        self.accepted.clear();
+        self.held.clear();
+        self.cursor = 0;
+        self.schema = SYNC_SCHEMA;
+        true
     }
 
     /// Last server sequence applied to this owner record.
@@ -662,6 +689,7 @@ impl Sync {
         records: &mut OwnerData,
         mut phone_time: impl FnMut() -> u64,
     ) -> Result<ClockOffset, SyncError> {
+        self.upgrade_schema();
         self.capture(records)?;
         let mut staged = self.clone();
         staged.retry_held()?;

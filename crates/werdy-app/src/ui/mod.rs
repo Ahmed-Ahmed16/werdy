@@ -87,6 +87,7 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
         state.save_status = SaveStatus::SaveFailed;
     }
     if mode == platform::DataMode::Normal && store.account.borrow().session.is_none() {
+        state.apply_starter_catch_up_defaults(store);
         state.move_level_deeds_to_groups(store, &BTreeSet::new());
     }
     state.show_welcome_on_open(store);
@@ -209,6 +210,10 @@ mod tests {
             let state = start_app_state(mode, &store)?;
             let saved = store.load()?.ok_or("missing saved records")?;
             assert_eq!(state.data.deeds, saved.deeds);
+            assert_eq!(
+                saved.catch_up_defaults_applied,
+                mode == DataMode::Normal && !signed_in
+            );
             let rule = saved.deeds[0].rule_on(state.today).ok_or("missing rule")?;
             assert_eq!(rule.slot.0, slot);
         }

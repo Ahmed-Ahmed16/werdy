@@ -84,6 +84,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         first_run: Default::default(),
         chosen_sets: ["five_prayers".to_owned()].into(),
         starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
+        catch_up_defaults_applied: false,
         level_group_move_handled: Default::default(),
         deeds: vec![fajr, quran],
         last_deed_id: 2,
@@ -525,6 +526,21 @@ fn both_version_seven_formats_still_load() -> TestResult {
     without_first_run.settings.location = None;
     without_first_run.settings.prayer_method = werdy_store::PrayerMethod::default();
     assert_eq!(from_json(&branch.to_string())?, without_first_run);
+    Ok(())
+}
+
+#[test]
+fn catch_up_defaults_applied_survives_a_round_trip_and_defaults_to_false() -> TestResult {
+    let mut records = sample()?;
+    records.catch_up_defaults_applied = true;
+    let json = to_json(&records)?;
+    assert!(from_json(&json)?.catch_up_defaults_applied);
+    let mut legacy: serde_json::Value = serde_json::from_str(&json)?;
+    legacy
+        .as_object_mut()
+        .ok_or("expected object")?
+        .remove("catch_up_defaults_applied");
+    assert!(!from_json(&legacy.to_string())?.catch_up_defaults_applied);
     Ok(())
 }
 

@@ -61,6 +61,7 @@ pub fn demo_records(today: WerdyDay) -> Result<OwnerData, Box<dyn std::error::Er
     let catalog = crate::editor_data::catalog()?;
     let mut data = OwnerData {
         first_run_complete: true,
+        catch_up_defaults_applied: true,
         settings: demo_settings()?,
         ..OwnerData::default()
     };
@@ -199,6 +200,7 @@ mod tests {
     fn demo_owner_records_survive_store_round_trip() -> TestResult {
         let sample = demo_records(today()?)?;
         assert!(sample.first_run_complete);
+        assert!(sample.catch_up_defaults_applied);
         assert_eq!(sample.settings.language, "ar");
         assert_eq!(sample.settings.theme, Theme::System);
         assert_eq!(
