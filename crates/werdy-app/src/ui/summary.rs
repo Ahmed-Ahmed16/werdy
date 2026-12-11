@@ -150,7 +150,7 @@ pub fn ribbon_days(series: &[SeriesEntry], today: WerdyDay, viewing: WerdyDay) -
     days
 }
 
-fn short_weekday_key(weekday: Weekday) -> &'static str {
+pub(super) fn short_weekday_key(weekday: Weekday) -> &'static str {
     match weekday {
         Weekday::Monday => "weekday-short-monday",
         Weekday::Tuesday => "weekday-short-tuesday",

@@ -41,7 +41,8 @@ fn reminder_destination(screen: Screen, is_today: bool, protected: bool) -> Remi
         | Screen::Deeds
         | Screen::Support
         | Screen::SupportDashboard
-        | Screen::Settings => ReminderDestination::OpenToday,
+        | Screen::Settings
+        | Screen::Streak => ReminderDestination::OpenToday,
         Screen::FirstRunSets
         | Screen::FirstRunOwnDeeds
         | Screen::FirstRunLocation

@@ -1,0 +1,41 @@
+# Streak and badges (decision 0068).
+
+streak-title = Streak and badges
+streak-back = Back to today
+streak-chip-label =
+    { $days ->
+        [one] Streak: { $days } day. Today is { $percent }% filled. Open streak and badges
+       *[other] Streak: { $days } days. Today is { $percent }% filled. Open streak and badges
+    }
+streak-days-unit =
+    { $days ->
+        [one] day
+       *[other] days
+    }
+streak-today-counts =
+    { $days ->
+        [one] Today counts. Your streak is now { $days } day.
+       *[other] Today counts. Your streak is now { $days } days.
+    }
+streak-today-left =
+    { $left ->
+        [one] { $left } more deed and today counts. You are close.
+       *[other] { $left } more deeds and today counts. You are close.
+    }
+streak-today-none = Nothing is due today. Your streak waits for you.
+streak-fresh-start = A fresh start today. Your best streak is still yours, and every day you fill builds a new one.
+streak-today-start = Start with one deed, and the rest will follow.
+streak-today-fill = Today is { $percent }% filled and counts at 80%. An honest ✗ counts too.
+streak-best =
+    { $days ->
+        [one] Your best streak: { $days } day
+       *[other] Your best streak: { $days } days
+    }
+streak-last-days = Last 7 days
+streak-day-counted = counted
+streak-day-grace = grace day
+streak-day-missed = missed
+streak-day-skipped = nothing due
+streak-grace-note = You get one grace day each week. If a day does not count, it keeps your streak, so you do not start from zero.
+streak-grace-free = You have a grace day this week.
+streak-grace-used = This week's grace day is used.

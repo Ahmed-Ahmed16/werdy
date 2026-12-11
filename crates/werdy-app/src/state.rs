@@ -164,6 +164,9 @@ pub enum SettingsPage {
     Account,
 }
 
+/// Whether the streak shows. Fixed on until the streak switch lands (#429).
+const STREAK_SHOWN: bool = true;
+
 /// Screen selected in the navigation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Screen {
@@ -188,6 +191,8 @@ pub enum Screen {
     Settings,
     /// One page of Settings.
     SettingsPage(SettingsPage),
+    /// Streak and badges, opened from the chip on today's sheet (0068).
+    Streak,
     /// New or existing deed editor.
     Editor(Option<DeedId>),
 }
@@ -560,6 +565,9 @@ pub struct AppState {
     /// Today when the owner chose to see only unmarked deeds. A new day clears it.
     unmarked_day: Option<WerdyDay>,
     kept_days_cache: RefCell<Option<(WerdyDay, usize)>>,
+    /// Finished days of the streak, cleared with the kept day count, since
+    /// both change only when a past day or a deed changes.
+    streak_cache: RefCell<Option<(WerdyDay, werdy_core::FinishedStreak)>>,
     last_saved_data: OwnerData,
     pub(crate) records_generation: u64,
     pending_settings: PendingSettings,
@@ -650,6 +658,7 @@ impl AppState {
             whats_new: Vec::new(),
             unmarked_day: None,
             kept_days_cache: RefCell::new(None),
+            streak_cache: RefCell::new(None),
             last_saved_data,
             records_generation,
             pending_settings: PendingSettings::default(),
@@ -747,6 +756,17 @@ impl AppState {
     }
 
     /// Returns the highest reached private milestone that is still new.
+    /// The 0026 milestone notice as today's sheet shows it. The streak
+    /// replaces it while the streak shows (decision 0068). The streak switch
+    /// comes with #429; until then the streak always shows.
+    pub fn sheet_milestone(&self) -> Option<usize> {
+        if STREAK_SHOWN {
+            None
+        } else {
+            self.milestone_notice()
+        }
+    }
+
     pub fn milestone_notice(&self) -> Option<usize> {
         let data = crate::consistency_data::notices().ok()?;
         if data
@@ -777,6 +797,22 @@ impl AppState {
 
     fn invalidate_kept_days(&self) {
         self.kept_days_cache.replace(None);
+        self.streak_cache.replace(None);
+    }
+
+    /// The owner's streak as of today, from the whole record (0068).
+    pub fn streak(&self) -> werdy_core::Streak {
+        let records = self.data.records();
+        let fill = werdy_core::DayFill::on(&records, self.today);
+        if let Some((day, finished)) = self.streak_cache.borrow().as_ref()
+            && *day == self.today
+        {
+            return finished.with_today(self.today, fill);
+        }
+        let finished = werdy_core::FinishedStreak::through(&records, self.today);
+        let streak = finished.with_today(self.today, fill);
+        self.streak_cache.replace(Some((self.today, finished)));
+        streak
     }
 
     pub fn dismiss_milestone(&mut self, level: usize) {
@@ -2960,6 +2996,31 @@ mod tests {
         assert_eq!(app.milestone_notice(), Some(7));
         app.update_today(app.today.next()?);
         assert_eq!(*app.kept_days_cache.borrow(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn the_streak_hides_the_milestone_notice_on_the_sheet() -> TestResult {
+        let store = MemoryStore::default();
+        let app = started(&store)?;
+        assert_eq!(app.sheet_milestone(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn the_finished_streak_is_kept_until_a_day_or_deed_changes() -> TestResult {
+        let store = MemoryStore::default();
+        let mut app = started(&store)?;
+        let first = app.streak();
+        assert!(app.streak_cache.borrow().is_some());
+        assert_eq!(app.streak(), first);
+        app.save_day_note(app.today, "Rested", ExcuseCredit::None)?;
+        assert!(app.streak_cache.borrow().is_some());
+        app.save_day_note(app.today.previous()?, "Rested", ExcuseCredit::None)?;
+        assert!(app.streak_cache.borrow().is_none());
+        assert_eq!(app.streak(), first);
+        app.update_today(app.today.next()?);
+        assert!(app.streak_cache.borrow().is_none());
         Ok(())
     }
 

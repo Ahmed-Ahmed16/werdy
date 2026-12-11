@@ -390,6 +390,209 @@ textarea:focus-visible {
   text-align: center;
 }
 
+/* Streak chip and the Streak and badges page (decision 0068). The flame
+   follows the palette's primary colour. */
+.streak-chip {
+  --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--mark-partial));
+  --flame-core: color-mix(in srgb, var(--mark-partial) 65%, var(--surface));
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  padding-inline: var(--gap-xs) var(--gap-m);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  touch-action: manipulation;
+}
+
+.streak-chip-ring {
+  position: relative;
+  width: 2.25rem;
+  height: 2.25rem;
+  display: inline-grid;
+  place-items: center;
+}
+
+.streak-chip-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.streak-ring-track,
+.streak-ring-fill {
+  fill: none;
+  stroke-width: 4;
+}
+
+.streak-hero-ring .streak-ring-track,
+.streak-hero-ring .streak-ring-fill {
+  stroke-width: 8;
+}
+
+.streak-ring-track {
+  stroke: var(--track);
+}
+
+.streak-ring-fill {
+  stroke: var(--primary);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.5s ease;
+}
+
+.streak-ring-fill.counts {
+  stroke: var(--mark-done);
+}
+
+.flame-icon {
+  overflow: visible;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--flame-tip) 55%, transparent));
+}
+
+.flame-outer {
+  fill: var(--flame-tip);
+}
+
+.flame-inner {
+  fill: var(--flame-core);
+}
+
+.streak-chip-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.streak-screen {
+  --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--mark-partial));
+  --flame-core: color-mix(in srgb, var(--mark-partial) 65%, var(--surface));
+  display: grid;
+  gap: var(--gap-l);
+}
+
+.streak-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-l);
+  padding: var(--gap-l);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.streak-hero-ring {
+  position: relative;
+  flex: none;
+  width: 7.5rem;
+  height: 7.5rem;
+}
+
+.streak-hero-ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.streak-hero-in {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  line-height: 1.1;
+}
+
+.streak-hero-number {
+  font-size: var(--size-score);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.streak-hero-unit,
+.streak-line,
+.streak-grace,
+.streak-day-name {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.streak-hero-text {
+  display: grid;
+  gap: var(--gap-xs);
+}
+
+.streak-hero-text p,
+.streak-grace {
+  margin: 0;
+}
+
+.streak-status {
+  font-weight: var(--weight-semibold);
+}
+
+.streak-section-title {
+  margin: 0;
+  font-size: var(--size-title);
+}
+
+.streak-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--gap-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.streak-day {
+  display: grid;
+  justify-items: center;
+  gap: var(--gap-xs);
+}
+
+.streak-day-dot {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  border: 2px solid var(--track);
+}
+
+.streak-day.counted .streak-day-dot {
+  border-color: var(--mark-done);
+  background: var(--mark-done);
+}
+
+.streak-day.grace .streak-day-dot {
+  border-style: dashed;
+  border-color: var(--primary);
+}
+
+.streak-day.missed .streak-day-dot {
+  border-color: var(--mark-missed);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streak-ring-fill {
+    transition: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .streak-chip {
+    padding-inline: var(--gap-xs) var(--gap-s);
+  }
+
+  .streak-hero {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
 .note-sign {
   display: inline-block;
   padding: var(--gap-xs) var(--gap-s);

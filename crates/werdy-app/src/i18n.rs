@@ -81,6 +81,7 @@ const ARABIC: &[&str] = &[
     include_str!("../../../locales/ar/settings.ftl"),
     include_str!("../../../locales/ar/reminders.ftl"),
     include_str!("../../../locales/ar/cohort.ftl"),
+    include_str!("../../../locales/ar/streak.ftl"),
 ];
 const ENGLISH: &[&str] = &[
     include_str!("../../../locales/en/whats-new.ftl"),
@@ -96,6 +97,7 @@ const ENGLISH: &[&str] = &[
     include_str!("../../../locales/en/settings.ftl"),
     include_str!("../../../locales/en/reminders.ftl"),
     include_str!("../../../locales/en/cohort.ftl"),
+    include_str!("../../../locales/en/streak.ftl"),
 ];
 
 /// Translations shared by the UI, demo and reminders on this thread.
@@ -461,8 +463,13 @@ mod tests {
     }
 
     #[test]
-    fn fluent_copy_has_no_streak_or_badge_terms() {
+    fn streak_and_badge_terms_stay_in_the_streak_file() {
+        // Decision 0068 brings streaks and badges back, opt out, in their
+        // own file. Other copy still never talks about them (0026).
         for source in ARABIC.iter().chain(ENGLISH) {
+            if source.contains("\nstreak-title =") {
+                continue;
+            }
             let lower = source.to_lowercase();
             for forbidden in ["streak", "badge", "سلسلة", "شارة"] {
                 assert!(!lower.contains(forbidden), "found {forbidden}");

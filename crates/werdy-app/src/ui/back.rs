@@ -20,7 +20,7 @@ enum Tab {
 impl Tab {
     fn shown(screen: Screen) -> Option<Self> {
         match screen {
-            Screen::Sheet => Some(Self::Today),
+            Screen::Sheet | Screen::Streak => Some(Self::Today),
             Screen::Reports => Some(Self::Reports),
             Screen::Deeds => Some(Self::Deeds),
             Screen::Support | Screen::SupportDashboard => Some(Self::Support),
@@ -49,6 +49,8 @@ struct Destination {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Entry {
     Settings(SettingsPage),
+    /// Streak and badges, a page under Today (0068).
+    Streak,
     Cohort {
         id: String,
         student: Option<String>,
@@ -60,6 +62,7 @@ impl Entry {
     fn shown(app: &AppState, support: &SupportUi) -> Option<Self> {
         match app.screen {
             Screen::SettingsPage(page) => Some(Self::Settings(page)),
+            Screen::Streak => Some(Self::Streak),
             Screen::SupportDashboard => Some(Self::Cohort {
                 id: support.cohort.clone()?,
                 student: support.student.clone(),
@@ -103,6 +106,7 @@ impl Entry {
     fn home(&self) -> Screen {
         match self {
             Self::Settings(_) => Screen::Settings,
+            Self::Streak => Screen::Sheet,
             Self::Cohort { .. } => Screen::Support,
         }
     }
@@ -110,6 +114,7 @@ impl Entry {
     fn restore(&self, generation: u64, support: &mut SupportUi) -> Screen {
         match self {
             Self::Settings(page) => Screen::SettingsPage(*page),
+            Self::Streak => Screen::Streak,
             Self::Cohort {
                 id,
                 student,
@@ -309,6 +314,17 @@ mod tests {
             student: student.map(str::to_owned),
             generation: 1,
         }
+    }
+
+    #[test]
+    fn streak_page_is_a_page_under_today() {
+        let mut history = BackHistory::default();
+        assert_eq!(
+            history.on_view(Screen::Streak, Some(Entry::Streak)),
+            vec![Step::Push(Entry::Streak)]
+        );
+        assert_eq!(Entry::Streak.home(), Screen::Sheet);
+        assert_eq!(history.on_view(Screen::Sheet, None), vec![Step::Back(1)]);
     }
 
     #[test]
