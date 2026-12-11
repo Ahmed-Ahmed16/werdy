@@ -303,7 +303,7 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 | Function | Defined in | What it does |
 | --- | --- | --- |
 | `werdy_share_create()` | `20261029000000_sharing.sql:41` | Owner makes a code. Returns `{code, expires_at}` |
-| `werdy_share_redeem(code)` | `:74` | Caller becomes a read only watcher of the code's owner (`werdy_shares` row, `cohort_consent` false). Own, used or expired codes fail |
+| `werdy_share_redeem(code)` | dropped in `20261211000000_remove_old_invites.sql` | Removed (#303). Watching starts from a personal code (`werdy_code_request`) |
 | `werdy_share_watchers()` / `werdy_share_watched()` | `:107`, `:117` | Who watches me; whom I watch (id, email, created_at) |
 | `werdy_share_revoke(watcher_id)` | last defined `20261201000000_cohorts.sql:806` | Owner removes a watcher and ends waiting requests both ways. Refused (42501) when that watcher is a watcher of the caller's cohort |
 | `werdy_share_leave(owner_id)` | last defined `20261111000100_watch_requests.sql:197` | Watcher stops watching; ends waiting requests both ways |
@@ -313,9 +313,7 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 | `werdy_request_outgoing()` | `watch_requests.sql:114` | My waiting requests with expiry |
 | `werdy_request_cancel(id)` / `werdy_request_decline(id)` | `:130`, `:215` | Sender cancels; receiver declines |
 | `werdy_request_accept(id, cohort_consent)` | `cohorts.sql:296` (one argument overload kept) | Receiver accepts. Creates the share; `cohort_consent` is true only when both the request and the accept carry it |
-| `werdy_cohort_invite_create(cohort)` | `20261201000100_cohort_invites.sql:52` | A watcher of the cohort makes a code |
-| `werdy_cohort_invite_list(cohort)` | `:88` | Unused, unexpired codes of the cohort (expiry and issuer, no code) |
-| `werdy_cohort_invite_redeem(code)` | `:110` | Caller becomes a watcher (co mentor) of the cohort. Returns `{ok, id, name}`. Already a watcher: ok and the code stays unused. Full cohort: P0001 and the code stays unused |
+| `werdy_cohort_invite_create`, `_list`, `_redeem` | dropped in `20261211000000_remove_old_invites.sql` | Removed (#303). A mentor adds a co mentor with that person's personal code |
 | `werdy_cohort_mine()` | `cohorts.sql:726` | Cohorts I watch, with watchers and students |
 | `werdy_my_cohort()` | `:745` | My own cohort as a student: name and watchers, or null |
 | `werdy_cohort_candidates(cohort)` | `:711` | People who share with me with `cohort_consent` and are in no cohort |
@@ -330,11 +328,11 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 #### Who becomes what
 
-* Share code: the owner makes it; whoever redeems it becomes a read only watcher of the owner.
+* Personal code: the other person enters it with `werdy_code_request` and picks a role; on accept the share starts. Share codes can no longer be redeemed (#303).
 * Watch request `watch_me` from A to B: on accept, B watches A. `watch_them` from A to B: on accept, A watches B.
 * Cohort consent: a request sent with cohort Support and accepted as cohort gives `werdy_shares.cohort_consent = true`. Only then can the watcher put the student in a cohort.
 * Student: a person placed in a cohort by a watcher of that cohort (`werdy_cohort_set_student`). Every watcher of the cohort can then read and write their deeds and notes, never marks. The student cannot revoke a cohort watcher.
-* A mentor enters the other person’s personal code and chooses the co mentor role and cohort. Once the recipient accepts, they become a watcher of that cohort. Older releases can still redeem a cohort invite code. The first mentor of each cohort is appointed by the owner with `cargo xtask cohort add-mentor`.
+* A mentor enters the other person’s personal code and chooses the co mentor role and cohort. Once the recipient accepts, they become a watcher of that cohort. The first mentor of each cohort is appointed by the owner with `cargo xtask cohort add-mentor`.
 * Whether a student should see their cohort's watchers is `___` (flagged in decision 0053 point 6 and in the SQL comment above `werdy_my_cohort`). Today `werdy_my_cohort` returns them.
 
 ### SQL tests

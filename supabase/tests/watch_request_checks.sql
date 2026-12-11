@@ -149,17 +149,10 @@ insert into auth.users(id,email) select owner,owner::text || '@revoke.test' from
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',owner,'role','authenticated')::text,true) from revoke_test;
 set local role authenticated;
 select public.werdy_request_send(watcher::text || '@revoke.test','watch_me') from revoke_test;
-create temporary table revoke_code as select public.werdy_share_create()->>'code' as code;
-grant select on revoke_code to authenticated;
 reset role;
 update revoke_test t set request_id=r.id from werdy_private.watch_requests r where r.sender=t.owner;
-select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',watcher,'role','authenticated')::text,true) from revoke_test;
-set local role authenticated;
-do $$
-begin
-    if not (public.werdy_share_redeem((select code from revoke_code))->>'ok')::boolean then raise exception 'revoke test redeem failed'; end if;
-end $$;
-reset role;
+-- The watcher already watches the owner. Setup writes the share directly.
+insert into public.werdy_shares select owner, watcher, 0 from revoke_test;
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',owner,'role','authenticated')::text,true) from revoke_test;
 set local role authenticated;
 select public.werdy_share_revoke(watcher) from revoke_test;
@@ -451,17 +444,10 @@ set local role authenticated;
 select public.werdy_request_send(owner::text || '@leave.test','watch_them') from leave_test;
 reset role;
 update leave_test t set request_id=r.id from werdy_private.watch_requests r where r.sender=t.watcher;
-select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',owner,'role','authenticated')::text,true) from leave_test;
-set local role authenticated;
-create temporary table leave_code as select public.werdy_share_create()->>'code' as code;
-grant select on leave_code to authenticated;
-reset role;
+-- The watcher already watches the owner. Setup writes the share directly.
+insert into public.werdy_shares select owner, watcher, 0 from leave_test;
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',watcher,'role','authenticated')::text,true) from leave_test;
 set local role authenticated;
-do $$
-begin
-    if not (public.werdy_share_redeem((select code from leave_code))->>'ok')::boolean then raise exception 'leave test redeem failed'; end if;
-end $$;
 select public.werdy_share_leave(owner) from leave_test;
 reset role;
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',owner,'role','authenticated')::text,true) from leave_test;

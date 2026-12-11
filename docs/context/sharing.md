@@ -20,7 +20,9 @@ has RLS enabled and no client table grants. Private schema access is revoked.
 The only client access is through functions with `SECURITY DEFINER`, empty
 `search_path`, qualified names, `auth.uid()` checks and authenticated grants.
 
-RPCs are `werdy_share_create`, `werdy_share_redeem`, `werdy_share_watchers`,
+`werdy_share_redeem` was dropped in `20261211000000_remove_old_invites.sql`
+(#303): watching now starts from a personal code (`werdy_code_request`).
+The remaining RPCs are `werdy_share_create`, `werdy_share_watchers`,
 `werdy_share_watched`, `werdy_share_revoke`, `werdy_share_leave` and
 `werdy_watch_pull(owner_id, after_cursor, page_limit)`.
 List replies expose the other person's id, email and share creation time only.
