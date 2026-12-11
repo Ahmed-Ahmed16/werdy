@@ -1,9 +1,9 @@
 first-run-title = أهلًا بك. جهّز سجلك
 first-run-lang-toggle = English
 first-run-lang-toggle-label = التبديل إلى الإنجليزية
-first-run-level-title = اختر مستواك في الأكاديمية
-first-run-level-help = نضع لك أعمال ورقة مستواك. يمكنك تغييرها لاحقًا.
-first-run-level-count =
+first-run-sets-title = ماذا تريد أن تتابع؟
+first-run-sets-help = اختر مجموعة أو أكثر. يمكنك تغييرها لاحقًا.
+first-run-set-count =
     { $count ->
         [zero] لا أعمال
         [one] عمل واحد
@@ -12,15 +12,10 @@ first-run-level-count =
         [many] { $count } عملًا
        *[other] { $count } عمل
     }
-first-run-level-show = اعرض الأعمال
-first-run-level-hide = أخفِ الأعمال
-first-run-level-next = التالي
-first-run-level-empty = لا أتبع الأكاديمية؟ ابدأ بسجل فارغ
+first-run-next = التالي
 first-run-watch-only = جئت لأدعم شخصًا
-first-run-extras-title = تريد إضافة شيء؟
-first-run-extras-help = هذه مجموعات ليست في { $level }. كلها اختيارية.
-first-run-extras-skip = تخطَّ
-first-run-extras-back = رجوع
+first-run-skip = تخطَّ
+first-run-back = رجوع
 first-run-intro = اختر مكانك لتحديد بداية يومك. يمكنك تغييره لاحقًا.
 first-run-own-title = أضف أعمالك
 first-run-own-help = عمل ليس في القائمة؟ أضفه هنا، أو تخطَّ وأضفه لاحقًا.

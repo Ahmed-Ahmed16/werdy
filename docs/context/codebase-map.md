@@ -69,7 +69,7 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 
 ### `AppState` and `Screen` (`src/state.rs`)
 
-* `Screen` (`state.rs:146`): `FirstRunLevel`, `FirstRunExtras`, `FirstRunOwnDeeds`, `FirstRunLocation`, `FirstRunWatcher`, `FirstRunSummary`, `SetPicker`, `Sheet`, `Reports`, `Deeds`, `Support`, `Settings`, `Editor(Option<DeedId>)`.
+* `Screen` (`state.rs:146`): `FirstRunSets`, `FirstRunOwnDeeds`, `FirstRunLocation`, `FirstRunWatcher`, `FirstRunSummary`, `SetPicker`, `Sheet`, `Reports`, `Deeds`, `Support`, `Settings`, `Editor(Option<DeedId>)`.
 * `AppState` (`state.rs:449`): `data: OwnerData`, `today`, `viewing`, `slot_order`, `save_status: SaveStatus` (`:130`), `screen`, first run picks, `location_return: Screen` (`:470`), `location_request`, `report_period`, `report_steps_back`, `welcome_visible`, `whats_new`, plus private save bookkeeping.
 * `AppState::start` (`:526`) loads from a `&dyn Store`.
 * Navigation is `show_screen` (`state.rs:1008`). It cancels a pending location request when leaving `FirstRunLocation`, sets `location_return` to `Settings` when the location screen opens from Settings and to `Deeds` otherwise, clears the note prompt on a screen change, and records the first run step while first run is not complete. The location screen's back button returns to `location_return` (`ui/first_run.rs:487`).
@@ -101,7 +101,7 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `note_prompt.rs` | `NotePromptDialog` (after a deed turns yellow on a noted day) |
 | `reports.rs` | `ReportsScreen` and its blocks (prayers grid, sunnah, rest tiles, series) |
 | `deeds.rs` | `MyDeeds`, `DeedListRow`, `DeedEditor` |
-| `first_run.rs` | `LevelStep`, `ExtrasStep`, `OwnDeedsStep`, `LocationStep` (also the location screen from Settings), `WatcherStep`, `SummaryStep`, `SetPicker` |
+| `first_run.rs` | `SetsStep`, `OwnDeedsStep`, `LocationStep` (also the location screen from Settings), `WatcherStep`, `SummaryStep`, `SetPicker` |
 | `settings.rs` | `SettingsScreen` (the list of rows), `SettingsPageScreen` (one page), `AppearanceSettings`, `LocationSettings` |
 | `account.rs` | `AccountSection`, `SignInButton` (web: Google button; native: plain button) |
 | `sharing.rs` | `Sharing` state and `run`, `WatchRequestForm` (first run only), `WatchedScreen`, `ReadOnlyRecords` |

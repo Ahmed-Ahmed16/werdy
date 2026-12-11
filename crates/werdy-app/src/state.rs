@@ -167,8 +167,7 @@ pub enum SettingsPage {
 /// Screen selected in the navigation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Screen {
-    FirstRunLevel,
-    FirstRunExtras,
+    FirstRunSets,
     FirstRunOwnDeeds,
     FirstRunLocation,
     FirstRunWatcher,
@@ -546,12 +545,6 @@ pub struct AppState {
     pub save_status: SaveStatus,
     /// Screen on view.
     pub screen: Screen,
-    /// Selected Academy level before its deeds are added.
-    pub pending_level: Option<String>,
-    /// Level whose extra ticks were last shown.
-    pub pending_extra_level: Option<String>,
-    /// Extra sets ticked on the first run view.
-    pub pending_extra_ticks: BTreeSet<String>,
     /// Screen to return to after changing location.
     pub location_return: Screen,
     /// Feedback for one browser location request.
@@ -640,8 +633,7 @@ impl AppState {
         };
         let last_saved_data = data.clone();
         let migrated = crate::starter::migrate_legacy_prayers(&mut data);
-        let (screen, pending_level, pending_extra_level, pending_extra_ticks) =
-            Self::first_run_view(&data);
+        let screen = Self::first_run_view(&data);
         let mut state = Self {
             data,
             today,
@@ -650,9 +642,6 @@ impl AppState {
             slot_order,
             save_status,
             screen,
-            pending_level,
-            pending_extra_level,
-            pending_extra_ticks,
             location_return: Screen::Deeds,
             location_request: LocationRequest::default(),
             report_period: Period::Week,
@@ -676,59 +665,19 @@ impl AppState {
         state
     }
 
-    fn first_run_view(
-        data: &OwnerData,
-    ) -> (Screen, Option<String>, Option<String>, BTreeSet<String>) {
-        let pending_level = data.first_run.pending_level.clone().filter(|key| {
-            crate::editor_data::catalog()
-                .ok()
-                .is_some_and(|catalog| catalog.set(key).is_some_and(|set| set.level.is_some()))
-        });
-        let invalid_level = data.first_run.pending_level.is_some() && pending_level.is_none();
-        let screen = if data.first_run_complete {
-            Screen::Sheet
-        } else if invalid_level {
-            Screen::FirstRunLevel
-        } else {
-            match data.first_run.step.as_str() {
-                "extras" if pending_level.is_some() => Screen::FirstRunExtras,
-                "own_deeds"
-                    if pending_level
-                        .as_ref()
-                        .is_none_or(|key| data.chosen_sets.contains(key)) =>
-                {
-                    Screen::FirstRunOwnDeeds
-                }
-                "location"
-                    if pending_level
-                        .as_ref()
-                        .is_none_or(|key| data.chosen_sets.contains(key)) =>
-                {
-                    Screen::FirstRunLocation
-                }
-                "watcher"
-                    if pending_level
-                        .as_ref()
-                        .is_none_or(|key| data.chosen_sets.contains(key)) =>
-                {
-                    Screen::FirstRunWatcher
-                }
-                "summary"
-                    if pending_level
-                        .as_ref()
-                        .is_none_or(|key| data.chosen_sets.contains(key)) =>
-                {
-                    Screen::FirstRunSummary
-                }
-                _ => Screen::FirstRunLevel,
-            }
-        };
-        (
-            screen,
-            pending_level,
-            data.first_run.extra_level.clone(),
-            data.first_run.extra_ticks.clone(),
-        )
+    /// The first run screen to resume. A step saved before #422, like
+    /// "level" or "extras", opens the sets step again.
+    fn first_run_view(data: &OwnerData) -> Screen {
+        if data.first_run_complete {
+            return Screen::Sheet;
+        }
+        match data.first_run.step.as_str() {
+            "own_deeds" => Screen::FirstRunOwnDeeds,
+            "location" => Screen::FirstRunLocation,
+            "watcher" => Screen::FirstRunWatcher,
+            "summary" => Screen::FirstRunSummary,
+            _ => Screen::FirstRunSets,
+        }
     }
 
     fn adopt_first_run_view(&mut self) {
@@ -736,12 +685,7 @@ impl AppState {
             return;
         }
         self.backfill_setup_deed_ids();
-        let (screen, pending_level, pending_extra_level, pending_extra_ticks) =
-            Self::first_run_view(&self.data);
-        self.screen = screen;
-        self.pending_level = pending_level;
-        self.pending_extra_level = pending_extra_level;
-        self.pending_extra_ticks = pending_extra_ticks;
+        self.screen = Self::first_run_view(&self.data);
     }
 
     /// Returns the sheet for the day on screen.
@@ -1146,8 +1090,7 @@ impl AppState {
         self.screen = screen;
         if !self.data.first_run_complete {
             let step = match screen {
-                Screen::FirstRunLevel => "level",
-                Screen::FirstRunExtras => "extras",
+                Screen::FirstRunSets => "sets",
                 Screen::FirstRunOwnDeeds => "own_deeds",
                 Screen::FirstRunLocation => "location",
                 Screen::FirstRunWatcher => "watcher",
@@ -1221,144 +1164,25 @@ impl AppState {
         self.screen = screen;
     }
 
-    /// Changes the card choice without changing saved deeds.
-    pub fn select_first_run_level(&mut self, key: &str) -> Result<(), EditorError> {
+    /// Adds or removes one ready set on the first run sets step.
+    /// Academy level sets are not offered there (#422). A level that an
+    /// older first run already added can still be removed.
+    pub fn toggle_first_run_set(&mut self, key: &str) -> Result<(), EditorError> {
         let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
-        if !catalog.set(key).is_some_and(|set| set.level.is_some()) {
+        let Some(set) = catalog.set(key) else {
             return Err(EditorError::RuleChange);
-        }
-        self.pending_level = Some(key.to_owned());
-        self.data.first_run.pending_level = self.pending_level.clone();
-        self.first_run_dirty = true;
-        Ok(())
-    }
-
-    /// Opens the extras step with that level's current ticks.
-    pub fn continue_first_run_level(&mut self) -> Result<(), EditorError> {
-        let key = self.pending_level.clone().ok_or(EditorError::RuleChange)?;
-        let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
-        let level = catalog
-            .set(&key)
-            .and_then(|set| set.level.as_ref())
-            .ok_or(EditorError::RuleChange)?;
-        if self.pending_extra_level.as_deref() != Some(&key) {
-            self.pending_extra_ticks = level
-                .offers
-                .iter()
-                .filter(|offer| offer.ticked)
-                .map(|offer| offer.set.clone())
-                .collect();
-            self.pending_extra_level = Some(key);
-            self.data.first_run.extra_level = self.pending_extra_level.clone();
-        }
-        self.data.first_run.extra_ticks = self.pending_extra_ticks.clone();
-        self.first_run_dirty = true;
-        self.show_screen(Screen::FirstRunExtras);
-        Ok(())
-    }
-
-    /// Changes one extra tick without changing saved deeds.
-    pub fn toggle_first_run_extra(&mut self, key: &str) -> Result<(), EditorError> {
-        let level_key = self
-            .pending_level
-            .as_deref()
-            .ok_or(EditorError::RuleChange)?;
-        let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
-        let level = catalog
-            .set(level_key)
-            .and_then(|set| set.level.as_ref())
-            .ok_or(EditorError::RuleChange)?;
-        if self.screen != Screen::FirstRunExtras
-            || !level.offers.iter().any(|offer| offer.set == key)
+        };
+        if self.screen != Screen::FirstRunSets
+            || (set.level.is_some() && !self.data.chosen_sets.contains(key))
         {
             return Err(EditorError::RuleChange);
         }
-        if !self.pending_extra_ticks.insert(key.to_owned()) {
-            self.pending_extra_ticks.remove(key);
-        }
-        self.data.first_run.extra_ticks = self.pending_extra_ticks.clone();
-        self.first_run_dirty = true;
-        Ok(())
+        self.toggle_set(key)
     }
 
-    /// Returns to the level cards without losing the choice or ticks.
-    pub fn back_first_run_extras(&mut self) {
-        self.show_screen(Screen::FirstRunLevel);
-    }
-
-    /// Adds the level and selected extras, then opens own deeds.
-    pub fn continue_first_run_extras(&mut self) -> Result<(), EditorError> {
-        self.finish_first_run_extras(self.pending_extra_ticks.clone())
-    }
-
-    /// Adds only the level, then opens own deeds.
-    pub fn skip_first_run_extras(&mut self) -> Result<(), EditorError> {
-        self.finish_first_run_extras(BTreeSet::new())
-    }
-
-    fn finish_first_run_extras(&mut self, extra_keys: BTreeSet<String>) -> Result<(), EditorError> {
-        let key = self.pending_level.clone().ok_or(EditorError::RuleChange)?;
-        if self.screen != Screen::FirstRunExtras
-            || self.pending_extra_level.as_deref() != Some(&key)
-        {
-            return Err(EditorError::RuleChange);
-        }
-        let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
-        let level = catalog
-            .set(&key)
-            .and_then(|set| set.level.as_ref())
-            .ok_or(EditorError::RuleChange)?;
-        let offered: BTreeSet<_> = level.offers.iter().map(|offer| offer.set.clone()).collect();
-        if !extra_keys.is_subset(&offered) {
-            return Err(EditorError::RuleChange);
-        }
-        let wanted: BTreeSet<_> = std::iter::once(key.clone()).chain(extra_keys).collect();
-        let previous = self.clone();
-        let result = (|| {
-            self.apply_first_run_level(&key)?;
-            // Only this level's offers are managed here; sets saved elsewhere stay.
-            for selected in self.data.chosen_sets.clone() {
-                if offered.contains(&selected) && !wanted.contains(&selected) {
-                    self.toggle_set(&selected)?;
-                }
-            }
-            for selected in wanted {
-                if !self.data.chosen_sets.contains(&selected) {
-                    self.toggle_set(&selected)?;
-                }
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            *self = previous;
-            return Err(error);
-        }
+    /// Leaves the sets step for own deeds.
+    pub fn continue_first_run_sets(&mut self) {
         self.show_screen(Screen::FirstRunOwnDeeds);
-        Ok(())
-    }
-
-    /// Opens own deeds without a level, keeping other saved sets.
-    pub fn start_first_run_empty(&mut self) -> Result<(), EditorError> {
-        let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
-        let previous = self.clone();
-        for key in self.data.chosen_sets.clone() {
-            if catalog.set(&key).is_none_or(|set| set.level.is_none()) {
-                continue;
-            }
-            if let Err(error) = self.toggle_set(&key) {
-                *self = previous;
-                return Err(error);
-            }
-        }
-        self.pending_level = None;
-        self.data.first_run.pending_level = None;
-        self.pending_extra_level = None;
-        self.data.first_run.extra_level = None;
-        self.pending_extra_ticks.clear();
-        self.data.first_run.extra_ticks.clear();
-        self.first_run_dirty = true;
-        self.show_screen(Screen::FirstRunOwnDeeds);
-        Ok(())
     }
 
     pub fn watch_only_first_run(&mut self) -> Result<(), EditorError> {
@@ -1377,7 +1201,6 @@ impl AppState {
                 self.data.first_run.own_deed_ids.remove(&id);
                 self.data.first_run.setup_deed_ids.remove(&id);
             }
-            self.start_first_run_empty()?;
             self.finish_first_run(Screen::Settings);
             Ok(())
         })();
@@ -1385,33 +1208,6 @@ impl AppState {
             *self = previous;
         }
         result
-    }
-
-    fn apply_first_run_level(&mut self, chosen: &str) -> Result<(), EditorError> {
-        let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
-        if !catalog.set(chosen).is_some_and(|set| set.level.is_some()) {
-            return Err(EditorError::RuleChange);
-        }
-        let previous = self.clone();
-        let result = (|| {
-            for key in self.data.chosen_sets.clone() {
-                if key != chosen && catalog.set(&key).is_some_and(|set| set.level.is_some()) {
-                    self.toggle_set(&key)?;
-                }
-            }
-            if !self.data.chosen_sets.contains(chosen) {
-                self.toggle_set(chosen)?;
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            *self = previous;
-            return Err(error);
-        }
-        self.pending_level = Some(chosen.to_owned());
-        self.data.first_run.pending_level = self.pending_level.clone();
-        self.first_run_dirty = true;
-        Ok(())
     }
 
     pub fn add_first_run_deed(
@@ -1458,11 +1254,7 @@ impl AppState {
     }
 
     pub fn back_first_run_own_deeds(&mut self) {
-        self.show_screen(if self.pending_level.is_some() {
-            Screen::FirstRunExtras
-        } else {
-            Screen::FirstRunLevel
-        });
+        self.show_screen(Screen::FirstRunSets);
     }
 
     pub fn continue_first_run_own_deeds(&mut self) {
@@ -1508,17 +1300,8 @@ impl AppState {
             .collect();
         let mut counted = BTreeSet::new();
         let mut rows = Vec::new();
-        if let Some(key) = self.pending_level.as_deref()
-            && self.data.chosen_sets.contains(key)
-            && let Some(set) = catalog.set(key)
-        {
-            let count = self.count_first_run_set(set, &live_ids, &mut counted);
-            rows.push((key.to_owned(), count));
-        }
         for set in &catalog.sets {
-            if self.data.chosen_sets.contains(&set.key)
-                && Some(set.key.as_str()) != self.pending_level.as_deref()
-            {
+            if self.data.chosen_sets.contains(&set.key) {
                 let count = self.count_first_run_set(set, &live_ids, &mut counted);
                 rows.push((set.key.clone(), count));
             }
@@ -1692,11 +1475,18 @@ impl AppState {
                     }
                     false
                 });
-            if has_past_due || self.data.marks.keys().any(|(deed_id, _)| *deed_id == id) {
+            // An unmarked setup deed has no real history yet: finishing first
+            // run redates it, so removing it during setup deletes it (#422).
+            let setup_only =
+                !self.data.first_run_complete && self.data.first_run.setup_deed_ids.contains(&id);
+            if (has_past_due && !setup_only)
+                || self.data.marks.keys().any(|(deed_id, _)| *deed_id == id)
+            {
                 self.archive_deed(id)?;
             } else {
                 self.delete_deed_confirmed(id, true)?;
                 self.data.starter_keys.remove(&id);
+                self.data.first_run.setup_deed_ids.remove(&id);
             }
         }
         Ok(())
@@ -4794,7 +4584,7 @@ mod tests {
     fn first_run_opens_setup_without_adding_deeds() -> TestResult {
         let store = MemoryStore::default();
         let state = AppState::start(&store, today()?, slot_order());
-        assert_eq!(state.screen, Screen::FirstRunLevel);
+        assert_eq!(state.screen, Screen::FirstRunSets);
         assert!(state.data.deeds.is_empty());
         assert_eq!(state.save_status, SaveStatus::Saved);
         assert_eq!(store.load()?, None);
@@ -4804,7 +4594,7 @@ mod tests {
     #[test]
     fn first_run_watcher_routes_location_and_summary() -> TestResult {
         let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.start_first_run_empty()?;
+        state.continue_first_run_sets();
         state.continue_first_run_own_deeds();
         state.continue_first_run_location(true);
         assert_eq!(state.screen, Screen::FirstRunWatcher);
@@ -4822,7 +4612,7 @@ mod tests {
     #[test]
     fn first_run_without_accounts_skips_watcher() -> TestResult {
         let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.start_first_run_empty()?;
+        state.continue_first_run_sets();
         state.continue_first_run_own_deeds();
         state.continue_first_run_location(false);
         assert_eq!(state.screen, Screen::FirstRunSummary);
@@ -4837,7 +4627,7 @@ mod tests {
     fn first_run_watcher_step_survives_restart() -> TestResult {
         let store = MemoryStore::default();
         let mut state = AppState::start(&store, today()?, slot_order());
-        state.start_first_run_empty()?;
+        state.continue_first_run_sets();
         state.continue_first_run_own_deeds();
         state.continue_first_run_location(true);
         state.save_to(&store);
@@ -4854,25 +4644,18 @@ mod tests {
         assert!(empty.data.deeds.is_empty());
         let store = MemoryStore::default();
         let mut state = AppState::start(&store, today()?, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.toggle_first_run_extra("fasting_seasons")?;
-        state.continue_first_run_extras()?;
+        pick_first_run_sets(&mut state, &["five_prayers", "fasting_seasons"])?;
         assert!(state.data.chosen_sets.contains("five_prayers"));
         assert!(state.data.chosen_sets.contains("fasting_seasons"));
         state.add_first_run_deed("Walk", "morning")?;
         state.save_to(&store);
         state.back_first_run_own_deeds();
-        state.back_first_run_extras();
-        assert_eq!(state.screen, Screen::FirstRunLevel);
+        assert_eq!(state.screen, Screen::FirstRunSets);
         state.watch_only_first_run()?;
         assert!(state.data.first_run_complete);
         assert_eq!(state.screen, Screen::Settings);
         assert!(state.data.chosen_sets.is_empty());
         assert!(state.data.deeds.is_empty());
-        assert!(state.pending_level.is_none());
-        assert!(state.pending_extra_level.is_none());
-        assert!(state.pending_extra_ticks.is_empty());
         state.save_to(&store);
         assert_eq!(state.save_status, SaveStatus::Saved);
         let loaded = AppState::start(&store, today()?, slot_order());
@@ -4886,7 +4669,7 @@ mod tests {
     fn first_run_watch_only_keeps_marked_own_deeds() -> TestResult {
         let store = MemoryStore::default();
         let mut state = AppState::start(&store, today()?, slot_order());
-        state.start_first_run_empty()?;
+        state.continue_first_run_sets();
         let id = state
             .add_first_run_deed("Walk", "morning")?
             .ok_or("missing deed")?;
@@ -4904,20 +4687,14 @@ mod tests {
     #[test]
     fn first_run_watch_only_rolls_back_all_changes_on_error() -> TestResult {
         let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.continue_first_run_extras()?;
+        pick_first_run_sets(&mut state, &["five_prayers", "quran"])?;
         state.add_first_run_deed("Walk", "morning")?;
         state.back_first_run_own_deeds();
-        state.back_first_run_extras();
         state.data.chosen_sets.insert("unknown_set".into());
         let previous = state.clone();
         assert_eq!(state.watch_only_first_run(), Err(EditorError::RuleChange));
         assert_eq!(state.data, previous.data);
         assert_eq!(state.screen, previous.screen);
-        assert_eq!(state.pending_level, previous.pending_level);
-        assert_eq!(state.pending_extra_level, previous.pending_extra_level);
-        assert_eq!(state.pending_extra_ticks, previous.pending_extra_ticks);
         assert_eq!(state.deed_changes, previous.deed_changes);
         assert_eq!(state.sets_dirty, previous.sets_dirty);
         assert_eq!(state.first_run_dirty, previous.first_run_dirty);
@@ -4985,9 +4762,7 @@ mod tests {
                 ..EditorDraft::default()
             },
         )?;
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.continue_first_run_extras()?;
+        pick_first_run_sets(&mut state, &["five_prayers", "quran"])?;
         let own = state
             .add_first_run_deed("Walk", "morning")?
             .ok_or("missing own deed")?;
@@ -5066,9 +4841,7 @@ mod tests {
                     ..EditorDraft::default()
                 },
             )?;
-            state.select_first_run_level("level_1")?;
-            state.continue_first_run_level()?;
-            state.continue_first_run_extras()?;
+            pick_first_run_sets(&mut state, &["five_prayers", "quran"])?;
             state.add_first_run_deed("Walk", "morning")?;
             let marked = state
                 .add_first_run_deed("Read", "night")?
@@ -5127,14 +4900,12 @@ mod tests {
     fn first_run_full_path_counts_live_deeds_and_finishes_on_current_day() -> TestResult {
         let start = today()?;
         let mut state = AppState::start(&MemoryStore::default(), start, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        assert_eq!(state.screen, Screen::FirstRunExtras);
-        state.continue_first_run_extras()?;
+        assert_eq!(state.screen, Screen::FirstRunSets);
+        pick_first_run_sets(&mut state, &["five_prayers", "quran"])?;
         assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
         state.back_first_run_own_deeds();
-        assert_eq!(state.screen, Screen::FirstRunExtras);
-        state.continue_first_run_extras()?;
+        assert_eq!(state.screen, Screen::FirstRunSets);
+        state.continue_first_run_sets();
         let own = state
             .add_first_run_deed("Walk", "night")?
             .ok_or("missing deed")?;
@@ -5143,9 +4914,14 @@ mod tests {
         state.continue_first_run_location(false);
         assert_eq!(state.screen, Screen::FirstRunSummary);
         let rows = state.first_run_summary_rows()?;
-        assert_eq!(rows[0].0, "level_1");
-        assert_eq!(rows[1], ("five_prayers".to_owned(), 5));
-        assert_eq!(rows[2], ("first-run-own-row".to_owned(), 1));
+        assert_eq!(
+            rows,
+            vec![
+                ("five_prayers".to_owned(), 6),
+                ("quran".to_owned(), 3),
+                ("first-run-own-row".to_owned(), 1),
+            ]
+        );
         assert_eq!(
             rows.iter().map(|row| row.1).sum::<usize>(),
             state.data.deeds.len()
@@ -5180,9 +4956,7 @@ mod tests {
         let changed = WerdyDay::from_unix_days(created.days_since_unix_epoch() + 3)?;
         let past_due = created.next()?;
         let mut state = AppState::start(&store, start, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.continue_first_run_extras()?;
+        pick_first_run_sets(&mut state, &["five_prayers", "quran"])?;
         let own_id = state
             .add_first_run_deed("Walk", "night")?
             .ok_or("missing own deed")?;
@@ -5253,23 +5027,21 @@ mod tests {
     fn first_run_summary_counts_weekday_deeds_when_not_due() -> TestResult {
         let day = WerdyDay::new(2026, 10, 27)?;
         let mut state = AppState::start(&MemoryStore::default(), day, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.skip_first_run_extras()?;
+        pick_first_run_sets(&mut state, &["fasting_seasons"])?;
         let fasting_id = *state
             .data
             .starter_keys
             .iter()
-            .find_map(|(id, key)| (key == "lv_fasting_monday_thursday").then_some(id))
+            .find_map(|(id, key)| (key == "fasting_monday_thursday").then_some(id))
             .ok_or("missing weekday deed")?;
         assert!(!sheet_ids(&state).contains(&fasting_id));
-        let level = crate::editor_data::catalog()?
-            .set("level_1")
-            .ok_or("missing level")?
+        let set = crate::editor_data::catalog()?
+            .set("fasting_seasons")
+            .ok_or("missing set")?
             .deeds
             .len();
         let rows = state.first_run_summary_rows()?;
-        assert_eq!(rows[0], ("level_1".to_owned(), level));
+        assert_eq!(rows, vec![("fasting_seasons".to_owned(), set)]);
         assert_eq!(
             rows.iter().map(|row| row.1).sum::<usize>(),
             state.data.deeds.len()
@@ -5280,7 +5052,7 @@ mod tests {
     #[test]
     fn first_run_own_deeds_blank_remove_and_back_paths() -> TestResult {
         let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.start_first_run_empty()?;
+        state.continue_first_run_sets();
         assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
         assert!(state.data.deeds.is_empty());
         assert_eq!(state.add_first_run_deed("   ", "any_time")?, None);
@@ -5303,8 +5075,8 @@ mod tests {
         assert!(!state.data.deeds.iter().any(|deed| deed.id == id));
         assert!(state.data.deleted_deeds.contains(&id));
         state.back_first_run_own_deeds();
-        assert_eq!(state.screen, Screen::FirstRunLevel);
-        state.start_first_run_empty()?;
+        assert_eq!(state.screen, Screen::FirstRunSets);
+        state.continue_first_run_sets();
         state.continue_first_run_own_deeds();
         state.back_first_run_location();
         assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
@@ -5316,16 +5088,14 @@ mod tests {
     }
 
     #[test]
-    fn first_run_restart_keeps_step_and_pending_level() -> TestResult {
+    fn first_run_restart_keeps_step_and_chosen_sets() -> TestResult {
         let store = MemoryStore::default();
         let mut state = AppState::start(&store, today()?, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.skip_first_run_extras()?;
+        pick_first_run_sets(&mut state, &["quran"])?;
         state.save_to(&store);
         let resumed = AppState::start(&store, today()?, slot_order());
         assert_eq!(resumed.screen, Screen::FirstRunOwnDeeds);
-        assert_eq!(resumed.pending_level.as_deref(), Some("level_1"));
+        assert_eq!(resumed.data.chosen_sets, BTreeSet::from(["quran".into()]));
         Ok(())
     }
 
@@ -5351,12 +5121,11 @@ mod tests {
     fn first_run_tabs_adopt_saved_step_and_stop_writing() -> TestResult {
         let store = CountingStore::default();
         let mut initial = AppState::start(&store, today()?, slot_order());
-        initial.select_first_run_level("level_1")?;
-        initial.continue_first_run_level()?;
+        initial.toggle_first_run_set("quran")?;
         initial.save_to(&store);
         let mut first = AppState::start(&store, today()?, slot_order());
         let mut second = AppState::start(&store, today()?, slot_order());
-        first.skip_first_run_extras()?;
+        first.continue_first_run_sets();
         first.save_to(&store);
         second.set_language("en");
         let mut settled = false;
@@ -5372,7 +5141,7 @@ mod tests {
         assert!(settled, "tabs kept writing on reload");
         assert_eq!(first.screen, Screen::FirstRunOwnDeeds);
         assert_eq!(second.screen, first.screen);
-        assert_eq!(second.pending_level, first.pending_level);
+        assert_eq!(second.data.chosen_sets, first.data.chosen_sets);
         assert_eq!(store.load()?.ok_or("missing data")?.settings.language, "en");
         let writes = store.writes.get();
         first.reload_from(&store);
@@ -5385,12 +5154,11 @@ mod tests {
     fn first_run_local_step_change_wins_on_reload() -> TestResult {
         let store = CountingStore::default();
         let mut initial = AppState::start(&store, today()?, slot_order());
-        initial.select_first_run_level("level_1")?;
-        initial.continue_first_run_level()?;
+        initial.toggle_first_run_set("quran")?;
         initial.save_to(&store);
         let mut local = AppState::start(&store, today()?, slot_order());
         let mut other = AppState::start(&store, today()?, slot_order());
-        local.skip_first_run_extras()?;
+        local.continue_first_run_sets();
         other.set_language("en");
         other.save_to(&store);
         local.reload_from(&store);
@@ -5404,32 +5172,12 @@ mod tests {
     }
 
     #[test]
-    fn first_run_restart_initializes_or_keeps_extra_ticks() -> TestResult {
-        let store = MemoryStore::default();
-        let mut state = AppState::start(&store, today()?, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.save_to(&store);
-        let mut resumed = AppState::start(&store, today()?, slot_order());
-        resumed.continue_first_run_level()?;
-        assert!(resumed.pending_extra_ticks.contains("five_prayers"));
-        resumed.toggle_first_run_extra("five_prayers")?;
-        resumed.save_to(&store);
-        let mut again = AppState::start(&store, today()?, slot_order());
-        assert_eq!(again.screen, Screen::FirstRunExtras);
-        assert!(again.pending_extra_ticks.is_empty());
-        again.back_first_run_extras();
-        again.continue_first_run_level()?;
-        assert!(again.pending_extra_ticks.is_empty());
-        Ok(())
-    }
-
-    #[test]
     fn first_run_own_deed_survives_id_rebase_and_restart() -> TestResult {
         let store = MemoryStore::default();
         let mut first = AppState::start(&store, today()?, slot_order());
         let mut stale = AppState::start(&store, today()?, slot_order());
-        first.start_first_run_empty()?;
-        stale.start_first_run_empty()?;
+        first.continue_first_run_sets();
+        stale.continue_first_run_sets();
         let first_id = first
             .add_first_run_deed("Walk", "morning")?
             .ok_or("missing first deed")?;
@@ -5461,27 +5209,189 @@ mod tests {
     }
 
     #[test]
-    fn first_run_unknown_or_invalid_saved_step_opens_level() -> TestResult {
+    fn first_run_unknown_or_old_saved_step_opens_sets() -> TestResult {
         let store = MemoryStore::default();
         let mut data = OwnerData::default();
-        data.first_run.step = "future_step".to_owned();
-        store.save(&data)?;
+        // "level" and "extras" were steps before #422.
+        for step in ["future_step", "level", "extras"] {
+            data.first_run.step = step.to_owned();
+            store.save(&data)?;
+            assert_eq!(
+                AppState::start(&store, today()?, slot_order()).screen,
+                Screen::FirstRunSets
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_saved_mid_level_resumes_with_its_sets() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = AppState::start(&store, today()?, slot_order());
+        state.toggle_set("level_1")?;
+        state.toggle_set("quran")?;
+        state.data.first_run.pending_level = Some("level_1".to_owned());
+        state.show_screen(Screen::FirstRunOwnDeeds);
+        state.save_to(&store);
+        let resumed = AppState::start(&store, today()?, slot_order());
+        assert_eq!(resumed.screen, Screen::FirstRunOwnDeeds);
         assert_eq!(
-            AppState::start(&store, today()?, slot_order()).screen,
-            Screen::FirstRunLevel
+            resumed.data.chosen_sets,
+            BTreeSet::from(["level_1".into(), "quran".into()])
         );
-        data.first_run.step = "extras".to_owned();
-        store.save(&data)?;
+        assert_quran_active_on_sheet(&resumed)
+    }
+
+    #[test]
+    fn first_run_old_extras_save_shows_and_removes_its_level() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = AppState::start(&store, today()?, slot_order());
+        state.toggle_set("level_1")?;
+        state.toggle_set("five_prayers")?;
+        state.data.first_run.step = "extras".to_owned();
+        state.data.first_run.pending_level = Some("level_1".to_owned());
+        state.save_to(&store);
+        let mut resumed = AppState::start(&store, today()?, slot_order());
+        assert_eq!(resumed.screen, Screen::FirstRunSets);
+        resumed.toggle_first_run_set("level_1")?;
         assert_eq!(
-            AppState::start(&store, today()?, slot_order()).screen,
-            Screen::FirstRunLevel
+            resumed.data.chosen_sets,
+            BTreeSet::from(["five_prayers".into()])
         );
-        data.first_run.pending_level = Some("missing_level".to_owned());
-        store.save(&data)?;
         assert_eq!(
-            AppState::start(&store, today()?, slot_order()).screen,
-            Screen::FirstRunLevel
+            resumed.toggle_first_run_set("level_1"),
+            Err(EditorError::RuleChange)
         );
+        let catalog = werdy_data::builtin()?;
+        assert_eq!(
+            resumed
+                .data
+                .starter_keys
+                .values()
+                .cloned()
+                .collect::<BTreeSet<_>>(),
+            crate::starter::selected_deeds(&catalog, &resumed.data.chosen_sets)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_set_removed_on_a_later_day_is_deleted_not_archived() -> TestResult {
+        let store = MemoryStore::default();
+        let first_day = today()?;
+        let mut state = AppState::start(&store, first_day, slot_order());
+        state.toggle_first_run_set("quran")?;
+        state.save_to(&store);
+        let quran_ids: Vec<_> = state.data.deeds.iter().map(|deed| deed.id).collect();
+        assert_eq!(quran_ids.len(), 3);
+
+        let mut next_day = AppState::start(&store, first_day.next()?, slot_order());
+        assert_eq!(next_day.screen, Screen::FirstRunSets);
+        next_day.toggle_first_run_set("quran")?;
+        assert!(next_day.data.chosen_sets.is_empty());
+        assert!(next_day.data.deeds.is_empty());
+        assert!(next_day.data.first_run.setup_deed_ids.is_empty());
+        for id in quran_ids {
+            assert!(next_day.data.deleted_deeds.contains(&id));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_set_removal_keeps_a_marked_setup_deed() -> TestResult {
+        let store = MemoryStore::default();
+        let first_day = today()?;
+        let mut state = AppState::start(&store, first_day, slot_order());
+        state.toggle_first_run_set("quran")?;
+        let marked = *state
+            .data
+            .deeds
+            .first()
+            .map(|deed| &deed.id)
+            .ok_or("no deed")?;
+        state.tap(marked, Tap::Done);
+        state.save_to(&store);
+
+        let mut next_day = AppState::start(&store, first_day.next()?, slot_order());
+        next_day.toggle_first_run_set("quran")?;
+        let kept = next_day
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == marked)
+            .ok_or("marked deed lost")?;
+        assert!(kept.is_archived_on(next_day.today));
+        assert_eq!(next_day.data.deeds.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_sets_step_adds_and_removes_ready_sets() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        state.toggle_first_run_set("quran")?;
+        assert_eq!(state.screen, Screen::FirstRunSets);
+        assert_eq!(state.data.chosen_sets, BTreeSet::from(["quran".into()]));
+        assert_eq!(state.data.deeds.len(), 3);
+        assert_eq!(
+            state.data.first_run.setup_deed_ids.len(),
+            state.data.deeds.len()
+        );
+        assert_quran_active_on_sheet(&state)?;
+        let quran_ids: Vec<_> = state.data.deeds.iter().map(|deed| deed.id).collect();
+        state.toggle_first_run_set("quran")?;
+        assert!(state.data.chosen_sets.is_empty());
+        assert!(state.data.deeds.is_empty());
+        assert!(state.data.first_run.setup_deed_ids.is_empty());
+        // Never saved, so they leave no tombstone to sync.
+        for id in quran_ids {
+            assert!(!state.data.deleted_deeds.contains(&id));
+            assert!(!state.data.starter_keys.contains_key(&id));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_sets_step_refuses_levels_unknown_sets_and_other_screens() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        for key in ["level_1", "levels_2_3", "level_advanced", "unknown_set"] {
+            assert_eq!(
+                state.toggle_first_run_set(key),
+                Err(EditorError::RuleChange)
+            );
+        }
+        state.continue_first_run_sets();
+        assert_eq!(
+            state.toggle_first_run_set("quran"),
+            Err(EditorError::RuleChange)
+        );
+        assert!(state.data.chosen_sets.is_empty());
+        assert!(state.data.deeds.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_quran_only_path_has_three_quran_deeds() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        pick_first_run_sets(&mut state, &["quran"])?;
+        state.continue_first_run_own_deeds();
+        state.skip_first_run_location(true);
+        state.continue_first_run_watcher();
+        assert_eq!(state.screen, Screen::FirstRunSummary);
+        assert_eq!(
+            state.first_run_summary_rows()?,
+            vec![("quran".to_owned(), 3)]
+        );
+        state.finish_first_run(Screen::Sheet);
+        assert_eq!(state.screen, Screen::Sheet);
+        assert_quran_active_on_sheet(&state)
+    }
+
+    /// Adds ready sets on the first run sets step, then opens own deeds.
+    fn pick_first_run_sets(state: &mut AppState, keys: &[&str]) -> TestResult {
+        for key in keys {
+            state.toggle_first_run_set(key)?;
+        }
+        state.continue_first_run_sets();
         Ok(())
     }
 
@@ -5506,158 +5416,13 @@ mod tests {
     }
 
     #[test]
-    fn first_run_level_next_opens_extras_with_default_tick() -> TestResult {
-        let store = MemoryStore::default();
-        let mut state = AppState::start(&store, today()?, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.select_first_run_level("levels_2_3")?;
-        assert!(state.data.deeds.is_empty());
-        assert!(state.data.chosen_sets.is_empty());
-
-        state.continue_first_run_level()?;
-        assert_eq!(state.screen, Screen::FirstRunExtras);
-        assert_eq!(
-            state.pending_extra_ticks,
-            BTreeSet::from(["five_prayers".into()])
-        );
-        assert!(state.data.chosen_sets.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn first_run_extras_next_adds_level_and_ticked_prayers() -> TestResult {
-        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.select_first_run_level("levels_2_3")?;
-        state.continue_first_run_level()?;
-        state.continue_first_run_extras()?;
-        let catalog = werdy_data::builtin()?;
-        let level = catalog.set("levels_2_3").ok_or("missing level")?;
-        let prayers = catalog.set("five_prayers").ok_or("missing prayers")?;
-        assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
-        assert_eq!(
-            state.data.chosen_sets,
-            BTreeSet::from(["levels_2_3".into(), "five_prayers".into()])
-        );
-        assert_eq!(
-            state
-                .data
-                .starter_keys
-                .values()
-                .cloned()
-                .collect::<BTreeSet<_>>(),
-            level.deeds.iter().chain(&prayers.deeds).cloned().collect()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn first_run_extras_toggle_and_skip_choose_expected_sets() -> TestResult {
-        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.toggle_first_run_extra("five_prayers")?;
-        state.continue_first_run_extras()?;
-        assert_eq!(state.data.chosen_sets, BTreeSet::from(["level_1".into()]));
-        let catalog = werdy_data::builtin()?;
-        assert_eq!(
-            state.data.deeds.len(),
-            catalog
-                .set("level_1")
-                .ok_or("missing first level")?
-                .deeds
-                .len()
-        );
-        assert!(
-            !state
-                .data
-                .starter_keys
-                .values()
-                .any(|key| key == "fajr_on_time")
-        );
-
-        state.show_screen(Screen::FirstRunLevel);
-        state.continue_first_run_level()?;
-        state.toggle_first_run_extra("ramadan")?;
-        state.continue_first_run_extras()?;
-        assert_eq!(
-            state.data.chosen_sets,
-            BTreeSet::from(["level_1".into(), "ramadan".into()])
-        );
-        for deed in &catalog.set("ramadan").ok_or("missing Ramadan set")?.deeds {
-            assert!(
-                state.data.starter_keys.values().any(|key| key == deed),
-                "{deed}"
-            );
-        }
-
-        state.show_screen(Screen::FirstRunLevel);
-        state.continue_first_run_level()?;
-        state.skip_first_run_extras()?;
-        assert_eq!(state.data.chosen_sets, BTreeSet::from(["level_1".into()]));
-        assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
-        Ok(())
-    }
-
-    #[test]
-    fn first_run_extras_back_keeps_ticks_and_level_change_resets_them() -> TestResult {
-        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.toggle_first_run_extra("five_prayers")?;
-        state.toggle_first_run_extra("ramadan")?;
-        state.back_first_run_extras();
-        assert_eq!(state.screen, Screen::FirstRunLevel);
-        assert_eq!(state.pending_level.as_deref(), Some("level_1"));
-        state.continue_first_run_level()?;
-        assert_eq!(
-            state.pending_extra_ticks,
-            BTreeSet::from(["ramadan".into()])
-        );
-        state.continue_first_run_extras()?;
-
-        state.show_screen(Screen::FirstRunLevel);
-        state.select_first_run_level("levels_2_3")?;
-        state.continue_first_run_level()?;
-        assert_eq!(
-            state.pending_extra_ticks,
-            BTreeSet::from(["five_prayers".into()])
-        );
-        state.continue_first_run_extras()?;
-        assert_eq!(
-            state.data.chosen_sets,
-            BTreeSet::from(["levels_2_3".into(), "five_prayers".into()])
-        );
-        Ok(())
-    }
-
-    #[test]
     fn first_run_empty_sheet_opens_own_deeds_without_sets_or_deeds() -> TestResult {
         let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.start_first_run_empty()?;
+        state.continue_first_run_sets();
         assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
         assert!(state.data.deeds.is_empty());
         assert!(state.data.chosen_sets.is_empty());
         Ok(())
-    }
-
-    fn resumed_first_run_with_quran(
-        store: &MemoryStore,
-    ) -> Result<AppState, Box<dyn std::error::Error>> {
-        let mut state = AppState::start(store, today()?, slot_order());
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.continue_first_run_extras()?;
-        state.show_screen(Screen::SetPicker);
-        state.toggle_set("quran")?;
-        state.save_to(store);
-        assert_eq!(state.save_status, SaveStatus::Saved);
-
-        let resumed = AppState::start(store, today()?, slot_order());
-        assert_eq!(resumed.screen, Screen::FirstRunOwnDeeds);
-        assert_eq!(resumed.pending_level.as_deref(), Some("level_1"));
-        let mut resumed = resumed;
-        resumed.show_screen(Screen::FirstRunLevel);
-        Ok(resumed)
     }
 
     fn assert_quran_active_on_sheet(state: &AppState) -> TestResult {
@@ -5693,136 +5458,11 @@ mod tests {
     }
 
     #[test]
-    fn resumed_first_run_same_level_keeps_quran_set_and_deeds() -> TestResult {
-        let store = MemoryStore::default();
-        let mut state = resumed_first_run_with_quran(&store)?;
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        state.continue_first_run_extras()?;
-
-        assert_eq!(
-            state.data.chosen_sets,
-            BTreeSet::from(["level_1".into(), "five_prayers".into(), "quran".into()])
-        );
-        assert_quran_active_on_sheet(&state)
-    }
-
-    #[test]
-    fn resumed_first_run_new_level_keeps_quran_and_removes_old_level_deeds() -> TestResult {
-        let store = MemoryStore::default();
-        let mut state = resumed_first_run_with_quran(&store)?;
-        let catalog = werdy_data::builtin()?;
-        let old_level = catalog.set("level_1").ok_or("missing first level")?;
-        let new_level = catalog.set("levels_2_3").ok_or("missing second level")?;
-        let old_only: BTreeSet<_> = old_level
-            .deeds
-            .iter()
-            .filter(|key| !new_level.deeds.contains(key))
-            .collect();
-        assert!(!old_only.is_empty());
-        state.select_first_run_level("levels_2_3")?;
-        state.continue_first_run_level()?;
-        state.continue_first_run_extras()?;
-
-        assert_eq!(
-            state.data.chosen_sets,
-            BTreeSet::from(["levels_2_3".into(), "five_prayers".into(), "quran".into()])
-        );
-        assert!(
-            state
-                .data
-                .starter_keys
-                .values()
-                .all(|key| !old_only.contains(key))
-        );
-        assert_quran_active_on_sheet(&state)
-    }
-
-    #[test]
-    fn resumed_first_run_empty_keeps_quran_and_removes_level() -> TestResult {
-        let store = MemoryStore::default();
-        let mut state = resumed_first_run_with_quran(&store)?;
-        state.start_first_run_empty()?;
-
-        assert_eq!(
-            state.data.chosen_sets,
-            BTreeSet::from(["five_prayers".into(), "quran".into()])
-        );
-        let catalog = werdy_data::builtin()?;
-        let quran = catalog.set("quran").ok_or("missing Quran set")?;
-        let prayers = catalog
-            .set("five_prayers")
-            .ok_or("missing five prayers set")?;
-        assert_eq!(
-            state
-                .data
-                .starter_keys
-                .values()
-                .cloned()
-                .collect::<BTreeSet<_>>(),
-            quran.deeds.iter().chain(&prayers.deeds).cloned().collect()
-        );
-        assert_quran_active_on_sheet(&state)
-    }
-
-    #[test]
-    fn first_run_empty_sheet_removes_level_and_keeps_other_sets() -> TestResult {
-        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-        state.toggle_set("level_1")?;
-        state.toggle_set("five_prayers")?;
-        state.toggle_set("ramadan")?;
-        state.start_first_run_empty()?;
-        assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
-        assert_eq!(
-            state.data.chosen_sets,
-            BTreeSet::from(["five_prayers".into(), "ramadan".into()])
-        );
-        let catalog = werdy_data::builtin()?;
-        assert_eq!(
-            state
-                .data
-                .starter_keys
-                .values()
-                .cloned()
-                .collect::<BTreeSet<_>>(),
-            crate::starter::selected_deeds(&catalog, &state.data.chosen_sets)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn resumed_first_run_unticked_prayers_are_removed_and_quran_stays() -> TestResult {
-        let store = MemoryStore::default();
-        let mut state = resumed_first_run_with_quran(&store)?;
-        state.select_first_run_level("level_1")?;
-        state.continue_first_run_level()?;
-        assert!(state.pending_extra_ticks.contains("five_prayers"));
-        state.toggle_first_run_extra("five_prayers")?;
-        state.continue_first_run_extras()?;
-
-        assert_eq!(
-            state.data.chosen_sets,
-            BTreeSet::from(["level_1".into(), "quran".into()])
-        );
-        let catalog = werdy_data::builtin()?;
-        assert_eq!(
-            state
-                .data
-                .starter_keys
-                .values()
-                .cloned()
-                .collect::<BTreeSet<_>>(),
-            crate::starter::selected_deeds(&catalog, &state.data.chosen_sets)
-        );
-        assert_quran_active_on_sheet(&state)
-    }
-
-    #[test]
     fn first_run_location_and_set_choice_survive_restart() -> TestResult {
         let store = MemoryStore::default();
         let mut state = AppState::start(&store, today()?, slot_order());
-        assert_eq!(state.screen, Screen::FirstRunLevel);
-        state.start_first_run_empty()?;
+        assert_eq!(state.screen, Screen::FirstRunSets);
+        state.continue_first_run_sets();
         let place = Location::new(
             Some("cairo".to_owned()),
             Some("EG".to_owned()),

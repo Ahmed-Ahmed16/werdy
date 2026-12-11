@@ -625,7 +625,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             "data-palette": palette,
             if state.read().data.first_run_complete { rail::Rail {} }
             main { class: match state.read().screen {
-                Screen::FirstRunLevel | Screen::FirstRunExtras | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
+                Screen::FirstRunSets | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
                 Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard => "page-content",
@@ -653,8 +653,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 }
                 if state.read().screen == Screen::Sheet { {install_banner()} }
                 match state.read().screen {
-                    Screen::FirstRunLevel => rsx! { first_run::LevelStep {} },
-                    Screen::FirstRunExtras => rsx! { first_run::ExtrasStep {} },
+                    Screen::FirstRunSets => rsx! { first_run::SetsStep {} },
                     Screen::FirstRunOwnDeeds => rsx! { first_run::OwnDeedsStep {} },
                     Screen::FirstRunLocation => rsx! { first_run::LocationStep {} },
                     Screen::FirstRunWatcher => rsx! { first_run::WatcherStep {} },

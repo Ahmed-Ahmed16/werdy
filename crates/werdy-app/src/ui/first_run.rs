@@ -1,4 +1,4 @@
-//! First run level and location steps, and shared starter set picker.
+//! First run steps, from ready sets to the summary, and the shared starter set picker.
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
@@ -48,9 +48,9 @@ fn place_summary(i18n: &super::context::I18n, settings: &Settings) -> Option<Str
 fn StepIndicator(step: usize) -> Element {
     let i18n = use_i18n();
     let total = if use_context::<AccountHandle>().0.enabled {
-        6
-    } else {
         5
+    } else {
+        4
     };
     rsx! {
         div { class: "first-run-progress",
@@ -63,19 +63,16 @@ fn StepIndicator(step: usize) -> Element {
 }
 
 #[component]
-pub fn LevelStep() -> Element {
+pub fn SetsStep() -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
     let watcher_step = use_context::<AccountHandle>().0.enabled;
-    let mut open_level = use_signal(|| None::<String>);
     let mut error = use_signal(|| false);
-    let selected = state.read().pending_level.clone();
+    let chosen = state.read().data.chosen_sets.clone();
     let Ok(catalog) = editor_data::catalog() else {
         return rsx! { p { class: "editor-error", role: "alert", {i18n.t("sets-data-error")} } };
     };
-    let levels = catalog.level_sets();
-    let credit = levels.first().and_then(|set| set.credit.as_deref());
     let next_language = toggled_language_code(i18n.language);
 
     rsx! {
@@ -92,144 +89,38 @@ pub fn LevelStep() -> Element {
                     }
                 }
                 StepIndicator { step: 1 }
-                h1 { {i18n.t("first-run-level-title")} }
-                p { {i18n.t("first-run-level-help")} }
+                h1 { {i18n.t("first-run-sets-title")} }
+                p { {i18n.t("first-run-sets-help")} }
             }
             if error() { p { class: "editor-error", role: "alert", {i18n.t("sets-add-error")} } }
-            div { class: "level-grid",
-                for set in levels {
-                    if let Some(level) = &set.level {
-                        { let key = set.key.clone();
-                          let active = selected.as_deref() == Some(key.as_str());
-                          let expanded = open_level().as_deref() == Some(key.as_str());
-                          let deeds = catalog.deeds_in(set);
-                          rsx! {
-                            article { class: if active { "level-card selected" } else { "level-card" }, key: "{key}",
-                                button { class: "level-choice", aria_pressed: "{active}", onclick: move |_| {
-                                    actions.change(|state| {
-                                        if state.select_first_run_level(&key).is_err() { error.set(true); }
-                                    });
-                                },
-                                    strong { class: "level-choice-title",
-                                        {i18n.t(&level.title)}
-                                        if active { super::icons::CheckIcon {} }
-                                    }
-                                    span { class: "level-count", {i18n.t_with("first-run-level-count", &[("count", FluentValue::from(deeds.len()))])} }
-                                    span { class: "level-summary", {i18n.t(&level.summary)} }
-                                }
-                                button { r#type: "button", class: "ghost-link level-details-toggle", aria_expanded: "{expanded}", onclick: move |_| {
-                                    if expanded { open_level.set(None); } else { open_level.set(Some(set.key.clone())); }
-                                }, {i18n.t(if expanded { "first-run-level-hide" } else { "first-run-level-show" })} }
-                                if expanded {
-                                    div { class: "level-deeds",
-                                        for slot in &catalog.sheet_order {
-                                            { let in_slot = deeds.iter().filter(|deed| deed.place() == slot.as_str()).collect::<Vec<_>>();
-                                              if in_slot.is_empty() { rsx! {} } else { rsx! {
-                                                section { class: "level-slot", key: "{slot}",
-                                                    h3 { class: "deed-group-heading",
-                                                        span { class: "place-symbol", super::icons::LineIcon { path: super::prayer_icon::place_icon(slot) } }
-                                                        {i18n.t(&crate::starter::place_name_key(slot))}
-                                                    }
-                                                    ul { for deed in in_slot { li { key: "{deed.key}", {i18n.t(&deed.name)} } } }
-                                                }
-                                              } }
-                                            }
-                                        }
-                                    }
-                                }
+            div { class: "set-grid",
+                for set in catalog.sets.iter().filter(|set| set.level.is_none() || chosen.contains(&set.key)) {
+                    { let key = set.key.clone();
+                      let active = chosen.contains(&key);
+                      let contents = catalog.deeds_in(set).iter().map(|deed| i18n.t(&deed.name)).collect::<Vec<_>>().join(&i18n.t("sets-separator"));
+                      rsx! {
+                        article { class: if active { "set-card selected first-run-set-card" } else { "set-card first-run-set-card" }, key: "{key}",
+                            div { class: "set-copy",
+                                h2 { {i18n.t(&set.name)} }
+                                p { class: "set-count", {i18n.t_with("first-run-set-count", &[("count", FluentValue::from(set.deeds.len()))])} }
+                                p { "{contents}" }
                             }
-                          }
+                            button { class: "set-toggle", aria_label: i18n.t_with(if active { "sets-remove-named" } else { "sets-add-named" }, &[("set", FluentValue::from(i18n.t(&set.name)))]), aria_pressed: "{active}", onclick: move |_| {
+                                error.set(actions.change_deed(|state| state.toggle_first_run_set(&key)).is_err());
+                            }, {i18n.t(if active { "sets-remove" } else { "sets-add" })} }
                         }
+                      }
                     }
                 }
             }
-            if let Some(credit) = credit { p { class: "level-credit", {i18n.t(credit)} } }
             footer { class: "first-run-footer",
-                button { r#type: "button", class: "primary-button", disabled: selected.is_none(), onclick: move |_| {
-                    actions.change(|state| {
-                        if state.continue_first_run_level().is_err() { error.set(true); }
-                    });
-                }, {i18n.t("first-run-level-next")} }
-                div { class: "first-run-secondary-links",
-                    button { r#type: "button", class: "ghost-link", onclick: move |_| {
-                        if actions.change_deed(|state| state.start_first_run_empty()).is_err() { error.set(true); }
-                    }, {i18n.t("first-run-level-empty")} }
-                    if watcher_step {
+                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_sets()), {i18n.t("first-run-next")} }
+                if watcher_step {
+                    div { class: "first-run-secondary-links",
                         button { r#type: "button", class: "ghost-link", onclick: move |_| {
                             if actions.change_deed(|state| state.watch_only_first_run()).is_err() { error.set(true); }
                         }, {i18n.t("first-run-watch-only")} }
                     }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-pub fn ExtrasStep() -> Element {
-    let i18n = use_i18n();
-    let actions = use_actions();
-    let state = use_context::<Signal<AppState>>();
-    let mut error = use_signal(|| false);
-    let selected = state.read().pending_extra_ticks.clone();
-    let level_key = state.read().pending_level.clone();
-    let Ok(catalog) = editor_data::catalog() else {
-        return rsx! { p { class: "editor-error", role: "alert", {i18n.t("sets-data-error")} } };
-    };
-    let Some(level_set) = level_key.as_deref().and_then(|key| catalog.set(key)) else {
-        return rsx! { p { class: "editor-error", role: "alert", {i18n.t("sets-data-error")} } };
-    };
-    let Some(level) = &level_set.level else {
-        return rsx! { p { class: "editor-error", role: "alert", {i18n.t("sets-data-error")} } };
-    };
-    let help = i18n.t_with(
-        "first-run-extras-help",
-        &[("level", FluentValue::from(i18n.t(&level.title)))],
-    );
-
-    rsx! {
-        section { class: "first-run-screen",
-            header { class: "first-run-header",
-                span { class: "rail-brand", {i18n.t("app-name")} }
-                StepIndicator { step: 2 }
-                h1 { {i18n.t("first-run-extras-title")} }
-                p { "{help}" }
-            }
-            if error() { p { class: "editor-error", role: "alert", {i18n.t("sets-add-error")} } }
-            div { class: "set-grid",
-                for offer in &level.offers {
-                    if let Some(set) = catalog.set(&offer.set) {
-                        { let key = offer.set.clone();
-                          let active = selected.contains(&key);
-                          let deed_names = catalog.deeds_in(set).iter().map(|deed| i18n.t(&deed.name)).collect::<Vec<_>>().join(&i18n.t("sets-separator"));
-                          rsx! {
-                            article { class: if active { "set-card selected extra-card" } else { "set-card extra-card" }, key: "{key}",
-                                div { class: "set-copy",
-                                    h2 { {i18n.t(&set.name)} }
-                                    p { class: "level-count", {i18n.t_with("first-run-level-count", &[("count", FluentValue::from(set.deeds.len()))])} }
-                                    p { {i18n.t(&offer.why)} }
-                                    p { "{deed_names}" }
-                                }
-                                button { class: "set-toggle", aria_label: i18n.t_with(if active { "sets-remove-named" } else { "sets-add-named" }, &[("set", FluentValue::from(i18n.t(&set.name)))]), aria_pressed: "{active}", onclick: move |_| {
-                                    actions.change(|state| {
-                                        if state.toggle_first_run_extra(&key).is_err() { error.set(true); }
-                                    });
-                                }, {i18n.t(if active { "sets-remove" } else { "sets-add" })} }
-                            }
-                          }
-                        }
-                    }
-                }
-            }
-            footer { class: "first-run-footer",
-                button { r#type: "button", class: "primary-button", onclick: move |_| {
-                    if actions.change_deed(|state| state.continue_first_run_extras()).is_err() { error.set(true); }
-                }, {i18n.t("first-run-level-next")} }
-                div { class: "first-run-secondary-links",
-                    button { r#type: "button", class: "ghost-link", onclick: move |_| {
-                        if actions.change_deed(|state| state.skip_first_run_extras()).is_err() { error.set(true); }
-                    }, {i18n.t("first-run-extras-skip")} }
-                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_extras()), {i18n.t("first-run-extras-back")} }
                 }
             }
         }
@@ -267,7 +158,7 @@ pub fn OwnDeedsStep() -> Element {
         section { class: "first-run-screen",
             header { class: "first-run-header",
                 span { class: "rail-brand", {i18n.t("app-name")} }
-                StepIndicator { step: 3 }
+                StepIndicator { step: 2 }
                 h1 { {i18n.t("first-run-own-title")} }
                 p { {i18n.t("first-run-own-help")} }
             }
@@ -306,12 +197,12 @@ pub fn OwnDeedsStep() -> Element {
                 }
             }
             footer { class: "first-run-footer",
-                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-level-next")} }
+                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-next")} }
                 div { class: "first-run-secondary-links",
                     if state.read().data.first_run.own_deed_ids.is_empty() {
-                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-extras-skip")} }
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-skip")} }
                     }
-                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_own_deeds()), {i18n.t("first-run-extras-back")} }
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_own_deeds()), {i18n.t("first-run-back")} }
                 }
             }
         }
@@ -335,7 +226,7 @@ pub fn SummaryStep() -> Element {
         section { class: "first-run-screen",
             header { class: "first-run-header",
                 span { class: "rail-brand", {i18n.t("app-name")} }
-                StepIndicator { step: if watcher_step { 6 } else { 5 } }
+                StepIndicator { step: if watcher_step { 5 } else { 4 } }
                 h1 { {i18n.t("first-run-summary-title")} }
                 p { {i18n.t("first-run-summary-help")} }
             }
@@ -354,7 +245,7 @@ pub fn SummaryStep() -> Element {
             footer { class: "first-run-footer",
                 button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.finish_first_run(Screen::Sheet)), {i18n.t("first-run-summary-open")} }
                 div { class: "first-run-secondary-links",
-                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_summary(watcher_step)), {i18n.t("first-run-extras-back")} }
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_summary(watcher_step)), {i18n.t("first-run-back")} }
                 }
             }
         }
@@ -371,7 +262,7 @@ pub fn WatcherStep() -> Element {
         section { class: "first-run-screen",
             header { class: "first-run-header",
                 span { class: "rail-brand", {i18n.t("app-name")} }
-                StepIndicator { step: 5 }
+                StepIndicator { step: 4 }
                 h1 { {i18n.t("first-run-watcher-title")} }
                 p { {i18n.t("first-run-watcher-help")} }
             }
@@ -391,11 +282,11 @@ pub fn WatcherStep() -> Element {
                 if !yes() {
                     button { r#type: "button", class: "primary-button", onclick: move |_| yes.set(true), {i18n.t("first-run-watcher-yes")} }
                 } else if account.signed_in {
-                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_watcher()), {i18n.t("first-run-level-next")} }
+                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_watcher()), {i18n.t("first-run-next")} }
                 }
                 div { class: "first-run-secondary-links",
                     button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.continue_first_run_watcher()), {i18n.t("first-run-watcher-not-now")} }
-                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_watcher()), {i18n.t("first-run-extras-back")} }
+                    button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_watcher()), {i18n.t("first-run-back")} }
                 }
             }
         }
@@ -432,7 +323,7 @@ pub fn LocationStep() -> Element {
         section { class: "first-run-screen",
             header { class: "first-run-header",
                 span { class: "rail-brand", {i18n.t("app-name")} }
-                if first_run { StepIndicator { step: 4 } }
+                if first_run { StepIndicator { step: 3 } }
                 h1 { {i18n.t(if first_run { "first-run-title" } else { "location-manage-title" })} }
                 p { {i18n.t(if first_run { "first-run-intro" } else { "location-manage-intro" })} }
             }
@@ -522,10 +413,10 @@ pub fn LocationStep() -> Element {
             }
             footer { class: "first-run-footer",
                 if first_run {
-                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_location(watcher_step)), {i18n.t("first-run-level-next")} }
+                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_location(watcher_step)), {i18n.t("first-run-next")} }
                     div { class: "first-run-secondary-links",
                         button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.skip_first_run_location(watcher_step)), {i18n.t("location-skip")} }
-                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_location()), {i18n.t("first-run-extras-back")} }
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_location()), {i18n.t("first-run-back")} }
                     }
                 } else {
                     button { r#type: "button", class: "primary-button", onclick: move |_| actions.view(|state| state.show_screen(state.location_return)), {i18n.t(if matches!(state.read().location_return, Screen::Settings | Screen::SettingsPage(_)) { "settings-back-location" } else { "location-back-deeds" })} }
@@ -589,7 +480,7 @@ mod tests {
     use werdy_store::Digits;
 
     #[test]
-    fn level_deed_count_uses_arabic_plural_and_selected_digits() {
+    fn set_deed_count_uses_arabic_plural_and_selected_digits() {
         let texts = Texts::load();
         for (count, expected) in [
             (1, "عمل واحد"),
@@ -601,7 +492,7 @@ mod tests {
             let rendered = texts.get_with_digits(
                 Language::Arabic,
                 Digits::ArabicIndic,
-                "first-run-level-count",
+                "first-run-set-count",
                 &[("count", FluentValue::from(count))],
             );
             assert_eq!(rendered.replace(['\u{2068}', '\u{2069}'], ""), expected);
@@ -659,7 +550,7 @@ mod tests {
 
     #[test]
     #[allow(clippy::unwrap_used)]
-    fn level_step_renders_lang_switch_secondary_links_and_no_text_button() {
+    fn sets_step_offers_ready_sets_without_academy_levels() {
         use std::rc::Rc;
 
         use dioxus::prelude::*;
@@ -686,7 +577,7 @@ mod tests {
             let store_signal = use_signal(|| store);
             use_context_provider(|| state);
             use_context_provider(|| Actions::new(state, store_signal));
-            rsx! { super::LevelStep {} }
+            rsx! { super::SetsStep {} }
         }
         let mut dom = VirtualDom::new(root);
         dom.rebuild_in_place();
@@ -697,5 +588,11 @@ mod tests {
         assert!(html.contains("class=\"first-run-secondary-links\""));
         assert!(html.contains("class=\"ghost-link\""));
         assert!(!html.contains("text-button"));
+        let texts = Texts::load();
+        assert!(html.contains(&texts.get(Language::Arabic, "first-run-sets-title", &[])));
+        assert!(html.contains(&texts.get(Language::Arabic, "set-quran", &[])));
+        assert!(html.contains(&texts.get(Language::Arabic, "first-run-watch-only", &[])));
+        assert!(!html.contains(&texts.get(Language::Arabic, "set-level-1", &[])));
+        assert!(!html.contains("level-card"));
     }
 }
