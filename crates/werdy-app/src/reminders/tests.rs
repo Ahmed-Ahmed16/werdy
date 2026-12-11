@@ -505,6 +505,23 @@ fn the_friday_dhuhr_reminder_says_jumuah_when_the_sheet_shows_jumuah() -> TestRe
             assert_eq!(clean(&batch[0].body), question, "{key} {day:?} {language}");
             // The tap still opens the Dhuhr section, which carries the name.
             assert!(batch[0].topic.starts_with("dhuhr-"));
+            // As the day's last push, it keeps the same name.
+            let only_dhuhr = Plan {
+                notifications: plan.notifications[..1].to_vec(),
+                ..Plan::default()
+            };
+            let last = web_batch(&owner, &only_dhuhr, &texts, at)?;
+            let keep = texts.get(
+                Language::from_code(language),
+                "reminders-push-last",
+                &[("prayer", FluentValue::from(name))],
+            );
+            assert_eq!(
+                clean(&last[0].body),
+                clean(&keep),
+                "{key} {day:?} {language}"
+            );
+            assert!(clean(&last[0].body).starts_with(&question));
             let alarms = payload(&owner, &plan, &texts, at)?;
             assert!(
                 clean(&alarms.notifications[0].title).contains(name),
