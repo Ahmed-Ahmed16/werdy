@@ -763,9 +763,18 @@ impl AppState {
         sheet
     }
 
+    /// Returns the sheet in the sections the screen shows: on a Friday the
+    /// Dhuhr slot and the Friday group are one section. `sheet` keeps each
+    /// deed in its own place.
+    pub fn sheet_in_sections(&self) -> DailySheet {
+        let mut sheet = self.sheet();
+        crate::sheet_view::friday_as_one_section(&mut sheet);
+        sheet
+    }
+
     /// Returns the sheet as shown: only unmarked deeds while that filter is on.
     pub fn sheet_on_screen(&self) -> DailySheet {
-        let sheet = self.sheet();
+        let sheet = self.sheet_in_sections();
         if self.showing_unmarked() {
             sheet.unmarked_only()
         } else {
@@ -3589,6 +3598,16 @@ mod tests {
         );
         let ghusl = starter_id(&state.data, "friday_ghusl")?;
         assert!(pair[1].rows.iter().any(|row| row.deed_id == ghusl));
+        // The screen shows both as one Jumuah section, prayer deeds first.
+        let joined: Vec<_> = pair[0].rows.iter().chain(&pair[1].rows).cloned().collect();
+        let shown = state.sheet_on_screen();
+        assert!(shown.slots.iter().all(|slot| slot.slot.0 != "jumuah"));
+        let section = shown
+            .slots
+            .iter()
+            .find(|slot| slot.slot.0 == "dhuhr")
+            .ok_or("missing Jumuah section")?;
+        assert_eq!(section.rows, joined);
         state.update_today(friday.next()?);
         let sources = crate::starter::fard_prayer_sources(&state.data);
         let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;

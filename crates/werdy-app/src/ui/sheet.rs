@@ -13,9 +13,8 @@ use super::reminder_open::ReminderTarget;
 use crate::platform;
 use crate::sheet_view::{
     FoldChoices, SheetJump, SlotProgress, first_sheet_jump, fold_all_opens, folds_on_its_own,
-    section_views,
+    section_name_key, section_views,
 };
-use crate::starter::place_name_key;
 use crate::state::{AppState, Tap};
 
 /// The day's sections in sheet order, with an optional unmarked filter.
@@ -32,7 +31,7 @@ pub fn Sheet() -> Element {
         let app = state.read();
         (
             app.sheet_on_screen(),
-            app.showing_unmarked().then(|| app.sheet()),
+            app.showing_unmarked().then(|| app.sheet_in_sections()),
             app.today,
             app.summary().open,
         )
@@ -225,6 +224,7 @@ pub fn Sheet() -> Element {
                     for (section, open) in sections.iter().zip(opens.iter().copied()) {
                         SlotChip {
                             key: "{section.slot.slot.0}",
+                            viewed_day,
                             slot: section.slot.slot.clone(),
                             progress: section.progress,
                             current: section.current,
@@ -394,13 +394,14 @@ fn row_tag_key(tag: RowTag) -> &'static str {
 /// and scrolls to it.
 #[component]
 fn SlotChip(
+    viewed_day: WerdyDay,
     slot: SlotKey,
     progress: SlotProgress,
     current: bool,
     on_jump: EventHandler<SlotKey>,
 ) -> Element {
     let i18n = use_i18n();
-    let name = i18n.t(&place_name_key(&slot.0));
+    let name = i18n.t(&section_name_key(&slot, viewed_day));
     let args = [
         ("slot", FluentValue::from(name)),
         ("marked", FluentValue::from(progress.marked)),
@@ -468,7 +469,7 @@ fn SlotGroup(
 ) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
-    let name = i18n.t(&place_name_key(&slot.slot.0));
+    let name = i18n.t(&section_name_key(&slot.slot, viewed_day));
     let count = i18n.t_with(
         "slot-count",
         &[
@@ -1045,6 +1046,77 @@ mod tests {
         assert!(!render_slot(false, false, unmarked_rows.clone()).contains("slot-done-rest"));
         assert!(!render_slot(true, true, unmarked_rows).contains("slot-done-rest"));
         assert!(!render_slot(true, false, marked_rows).contains("slot-done-rest"));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn on_friday_the_dhuhr_heading_and_chip_read_jumuah() {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::{DeedId, SheetRow, SheetSlot, SlotKey, WerdyDay};
+        use werdy_store::{MemoryStore, Store};
+
+        use super::{AppState, SlotChip, SlotGroup};
+        use crate::sheet_view::SlotProgress;
+        use crate::ui::context::Actions;
+
+        fn render_dhuhr(day: WerdyDay) -> String {
+            #[component]
+            fn Harness(day: WerdyDay) -> Element {
+                use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+                let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+                let state = use_signal(|| {
+                    let mut app = AppState::start(store.as_ref(), day, Vec::new());
+                    app.data.settings.language = "en".into();
+                    app
+                });
+                let store_signal = use_signal(|| store);
+                use_context_provider(|| state);
+                use_context_provider(|| Actions::new(state, store_signal));
+                let slot = SheetSlot {
+                    slot: SlotKey::new("dhuhr"),
+                    rows: vec![SheetRow {
+                        deed_id: DeedId(1),
+                        mark: None,
+                        added_later: false,
+                        target: None,
+                        tag: None,
+                    }],
+                    complete: false,
+                    all_entered: false,
+                };
+                let progress = SlotProgress {
+                    marked: 0,
+                    total: 1,
+                    complete: false,
+                };
+                rsx! {
+                    SlotChip {
+                        viewed_day: day,
+                        slot: slot.slot.clone(),
+                        progress,
+                        current: false,
+                        on_jump: |_| {},
+                    }
+                    SlotGroup { viewed_day: day, slot, progress, open: true, on_toggle: |_| {} }
+                }
+            }
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { day });
+            dom.rebuild_in_place();
+            dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+        }
+
+        let friday = render_dhuhr(WerdyDay::new(2026, 12, 11).unwrap());
+        assert!(friday.contains("<span class=\"slot-name\">Jumuah</span>"));
+        assert!(friday.contains("<span>Jumuah</span>"));
+        assert!(!friday.contains("Dhuhr"));
+        // The section keeps its Dhuhr key, so jumps and fold choices still find it.
+        assert!(friday.contains("id=\"slot-dhuhr\""));
+
+        let thursday = render_dhuhr(WerdyDay::new(2026, 12, 10).unwrap());
+        assert!(thursday.contains("<span class=\"slot-name\">Dhuhr</span>"));
+        assert!(!thursday.contains("Jumuah"));
     }
 
     #[test]

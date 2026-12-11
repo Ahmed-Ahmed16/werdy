@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use werdy_core::{DailySheet, DeedId, SheetRow, SheetSlot, SlotKey, WerdyDay};
+use werdy_core::{DailySheet, DeedId, SheetRow, SheetSlot, SlotKey, Weekday, WerdyDay};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct SlotProgress {
@@ -128,6 +128,56 @@ pub fn prayers_first(sheet: &mut DailySheet, on_time: &[DeedId], congregation: &
     }
 }
 
+/// The Dhuhr slot. On a Friday it holds the Jumuah prayer deeds (0059).
+const DHUHR: &str = "dhuhr";
+/// The Friday group: ghusl, perfume, Al Kahf and the rest (0059).
+const JUMUAH: &str = "jumuah";
+
+/// On a Friday the screen joins the Dhuhr slot and the Friday group into one
+/// section, kept under the Dhuhr key and named Jumuah by
+/// `section_name_key`. The Jumuah prayer deeds stay first, then the Friday
+/// group. Only the screen joins them: marks, reports and habits still read
+/// each deed in its own place, so a Dhuhr report row never counts ghusl.
+pub fn friday_as_one_section(sheet: &mut DailySheet) {
+    if sheet.day.weekday() != Weekday::Friday {
+        return;
+    }
+    let Some(group_at) = sheet.slots.iter().position(|slot| slot.slot.0 == JUMUAH) else {
+        return;
+    };
+    let Some(dhuhr_at) = sheet.slots.iter().position(|slot| slot.slot.0 == DHUHR) else {
+        return;
+    };
+    let group = sheet.slots.remove(group_at);
+    let dhuhr_at = if group_at < dhuhr_at {
+        dhuhr_at - 1
+    } else {
+        dhuhr_at
+    };
+    let Some(dhuhr) = sheet.slots.get_mut(dhuhr_at) else {
+        return;
+    };
+    // `complete` means the section has counted deeds and each earned full
+    // credit, so a part with no counted deeds neither helps nor blocks it.
+    let counted = |slot: &SheetSlot| slot.rows.iter().any(SheetRow::counts_in_section);
+    let (dhuhr_counted, group_counted) = (counted(dhuhr), counted(&group));
+    dhuhr.complete = (dhuhr.complete || !dhuhr_counted)
+        && (group.complete || !group_counted)
+        && (dhuhr_counted || group_counted);
+    dhuhr.all_entered &= group.all_entered;
+    dhuhr.rows.extend(group.rows);
+}
+
+/// The text key for a section's name. On a Friday the Dhuhr section is the
+/// Jumuah section, so it takes the Jumuah name.
+pub fn section_name_key(slot: &SlotKey, day: WerdyDay) -> String {
+    if slot.0 == DHUHR && day.weekday() == Weekday::Friday {
+        crate::starter::place_name_key(JUMUAH)
+    } else {
+        crate::starter::place_name_key(&slot.0)
+    }
+}
+
 /// A section folds on its own once every counted deed is marked, unless a
 /// deed in it is yellow: a yellow row keeps its note button in view.
 pub fn folds_on_its_own(slot: &SheetSlot, yellow: &[DeedId]) -> bool {
@@ -217,6 +267,148 @@ mod tests {
             .map(|row| row.deed_id.0)
             .collect();
         assert_eq!(order, [4, 2, 1, 3]);
+        Ok(())
+    }
+
+    fn section(key: &str, rows: Vec<SheetRow>, complete: bool, all_entered: bool) -> SheetSlot {
+        SheetSlot {
+            slot: SlotKey(key.into()),
+            rows,
+            complete,
+            all_entered,
+        }
+    }
+
+    fn friday_sheet(day: WerdyDay) -> DailySheet {
+        DailySheet {
+            day,
+            slots: vec![
+                section("fajr", vec![row(1, None)], false, false),
+                section(
+                    "dhuhr",
+                    vec![row(2, Some(Mark::Done)), row(3, None)],
+                    false,
+                    false,
+                ),
+                section("jumuah", vec![row(4, None), row(5, None)], false, false),
+                section("asr", vec![row(6, None)], false, false),
+            ],
+        }
+    }
+
+    fn section_keys(sheet: &DailySheet) -> Vec<&str> {
+        sheet
+            .slots
+            .iter()
+            .map(|slot| slot.slot.0.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn on_friday_the_friday_group_joins_the_dhuhr_section_after_the_prayer_deeds()
+    -> Result<(), werdy_core::Error> {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let mut sheet = friday_sheet(friday);
+        friday_as_one_section(&mut sheet);
+        assert_eq!(section_keys(&sheet), ["fajr", "dhuhr", "asr"]);
+        let order: Vec<_> = sheet.slots[1]
+            .rows
+            .iter()
+            .map(|row| row.deed_id.0)
+            .collect();
+        assert_eq!(order, [2, 3, 4, 5]);
+        Ok(())
+    }
+
+    #[test]
+    fn on_other_days_the_sections_stay_apart() -> Result<(), werdy_core::Error> {
+        let thursday = WerdyDay::new(2026, 12, 10)?;
+        let mut sheet = friday_sheet(thursday);
+        let before = sheet.clone();
+        friday_as_one_section(&mut sheet);
+        assert_eq!(sheet, before);
+        Ok(())
+    }
+
+    #[test]
+    fn friday_group_stays_its_own_section_when_no_dhuhr_deed_is_due()
+    -> Result<(), werdy_core::Error> {
+        let mut sheet = friday_sheet(WerdyDay::new(2026, 12, 11)?);
+        sheet.slots.remove(1);
+        let before = sheet.clone();
+        friday_as_one_section(&mut sheet);
+        assert_eq!(sheet, before);
+        Ok(())
+    }
+
+    #[test]
+    fn the_joined_section_is_complete_and_entered_only_when_both_parts_are()
+    -> Result<(), werdy_core::Error> {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let done = |id| row(id, Some(Mark::Done));
+        let join = |dhuhr: SheetSlot, group: SheetSlot| {
+            let mut sheet = DailySheet {
+                day: friday,
+                slots: vec![dhuhr, group],
+            };
+            friday_as_one_section(&mut sheet);
+            (sheet.slots[0].complete, sheet.slots[0].all_entered)
+        };
+        assert_eq!(
+            join(
+                section("dhuhr", vec![done(1)], true, true),
+                section("jumuah", vec![done(2)], true, true)
+            ),
+            (true, true)
+        );
+        assert_eq!(
+            join(
+                section("dhuhr", vec![done(1)], true, true),
+                section("jumuah", vec![row(2, None)], false, false)
+            ),
+            (false, false)
+        );
+        assert_eq!(
+            join(
+                section("dhuhr", vec![row(1, Some(Mark::Missed))], false, true),
+                section("jumuah", vec![done(2)], true, true)
+            ),
+            (false, true)
+        );
+        // A part with no counted deed neither blocks nor makes the section complete.
+        let mut later = row(2, None);
+        later.tag = Some(RowTag::WhenItComesUp);
+        assert_eq!(
+            join(
+                section("dhuhr", vec![done(1)], true, true),
+                section("jumuah", vec![later.clone()], false, true)
+            ),
+            (true, true)
+        );
+        let mut also_later = row(3, None);
+        also_later.tag = Some(RowTag::WhenItComesUp);
+        assert_eq!(
+            join(
+                section("dhuhr", vec![later], false, true),
+                section("jumuah", vec![also_later], false, true)
+            ),
+            (false, true)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn on_friday_the_dhuhr_section_is_named_jumuah() -> Result<(), werdy_core::Error> {
+        let friday = WerdyDay::new(2026, 12, 11)?;
+        let thursday = WerdyDay::new(2026, 12, 10)?;
+        let dhuhr = SlotKey("dhuhr".into());
+        assert_eq!(section_name_key(&dhuhr, friday), "group-jumuah");
+        assert_eq!(section_name_key(&dhuhr, thursday), "slot-dhuhr");
+        assert_eq!(section_name_key(&SlotKey("asr".into()), friday), "slot-asr");
+        assert_eq!(
+            section_name_key(&SlotKey("jumuah".into()), friday),
+            "group-jumuah"
+        );
         Ok(())
     }
 
