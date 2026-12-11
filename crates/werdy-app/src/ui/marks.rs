@@ -33,6 +33,8 @@ pub fn MarkButton(
         Some(target) => is_on_counted(mark, tap, target),
         None => is_on(mark, tap),
     };
+    let field_is_open = move || count_editing.is_some_and(|editing| *editing.peek());
+    let mut armed = use_signal(|| false);
 
     rsx! {
         button {
@@ -42,14 +44,23 @@ pub fn MarkButton(
             aria_pressed: if on { "true" } else { "false" },
             aria_label: i18n.t(label_key),
             title: i18n.t(label_key),
+            // The press decides: a field open when it began keeps this a set,
+            // even if the stepper saves the draft before a late click (#353).
+            onpointerdown: move |_| armed.set(field_is_open()),
+            onkeydown: move |event| {
+                if matches!(event.key(), Key::Enter) || event.key() == Key::Character(" ".into()) {
+                    armed.set(field_is_open());
+                }
+            },
             onclick: move |_| {
-                let editing = count_editing.filter(|editing| *editing.peek());
+                let set = *armed.peek() || field_is_open();
+                armed.set(false);
                 actions.change(|state| match target {
-                    Some(target) if editing.is_some() => state.set_counted(deed_id, tap, target),
+                    Some(target) if set => state.set_counted(deed_id, tap, target),
                     Some(target) => state.tap_counted(deed_id, tap, target),
                     None => state.tap(deed_id, tap),
                 });
-                if let Some(mut editing) = editing {
+                if let Some(mut editing) = count_editing.filter(|_| set) {
                     editing.set(false);
                 }
             },
