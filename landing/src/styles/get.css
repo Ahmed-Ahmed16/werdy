@@ -25,6 +25,14 @@
   border-radius: var(--radius-card);
 }
 
+/* On a small phone the header links can wrap to a second row, so the
+   header can be two touch rows tall. */
+@media (max-width: 420px) {
+  .get-card {
+    scroll-margin-block-start: calc(var(--touch-min) * 2 + var(--gap-l) * 2 + env(safe-area-inset-top));
+  }
+}
+
 .get-card h2 {
   margin: 0 0 var(--gap-s);
   font-size: var(--size-screen);

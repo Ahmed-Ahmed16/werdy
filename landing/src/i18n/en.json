@@ -9,6 +9,7 @@
   "header": {
     "brand": "werdy",
     "home_label": "werdy home",
+    "download": "Download",
     "nav_label": "Site links",
     "switch": "العربية",
     "github": "GitHub",
@@ -17,9 +18,9 @@
   "hero": {
     "line": "Your prayers, Quran and adhkar, one day at a time",
     "lead": "Mark what you did, what you half did and what you missed. werdy turns your days into reports for the week, the month and the year.",
+    "get": "Get it here",
     "open": "Open werdy",
     "demo": "Try the demo",
-    "android": "Android app",
     "meta": "Free · Open source · Works offline · Arabic and English"
   },
   "shots": {
