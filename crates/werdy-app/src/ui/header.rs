@@ -62,6 +62,7 @@ pub fn DayHeader() -> Element {
                 }
                 if let Some(mut note_open) = note_open.filter(|_| !super::sharing::read_only()) {
                     div { class: "header-tools",
+                        if is_today { super::streak::StreakChip {} }
                         button {
                             id: "note-open",
                             r#type: "button",
@@ -210,6 +211,17 @@ mod tests {
         assert!(html.contains("id=\"note-open\""));
         assert!(html.contains("class=\"note-pill-label\""));
         assert!(!html.contains("day-back-today"));
+    }
+
+    #[test]
+    fn streak_chip_shows_on_today_only() {
+        let today = render_header(false, false);
+        assert!(today.contains("id=\"streak-open\""));
+        assert!(today.contains("Open streak and badges"));
+        let past = render_header(true, false);
+        assert!(!past.contains("id=\"streak-open\""));
+        let read_only = render_header(false, true);
+        assert!(!read_only.contains("id=\"streak-open\""));
     }
 
     #[test]

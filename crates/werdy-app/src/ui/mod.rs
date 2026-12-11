@@ -29,6 +29,7 @@ mod reports;
 mod settings;
 mod sharing;
 mod sheet;
+mod streak;
 mod summary;
 mod support;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -628,7 +629,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::FirstRunSets | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
-                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard => "page-content",
+                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard | Screen::Streak => "page-content",
             },
                 if mode == platform::DataMode::Demo {
                     div { class: "demo-banner", role: "note",
@@ -674,6 +675,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::Support => rsx! { support::SupportScreen {} },
                     Screen::SupportDashboard => rsx! { support::DashboardScreen {} },
                     Screen::Editor(id) => rsx! { deeds::DeedEditor { key: "{id:?}", id } },
+                    Screen::Streak => rsx! { streak::StreakScreen {} },
                 }
             }
             if state.read().data.first_run_complete { rail::BottomNav {} }

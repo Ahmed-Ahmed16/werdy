@@ -188,6 +188,8 @@ pub enum Screen {
     Settings,
     /// One page of Settings.
     SettingsPage(SettingsPage),
+    /// Streak and badges, opened from the chip on today's sheet (0068).
+    Streak,
     /// New or existing deed editor.
     Editor(Option<DeedId>),
 }
@@ -777,6 +779,11 @@ impl AppState {
 
     fn invalidate_kept_days(&self) {
         self.kept_days_cache.replace(None);
+    }
+
+    /// The owner's streak as of today, from the whole record (0068).
+    pub fn streak(&self) -> werdy_core::Streak {
+        werdy_core::streak(&self.data.records(), self.today)
     }
 
     pub fn dismiss_milestone(&mut self, level: usize) {
