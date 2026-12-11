@@ -235,10 +235,12 @@ impl RamadanState {
     /// Hijri offset ends after 29 days never reaches day 30, so a whole month
     /// is earned here, on its last day.
     fn finish(&mut self) {
-        if let Some(run) = self.current.take() {
-            if run.whole && run.seen >= SHORTEST_MONTH && self.earned.is_none() {
-                self.earned = Some((run.last, run.seen));
-            }
+        if let Some(run) = self.current.take()
+            && run.whole
+            && run.seen >= SHORTEST_MONTH
+            && self.earned.is_none()
+        {
+            self.earned = Some((run.last, run.seen));
         }
     }
 
