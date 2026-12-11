@@ -81,20 +81,22 @@ img {
 
 .topbar-links {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: var(--gap-l);
+  column-gap: var(--gap-l);
 }
 
-/* Three links next to the logo must still fit a small phone. */
+/* Three links next to the logo: on a small phone they sit closer and may
+   wrap to a second line, so the page never scrolls sideways. */
 @media (max-width: 420px) {
-  .topbar-links {
-    gap: var(--gap-m);
+  .topbar {
+    flex-wrap: wrap;
   }
-}
 
-.text-link[aria-current="page"] {
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
+  .topbar-links {
+    column-gap: var(--gap-m);
+  }
 }
 
 .text-link {
@@ -102,6 +104,17 @@ img {
   align-items: center;
   min-height: var(--touch-min);
   font-weight: var(--weight-medium);
+}
+
+/* In the header only the current page is underlined. */
+.topbar-links .text-link {
+  text-decoration: none;
+}
+
+.topbar-links .text-link[aria-current="page"] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.35em;
 }
 
 /* Hero */
