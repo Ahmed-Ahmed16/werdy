@@ -143,3 +143,10 @@ Artifacts: `C:\Users\ahmad\.cache\debate-review\Ahmed-Ahmed16__werdy\366\5b2af57
 * Mark v0.1.2 as a pre-release on GitHub, and add the repo secret `VERCEL_LANDING_DEPLOY_HOOK` (owner).
 * Real device checks for reminders (#370), the Settings buttons (#380) and Friday (#373).
 * Weights go live only on the owner's word, after the migration rename above.
+
+## 2026-12-11, release 0.8.1
+
+* Cause of the failed `v0.8.0` build: the runner image has build-tools 34.0.0 to 37.0.0, and `cargo xtask apk inspect` picked the newest. apksigner 37.0.0 prints `V2 Signer: certificate DN: ...` instead of `Signer #1 certificate DN: ...`, so the signer was not read.
+* #416 reads both layouts, reports an APK with more than one signer digest, and prefers build-tools 35.0.0, the version the release installs.
+* The owner chose to bump to 0.8.1 rather than move the `v0.8.0` tag. #417 bumps the version. The What's new test now needs the newest entry to share major and minor with the app version, so a patch release reuses the 0.8.0 notes and a new minor without notes still fails.
+* `v0.8.1` was tagged on `106addb`. The release built, passed the APK check, and is published as a pre-release with `werdy-0.8.1.apk` and the 0.8 changelog in Arabic and English. The owner unticks pre-release to make it stable. `v0.8.0` stays as a tag with no release.
