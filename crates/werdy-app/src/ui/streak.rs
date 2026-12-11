@@ -6,7 +6,7 @@ use fluent_bundle::FluentValue;
 use werdy_core::{DayFill, Streak, StreakDay, WerdyDay};
 
 use super::context::{I18n, use_actions, use_i18n};
-use super::icons::{ChevronBack, ChevronForward, InfoIcon};
+use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, InfoIcon};
 use super::summary::short_weekday_key;
 use crate::state::{AppState, Screen};
 
@@ -276,7 +276,13 @@ pub fn StreakScreen() -> Element {
                     for cell in week {
                         li { class: "streak-day {cell.class}", aria_label: "{cell.weekday}: {cell.label}", title: "{cell.label}",
                             span { class: "streak-day-name", "aria-hidden": "true", "{cell.weekday}" }
-                            span { class: "streak-day-dot", "aria-hidden": "true", "{cell.glyph}" }
+                            span { class: "streak-day-dot", "aria-hidden": "true",
+                                match cell.glyph {
+                                    Glyph::Check => rsx! { CheckIcon {} },
+                                    Glyph::Cross => rsx! { CrossIcon {} },
+                                    Glyph::Empty => rsx! {},
+                                }
+                            }
                         }
                     }
                 }
@@ -427,7 +433,15 @@ struct WeekCell {
     weekday: String,
     class: &'static str,
     label: String,
-    glyph: &'static str,
+    glyph: Glyph,
+}
+
+/// What a day's dot holds: icons, since the app font has no check sign.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Glyph {
+    Check,
+    Cross,
+    Empty,
 }
 
 /// The six finished days before today, then today. A day before the first
@@ -454,11 +468,11 @@ fn week_cells(i18n: &I18n, streak: &Streak, today: WerdyDay) -> Vec<WeekCell> {
                 .find(|(seen, _)| *seen == day)
                 .map(|(_, kind)| *kind);
             let (class, key, glyph) = match kind {
-                Some(StreakDay::Counted) => ("counted", "streak-day-counted", "✓"),
-                Some(StreakDay::Grace) => ("grace", "streak-day-grace", ""),
-                Some(StreakDay::Missed) => ("missed", "streak-day-missed", "×"),
-                Some(StreakDay::Skipped) => ("skipped", "streak-day-skipped", ""),
-                None => ("before", "streak-day-before", ""),
+                Some(StreakDay::Counted) => ("counted", "streak-day-counted", Glyph::Check),
+                Some(StreakDay::Grace) => ("grace", "streak-day-grace", Glyph::Empty),
+                Some(StreakDay::Missed) => ("missed", "streak-day-missed", Glyph::Cross),
+                Some(StreakDay::Skipped) => ("skipped", "streak-day-skipped", Glyph::Empty),
+                None => ("before", "streak-day-before", Glyph::Empty),
             };
             WeekCell {
                 weekday: i18n.t(short_weekday_key(day.weekday())),
@@ -480,7 +494,11 @@ fn week_cells(i18n: &I18n, streak: &Streak, today: WerdyDay) -> Vec<WeekCell> {
         } else {
             "streak-day-today"
         }),
-        glyph: if streak.today_counts { "✓" } else { "" },
+        glyph: if streak.today_counts {
+            Glyph::Check
+        } else {
+            Glyph::Empty
+        },
     });
     cells
 }
@@ -493,7 +511,7 @@ mod tests {
     use werdy_core::{DayFill, Streak, StreakDay, WerdyDay};
     use werdy_store::{Digits, MemoryStore, Store};
 
-    use super::{Status, best_key, deeds_left, line_tick, status, week_cells};
+    use super::{Glyph, Status, best_key, deeds_left, line_tick, status, week_cells};
     use crate::i18n::{Language, Texts};
     use crate::state::AppState;
     use crate::ui::context::{Actions, I18n};
@@ -558,17 +576,17 @@ mod tests {
             (day(9), StreakDay::Counted),
         ];
         let cells = week_cells(&english(), &streak, day(10));
-        let shown: Vec<(&str, &str)> = cells.iter().map(|cell| (cell.class, cell.glyph)).collect();
+        let shown: Vec<(&str, Glyph)> = cells.iter().map(|cell| (cell.class, cell.glyph)).collect();
         assert_eq!(
             shown,
             vec![
-                ("before", ""),
-                ("counted", "✓"),
-                ("grace", ""),
-                ("missed", "×"),
-                ("skipped", ""),
-                ("counted", "✓"),
-                ("today counted", "✓"),
+                ("before", Glyph::Empty),
+                ("counted", Glyph::Check),
+                ("grace", Glyph::Empty),
+                ("missed", Glyph::Cross),
+                ("skipped", Glyph::Empty),
+                ("counted", Glyph::Check),
+                ("today counted", Glyph::Check),
             ]
         );
         assert_eq!(cells[0].label, "before the first mark");
@@ -596,7 +614,7 @@ mod tests {
         let today = cells
             .last()
             .map(|cell| (cell.class, cell.glyph, cell.label.as_str()));
-        assert_eq!(today, Some(("today", "", "today")));
+        assert_eq!(today, Some(("today", Glyph::Empty, "today")));
     }
 
     /// The tick sits at 80% of the way round, from the top once the ring
