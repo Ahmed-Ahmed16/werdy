@@ -94,7 +94,7 @@ pub fn SetsStep() -> Element {
             }
             if error() { p { class: "editor-error", role: "alert", {i18n.t("sets-add-error")} } }
             div { class: "set-grid",
-                for set in catalog.sets.iter().filter(|set| set.level.is_none()) {
+                for set in catalog.sets.iter().filter(|set| set.level.is_none() || chosen.contains(&set.key)) {
                     { let key = set.key.clone();
                       let active = chosen.contains(&key);
                       let contents = catalog.deeds_in(set).iter().map(|deed| i18n.t(&deed.name)).collect::<Vec<_>>().join(&i18n.t("sets-separator"));
@@ -106,7 +106,7 @@ pub fn SetsStep() -> Element {
                                 p { "{contents}" }
                             }
                             button { class: "set-toggle", aria_label: i18n.t_with(if active { "sets-remove-named" } else { "sets-add-named" }, &[("set", FluentValue::from(i18n.t(&set.name)))]), aria_pressed: "{active}", onclick: move |_| {
-                                if actions.change_deed(|state| state.toggle_first_run_set(&key)).is_err() { error.set(true); }
+                                error.set(actions.change_deed(|state| state.toggle_first_run_set(&key)).is_err());
                             }, {i18n.t(if active { "sets-remove" } else { "sets-add" })} }
                         }
                       }

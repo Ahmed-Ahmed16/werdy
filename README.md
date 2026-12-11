@@ -47,13 +47,11 @@ All screenshots come from the built in demo, which fills the app with four month
 
 ### First run
 
-<img src="docs/readme/first-run-en.png" width="200" align="right" alt="English first run screen, step 1 of 6: pick your Academy level, with level cards and a link to start with an empty sheet.">
-
-The first time you open werdy it sets up your sheet in six short steps.
+The first time you open werdy it sets up your sheet in a few short steps.
 
 1. Pick your language with the button at the top.
-2. Choose a ready made level to fill your sheet, or start with an empty sheet. If you only want to follow someone else, choose **I'm here to support someone**.
-3. Add any extra sets you want, and any deeds of your own.
+2. Choose what you want to track from the ready sets, like the five prayers or the Quran. If you only want to follow someone else, choose **I'm here to support someone**.
+3. Add any deeds of your own.
 4. Set your city. werdy uses it to find Fajr, which is where your day begins. The location stays on your device.
 5. Open today's sheet.
 

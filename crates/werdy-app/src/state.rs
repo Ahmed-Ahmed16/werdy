@@ -1165,11 +1165,15 @@ impl AppState {
     }
 
     /// Adds or removes one ready set on the first run sets step.
-    /// Academy level sets are not offered there (#422).
+    /// Academy level sets are not offered there (#422). A level that an
+    /// older first run already added can still be removed.
     pub fn toggle_first_run_set(&mut self, key: &str) -> Result<(), EditorError> {
         let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
+        let Some(set) = catalog.set(key) else {
+            return Err(EditorError::RuleChange);
+        };
         if self.screen != Screen::FirstRunSets
-            || !catalog.set(key).is_some_and(|set| set.level.is_none())
+            || (set.level.is_some() && !self.data.chosen_sets.contains(key))
         {
             return Err(EditorError::RuleChange);
         }
@@ -5229,6 +5233,39 @@ mod tests {
             BTreeSet::from(["level_1".into(), "quran".into()])
         );
         assert_quran_active_on_sheet(&resumed)
+    }
+
+    #[test]
+    fn first_run_old_extras_save_shows_and_removes_its_level() -> TestResult {
+        let store = MemoryStore::default();
+        let mut state = AppState::start(&store, today()?, slot_order());
+        state.toggle_set("level_1")?;
+        state.toggle_set("five_prayers")?;
+        state.data.first_run.step = "extras".to_owned();
+        state.data.first_run.pending_level = Some("level_1".to_owned());
+        state.save_to(&store);
+        let mut resumed = AppState::start(&store, today()?, slot_order());
+        assert_eq!(resumed.screen, Screen::FirstRunSets);
+        resumed.toggle_first_run_set("level_1")?;
+        assert_eq!(
+            resumed.data.chosen_sets,
+            BTreeSet::from(["five_prayers".into()])
+        );
+        assert_eq!(
+            resumed.toggle_first_run_set("level_1"),
+            Err(EditorError::RuleChange)
+        );
+        let catalog = werdy_data::builtin()?;
+        assert_eq!(
+            resumed
+                .data
+                .starter_keys
+                .values()
+                .cloned()
+                .collect::<BTreeSet<_>>(),
+            crate::starter::selected_deeds(&catalog, &resumed.data.chosen_sets)
+        );
+        Ok(())
     }
 
     #[test]

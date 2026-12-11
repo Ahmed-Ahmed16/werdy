@@ -15,7 +15,7 @@ Every screen exists in Arabic and English, because the landing site shows each l
 | Reports, 30 days | `month-ar.png` | `month-en.png` |
 | My deeds | `deeds-ar.png` | `deeds-en.png` |
 | Support, a cohort | `cohort-ar.png` | `cohort-en.png` |
-| First run, step 1 | `first-run-ar.png` | `first-run-en.png` |
+| First run, step 1 (old level screen, out of the README since #424 until retaken) | `first-run-ar.png` | `first-run-en.png` |
 | Reports, Week, dark | `reports-ar-dark.png` | `reports-en-dark.png` |
 
 When you retake a shot, retake its pair on the same day, so both show the same dates.

@@ -39,9 +39,9 @@ Shown until first run is complete.
 5. "Do you have a watcher?" explains that a watcher sees reports but cannot change the sheet. "Not now" opens the summary. "Yes, add them by email" shows Google sign in when signed out, or the watch request email form when signed in. Sending shows the same status and errors as Settings. Next opens the summary. Back opens location. Builds without accounts skip this step.
 6. "Your sheet is ready" counts active deeds on the sheet. It shows each chosen set, own deeds if any, and the total. Each deed counts once. "Open today's sheet" completes setup and opens Today. Back opens the watcher question when accounts are available, or location otherwise.
 
-The set picker remains in My deeds. Closing the app during setup keeps the current step and pending level. After setup, reloading opens Today.
+The set picker remains in My deeds. Closing the app during setup keeps the current step and the sets already added. After setup, reloading opens Today.
 
-Manual check: follow the level, empty and watch only paths in Arabic and English. Add and remove own deeds, change slots, use location Next and Continue without location, then check the watcher question and summary total against Today. Check Back from each step, reload at each step, and check the layout at 320 px with large text.
+Manual check: follow the Quran only, no set and watch only paths in Arabic and English. Add and remove own deeds, change slots, use location Next and Continue without location, then check the watcher question and summary total against Today. Check Back from each step, reload at each step, and check the layout at 320 px with large text.
 
 ### 4.2 Today (the daily sheet)
 
