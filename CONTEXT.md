@@ -13,7 +13,7 @@ A person who sees another person's sheet and reports. A family watcher, allowed 
 _Avoid_: parent (a watcher need not be one), follower, supervisor, teacher
 
 **Share code**:
-A short code or QR the owner creates to let one watcher in. The owner can revoke it at any time.
+Retired (#303). A short code the owner used to create to let one watcher in. The server no longer accepts one; a share now starts from a personal code or a watch request.
 _Avoid_: invite, link
 
 **Watch request**:
@@ -21,7 +21,7 @@ A request, sent to a Google email, to start watching. The owner can ask someone 
 _Avoid_: invite, invitation, follow request, friend request
 
 **Share**:
-The link between one owner and one watcher that lets the watcher see. A share starts from a share code or an accepted watch request, and ends when the owner revokes it or the watcher stops watching.
+The link between one owner and one watcher that lets the watcher see. A share starts from a personal code request or a watch request, once the other person accepts, and ends when the owner revokes it or the watcher stops watching.
 _Avoid_: connection, follow, subscription
 
 **Cohort**:

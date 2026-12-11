@@ -274,9 +274,9 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `werdy_private.share_codes` | `hash` (sha256 of the code), `owner`, `expires_at`, `used` | Plain code never stored |
+| `werdy_private.share_codes` | `hash` (sha256 of the code), `owner`, `expires_at`, `used` | Plain code never stored. Nothing redeems these since #303 |
 | `public.werdy_shares` | `owner`, `watcher`, `created_at`, `cohort_consent` (added in cohorts migration) | One row per watch relation. `owner` is the person watched |
-| `werdy_private.share_attempts` | `watcher`, `window_start`, `failures` | Wrong share code tries |
+| `werdy_private.share_attempts` | `watcher`, `window_start`, `failures` | Wrong personal code tries (`werdy_code_request`) |
 | `werdy_private.watch_requests` | `sender`, `receiver_email`, `direction` (`watch_me` or `watch_them`), `created_at`, `expires_at`, `cohort_consent` | Unique per sender, email, direction. A trigger on `auth.users` delete removes requests to that email |
 | `public.werdy_cohorts` | `id`, `name` (1 to 80 chars, unique ignoring case) | |
 | `public.werdy_cohort_watchers` | `cohort_id`, `watcher` | Limit trigger `werdy_cohort_watcher_limit` |
@@ -286,15 +286,13 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 | `werdy_private.cohort_ops` | `cohort_id`, `seq`, `pending` | Cohort log replayed to students who join later |
 | `werdy_private.archived_cohort_notes` | | Notes Support archived |
 | `werdy_private.cohort_starter_skips` | | Starter deeds skipped for a student (20261202060000) |
-| `werdy_private.cohort_invites` | `hash`, `cohort_id`, `created_by`, `expires_at`, `used` | Foreign key to the issuer's current watcher seat, so dismissing a mentor kills their codes |
-| `werdy_private.cohort_invite_attempts` | `person`, `window_start`, `failures` | Wrong invite code tries |
+| `werdy_private.cohort_invites` | `hash`, `cohort_id`, `created_by`, `expires_at`, `used` | Unused since #303 (no function reads it) |
+| `werdy_private.cohort_invite_attempts` | `person`, `window_start`, `failures` | Unused since #303 |
 
 #### Code format and limits
 
-* Share codes and cohort invite codes use the same generator: 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (base32 without I, O, 0, 1), 50 bits. Redeem uppercases, strips spaces and `-`, accepts at most 32 bytes of input, and checks `^[A-HJ-NP-Z2-9]{10}$`.
-* Both expire after 24 hours (86400000 ms) and are single use (`used = true` after a successful redeem).
-* At most 5 active share codes per owner (`active share code limit reached`, 22023); at most 5 unused invite codes per cohort (`active invite code limit reached`, 22023).
-* Wrong tries: 10 failures per hour per person, for share codes and for invite codes separately. A failed try returns `{ok: false}` (not an exception) so the counter persists. Once over the limit every try returns `{ok: false}` until the hour window resets.
+* Share codes and the old cohort invite codes used 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (base32 without I, O, 0, 1), 50 bits. Since #303 (`20261211000000_remove_old_invites.sql`) no function redeems either kind; `werdy_share_create` still makes share codes (24 hours, at most 5 active per owner) for old clients only.
+* Wrong personal code tries (`werdy_code_request`): 10 failures per hour per person in `share_attempts`. A failed try returns `{ok: false}` (not an exception) so the counter persists. Once over the limit every try returns `{ok: false}` until the hour window resets.
 * Watch requests: expire after 30 days (2592000000 ms); at most 5 waiting per sender (`watch request limit reached`, P0001 → `SyncError::WatchRequestLimit`); one per sender, email and direction.
 * Cohort watchers: at most `cohort_watcher_limit` (3) per cohort (`cohort watcher limit reached`, P0001).
 
@@ -303,7 +301,7 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 | Function | Defined in | What it does |
 | --- | --- | --- |
 | `werdy_share_create()` | `20261029000000_sharing.sql:41` | Owner makes a code. Returns `{code, expires_at}` |
-| `werdy_share_redeem(code)` | `:74` | Caller becomes a read only watcher of the code's owner (`werdy_shares` row, `cohort_consent` false). Own, used or expired codes fail |
+| `werdy_share_redeem(code)` | dropped in `20261211000000_remove_old_invites.sql` | Removed (#303). Watching starts from a personal code (`werdy_code_request`) |
 | `werdy_share_watchers()` / `werdy_share_watched()` | `:107`, `:117` | Who watches me; whom I watch (id, email, created_at) |
 | `werdy_share_revoke(watcher_id)` | last defined `20261201000000_cohorts.sql:806` | Owner removes a watcher and ends waiting requests both ways. Refused (42501) when that watcher is a watcher of the caller's cohort |
 | `werdy_share_leave(owner_id)` | last defined `20261111000100_watch_requests.sql:197` | Watcher stops watching; ends waiting requests both ways |
@@ -313,9 +311,7 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 | `werdy_request_outgoing()` | `watch_requests.sql:114` | My waiting requests with expiry |
 | `werdy_request_cancel(id)` / `werdy_request_decline(id)` | `:130`, `:215` | Sender cancels; receiver declines |
 | `werdy_request_accept(id, cohort_consent)` | `cohorts.sql:296` (one argument overload kept) | Receiver accepts. Creates the share; `cohort_consent` is true only when both the request and the accept carry it |
-| `werdy_cohort_invite_create(cohort)` | `20261201000100_cohort_invites.sql:52` | A watcher of the cohort makes a code |
-| `werdy_cohort_invite_list(cohort)` | `:88` | Unused, unexpired codes of the cohort (expiry and issuer, no code) |
-| `werdy_cohort_invite_redeem(code)` | `:110` | Caller becomes a watcher (co mentor) of the cohort. Returns `{ok, id, name}`. Already a watcher: ok and the code stays unused. Full cohort: P0001 and the code stays unused |
+| `werdy_cohort_invite_create`, `_list`, `_redeem` | dropped in `20261211000000_remove_old_invites.sql` | Removed (#303). A mentor adds a co mentor with that person's personal code |
 | `werdy_cohort_mine()` | `cohorts.sql:726` | Cohorts I watch, with watchers and students |
 | `werdy_my_cohort()` | `:745` | My own cohort as a student: name and watchers, or null |
 | `werdy_cohort_candidates(cohort)` | `:711` | People who share with me with `cohort_consent` and are in no cohort |
@@ -330,11 +326,11 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 #### Who becomes what
 
-* Share code: the owner makes it; whoever redeems it becomes a read only watcher of the owner.
+* Personal code: the other person enters it with `werdy_code_request` and picks a role; on accept the share starts. Share codes can no longer be redeemed (#303).
 * Watch request `watch_me` from A to B: on accept, B watches A. `watch_them` from A to B: on accept, A watches B.
 * Cohort consent: a request sent with cohort Support and accepted as cohort gives `werdy_shares.cohort_consent = true`. Only then can the watcher put the student in a cohort.
 * Student: a person placed in a cohort by a watcher of that cohort (`werdy_cohort_set_student`). Every watcher of the cohort can then read and write their deeds and notes, never marks. The student cannot revoke a cohort watcher.
-* A mentor enters the other person’s personal code and chooses the co mentor role and cohort. Once the recipient accepts, they become a watcher of that cohort. Older releases can still redeem a cohort invite code. The first mentor of each cohort is appointed by the owner with `cargo xtask cohort add-mentor`.
+* A mentor enters the other person’s personal code and chooses the co mentor role and cohort. Once the recipient accepts, they become a watcher of that cohort. The first mentor of each cohort is appointed by the owner with `cargo xtask cohort add-mentor`.
 * Whether a student should see their cohort's watchers is `___` (flagged in decision 0053 point 6 and in the SQL comment above `werdy_my_cohort`). Today `werdy_my_cohort` returns them.
 
 ### SQL tests

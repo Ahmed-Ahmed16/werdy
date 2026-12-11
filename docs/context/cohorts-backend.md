@@ -15,7 +15,7 @@ Deeds, rules, marks and notes are rows in each person's change stream, not table
 * The student can not revoke a cohort watcher (`werdy_share_revoke` refuses). Family shares are unchanged.
 * The dashboard and warning job read `under_logged_percent` (50) and `flag_run_days` (2). The app gets the number of days to upload from `boundary_days_ahead` (7).
 
-* **Invite codes** (`20261201000100_cohort_invites.sql`): a watcher makes a one time code with `werdy_cohort_invite_create`, lists unused ones (no codes) with `werdy_cohort_invite_list`, and anyone signed in redeems it with `werdy_cohort_invite_redeem`. A full cohort refuses the redeem and the code stays unused.
+* **Invite codes** (`20261201000100_cohort_invites.sql`): removed by `20261211000000_remove_old_invites.sql` (#303). A mentor now adds a co mentor with that person's personal code. The `cohort_invites` tables stay, but no function reads their rows any more.
 
 ## Owner steps
 

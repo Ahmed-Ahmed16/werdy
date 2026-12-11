@@ -28,10 +28,9 @@ reset role;
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',gone,'role','authenticated')::text,true) from delete_test;
 set local role authenticated;
 do $$
-declare t record; own_code text;
+declare own_code text;
     now_ms bigint := pg_catalog.floor(extract(epoch from pg_catalog.clock_timestamp()) * 1000)::bigint;
 begin
-    select * into strict t from delete_test;
     perform public.werdy_sync_push('[{"install":"delete_test","operation":1,"change":{"Note":{"day":20754,"note":{"text":"gone note","credit":"none","entered_on":20754}}}}]');
     perform public.werdy_push_replace(
         '{"endpoint":"https://fcm.googleapis.com/gone","p256dh":"gone_key","auth":"gone_auth"}',
@@ -39,22 +38,20 @@ begin
             'title','Gone','body','Gone reminder','topic','gone_1')));
     update delete_test set gone_push = (select id from public.werdy_push_subscriptions
         where endpoint = 'https://fcm.googleapis.com/gone');
-    if not (public.werdy_share_redeem(t.code)->>'ok')::boolean then raise exception 'setup redeem failed'; end if;
-    if (public.werdy_share_redeem('AAAAAAAAAA')->>'ok')::boolean then raise exception 'setup bad code accepted'; end if;
     own_code := public.werdy_share_create()->>'code';
     perform public.werdy_share_create();
     update delete_test set code=own_code;
+    -- A wrong personal code leaves a failed attempt row for delete to clear.
+    if (public.werdy_code_request('AAAAAAAAAA', 'view', null)->>'ok')::boolean then raise exception 'setup bad code accepted'; end if;
 end $$;
 reset role;
-select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',kept,'role','authenticated')::text,true) from delete_test;
-set local role authenticated;
 do $$
-declare t record;
 begin
-    select * into strict t from delete_test;
-    if not (public.werdy_share_redeem(t.code)->>'ok')::boolean then raise exception 'setup reverse redeem failed'; end if;
+    if not exists (select 1 from werdy_private.share_attempts a join delete_test t on a.watcher = t.gone) then raise exception 'setup attempt missing'; end if;
 end $$;
-reset role;
+-- Shares both ways. Setup writes them directly.
+insert into public.werdy_shares select kept, gone, 0 from delete_test
+    union all select gone, kept, 0 from delete_test;
 
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',gone,'role','authenticated')::text,true) from delete_test;
 set local role authenticated;
