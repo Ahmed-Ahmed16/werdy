@@ -80,15 +80,9 @@ if (input) {
         const MARK_CLICK_FALLBACK_MS = 1000;
         let waitingButton = null;
         let markClickTimer = null;
-        const saveIfStillWaiting = event => {
+        const saveIfStillWaiting = () => {
             markClickTimer = null;
             if (waitingButton === null) {
-                return;
-            }
-            if (isInside(event?.relatedTarget)) {
-                // Focus went back into the field, so the person is still editing.
-                stopWaiting();
-                closingOutside = false;
                 return;
             }
             if (stepper.isConnected === false) {
@@ -104,21 +98,13 @@ if (input) {
                 }
                 markClickTimer = null;
             }
-            if (waitingButton !== null && typeof waitingButton.removeEventListener === "function") {
-                waitingButton.removeEventListener("focusout", saveIfStillWaiting);
-            }
             waitingButton = null;
         };
-        const waitForMarkClick = (button, byKeyboard) => {
+        const waitForMarkClick = button => {
             stopWaiting();
             waitingButton = button;
             closingOutside = true;
-            if (byKeyboard) {
-                // Tabbing past the button without pressing it saves the draft.
-                if (typeof button.addEventListener === "function") {
-                    button.addEventListener("focusout", saveIfStillWaiting);
-                }
-            } else if (typeof setTimeout === "function") {
+            if (typeof setTimeout === "function") {
                 markClickTimer = setTimeout(saveIfStillWaiting, MARK_CLICK_FALLBACK_MS);
             }
         };
@@ -220,7 +206,7 @@ if (input) {
             if (button !== null) {
                 // A release on the button is followed by its click, which can come
                 // after a 0ms timer on iOS, so wait for it before saving the draft.
-                waitForMarkClick(button, false);
+                waitForMarkClick(button);
                 return;
             }
             // Fallback when a pointer gesture ends without a click, such as a drag or cancel.
@@ -274,9 +260,16 @@ if (input) {
             if (pointerInside || outsidePending || closingOutside || isInside(event.relatedTarget)) {
                 return;
             }
-            const button = rowMarkButton(event.relatedTarget);
-            if (button !== null) {
-                waitForMarkClick(button, true);
+            if (rowMarkButton(event.relatedTarget) !== null) {
+                // Keyboard focus on done or missed: save right after the button
+                // has taken focus, so it can note that the field was open (#353).
+                defer(() => {
+                    if (stepper.isConnected === false) {
+                        cleanupOutside();
+                        return;
+                    }
+                    submitStepper();
+                });
                 return;
             }
             submitStepper();

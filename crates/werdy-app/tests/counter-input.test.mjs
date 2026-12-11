@@ -313,30 +313,13 @@ test("a click that lands on another row after the release saves the draft", () =
     assert.deepEqual(submitted, ["submit"]);
 });
 
-test("keyboard focus on a row mark button leaves the mark to it, and tabbing past saves", () => {
-    const pressed = createStepperHarness();
-    pressed.stepperListeners.focusout({ relatedTarget: pressed.doneButton });
-    assert.deepEqual(pressed.submitted, []);
-    pressed.documentListeners.click({ target: pressed.doneButton });
-    assert.deepEqual(pressed.submitted, []);
-    assert.equal(pressed.doneListeners.focusout, undefined);
-
-    const passed = createStepperHarness();
-    passed.stepperListeners.focusout({ relatedTarget: passed.doneButton });
-    assert.deepEqual(passed.submitted, []);
-    passed.doneListeners.focusout({});
-    assert.deepEqual(passed.submitted, ["submit"]);
-    assert.equal(passed.doneListeners.focusout, undefined);
-
-    // Shift+Tab back into the field keeps editing instead of saving.
-    const back = createStepperHarness();
-    back.stepperListeners.focusout({ relatedTarget: back.doneButton });
-    back.stepperListeners.focusin({});
-    assert.equal(back.doneListeners.focusout, undefined);
-    back.documentListeners.click({ target: back.doneButton });
-    assert.deepEqual(back.submitted, []);
-    back.stepperListeners.focusout({ relatedTarget: back.outsideNode });
-    assert.deepEqual(back.submitted, ["submit"]);
+test("keyboard focus on a row mark button saves the draft right after the button takes focus", () => {
+    const { doneButton, stepperListeners, documentListeners, submitted, flushTimers } = createStepperHarness();
+    stepperListeners.focusout({ relatedTarget: doneButton });
+    assert.deepEqual(submitted, []);
+    flushTimers(0);
+    assert.deepEqual(submitted, ["submit"]);
+    assert.equal(documentListeners.click, undefined);
 });
 
 test("pressing the field again after a lost mark click cancels the fallback save", () => {

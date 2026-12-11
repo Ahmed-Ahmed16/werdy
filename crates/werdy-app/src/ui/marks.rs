@@ -46,12 +46,11 @@ pub fn MarkButton(
             title: i18n.t(label_key),
             // The press decides: a field open when it began keeps this a set,
             // even if the stepper saves the draft before a late click (#353).
+            // Keyboard focus arrives before the stepper saves its draft.
             onpointerdown: move |_| armed.set(field_is_open()),
-            onkeydown: move |event| {
-                if matches!(event.key(), Key::Enter) || event.key() == Key::Character(" ".into()) {
-                    armed.set(field_is_open());
-                }
-            },
+            onfocus: move |_| armed.set(field_is_open()),
+            onpointercancel: move |_| armed.set(false),
+            onblur: move |_| armed.set(false),
             onclick: move |_| {
                 let set = *armed.peek() || field_is_open();
                 armed.set(false);
