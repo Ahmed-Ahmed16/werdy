@@ -1475,11 +1475,18 @@ impl AppState {
                     }
                     false
                 });
-            if has_past_due || self.data.marks.keys().any(|(deed_id, _)| *deed_id == id) {
+            // An unmarked setup deed has no real history yet: finishing first
+            // run redates it, so removing it during setup deletes it (#422).
+            let setup_only =
+                !self.data.first_run_complete && self.data.first_run.setup_deed_ids.contains(&id);
+            if (has_past_due && !setup_only)
+                || self.data.marks.keys().any(|(deed_id, _)| *deed_id == id)
+            {
                 self.archive_deed(id)?;
             } else {
                 self.delete_deed_confirmed(id, true)?;
                 self.data.starter_keys.remove(&id);
+                self.data.first_run.setup_deed_ids.remove(&id);
             }
         }
         Ok(())
@@ -5265,6 +5272,56 @@ mod tests {
                 .collect::<BTreeSet<_>>(),
             crate::starter::selected_deeds(&catalog, &resumed.data.chosen_sets)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_set_removed_on_a_later_day_is_deleted_not_archived() -> TestResult {
+        let store = MemoryStore::default();
+        let first_day = today()?;
+        let mut state = AppState::start(&store, first_day, slot_order());
+        state.toggle_first_run_set("quran")?;
+        state.save_to(&store);
+        let quran_ids: Vec<_> = state.data.deeds.iter().map(|deed| deed.id).collect();
+        assert_eq!(quran_ids.len(), 3);
+
+        let mut next_day = AppState::start(&store, first_day.next()?, slot_order());
+        assert_eq!(next_day.screen, Screen::FirstRunSets);
+        next_day.toggle_first_run_set("quran")?;
+        assert!(next_day.data.chosen_sets.is_empty());
+        assert!(next_day.data.deeds.is_empty());
+        assert!(next_day.data.first_run.setup_deed_ids.is_empty());
+        for id in quran_ids {
+            assert!(next_day.data.deleted_deeds.contains(&id));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_set_removal_keeps_a_marked_setup_deed() -> TestResult {
+        let store = MemoryStore::default();
+        let first_day = today()?;
+        let mut state = AppState::start(&store, first_day, slot_order());
+        state.toggle_first_run_set("quran")?;
+        let marked = *state
+            .data
+            .deeds
+            .first()
+            .map(|deed| &deed.id)
+            .ok_or("no deed")?;
+        state.tap(marked, Tap::Done);
+        state.save_to(&store);
+
+        let mut next_day = AppState::start(&store, first_day.next()?, slot_order());
+        next_day.toggle_first_run_set("quran")?;
+        let kept = next_day
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == marked)
+            .ok_or("marked deed lost")?;
+        assert!(kept.is_archived_on(next_day.today));
+        assert_eq!(next_day.data.deeds.len(), 1);
         Ok(())
     }
 
