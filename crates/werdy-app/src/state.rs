@@ -763,26 +763,21 @@ impl AppState {
         sheet
     }
 
-    /// Returns the sheet in the sections the screen shows: on a Friday the
-    /// Dhuhr slot and the Friday group are one section. `sheet` keeps each
-    /// deed in its own place.
-    pub fn sheet_in_sections(&self) -> DailySheet {
+    /// Returns the sheet in the sections the screen shows, and whether its
+    /// Dhuhr section is the Jumuah section. On a Friday that section joins
+    /// the Friday group and takes the Jumuah name. `sheet` keeps each deed in
+    /// its own place.
+    pub fn sheet_sections(&self) -> (DailySheet, bool) {
         let mut sheet = self.sheet();
         let deeds = crate::starter::friday_section_deeds(&self.data);
+        let jumuah = crate::sheet_view::jumuah_section(&sheet, &deeds);
         crate::sheet_view::friday_as_one_section(&mut sheet, &deeds);
-        sheet
-    }
-
-    /// Says whether the Dhuhr section on screen is the Jumuah section, so it
-    /// takes the Jumuah name.
-    pub fn jumuah_section(&self) -> bool {
-        let deeds = crate::starter::friday_section_deeds(&self.data);
-        crate::sheet_view::jumuah_section(&self.sheet(), &deeds)
+        (sheet, jumuah)
     }
 
     /// Returns the sheet as shown: only unmarked deeds while that filter is on.
     pub fn sheet_on_screen(&self) -> DailySheet {
-        let sheet = self.sheet_in_sections();
+        let (sheet, _) = self.sheet_sections();
         if self.showing_unmarked() {
             sheet.unmarked_only()
         } else {
@@ -3417,7 +3412,7 @@ mod tests {
         assert!(row_ids.contains(&dhuhr));
         assert!(!row_ids.contains(&jumuah));
         // The section still holds plain Dhuhr, so it keeps the Dhuhr name.
-        assert!(!state.jumuah_section());
+        assert!(!state.sheet_sections().1);
         Ok(())
     }
 
@@ -3618,7 +3613,7 @@ mod tests {
             .find(|slot| slot.slot.0 == "dhuhr")
             .ok_or("missing Jumuah section")?;
         assert_eq!(section.rows, joined);
-        assert!(state.jumuah_section());
+        assert!(state.sheet_sections().1);
         state.update_today(friday.next()?);
         let sources = crate::starter::fard_prayer_sources(&state.data);
         let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;

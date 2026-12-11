@@ -29,13 +29,14 @@ pub fn Sheet() -> Element {
     let reminder = try_use_context::<ReminderTarget>();
     let (sheet, full_sheet, today, open_count, jumuah) = {
         let app = state.read();
-        (
-            app.sheet_on_screen(),
-            app.showing_unmarked().then(|| app.sheet_in_sections()),
-            app.today,
-            app.summary().open,
-            app.jumuah_section(),
-        )
+        // Build the sections once: the filter only drops rows from them.
+        let (sections, jumuah) = app.sheet_sections();
+        let (sheet, full_sheet) = if app.showing_unmarked() {
+            (sections.clone().unmarked_only(), Some(sections))
+        } else {
+            (sections, None)
+        };
+        (sheet, full_sheet, app.today, app.summary().open, jumuah)
     };
     let mut choices = use_context::<Signal<FoldChoices>>();
     use_effect(move || {

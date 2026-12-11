@@ -172,9 +172,13 @@ pub fn friday_as_one_section(sheet: &mut DailySheet, deeds: &FridayDeeds) {
     if !jumuah_section(sheet, deeds) {
         return;
     }
+    // Find both before removing the group, so its deeds never leave the screen.
     let Some(group_at) = sheet.slots.iter().position(|slot| slot.slot.0 == JUMUAH) else {
         return;
     };
+    if !sheet.slots.iter().any(|slot| slot.slot.0 == DHUHR) {
+        return;
+    }
     let group = sheet.slots.remove(group_at);
     let Some(dhuhr) = sheet.slots.iter_mut().find(|slot| slot.slot.0 == DHUHR) else {
         return;
@@ -417,6 +421,7 @@ mod tests {
                     hidden_dhuhr: Vec::new(),
                 },
             );
+            assert_eq!(sheet.slots.len(), 1, "the two parts were not joined");
             (sheet.slots[0].complete, sheet.slots[0].all_entered)
         };
         assert_eq!(
@@ -450,12 +455,13 @@ mod tests {
             ),
             (true, true)
         );
-        let mut also_later = row(3, None);
-        also_later.tag = Some(RowTag::WhenItComesUp);
+        // Two parts with no counted deed make no complete section.
+        let mut jumuah_later = row(1, None);
+        jumuah_later.tag = Some(RowTag::WhenItComesUp);
         assert_eq!(
             join(
-                section("dhuhr", vec![later], false, true),
-                section("jumuah", vec![also_later], false, true)
+                section("dhuhr", vec![jumuah_later], false, true),
+                section("jumuah", vec![later], false, true)
             ),
             (false, true)
         );
