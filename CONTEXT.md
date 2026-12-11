@@ -158,6 +158,24 @@ _Avoid_: points, importance, priority
 A mark made on the next werdy day for yesterday's deed, which raises yesterday's fraction by the caught up part times the catch up factor (stored as data, default 0.5). On by default, with a switch per deed. Only the next day counts.
 _Avoid_: backfill, makeup, qada (that is a prayer)
 
+## Streaks and badges
+
+**Counted day**:
+A finished werdy day on which at least 80% of the due deeds are filled: marked Done, Partial or Missed, or covered by a note with credit. An honest Missed counts (0068).
+_Avoid_: good day, done day, kept day (a kept day needs every due deed marked)
+
+**Streak**:
+Counted days in a row ending yesterday, plus today once it reaches 80%. One per owner, never per deed.
+_Avoid_: chain, run, combo
+
+**Grace day**:
+A finished day that does not count but keeps the streak alive, because no grace day was used in the 6 days before it. It adds nothing to the streak.
+_Avoid_: freeze, skip, excuse (that is a note's credit)
+
+**Badge**:
+A mark of a milestone in the record, such as 7 counted days in a row or a full Ramadan. Seen only by the owner and their watchers. It follows from the record; nothing is awarded by hand.
+_Avoid_: achievement, trophy, medal
+
 ## Getting werdy
 
 **Web app**:
