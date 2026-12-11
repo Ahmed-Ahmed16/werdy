@@ -22,6 +22,8 @@ streak-today-left =
         [one] { $left } more deed and today counts. You are close.
        *[other] { $left } more deeds and today counts. You are close.
     }
+streak-today-none = Nothing is due today. Your streak waits for you.
+streak-fresh-start = A fresh start today. Your best streak is still yours, and every day you fill builds a new one.
 streak-today-start = Start with one deed, and the rest will follow.
 streak-today-fill = Today is { $percent }% filled and counts at 80%. An honest ✗ counts too.
 streak-best =

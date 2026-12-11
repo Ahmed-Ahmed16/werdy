@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use werdy_core::{
     CalendarSettings, CategoryKey, DayFill, DayNote, Deed, DeedId, DeedNote, DeedRule, Error,
-    ExcuseCredit, Mark, MarkEntry, NoteId, OwnerRecords, Schedule, SlotKey, StreakDay, WerdyDay,
-    streak,
+    ExcuseCredit, FinishedStreak, Mark, MarkEntry, NoteId, OwnerRecords, Schedule, SlotKey,
+    StreakDay, WerdyDay, streak,
 };
 
 type Marks = BTreeMap<(DeedId, WerdyDay), MarkEntry>;
@@ -363,5 +363,32 @@ fn last_days_hold_at_most_seven_finished_days_oldest_first() -> Result<(), Error
             .collect::<Vec<_>>(),
         october(14..=20)?
     );
+    Ok(())
+}
+
+#[test]
+fn no_grace_day_is_offered_without_a_streak_to_save() -> Result<(), Error> {
+    let mut book = Book::new(10, day(10, 1)?);
+    book.fill_days(&october(1..=3)?, 10);
+    let today = streak(&book.records(), day(10, 6)?);
+
+    assert_eq!(today.current, 0);
+    assert_eq!(today.best, 3);
+    assert!(!today.grace_free);
+    Ok(())
+}
+
+#[test]
+fn the_finished_days_plus_today_match_the_whole_walk() -> Result<(), Error> {
+    let mut book = Book::new(10, day(10, 1)?);
+    book.fill_days(&october(1..=4)?, 10);
+    book.fill_days(&[day(10, 5)?], 9);
+    let finished = FinishedStreak::through(&book.records(), day(10, 5)?);
+
+    assert_eq!(
+        finished.with_today(day(10, 5)?, DayFill::on(&book.records(), day(10, 5)?)),
+        streak(&book.records(), day(10, 5)?)
+    );
+    assert_eq!(streak(&book.records(), day(10, 5)?).current, 5);
     Ok(())
 }

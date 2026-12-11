@@ -162,7 +162,9 @@ pub fn StreakScreen() -> Element {
                 }
                 div { class: "streak-hero-text",
                     p { class: "streak-status", role: "status", "{status}" }
-                    p { class: "streak-line", "{fill_line}" }
+                    if streak.today.due > 0 {
+                        p { class: "streak-line", "{fill_line}" }
+                    }
                     p { class: "streak-line", "{best}" }
                 }
             }
@@ -182,19 +184,45 @@ pub fn StreakScreen() -> Element {
     }
 }
 
+/// Which status line the page shows for today.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    /// No deed is due today, so today neither counts nor breaks the streak.
+    NothingDue,
+    Counts,
+    /// The streak broke after a run, and today has no mark yet.
+    FreshStart,
+    Start,
+    Left,
+}
+
+fn status(streak: &Streak) -> Status {
+    if streak.today.due == 0 {
+        Status::NothingDue
+    } else if streak.today_counts {
+        Status::Counts
+    } else if streak.today.filled == 0 && streak.current == 0 && streak.best > 0 {
+        Status::FreshStart
+    } else if streak.today.filled == 0 {
+        Status::Start
+    } else {
+        Status::Left
+    }
+}
+
 fn status_line(i18n: &I18n, streak: &Streak) -> String {
-    if streak.today_counts {
-        i18n.t_with(
+    match status(streak) {
+        Status::NothingDue => i18n.t("streak-today-none"),
+        Status::Counts => i18n.t_with(
             "streak-today-counts",
             &[("days", FluentValue::from(streak.current))],
-        )
-    } else if streak.today.filled == 0 {
-        i18n.t("streak-today-start")
-    } else {
-        i18n.t_with(
+        ),
+        Status::FreshStart => i18n.t("streak-fresh-start"),
+        Status::Start => i18n.t("streak-today-start"),
+        Status::Left => i18n.t_with(
             "streak-today-left",
             &[("left", FluentValue::from(deeds_left(streak.today)))],
-        )
+        ),
     }
 }
 
@@ -216,9 +244,31 @@ fn last_days(i18n: &I18n, streak: &Streak) -> Vec<(String, &'static str, String)
 
 #[cfg(test)]
 mod tests {
-    use werdy_core::DayFill;
+    use werdy_core::{DayFill, Streak};
 
-    use super::deeds_left;
+    use super::{Status, deeds_left, status};
+
+    fn streak_with(current: usize, best: usize, filled: usize, due: usize) -> Streak {
+        let today = DayFill { filled, due };
+        Streak {
+            current,
+            best,
+            today,
+            today_counts: today.counts(),
+            grace_free: true,
+            last_days: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_status_line_fits_the_day() {
+        assert_eq!(status(&streak_with(4, 9, 0, 0)), Status::NothingDue);
+        assert_eq!(status(&streak_with(5, 9, 8, 10)), Status::Counts);
+        assert_eq!(status(&streak_with(0, 9, 0, 10)), Status::FreshStart);
+        assert_eq!(status(&streak_with(0, 0, 0, 10)), Status::Start);
+        assert_eq!(status(&streak_with(4, 9, 0, 10)), Status::Start);
+        assert_eq!(status(&streak_with(0, 9, 3, 10)), Status::Left);
+    }
 
     #[test]
     fn deeds_left_reaches_the_eighty_percent_line() {

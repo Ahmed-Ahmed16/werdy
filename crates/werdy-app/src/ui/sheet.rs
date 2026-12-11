@@ -48,7 +48,7 @@ pub fn Sheet() -> Element {
     let (welcome, milestone, is_today) = {
         let app = state.read();
         if app.is_today() && !read_only {
-            (app.welcome_visible, app.milestone_notice(), true)
+            (app.welcome_visible, app.sheet_milestone(), true)
         } else {
             (false, None, app.is_today())
         }
