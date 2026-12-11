@@ -85,6 +85,18 @@ img {
   gap: var(--gap-l);
 }
 
+/* Three links next to the logo must still fit a small phone. */
+@media (max-width: 420px) {
+  .topbar-links {
+    gap: var(--gap-m);
+  }
+}
+
+.text-link[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
 .text-link {
   display: inline-flex;
   align-items: center;

@@ -1,5 +1,5 @@
 ---
-// Logo, the switch to the same page in the other language, and GitHub.
+// Logo, the Get werdy page, the switch to the same page in the other language, and GitHub.
 import { other, pathFor, textFor, type Lang, type Page } from "../i18n";
 import { REPO_URL } from "../links";
 
@@ -21,6 +21,9 @@ const switchTo = other[lang];
       <span>{t.header.brand}</span>
     </a>
     <nav class="topbar-links" aria-label={t.header.nav_label}>
+      <a class="text-link" href={pathFor(lang, "get")} aria-current={page === "get" ? "page" : undefined}>
+        {t.header.download}
+      </a>
       <a class="text-link" href={pathFor(switchTo, page)} hreflang={switchTo} lang={switchTo}>
         {t.header.switch}
       </a>

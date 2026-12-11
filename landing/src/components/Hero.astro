@@ -1,5 +1,5 @@
 ---
-// The one line, the two main actions, the Android link and the meta line.
+// The one line, the main actions (get werdy on any device, open it), the demo link and the meta line.
 import { pathFor, textFor, type Lang } from "../i18n";
 import { APP_URL, DEMO_URL } from "../links";
 
@@ -15,9 +15,9 @@ const t = textFor(lang);
   <h1>{t.hero.line}</h1>
   <p class="lead">{t.hero.lead}</p>
   <div class="actions">
-    <a class="button surface-button-primary" href={APP_URL}>{t.hero.open}</a>
-    <a class="button surface-button" href={DEMO_URL}>{t.hero.demo}</a>
+    <a class="button surface-button-primary" href={pathFor(lang, "get")}>{t.hero.get}</a>
+    <a class="button surface-button" href={APP_URL}>{t.hero.open}</a>
   </div>
-  <a class="small-link" href={`${pathFor(lang, "get")}#android`}>{t.hero.android}</a>
+  <a class="small-link" href={DEMO_URL}>{t.hero.demo}</a>
   <p class="meta">{t.hero.meta}</p>
 </section>
