@@ -278,7 +278,7 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
     }
 }
 
-/// Language, digits and theme.
+/// Language, digits, theme, palette, and the streak and badges switch.
 #[component]
 fn AppearanceSettings() -> Element {
     let i18n = use_i18n();
@@ -290,6 +290,7 @@ fn AppearanceSettings() -> Element {
     let digits = settings.digits;
     let theme = settings.theme;
     let palette = settings.palette;
+    let show_streak = settings.show_streak;
 
     rsx! {
             div { class: "settings-card",
@@ -364,6 +365,19 @@ fn AppearanceSettings() -> Element {
                         }
                     }
                 }
+            }
+            section { class: "settings-card",
+                h2 { class: "card-title streak-settings-title",
+                    super::streak::FlameIcon { size: 18 }
+                    {i18n.t("streak-settings-title")}
+                }
+                label { class: "reminder-switch",
+                    input { id: "settings-show-streak", r#type: "checkbox", role: "switch", checked: show_streak,
+                        onchange: move |event| actions.change(|state| state.set_show_streak(event.checked()))
+                    }
+                    span { {i18n.t("streak-settings-toggle")} }
+                }
+                p { class: "settings-help", {i18n.t("streak-settings-help")} }
             }
     }
 }

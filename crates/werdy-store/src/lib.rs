@@ -197,6 +197,14 @@ pub struct Settings {
     pub prayer_method: PrayerMethod,
     #[serde(default)]
     pub reminders: ReminderSettings,
+    /// Whether the streak and badges show, for the owner and their watchers
+    /// (decision 0068). On unless the owner turns it off.
+    #[serde(default = "streak_shown_by_default")]
+    pub show_streak: bool,
+}
+
+const fn streak_shown_by_default() -> bool {
+    true
 }
 
 fn default_calendar() -> CalendarSettings {
@@ -214,6 +222,7 @@ impl Default for Settings {
             location: None,
             prayer_method: PrayerMethod::default(),
             reminders: ReminderSettings::default(),
+            show_streak: true,
         }
     }
 }
@@ -978,6 +987,7 @@ impl From<LegacySettings> for Settings {
             location: None,
             prayer_method: PrayerMethod::default(),
             reminders: ReminderSettings::default(),
+            show_streak: true,
         }
     }
 }

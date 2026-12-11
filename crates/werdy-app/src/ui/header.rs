@@ -30,6 +30,7 @@ pub fn DayHeader() -> Element {
         )
     };
     let records_generation = state.read().records_generation;
+    let streak_chip = is_today && state.read().streak_shown();
     let date = date_text(&i18n, viewing);
     let hijri = hijri_text(&i18n, viewing, hijri_offset);
 
@@ -62,7 +63,7 @@ pub fn DayHeader() -> Element {
                 }
                 if let Some(mut note_open) = note_open.filter(|_| !super::sharing::read_only()) {
                     div { class: "header-tools",
-                        if is_today { super::streak::StreakChip {} }
+                        if streak_chip { super::streak::StreakChip {} }
                         button {
                             id: "note-open",
                             r#type: "button",
@@ -167,16 +168,21 @@ mod tests {
     use crate::ui::note::NoteOpen;
     use crate::ui::sharing::ReadOnly;
 
-    #[allow(clippy::unwrap_used)]
     fn render_header(viewing_past: bool, read_only: bool) -> String {
+        render_header_with(viewing_past, read_only, true)
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn render_header_with(viewing_past: bool, read_only: bool, show_streak: bool) -> String {
         #[component]
-        fn Harness(viewing_past: bool, read_only: bool) -> Element {
+        fn Harness(viewing_past: bool, read_only: bool, show_streak: bool) -> Element {
             use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
             let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
             let today = WerdyDay::new(2026, 12, 9).unwrap();
             let state = use_signal(|| {
                 let mut app = AppState::start(store.as_ref(), today, Vec::new());
                 app.data.settings.language = "en".into();
+                app.data.settings.show_streak = show_streak;
                 if viewing_past {
                     app.show_previous_day();
                 }
@@ -197,6 +203,7 @@ mod tests {
             HarnessProps {
                 viewing_past,
                 read_only,
+                show_streak,
             },
         );
         dom.rebuild_in_place();
@@ -222,6 +229,9 @@ mod tests {
         assert!(!past.contains("id=\"streak-open\""));
         let read_only = render_header(false, true);
         assert!(!read_only.contains("id=\"streak-open\""));
+        let switched_off = render_header_with(false, false, false);
+        assert!(!switched_off.contains("id=\"streak-open\""));
+        assert!(switched_off.contains("id=\"note-open\""));
     }
 
     #[test]

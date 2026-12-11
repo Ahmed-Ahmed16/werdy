@@ -1,11 +1,12 @@
-//! The streak chip on today's sheet and the Streak and badges page (0068).
+//! The streak chip on today's sheet, the Reports card and the Streak and
+//! badges page (0068).
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{DayFill, Streak, StreakDay};
 
 use super::context::{I18n, use_actions, use_i18n};
-use super::icons::ChevronBack;
+use super::icons::{ChevronBack, ChevronForward};
 use super::summary::short_weekday_key;
 use crate::state::{AppState, Screen};
 
@@ -94,12 +95,62 @@ pub fn StreakChip() -> Element {
     }
 }
 
+/// The Reports card: the streak and the best streak, opening the page.
+/// Watchers see it too, read only.
+#[component]
+pub fn StreakCard() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let state = use_context::<Signal<AppState>>();
+    let streak = state.read().streak();
+    let days = i18n.t_with(
+        "streak-card-days",
+        &[("days", FluentValue::from(streak.current))],
+    );
+    let best = i18n.t_with("streak-best", &[("days", FluentValue::from(streak.best))]);
+
+    rsx! {
+        button {
+            id: "streak-card",
+            r#type: "button",
+            class: "report-surface streak-card",
+            onclick: move |_| actions.view(|app| app.show_screen(Screen::Streak)),
+            span { class: "streak-card-flame", FlameIcon { size: 26 } }
+            span { class: "streak-card-text",
+                span { class: "streak-card-title", {i18n.t("streak-title")} }
+                span { class: "streak-card-days", "{days}" }
+                span { class: "streak-card-best", "{best}" }
+            }
+            span { class: "streak-card-go", "aria-hidden": "true", ChevronForward {} }
+        }
+    }
+}
+
 /// The Streak and badges page.
 #[component]
 pub fn StreakScreen() -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
+    if !state.read().streak_shown() {
+        return rsx! {
+            section { class: "streak-screen",
+                header { class: "settings-page-header",
+                    button {
+                        class: "icon-button",
+                        aria_label: i18n.t("streak-back"),
+                        title: i18n.t("streak-back"),
+                        onclick: move |_| actions.view(|app| app.show_screen(Screen::Sheet)),
+                        ChevronBack {}
+                    }
+                    h1 { class: "day-title settings-page-title", {i18n.t("streak-title")} }
+                }
+                p { class: "streak-line", role: "status", {i18n.t("streak-off")} }
+            }
+        };
+    }
+    // A watcher sees the numbers; the lines that speak to the owner stay out.
+    let read_only = super::sharing::read_only();
     let streak = state.read().streak();
     let offset = HERO_RING * (1.0 - toward_line(streak.today));
     let ring_class = if streak.today_counts {
@@ -161,7 +212,9 @@ pub fn StreakScreen() -> Element {
                     }
                 }
                 div { class: "streak-hero-text",
-                    p { class: "streak-status", role: "status", "{status}" }
+                    if !read_only {
+                        p { class: "streak-status", role: "status", "{status}" }
+                    }
                     if streak.today.due > 0 {
                         p { class: "streak-line", "{fill_line}" }
                     }
@@ -179,7 +232,9 @@ pub fn StreakScreen() -> Element {
                     }
                 }
             }
-            p { class: "streak-grace", "{grace}" }
+            if !read_only {
+                p { class: "streak-grace", "{grace}" }
+            }
         }
     }
 }
