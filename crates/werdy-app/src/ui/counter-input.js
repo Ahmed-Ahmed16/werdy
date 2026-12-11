@@ -77,7 +77,7 @@ if (input) {
         };
         // The row mark button whose click should set the mark, and a fallback
         // that saves the draft when that click never comes.
-        const MARK_CLICK_FALLBACK_MS = 1000;
+        const MARK_CLICK_FALLBACK_MS = 2500;
         let waitingButton = null;
         let markClickTimer = null;
         const saveIfStillWaiting = () => {
@@ -106,6 +106,8 @@ if (input) {
             closingOutside = true;
             if (typeof setTimeout === "function") {
                 markClickTimer = setTimeout(saveIfStillWaiting, MARK_CLICK_FALLBACK_MS);
+            } else {
+                saveIfStillWaiting();
             }
         };
         const cleanupOutside = () => {
@@ -206,6 +208,7 @@ if (input) {
             if (button !== null) {
                 // A release on the button is followed by its click, which can come
                 // after a 0ms timer on iOS, so wait for it before saving the draft.
+                // The wait is long enough that a real click is never later.
                 waitForMarkClick(button);
                 return;
             }

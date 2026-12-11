@@ -35,6 +35,7 @@ pub fn MarkButton(
     };
     let field_is_open = move || count_editing.is_some_and(|editing| *editing.peek());
     let mut armed = use_signal(|| false);
+    let mut pressing = use_signal(|| false);
 
     rsx! {
         button {
@@ -44,16 +45,22 @@ pub fn MarkButton(
             aria_pressed: if on { "true" } else { "false" },
             aria_label: i18n.t(label_key),
             title: i18n.t(label_key),
-            // The press decides: a field open when it began keeps this a set,
-            // even if the stepper saves the draft before a late click (#353).
-            // Keyboard focus arrives before the stepper saves its draft.
-            onpointerdown: move |_| armed.set(field_is_open()),
-            onfocus: move |_| armed.set(field_is_open()),
-            onpointercancel: move |_| armed.set(false),
-            onblur: move |_| armed.set(false),
+            // Keyboard focus arrives just before the stepper saves its draft, so
+            // the button notes then that the field was open (#353). A pointer
+            // press keeps the field open until its click, so it needs no note.
+            onpointerdown: move |_| {
+                pressing.set(true);
+                armed.set(false);
+            },
+            onfocus: move |_| armed.set(!*pressing.peek() && field_is_open()),
+            onblur: move |_| {
+                pressing.set(false);
+                armed.set(false);
+            },
             onclick: move |_| {
                 let set = *armed.peek() || field_is_open();
                 armed.set(false);
+                pressing.set(false);
                 actions.change(|state| match target {
                     Some(target) if set => state.set_counted(deed_id, tap, target),
                     Some(target) => state.tap_counted(deed_id, tap, target),

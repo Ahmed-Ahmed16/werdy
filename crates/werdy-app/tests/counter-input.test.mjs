@@ -283,7 +283,7 @@ test("tapping done or missed on the same row leaves the mark to the button, not 
     }
 });
 
-test("a late click on a row mark button still skips the save, and a lost click saves after a second", () => {
+test("a late click on a row mark button still skips the save, and a lost click saves after the wait", () => {
     const late = createStepperHarness();
     late.documentListeners.pointerdown({ target: late.doneButton });
     late.stepperListeners.focusout({ relatedTarget: null });
@@ -300,7 +300,7 @@ test("a late click on a row mark button still skips the save, and a lost click s
     lost.documentListeners.pointerup({ target: lost.doneButton });
     lost.flushTimers(400);
     assert.deepEqual(lost.submitted, []);
-    lost.flushTimers(1000);
+    lost.flushTimers(2500);
     assert.deepEqual(lost.submitted, ["submit"]);
 });
 
@@ -329,7 +329,7 @@ test("pressing the field again after a lost mark click cancels the fallback save
     documentListeners.pointerup({ target: doneButton });
     assert.equal(timers.size, 1);
     stepperListeners.pointerdown({ type: "pointerdown", target: input });
-    assert.equal([...timers.values()].some(entry => entry.delay === 1000), false);
+    assert.equal([...timers.values()].some(entry => entry.delay === 2500), false);
     assert.deepEqual(submitted, []);
 });
 

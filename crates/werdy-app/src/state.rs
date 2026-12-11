@@ -82,8 +82,9 @@ pub fn tapped_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Ma
 }
 
 /// Returns the mark after a done or missed tap made while the count field is
-/// open. The tap sets its mark and drops the typed draft, so it never clears
-/// the deed (#353). A mark that already shows the tapped button as on stays,
+/// open. The tap sets its mark and never clears the deed (#353). A tap drops
+/// the typed draft; with the keyboard the draft is saved when focus reaches
+/// the button, and the press then works on that saved count. A mark that already shows the tapped button as on stays,
 /// so a count over the target or a typed zero is kept.
 pub fn set_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Mark> {
     if is_on_counted(current, tap, target) {
