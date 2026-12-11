@@ -10,9 +10,18 @@ use crate::state::{AppState, Tap, is_on, is_on_counted, parse_count, shown_count
 
 /// One mark button, drawn small inside a full finger sized tap area.
 /// A second tap on a button that is on clears the mark. With a target, done
-/// and missed follow ADR 0040.
+/// and missed follow ADR 0040, except while the row's count field is open:
+/// then they set their mark and close the field (#353).
 #[component]
-pub fn MarkButton(deed_id: DeedId, tap: Tap, mark: Option<Mark>, target: Option<u32>) -> Element {
+pub fn MarkButton(
+    deed_id: DeedId,
+    tap: Tap,
+    mark: Option<Mark>,
+    target: Option<u32>,
+    // Whether this row's count field is open. Then done and missed set their
+    // mark instead of toggling it, and close the field (#353).
+    #[props(default)] count_editing: Option<Signal<bool>>,
+) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let (kind, label_key) = match tap {
@@ -24,6 +33,9 @@ pub fn MarkButton(deed_id: DeedId, tap: Tap, mark: Option<Mark>, target: Option<
         Some(target) => is_on_counted(mark, tap, target),
         None => is_on(mark, tap),
     };
+    let field_is_open = move || count_editing.is_some_and(|editing| *editing.peek());
+    let mut armed = use_signal(|| false);
+    let mut pressing = use_signal(|| false);
 
     rsx! {
         button {
@@ -33,10 +45,35 @@ pub fn MarkButton(deed_id: DeedId, tap: Tap, mark: Option<Mark>, target: Option<
             aria_pressed: if on { "true" } else { "false" },
             aria_label: i18n.t(label_key),
             title: i18n.t(label_key),
-            onclick: move |_| actions.change(|state| match target {
-                Some(target) => state.tap_counted(deed_id, tap, target),
-                None => state.tap(deed_id, tap),
-            }),
+            // Keyboard focus arrives just before the stepper saves its draft, so
+            // the button notes then that the field was open (#353). A pointer
+            // press keeps the field open until its click, so it needs no note.
+            onpointerdown: move |_| {
+                pressing.set(true);
+                armed.set(false);
+            },
+            // A press that ends without a click must not block a later note.
+            onpointerup: move |_| pressing.set(false),
+            onpointercancel: move |_| pressing.set(false),
+            onpointerleave: move |_| pressing.set(false),
+            onfocus: move |_| armed.set(!*pressing.peek() && field_is_open()),
+            onblur: move |_| {
+                pressing.set(false);
+                armed.set(false);
+            },
+            onclick: move |_| {
+                let set = *armed.peek() || field_is_open();
+                armed.set(false);
+                pressing.set(false);
+                actions.change(|state| match target {
+                    Some(target) if set => state.set_counted(deed_id, tap, target),
+                    Some(target) => state.tap_counted(deed_id, tap, target),
+                    None => state.tap(deed_id, tap),
+                });
+                if let Some(mut editing) = count_editing.filter(|_| set) {
+                    editing.set(false);
+                }
+            },
             span { class: "mark-face",
                 match tap {
                     Tap::Done => rsx! { CheckIcon {} },
@@ -52,7 +89,13 @@ pub fn MarkButton(deed_id: DeedId, tap: Tap, mark: Option<Mark>, target: Option<
 /// quick stepper and numeric field to enter the count (ADR 0040). It sits where
 /// partial sits on other deeds.
 #[component]
-pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
+pub fn CountEntry(
+    deed_id: DeedId,
+    mark: Option<Mark>,
+    target: u32,
+    // Shared with the row's mark buttons, so they know the field is open.
+    #[props(default)] editing: Option<Signal<bool>>,
+) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let read_only = super::sharing::read_only();
@@ -63,7 +106,15 @@ pub fn CountEntry(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
     } else {
         i18n.t("count-empty")
     };
-    let mut editing = use_signal(|| false);
+    let own_editing = use_signal(|| false);
+    let mut editing = editing.unwrap_or(own_editing);
+    // The row keeps the shared signal, so close it when this entry goes away,
+    // for example when a sync removes the target, or it would reopen later.
+    use_drop(move || {
+        if let Ok(mut open) = editing.try_write() {
+            *open = false;
+        }
+    });
     let mut draft = use_signal(String::new);
     let mut invalid = use_signal(|| false);
     // Whether anything was typed since the field opened. A number field reports
@@ -505,6 +556,46 @@ mod tests {
         ] {
             assert_eq!(half_target(target), expected_half, "target={target}");
         }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn done_and_missed_with_the_field_open_set_the_mark_without_clearing_it() {
+        use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey, Target};
+        use werdy_store::OwnerData;
+
+        let day = WerdyDay::new(2026, 12, 9).unwrap();
+        let store = MemoryStore::default();
+        let mut records = OwnerData::default();
+        records.deeds.push(Deed::new(
+            DeedId(1),
+            day,
+            DeedRule {
+                schedule: Schedule::EveryDay,
+                target: Some(Target::new(10, "pages").unwrap()),
+                category: CategoryKey::new("worship"),
+                slot: SlotKey::new("fajr"),
+            },
+        ));
+        store.save(&records).unwrap();
+        let mut app = AppState::start(&store, day, vec![SlotKey::new("fajr")]);
+
+        // #353: a deed already done stays done when done is tapped with the field open.
+        app.tap_counted(DeedId(1), Tap::Done, 10);
+        app.set_counted(DeedId(1), Tap::Done, 10);
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(10)));
+        app.set_counted(DeedId(1), Tap::Missed, 10);
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Missed));
+        app.set_counted(DeedId(1), Tap::Missed, 10);
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Missed));
+        // A mark that stays the same is not written again (ADR 0021).
+        let before = app.data.marks.clone();
+        app.set_counted(DeedId(1), Tap::Missed, 10);
+        assert_eq!(app.data.marks, before);
+        // With the field closed, done still toggles as before (ADR 0040).
+        app.tap_counted(DeedId(1), Tap::Done, 10);
+        app.tap_counted(DeedId(1), Tap::Done, 10);
+        assert_eq!(app.mark(DeedId(1)), None);
     }
 
     #[test]
