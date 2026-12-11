@@ -274,9 +274,9 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `werdy_private.share_codes` | `hash` (sha256 of the code), `owner`, `expires_at`, `used` | Plain code never stored |
+| `werdy_private.share_codes` | `hash` (sha256 of the code), `owner`, `expires_at`, `used` | Plain code never stored. Nothing redeems these since #303 |
 | `public.werdy_shares` | `owner`, `watcher`, `created_at`, `cohort_consent` (added in cohorts migration) | One row per watch relation. `owner` is the person watched |
-| `werdy_private.share_attempts` | `watcher`, `window_start`, `failures` | Wrong share code tries |
+| `werdy_private.share_attempts` | `watcher`, `window_start`, `failures` | Wrong personal code tries (`werdy_code_request`) |
 | `werdy_private.watch_requests` | `sender`, `receiver_email`, `direction` (`watch_me` or `watch_them`), `created_at`, `expires_at`, `cohort_consent` | Unique per sender, email, direction. A trigger on `auth.users` delete removes requests to that email |
 | `public.werdy_cohorts` | `id`, `name` (1 to 80 chars, unique ignoring case) | |
 | `public.werdy_cohort_watchers` | `cohort_id`, `watcher` | Limit trigger `werdy_cohort_watcher_limit` |
@@ -286,15 +286,13 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 | `werdy_private.cohort_ops` | `cohort_id`, `seq`, `pending` | Cohort log replayed to students who join later |
 | `werdy_private.archived_cohort_notes` | | Notes Support archived |
 | `werdy_private.cohort_starter_skips` | | Starter deeds skipped for a student (20261202060000) |
-| `werdy_private.cohort_invites` | `hash`, `cohort_id`, `created_by`, `expires_at`, `used` | Foreign key to the issuer's current watcher seat, so dismissing a mentor kills their codes |
-| `werdy_private.cohort_invite_attempts` | `person`, `window_start`, `failures` | Wrong invite code tries |
+| `werdy_private.cohort_invites` | `hash`, `cohort_id`, `created_by`, `expires_at`, `used` | Unused since #303 (no function reads it) |
+| `werdy_private.cohort_invite_attempts` | `person`, `window_start`, `failures` | Unused since #303 |
 
 #### Code format and limits
 
-* Share codes and cohort invite codes use the same generator: 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (base32 without I, O, 0, 1), 50 bits. Redeem uppercases, strips spaces and `-`, accepts at most 32 bytes of input, and checks `^[A-HJ-NP-Z2-9]{10}$`.
-* Both expire after 24 hours (86400000 ms) and are single use (`used = true` after a successful redeem).
-* At most 5 active share codes per owner (`active share code limit reached`, 22023); at most 5 unused invite codes per cohort (`active invite code limit reached`, 22023).
-* Wrong tries: 10 failures per hour per person, for share codes and for invite codes separately. A failed try returns `{ok: false}` (not an exception) so the counter persists. Once over the limit every try returns `{ok: false}` until the hour window resets.
+* Share codes and the old cohort invite codes used 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (base32 without I, O, 0, 1), 50 bits. Since #303 (`20261211000000_remove_old_invites.sql`) no function redeems either kind; `werdy_share_create` still makes share codes (24 hours, at most 5 active per owner) for old clients only.
+* Wrong personal code tries (`werdy_code_request`): 10 failures per hour per person in `share_attempts`. A failed try returns `{ok: false}` (not an exception) so the counter persists. Once over the limit every try returns `{ok: false}` until the hour window resets.
 * Watch requests: expire after 30 days (2592000000 ms); at most 5 waiting per sender (`watch request limit reached`, P0001 → `SyncError::WatchRequestLimit`); one per sender, email and direction.
 * Cohort watchers: at most `cohort_watcher_limit` (3) per cohort (`cohort watcher limit reached`, P0001).
 

@@ -41,12 +41,17 @@ begin
     own_code := public.werdy_share_create()->>'code';
     perform public.werdy_share_create();
     update delete_test set code=own_code;
+    -- A wrong personal code leaves a failed attempt row for delete to clear.
+    if (public.werdy_code_request('AAAAAAAAAA', 'view', null)->>'ok')::boolean then raise exception 'setup bad code accepted'; end if;
 end $$;
 reset role;
--- Shares both ways and a failed code attempt. Setup writes them directly.
+do $$
+begin
+    if not exists (select 1 from werdy_private.share_attempts a join delete_test t on a.watcher = t.gone) then raise exception 'setup attempt missing'; end if;
+end $$;
+-- Shares both ways. Setup writes them directly.
 insert into public.werdy_shares select kept, gone, 0 from delete_test
     union all select gone, kept, 0 from delete_test;
-insert into werdy_private.share_attempts select gone, 0, 1 from delete_test;
 
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',gone,'role','authenticated')::text,true) from delete_test;
 set local role authenticated;

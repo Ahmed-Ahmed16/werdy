@@ -22,6 +22,8 @@ The only client access is through functions with `SECURITY DEFINER`, empty
 
 `werdy_share_redeem` was dropped in `20261211000000_remove_old_invites.sql`
 (#303): watching now starts from a personal code (`werdy_code_request`).
+`werdy_share_create` still makes codes for old clients, but no function accepts
+them any more, so a new code grants nothing.
 The remaining RPCs are `werdy_share_create`, `werdy_share_watchers`,
 `werdy_share_watched`, `werdy_share_revoke`, `werdy_share_leave` and
 `werdy_watch_pull(owner_id, after_cursor, page_limit)`.
