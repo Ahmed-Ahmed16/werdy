@@ -10,6 +10,10 @@ const RAMADAN: u8 = 9;
 /// Days in the longest Hijri month, used for progress outside Ramadan.
 const LONGEST_MONTH: usize = 30;
 
+/// Days in the shortest Hijri month: a Ramadan ended by the owner's offset
+/// after this many days is still a whole month.
+const SHORTEST_MONTH: usize = 29;
+
 /// The prayers that must all be in congregation for the all five badge.
 const FIVE_PRAYERS: [&str; 5] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
 
@@ -180,6 +184,9 @@ struct RamadanRun {
     year: i32,
     length: usize,
     counted: usize,
+    /// Days of the month seen so far, and the latest of them.
+    seen: usize,
+    last: WerdyDay,
     /// Every day so far counted, from the first day of the month.
     whole: bool,
 }
@@ -193,7 +200,7 @@ struct RamadanState {
 impl RamadanState {
     fn step(&mut self, day: WerdyDay, date: Option<HijriDate>, counts: bool) {
         let Some(date) = date.filter(|date| date.month == RAMADAN) else {
-            self.current = None;
+            self.finish();
             return;
         };
         let started = self.current.is_some_and(|run| run.year == date.year);
@@ -204,12 +211,16 @@ impl RamadanState {
                 year: date.year,
                 length,
                 counted: 0,
+                seen: 0,
+                last: day,
                 whole: date.day == 1,
             });
         }
         let Some(run) = self.current.as_mut() else {
             return;
         };
+        run.seen = run.seen.saturating_add(1);
+        run.last = day;
         if counts {
             run.counted = run.counted.saturating_add(1);
         } else {
@@ -220,12 +231,23 @@ impl RamadanState {
         }
     }
 
+    /// Closes the month when the days leave Ramadan. A month that the owner's
+    /// Hijri offset ends after 29 days never reaches day 30, so a whole month
+    /// is earned here, on its last day.
+    fn finish(&mut self) {
+        if let Some(run) = self.current.take() {
+            if run.whole && run.seen >= SHORTEST_MONTH && self.earned.is_none() {
+                self.earned = Some((run.last, run.seen));
+            }
+        }
+    }
+
     /// Adds today when it counts. Today never breaks the month while in progress.
     fn with_today(mut self, today: WerdyDay, date: Option<HijriDate>, counts: bool) -> Self {
         if counts {
             self.step(today, date, true);
         } else if date.is_none_or(|date| date.month != RAMADAN) {
-            self.current = None;
+            self.finish();
         }
         self
     }
@@ -371,7 +393,10 @@ fn fajr(records: &OwnerRecords<'_>, prayers: &[PrayerSource], day: WerdyDay) -> 
 
 /// The first congregation deed due that day (decision 0049) is Done or
 /// Partial. A Partial is a later congregation. With no congregation deed due,
-/// the prayer was not in congregation.
+/// the prayer was not in congregation. Jumuah, the binary congregation deed
+/// for dhuhr on Friday, counts when Done: it is only ever prayed in
+/// congregation. (The report's prayer grid leaves its congregation flag off
+/// only to draw the Friday dot differently.)
 fn prayed_in_congregation(
     records: &OwnerRecords<'_>,
     prayers: &[PrayerSource],

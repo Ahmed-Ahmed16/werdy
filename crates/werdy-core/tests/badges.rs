@@ -218,6 +218,35 @@ fn every_counted_day_of_ramadan_earns_the_ramadan_badge() -> Result<(), Box<dyn 
     Ok(())
 }
 
+/// The owner moves the Hijri date a day forward near the end, so this
+/// Ramadan has 29 days and never reaches a day 30.
+#[test]
+fn a_ramadan_cut_to_29_days_by_the_offset_still_earns_it() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (start, _) = ramadan_1448()?;
+    let mut book = Book::new(start);
+    let month = days_from(start, 29)?;
+    book.count_days(&month);
+    let last = *month.last().ok_or("empty month")?;
+    let mut calendar = CalendarSettings::default();
+    calendar.change_offset(last.next()?, HijriOffset::new(1)?)?;
+    assert_eq!(
+        last.next()?.hijri(calendar.offset_on(last.next()?))?.month,
+        10
+    );
+    let records = OwnerRecords {
+        calendar,
+        ..book.records()
+    };
+    for today in [last.next()?, last.next()?.next()?] {
+        let list = badges(&records, today, &sources());
+        let ramadan = find(&list, "ramadan")?;
+        assert_eq!(ramadan.earned_on, Some(last), "today {today:?}");
+        assert_eq!((ramadan.have, ramadan.need), (29, 29));
+    }
+    Ok(())
+}
+
 #[test]
 fn a_grace_day_inside_ramadan_does_not_earn_it() -> Result<(), Box<dyn std::error::Error>> {
     let (start, length) = ramadan_1448()?;

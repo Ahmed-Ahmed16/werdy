@@ -100,7 +100,13 @@ pub fn BadgeMedal(id: &'static str, earned: bool, place: &'static str) -> Elemen
     } else {
         "badge-medal locked"
     };
-    let colour = format!("--badge: var(--{})", kind.colour);
+    // Only an earned medal takes its colour. An inline --badge would beat the
+    // locked rule in app.css and draw a locked medal in full colour.
+    let colour = if earned {
+        format!("--badge: var(--{})", kind.colour)
+    } else {
+        String::new()
+    };
     let paths = if earned { icon_paths(kind.icon) } else { LOCK };
     rsx! {
         svg {
@@ -447,6 +453,12 @@ mod tests {
         );
         assert!(html.contains("badge-medal earned"));
         assert!(html.contains("badge-medal locked"));
+        // A locked medal sets no colour of its own, so the locked grey wins.
+        assert!(html.contains("class=\"badge-medal earned\" style=\"--badge"));
+        assert!(
+            !html.contains("class=\"badge-medal locked\" style=\"--badge"),
+            "{html}"
+        );
         assert!(html.contains("aria-label=\"Your newest badges\""));
     }
 
