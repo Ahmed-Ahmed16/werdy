@@ -5337,16 +5337,14 @@ mod tests {
             state.data.deeds.len()
         );
         assert_quran_active_on_sheet(&state)?;
+        let quran_ids: Vec<_> = state.data.deeds.iter().map(|deed| deed.id).collect();
         state.toggle_first_run_set("quran")?;
         assert!(state.data.chosen_sets.is_empty());
-        assert!(
-            state
-                .data
-                .deeds
-                .iter()
-                .all(|deed| deed.is_archived_on(state.today)
-                    || state.data.deleted_deeds.contains(&deed.id))
-        );
+        assert!(state.data.deeds.is_empty());
+        assert!(state.data.first_run.setup_deed_ids.is_empty());
+        for id in quran_ids {
+            assert!(state.data.deleted_deeds.contains(&id));
+        }
         Ok(())
     }
 
