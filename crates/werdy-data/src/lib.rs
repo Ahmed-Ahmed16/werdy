@@ -104,9 +104,11 @@ pub struct Habit {
     #[serde(default)]
     pub prayers: Vec<HabitPrayer>,
     /// Takes its prayers from `[[sunnah_prayers]]`, so the rawatib are
-    /// written once for both the habit and the sunnah score (#378).
+    /// written once for both the habit and the sunnah score (#378). That list
+    /// then also follows the habit rules: fard prayer slots, each slot once,
+    /// and no deed in another habit.
     #[serde(default)]
-    pub sunnah_prayers: bool,
+    pub from_sunnah_list: bool,
 }
 
 /// Deeds that count toward a habit for one prayer.
@@ -616,7 +618,7 @@ pub fn parse(text: &str) -> Result<Catalog, Error> {
     Ok(catalog)
 }
 
-/// Gives each habit marked `sunnah_prayers` the prayers of `[[sunnah_prayers]]`,
+/// Gives each habit marked `from_sunnah_list` the prayers of `[[sunnah_prayers]]`,
 /// so reports read the rawatib from one list (#378).
 fn fill_sunnah_habits(catalog: &mut Catalog) -> Result<(), Error> {
     let prayers: Vec<HabitPrayer> = catalog
@@ -630,7 +632,7 @@ fn fill_sunnah_habits(catalog: &mut Catalog) -> Result<(), Error> {
     for habit in catalog
         .habits
         .iter_mut()
-        .filter(|habit| habit.sunnah_prayers)
+        .filter(|habit| habit.from_sunnah_list)
     {
         if !habit.prayers.is_empty() {
             return Err(Error::HabitPrayersTwice {
@@ -678,6 +680,21 @@ fn check_keys(catalog: &Catalog) -> Result<(), Error> {
     for prayer in &catalog.fard_prayers {
         check_prayer(catalog, prayer)?;
     }
+    // The sunnah list comes first, so a mistake in it is reported there and
+    // not under the habit that reads it.
+    for prayer in &catalog.sunnah_prayers {
+        if !catalog.slots.contains(&prayer.slot) {
+            return Err(Error::UnknownPrayerSlot {
+                slot: prayer.slot.clone(),
+            });
+        }
+        if let Some(key) = prayer.deeds.iter().find(|key| catalog.deed(key).is_none()) {
+            return Err(Error::UnknownPrayerDeed {
+                slot: prayer.slot.clone(),
+                deed: key.clone(),
+            });
+        }
+    }
     check_habits(catalog)?;
     for picks in &catalog.support_picks {
         if let Some(key) = picks.deeds.iter().find(|key| catalog.deed(key).is_none()) {
@@ -691,19 +708,6 @@ fn check_keys(catalog: &Catalog) -> Result<(), Error> {
         if let Some(key) = other.deeds.iter().find(|key| catalog.deed(key).is_none()) {
             return Err(Error::UnknownPrayerDeed {
                 slot: other.key.clone(),
-                deed: key.clone(),
-            });
-        }
-    }
-    for prayer in &catalog.sunnah_prayers {
-        if !catalog.slots.contains(&prayer.slot) {
-            return Err(Error::UnknownPrayerSlot {
-                slot: prayer.slot.clone(),
-            });
-        }
-        if let Some(key) = prayer.deeds.iter().find(|key| catalog.deed(key).is_none()) {
-            return Err(Error::UnknownPrayerDeed {
-                slot: prayer.slot.clone(),
                 deed: key.clone(),
             });
         }
@@ -1220,7 +1224,7 @@ deeds = ["congregation"]
 
 [[habits]]
 key = "rawatib"
-sunnah_prayers = true
+from_sunnah_list = true
 "#;
 
     #[test]

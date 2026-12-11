@@ -2085,7 +2085,7 @@ deeds = ["isha_opening_takbir", "lv_isha_opening_takbir"]
 # reports count the same deeds from one list (#378).
 [[habits]]
 key = "rawatib"
-sunnah_prayers = true
+from_sunnah_list = true
 
 [[habits]]
 key = "dua_between"
