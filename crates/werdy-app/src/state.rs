@@ -768,8 +768,16 @@ impl AppState {
     /// deed in its own place.
     pub fn sheet_in_sections(&self) -> DailySheet {
         let mut sheet = self.sheet();
-        crate::sheet_view::friday_as_one_section(&mut sheet);
+        let deeds = crate::starter::friday_section_deeds(&self.data);
+        crate::sheet_view::friday_as_one_section(&mut sheet, &deeds);
         sheet
+    }
+
+    /// Says whether the Dhuhr section on screen is the Jumuah section, so it
+    /// takes the Jumuah name.
+    pub fn jumuah_section(&self) -> bool {
+        let deeds = crate::starter::friday_section_deeds(&self.data);
+        crate::sheet_view::jumuah_section(&self.sheet(), &deeds)
     }
 
     /// Returns the sheet as shown: only unmarked deeds while that filter is on.
@@ -3408,6 +3416,8 @@ mod tests {
         let jumuah = starter_id(&state.data, "jumuah_prayer")?;
         assert!(row_ids.contains(&dhuhr));
         assert!(!row_ids.contains(&jumuah));
+        // The section still holds plain Dhuhr, so it keeps the Dhuhr name.
+        assert!(!state.jumuah_section());
         Ok(())
     }
 
@@ -3608,6 +3618,7 @@ mod tests {
             .find(|slot| slot.slot.0 == "dhuhr")
             .ok_or("missing Jumuah section")?;
         assert_eq!(section.rows, joined);
+        assert!(state.jumuah_section());
         state.update_today(friday.next()?);
         let sources = crate::starter::fard_prayer_sources(&state.data);
         let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;

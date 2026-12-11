@@ -133,28 +133,50 @@ const DHUHR: &str = "dhuhr";
 /// The Friday group: ghusl, perfume, Al Kahf and the rest (0059).
 const JUMUAH: &str = "jumuah";
 
-/// On a Friday the screen joins the Dhuhr slot and the Friday group into one
-/// section, kept under the Dhuhr key and named Jumuah by
+/// Starter deeds that decide whether a Friday Dhuhr section is the Jumuah
+/// section (see `crate::starter::friday_section_deeds`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FridayDeeds {
+    /// Jumuah deeds that sit in the Dhuhr slot.
+    pub jumuah: Vec<DeedId>,
+    /// Dhuhr deeds that the Friday rule hides.
+    pub hidden_dhuhr: Vec<DeedId>,
+}
+
+/// Says whether the Dhuhr section is the Jumuah section: the day is a Friday
+/// and the Dhuhr slot holds a Jumuah deed and none of the Dhuhr deeds that
+/// Jumuah replaces. A Friday whose Dhuhr slot still holds the plain Dhuhr
+/// deeds (the Friday the upgrade first ran, an old Friday in history) is
+/// not. A deed the owner made in the Dhuhr slot does not decide it.
+pub fn jumuah_section(sheet: &DailySheet, deeds: &FridayDeeds) -> bool {
+    sheet.day.weekday() == Weekday::Friday
+        && sheet.slots.iter().any(|slot| {
+            slot.slot.0 == DHUHR
+                && slot
+                    .rows
+                    .iter()
+                    .any(|row| deeds.jumuah.contains(&row.deed_id))
+                && !slot
+                    .rows
+                    .iter()
+                    .any(|row| deeds.hidden_dhuhr.contains(&row.deed_id))
+        })
+}
+
+/// When the Dhuhr section is the Jumuah section, the screen joins the Friday
+/// group into it, kept under the Dhuhr key and named Jumuah by
 /// `section_name_key`. The Jumuah prayer deeds stay first, then the Friday
 /// group. Only the screen joins them: marks, reports and habits still read
 /// each deed in its own place, so a Dhuhr report row never counts ghusl.
-pub fn friday_as_one_section(sheet: &mut DailySheet) {
-    if sheet.day.weekday() != Weekday::Friday {
+pub fn friday_as_one_section(sheet: &mut DailySheet, deeds: &FridayDeeds) {
+    if !jumuah_section(sheet, deeds) {
         return;
     }
     let Some(group_at) = sheet.slots.iter().position(|slot| slot.slot.0 == JUMUAH) else {
         return;
     };
-    let Some(dhuhr_at) = sheet.slots.iter().position(|slot| slot.slot.0 == DHUHR) else {
-        return;
-    };
     let group = sheet.slots.remove(group_at);
-    let dhuhr_at = if group_at < dhuhr_at {
-        dhuhr_at - 1
-    } else {
-        dhuhr_at
-    };
-    let Some(dhuhr) = sheet.slots.get_mut(dhuhr_at) else {
+    let Some(dhuhr) = sheet.slots.iter_mut().find(|slot| slot.slot.0 == DHUHR) else {
         return;
     };
     // `complete` means the section has counted deeds and each earned full
@@ -168,10 +190,10 @@ pub fn friday_as_one_section(sheet: &mut DailySheet) {
     dhuhr.rows.extend(group.rows);
 }
 
-/// The text key for a section's name. On a Friday the Dhuhr section is the
-/// Jumuah section, so it takes the Jumuah name.
-pub fn section_name_key(slot: &SlotKey, day: WerdyDay) -> String {
-    if slot.0 == DHUHR && day.weekday() == Weekday::Friday {
+/// The text key for a section's name. The Dhuhr section takes the Jumuah
+/// name when it is the Jumuah section (see `jumuah_section`).
+pub fn section_name_key(slot: &SlotKey, jumuah: bool) -> String {
+    if jumuah && slot.0 == DHUHR {
         crate::starter::place_name_key(JUMUAH)
     } else {
         crate::starter::place_name_key(&slot.0)
@@ -296,6 +318,15 @@ mod tests {
         }
     }
 
+    /// Deed 2 is the Jumuah prayer in `friday_sheet`; deed 9 is a hidden
+    /// Dhuhr deed that the sheet does not hold.
+    fn jumuah_deeds() -> FridayDeeds {
+        FridayDeeds {
+            jumuah: vec![DeedId(2)],
+            hidden_dhuhr: vec![DeedId(9)],
+        }
+    }
+
     fn section_keys(sheet: &DailySheet) -> Vec<&str> {
         sheet
             .slots
@@ -309,7 +340,8 @@ mod tests {
     -> Result<(), werdy_core::Error> {
         let friday = WerdyDay::new(2026, 12, 11)?;
         let mut sheet = friday_sheet(friday);
-        friday_as_one_section(&mut sheet);
+        assert!(jumuah_section(&sheet, &jumuah_deeds()));
+        friday_as_one_section(&mut sheet, &jumuah_deeds());
         assert_eq!(section_keys(&sheet), ["fajr", "dhuhr", "asr"]);
         let order: Vec<_> = sheet.slots[1]
             .rows
@@ -325,7 +357,8 @@ mod tests {
         let thursday = WerdyDay::new(2026, 12, 10)?;
         let mut sheet = friday_sheet(thursday);
         let before = sheet.clone();
-        friday_as_one_section(&mut sheet);
+        assert!(!jumuah_section(&sheet, &jumuah_deeds()));
+        friday_as_one_section(&mut sheet, &jumuah_deeds());
         assert_eq!(sheet, before);
         Ok(())
     }
@@ -336,7 +369,33 @@ mod tests {
         let mut sheet = friday_sheet(WerdyDay::new(2026, 12, 11)?);
         sheet.slots.remove(1);
         let before = sheet.clone();
-        friday_as_one_section(&mut sheet);
+        assert!(!jumuah_section(&sheet, &jumuah_deeds()));
+        friday_as_one_section(&mut sheet, &jumuah_deeds());
+        assert_eq!(sheet, before);
+        Ok(())
+    }
+
+    #[test]
+    fn a_friday_dhuhr_section_with_only_plain_dhuhr_deeds_keeps_its_name_and_stays_apart()
+    -> Result<(), werdy_core::Error> {
+        // The Friday the upgrade first runs, an old Friday, or a Dhuhr deed the
+        // owner keeps on Friday: the Dhuhr slot holds no Jumuah deed.
+        let mut sheet = friday_sheet(WerdyDay::new(2026, 12, 11)?);
+        let before = sheet.clone();
+        let no_jumuah_deed = FridayDeeds {
+            jumuah: vec![DeedId(9)],
+            hidden_dhuhr: Vec::new(),
+        };
+        assert!(!jumuah_section(&sheet, &no_jumuah_deed));
+        friday_as_one_section(&mut sheet, &no_jumuah_deed);
+        assert_eq!(sheet, before);
+        // A Jumuah deed beside a plain Dhuhr deed is still the Dhuhr section.
+        let beside_dhuhr = FridayDeeds {
+            jumuah: vec![DeedId(2)],
+            hidden_dhuhr: vec![DeedId(3)],
+        };
+        assert!(!jumuah_section(&sheet, &beside_dhuhr));
+        friday_as_one_section(&mut sheet, &beside_dhuhr);
         assert_eq!(sheet, before);
         Ok(())
     }
@@ -351,7 +410,13 @@ mod tests {
                 day: friday,
                 slots: vec![dhuhr, group],
             };
-            friday_as_one_section(&mut sheet);
+            friday_as_one_section(
+                &mut sheet,
+                &FridayDeeds {
+                    jumuah: vec![DeedId(1)],
+                    hidden_dhuhr: Vec::new(),
+                },
+            );
             (sheet.slots[0].complete, sheet.slots[0].all_entered)
         };
         assert_eq!(
@@ -398,18 +463,15 @@ mod tests {
     }
 
     #[test]
-    fn on_friday_the_dhuhr_section_is_named_jumuah() -> Result<(), werdy_core::Error> {
-        let friday = WerdyDay::new(2026, 12, 11)?;
-        let thursday = WerdyDay::new(2026, 12, 10)?;
+    fn the_jumuah_section_is_named_jumuah() {
         let dhuhr = SlotKey("dhuhr".into());
-        assert_eq!(section_name_key(&dhuhr, friday), "group-jumuah");
-        assert_eq!(section_name_key(&dhuhr, thursday), "slot-dhuhr");
-        assert_eq!(section_name_key(&SlotKey("asr".into()), friday), "slot-asr");
+        assert_eq!(section_name_key(&dhuhr, true), "group-jumuah");
+        assert_eq!(section_name_key(&dhuhr, false), "slot-dhuhr");
+        assert_eq!(section_name_key(&SlotKey("asr".into()), true), "slot-asr");
         assert_eq!(
-            section_name_key(&SlotKey("jumuah".into()), friday),
+            section_name_key(&SlotKey("jumuah".into()), false),
             "group-jumuah"
         );
-        Ok(())
     }
 
     #[test]

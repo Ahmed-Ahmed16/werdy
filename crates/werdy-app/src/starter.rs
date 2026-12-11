@@ -71,6 +71,27 @@ pub fn five_prayers(today: werdy_core::WerdyDay) -> Result<OwnerData, werdy_data
 /// congregation deeds come from a level or the mosque prayer set and the on
 /// time deed from the five prayers set. A prayer the owner has no deed for is
 /// left out.
+/// The deeds that tell a Friday Dhuhr section apart from a Jumuah section
+/// (0059): the Jumuah deeds that sit in the Dhuhr slot, and the Dhuhr deeds
+/// that the Friday rule hides.
+pub fn friday_section_deeds(data: &OwnerData) -> crate::sheet_view::FridayDeeds {
+    let Ok(catalog) = crate::editor_data::catalog() else {
+        return crate::sheet_view::FridayDeeds::default();
+    };
+    let ids = |keys: &mut dyn Iterator<Item = &String>| -> Vec<DeedId> {
+        let keys: BTreeSet<&String> = keys.collect();
+        data.starter_keys
+            .iter()
+            .filter(|(_, key)| keys.contains(key))
+            .map(|(id, _)| *id)
+            .collect()
+    };
+    crate::sheet_view::FridayDeeds {
+        jumuah: ids(&mut catalog.friday.adds.iter().map(|entry| &entry.deed)),
+        hidden_dhuhr: ids(&mut catalog.friday.hidden.iter()),
+    }
+}
+
 pub fn fard_prayer_sources(data: &OwnerData) -> Vec<PrayerSource> {
     let Ok(catalog) = crate::editor_data::catalog() else {
         return Vec::new();
