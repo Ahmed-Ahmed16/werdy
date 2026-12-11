@@ -88,6 +88,24 @@ pub fn friday_section_deeds(data: &OwnerData) -> crate::sheet_view::FridayDeeds 
     }
 }
 
+/// Says whether the Dhuhr section of a day is the Jumuah section, by the
+/// same rule the sheet uses (see `crate::sheet_view::jumuah_section`), so a
+/// reminder names the prayer the way the sheet does.
+#[cfg(any(test, target_arch = "wasm32", target_os = "android"))]
+pub fn jumuah_section_on(data: &OwnerData, day: WerdyDay) -> bool {
+    if day.weekday() != Weekday::Friday {
+        return false;
+    }
+    let sheet = werdy_core::daily_sheet(
+        &data.deeds,
+        &data.marks,
+        day,
+        &[],
+        data.settings.calendar.clone(),
+    );
+    crate::sheet_view::jumuah_section(&sheet, &friday_section_deeds(data))
+}
+
 /// Where the owner marks each fard prayer, in day order (decision 0049). The
 /// congregation deeds come from a level or the mosque prayer set and the on
 /// time deed from the five prayers set. A prayer the owner has no deed for is

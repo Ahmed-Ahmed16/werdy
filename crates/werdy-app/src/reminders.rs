@@ -60,7 +60,7 @@ pub fn web_batch(
         let Some(send_at_ms) = epoch_at(notice.date, notice.minute)? else {
             continue;
         };
-        let prayer = texts.get(language, &format!("slot-{}", slot.0), &[]);
+        let prayer = slot_name(owner, notice.werdy_day, slot, texts, language);
         batch.push(PushReminder {
             id: notice.id.clone(),
             send_at_ms,
@@ -79,7 +79,9 @@ pub fn web_batch(
             .iter()
             .find(|notice| notice.id == last.id)
             .and_then(|notice| match &notice.target {
-                Target::Slot(slot) => Some(texts.get(language, &format!("slot-{}", slot.0), &[])),
+                Target::Slot(slot) => {
+                    Some(slot_name(owner, notice.werdy_day, slot, texts, language))
+                }
                 Target::Deed(_) => None,
             })
             .ok_or_else(|| "missing final prayer".to_owned())?;
@@ -90,6 +92,25 @@ pub fn web_batch(
         );
     }
     Ok(batch)
+}
+
+/// The name of a reminder's slot, as the sheet names that section on the
+/// day: on a Friday whose Dhuhr section is the Jumuah section, the Dhuhr
+/// reminder says Jumuah (decision 0066).
+#[cfg(any(test, target_arch = "wasm32", target_os = "android"))]
+fn slot_name(
+    owner: &OwnerData,
+    day: WerdyDay,
+    slot: &werdy_core::SlotKey,
+    texts: &Texts,
+    language: Language,
+) -> String {
+    let jumuah = slot.0 == "dhuhr" && crate::starter::jumuah_section_on(owner, day);
+    texts.get(
+        language,
+        &crate::sheet_view::section_name_key(slot, jumuah),
+        &[],
+    )
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -150,7 +171,7 @@ pub fn payload(
 fn notification_text(owner: &OwnerData, notice: &Notification, texts: &Texts) -> (String, String) {
     let language = Language::from_code(&owner.settings.language);
     let name = match &notice.target {
-        Target::Slot(slot) => texts.get(language, &crate::starter::place_name_key(&slot.0), &[]),
+        Target::Slot(slot) => slot_name(owner, notice.werdy_day, slot, texts, language),
         Target::Deed(id) => deed_name(owner, *id, texts),
     };
     let mut names: Vec<_> = notice
