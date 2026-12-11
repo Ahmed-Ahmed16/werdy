@@ -68,15 +68,57 @@ if (input) {
         // Done and missed on the same deed row set the mark themselves while the
         // field is open, so a tap on one must not save the typed count first (#353).
         const controls = typeof stepper.closest === "function" ? stepper.closest(".deed-controls") : null;
-        const isRowMarkButton = node => {
+        const rowMarkButton = node => {
             if (!controls || !node || isInside(node) || typeof node.closest !== "function") {
-                return false;
+                return null;
             }
             const button = node.closest(".mark-button");
-            return Boolean(button && typeof controls.contains === "function" && controls.contains(button));
+            return button && typeof controls.contains === "function" && controls.contains(button) ? button : null;
+        };
+        // The row mark button whose click should set the mark, and a fallback
+        // that saves the draft when that click never comes.
+        const MARK_CLICK_FALLBACK_MS = 1000;
+        let waitingButton = null;
+        let markClickTimer = null;
+        const saveIfStillWaiting = () => {
+            markClickTimer = null;
+            if (waitingButton === null) {
+                return;
+            }
+            if (stepper.isConnected === false) {
+                cleanupOutside();
+                return;
+            }
+            submitStepper();
+        };
+        const stopWaiting = () => {
+            if (markClickTimer !== null) {
+                if (typeof clearTimeout === "function") {
+                    clearTimeout(markClickTimer);
+                }
+                markClickTimer = null;
+            }
+            if (waitingButton !== null && typeof waitingButton.removeEventListener === "function") {
+                waitingButton.removeEventListener("focusout", saveIfStillWaiting);
+            }
+            waitingButton = null;
+        };
+        const waitForMarkClick = (button, byKeyboard) => {
+            stopWaiting();
+            waitingButton = button;
+            closingOutside = true;
+            if (byKeyboard) {
+                // Tabbing past the button without pressing it saves the draft.
+                if (typeof button.addEventListener === "function") {
+                    button.addEventListener("focusout", saveIfStillWaiting);
+                }
+            } else if (typeof setTimeout === "function") {
+                markClickTimer = setTimeout(saveIfStillWaiting, MARK_CLICK_FALLBACK_MS);
+            }
         };
         const cleanupOutside = () => {
             clearPointerInsideTimer();
+            stopWaiting();
             if (!outsideAttached) {
                 return;
             }
@@ -137,14 +179,14 @@ if (input) {
                 cleanupOutside();
                 return;
             }
-            if ((!outsidePending && !closingOutside) || isInside(event.target)) {
-                return;
-            }
-            if (isRowMarkButton(event.target)) {
+            if (waitingButton !== null && rowMarkButton(event.target) === waitingButton) {
                 // The mark button sets done or missed and closes the field itself.
                 outsidePending = false;
                 closingOutside = false;
                 cleanupOutside();
+                return;
+            }
+            if ((!outsidePending && !closingOutside) || isInside(event.target)) {
                 return;
             }
             // Save synchronously in capture click before a day switch or tab button unmounts the stepper.
@@ -167,10 +209,11 @@ if (input) {
             }
             outsidePending = false;
             closingOutside = true;
-            if (released && isRowMarkButton(event?.target)) {
-                // A release on the button is followed by its click, which may come
-                // late on iOS, so no timer saves the draft first. If no click ever
-                // comes, the next tap outside saves it as usual.
+            const button = released ? rowMarkButton(event?.target) : null;
+            if (button !== null) {
+                // A release on the button is followed by its click, which can come
+                // after a 0ms timer on iOS, so wait for it before saving the draft.
+                waitForMarkClick(button, false);
                 return;
             }
             // Fallback when a pointer gesture ends without a click, such as a drag or cancel.
@@ -217,6 +260,11 @@ if (input) {
                 return;
             }
             if (pointerInside || outsidePending || closingOutside || isInside(event.relatedTarget)) {
+                return;
+            }
+            const button = rowMarkButton(event.relatedTarget);
+            if (button !== null) {
+                waitForMarkClick(button, true);
                 return;
             }
             submitStepper();

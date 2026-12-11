@@ -83,8 +83,12 @@ pub fn tapped_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Ma
 
 /// Returns the mark after a done or missed tap made while the count field is
 /// open. The tap sets its mark and drops the typed draft, so it never clears
-/// the deed (#353).
+/// the deed (#353). A mark that already shows the tapped button as on stays,
+/// so a count over the target or a typed zero is kept.
 pub fn set_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Mark> {
+    if is_on_counted(current, tap, target) {
+        return current;
+    }
     match tap {
         Tap::Done => Some(Mark::Count(target)),
         Tap::Partial => current,
@@ -4637,21 +4641,22 @@ mod tests {
     fn done_or_missed_with_the_count_field_open_sets_the_mark_and_never_clears_it() {
         // #353: the typed draft gives way to the tapped button, even when that
         // button already showed as on when the field opened.
-        for current in [
-            None,
-            Some(Mark::Count(0)),
-            Some(Mark::Count(40)),
-            Some(Mark::Count(100)),
-            Some(Mark::Missed),
+        for (current, done, missed) in [
+            (None, Mark::Count(100), Mark::Missed),
+            (Some(Mark::Count(0)), Mark::Count(100), Mark::Count(0)),
+            (Some(Mark::Count(40)), Mark::Count(100), Mark::Missed),
+            (Some(Mark::Count(100)), Mark::Count(100), Mark::Missed),
+            (Some(Mark::Count(150)), Mark::Count(150), Mark::Missed),
+            (Some(Mark::Missed), Mark::Count(100), Mark::Missed),
         ] {
             assert_eq!(
                 set_counted(current, Tap::Done, 100),
-                Some(Mark::Count(100)),
+                Some(done),
                 "{current:?}"
             );
             assert_eq!(
                 set_counted(current, Tap::Missed, 100),
-                Some(Mark::Missed),
+                Some(missed),
                 "{current:?}"
             );
         }
