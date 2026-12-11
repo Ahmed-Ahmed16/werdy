@@ -284,7 +284,8 @@ pub struct OwnerData {
     pub last_welcome_day: Option<WerdyDay>,
     /// Latest app version whose release notes have been seen.
     pub last_seen_version: Option<String>,
-    /// Whether this device has shown how the streak works (0068).
+    /// Whether the owner has seen how the streak works (0068). It syncs, so
+    /// the sheet shows once per account, not once per phone.
     pub streak_intro_seen: bool,
     /// Settings.
     pub settings: Settings,

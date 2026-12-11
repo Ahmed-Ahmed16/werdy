@@ -776,13 +776,13 @@ impl AppState {
         self.data.settings.show_streak
     }
 
-    /// The owner has the streak on and this device has not yet shown how it
+    /// The owner has the streak on and has not yet seen how it
     /// works.
     pub fn streak_intro_due(&self) -> bool {
         self.streak_shown() && !self.data.streak_intro_seen
     }
 
-    /// Remembers that this device showed how the streak works.
+    /// Remembers that the owner has seen how the streak works.
     pub fn mark_streak_intro_seen(&mut self) {
         self.data.streak_intro_seen = true;
     }

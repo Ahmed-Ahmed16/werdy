@@ -449,18 +449,13 @@ textarea:focus-visible {
   stroke: var(--mark-done);
 }
 
-.streak-chip,
-.streak-card,
-.streak-settings-title,
-.streak-screen {
+/* The outer path takes its gradient from the svg; the stops read the
+   palette here, so the flame follows the theme in light and dark wherever
+   it is drawn. */
+.flame-icon {
   --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--flame-warm));
   --flame-core: color-mix(in srgb, var(--primary) 20%, var(--flame-light));
   --flame-glow: color-mix(in srgb, var(--primary) 70%, transparent);
-}
-
-/* The outer path takes its gradient from the svg; the stops read the
-   palette here, so the flame follows the theme in light and dark. */
-.flame-icon {
   overflow: visible;
   filter: drop-shadow(0 0 3px var(--flame-glow)) drop-shadow(0 0 8px var(--flame-glow));
   animation: flame-breathe 2.8s ease-in-out infinite;
@@ -692,6 +687,12 @@ textarea:focus-visible {
   border-color: var(--surface-muted);
   background: var(--surface-muted);
   color: var(--text-muted);
+}
+
+/* A day before the first mark is quieter than a day with nothing due. */
+.before > .streak-day-dot {
+  border-style: dotted;
+  opacity: 0.6;
 }
 
 .today > .streak-day-dot,

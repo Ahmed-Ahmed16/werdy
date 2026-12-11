@@ -29,12 +29,24 @@ pub(crate) fn deeds_left(fill: DayFill) -> usize {
         .saturating_sub(fill.filled)
 }
 
+thread_local! {
+    static FLAME_COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// A flame in the palette's primary colour: a gradient from the primary at
 /// its base to a warm tip, a light core and a soft glow.
 #[component]
 pub fn FlameIcon(size: u32) -> Element {
-    // Every flame of one size draws the same gradient, so a shared id is safe.
-    let gradient = format!("flame-fill-{size}");
+    // Each flame owns its gradient: a shared id breaks when the first copy
+    // sits in a part of the page that is hidden.
+    let gradient = use_hook(|| {
+        let number = FLAME_COUNT.with(|count| {
+            let next = count.get().wrapping_add(1);
+            count.set(next);
+            next
+        });
+        format!("flame-fill-{number}")
+    });
     rsx! {
         svg { class: "flame-icon", width: "{size}", height: "{size}", view_box: "0 0 24 24", "aria-hidden": "true",
             defs {
@@ -175,6 +187,7 @@ pub fn StreakScreen() -> Element {
                 on_close: move |_| {
                     intro_open.set(false);
                     actions.remember(|app| app.mark_streak_intro_seen());
+                    crate::platform::focus_element("streak-intro-open");
                 }
             }
         }
@@ -186,6 +199,7 @@ pub fn StreakScreen() -> Element {
                 p { class: "streak-line", role: "status",
                     {i18n.t(if read_only { "streak-watch-off" } else { "streak-off" })}
                 }
+                {intro}
             }
         };
     }
@@ -331,7 +345,7 @@ fn StreakIntro(on_close: EventHandler<()>) -> Element {
             h2 { id: "streak-intro-title", class: "streak-intro-title", {i18n.t("streak-intro-title")} }
             ul { class: "streak-intro-points",
                 for key in INTRO_POINTS {
-                    li { {i18n.t(key)} }
+                    li { {i18n.t_with(key, &[("line", FluentValue::from(werdy_core::STREAK_LINE_PERCENT))])} }
                 }
             }
             button {
