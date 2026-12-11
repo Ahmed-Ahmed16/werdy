@@ -64,6 +64,23 @@ The streak flame (decision 0068) blends the palette's primary with these two, so
 
 In the light theme the flame mixes the primary with `--surface` instead: 45% surface for the tip and 90% for the core, so a dark primary does not turn muddy, and the glow is wider.
 
+## Badge colours
+
+Each badge (decision 0068) has its own colour, the same in both themes, because the medallion carries its own dark face. A badge not yet earned uses `mark-open` instead. The medallion mixes its colour with `badge-shine` for light edges and with `badge-shade` for the face.
+
+| Token | Value | Badge |
+| --- | --- | --- |
+| `badge-green` | `#3FB97C` | 3 days in a row |
+| `badge-amber` | `#F2A93B` | 7 days in a row |
+| `badge-sky` | `#4FB3E8` | 30 days in a row |
+| `badge-violet` | `#8C7CF0` | 100 days in a row |
+| `badge-gold` | `#E5C15A` | 365 days in a row |
+| `badge-plum` | `#B06AD9` | A full Ramadan |
+| `badge-teal` | `#2EC4B6` | All five prayers in congregation, 7 days |
+| `badge-coral` | `#FF8A5B` | Fajr in congregation, 40 days |
+| `badge-shine` | `#FFFFFF` | Light edges and the icon |
+| `badge-shade` | `#050A10` | The medallion face |
+
 ## Score bands
 
 | Token | Value | Meaning |

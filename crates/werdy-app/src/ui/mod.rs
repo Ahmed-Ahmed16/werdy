@@ -3,6 +3,7 @@
 
 mod account;
 mod back;
+mod badges;
 mod cohort;
 mod cohort_live;
 mod context;
@@ -97,6 +98,7 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
         state.apply_friday_jumuah(store, &held);
     }
     state.show_welcome_on_open(store);
+    state.settle_badges_on_open(store);
     if mode == platform::DataMode::Normal {
         state.show_whats_new_on_open(store);
     }
@@ -566,7 +568,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             },
         ))
     });
-    use_context_provider(|| context::Actions::new(state, store));
+    let actions = use_context_provider(|| context::Actions::new(state, store));
     use_context_provider(|| state);
     use_context_provider(|| clock_slot);
     #[cfg(target_arch = "wasm32")]
@@ -697,6 +699,13 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     on_close: move |_| {
                         state.write().dismiss_note_prompt();
                     }
+                }
+            } else if let Some(kind) = state.read().badge_moment().filter(|_| state.read().data.first_run_complete) {
+                badges::BadgeMoment {
+                    key: "{kind.id}",
+                    id: kind.id,
+                    fresh: true,
+                    on_close: move |_| actions.change(|app| app.celebrate_badge(kind.id)),
                 }
             } else {
                 {update_toast()}

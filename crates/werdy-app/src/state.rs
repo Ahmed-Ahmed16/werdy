@@ -571,6 +571,7 @@ pub struct AppState {
     /// Finished days of the streak, cleared with the kept day count, since
     /// both change only when a past day or a deed changes.
     streak_cache: RefCell<Option<(WerdyDay, werdy_core::FinishedStreak)>>,
+    badges_cache: RefCell<Option<(WerdyDay, werdy_core::FinishedBadges)>>,
     last_saved_data: OwnerData,
     pub(crate) records_generation: u64,
     pending_settings: PendingSettings,
@@ -663,6 +664,7 @@ impl AppState {
             unmarked_day: None,
             kept_days_cache: RefCell::new(None),
             streak_cache: RefCell::new(None),
+            badges_cache: RefCell::new(None),
             last_saved_data,
             records_generation,
             pending_settings: PendingSettings::default(),
@@ -835,21 +837,86 @@ impl AppState {
     fn invalidate_kept_days(&self) {
         self.kept_days_cache.replace(None);
         self.streak_cache.replace(None);
+        self.badges_cache.replace(None);
     }
 
     /// The owner's streak as of today, from the whole record (0068).
     pub fn streak(&self) -> werdy_core::Streak {
         let records = self.data.records();
         let fill = werdy_core::DayFill::on(&records, self.today);
+        self.finished_streak().with_today(self.today, fill)
+    }
+
+    /// The streak over the finished days, walked once per day and kept until
+    /// a past day changes.
+    fn finished_streak(&self) -> werdy_core::FinishedStreak {
         if let Some((day, finished)) = self.streak_cache.borrow().as_ref()
             && *day == self.today
         {
-            return finished.with_today(self.today, fill);
+            return finished.clone();
         }
-        let finished = werdy_core::FinishedStreak::through(&records, self.today);
-        let streak = finished.with_today(self.today, fill);
-        self.streak_cache.replace(Some((self.today, finished)));
-        streak
+        let finished = werdy_core::FinishedStreak::through(&self.data.records(), self.today);
+        self.streak_cache
+            .replace(Some((self.today, finished.clone())));
+        finished
+    }
+
+    /// Every badge in table order, as of today (0068).
+    pub fn badges(&self) -> Vec<werdy_core::Badge> {
+        let records = self.data.records();
+        let prayers = crate::starter::fard_prayer_sources(&self.data);
+        let streak = self.finished_streak();
+        let cached = self
+            .badges_cache
+            .borrow()
+            .as_ref()
+            .filter(|(day, _)| *day == self.today)
+            .map(|(_, finished)| finished.clone());
+        let finished = cached.unwrap_or_else(|| {
+            let finished = werdy_core::FinishedBadges::through(&records, self.today, &prayers);
+            self.badges_cache
+                .replace(Some((self.today, finished.clone())));
+            finished
+        });
+        finished.with_today(&streak, &records, self.today, &prayers)
+    }
+
+    /// The earned badge whose moment this device has not shown yet, if any.
+    /// None while the streak is off, and before the badges first ran here.
+    pub fn badge_moment(&self) -> Option<&'static werdy_core::BadgeKind> {
+        if !self.streak_shown() {
+            return None;
+        }
+        let celebrated = self.data.celebrated_badges.as_ref()?;
+        self.badges()
+            .into_iter()
+            .filter(werdy_core::Badge::earned)
+            .find(|badge| !celebrated.contains(badge.kind.id))
+            .map(|badge| badge.kind)
+    }
+
+    /// Remembers on this device that a badge's moment was shown.
+    pub fn celebrate_badge(&mut self, id: &str) {
+        self.data
+            .celebrated_badges
+            .get_or_insert_with(BTreeSet::new)
+            .insert(id.to_owned());
+    }
+
+    /// The first time the badges run on this device, marks every badge
+    /// already earned as shown, so a long record opens calmly (0068).
+    pub fn settle_badges_on_open(&mut self, store: &dyn Store) {
+        if self.data.celebrated_badges.is_some() {
+            return;
+        }
+        let earned = self
+            .badges()
+            .into_iter()
+            .filter(werdy_core::Badge::earned)
+            .map(|badge| badge.kind.id.to_owned())
+            .collect();
+        self.data.celebrated_badges = Some(earned);
+        self.save_to(store);
     }
 
     pub fn dismiss_milestone(&mut self, level: usize) {
@@ -3026,6 +3093,95 @@ mod tests {
         }
         app.replace_data(data);
         assert_eq!(app.streak().current, 1);
+        Ok(())
+    }
+
+    /// Five prayer deeds from `days` days ago, all Done on every past day in
+    /// `marked` (counted back from yesterday).
+    fn prayers_marked_back(
+        days: i64,
+        marked: i64,
+    ) -> Result<OwnerData, Box<dyn std::error::Error>> {
+        let today = today()?;
+        let mut data = five_prayers(today)?;
+        let mut first = today;
+        for _ in 0..days {
+            first = first.previous()?;
+        }
+        for deed in &mut data.deeds {
+            if let Some(rule) = deed.rule_on(today).cloned() {
+                *deed = werdy_core::Deed::new(deed.id, first, rule);
+            }
+        }
+        let mut on = today;
+        for _ in 0..marked {
+            on = on.previous()?;
+            for deed in &data.deeds {
+                data.marks
+                    .insert((deed.id, on), werdy_core::MarkEntry::new(Mark::Done, on));
+            }
+        }
+        Ok(data)
+    }
+
+    fn mark_today_done(app: &mut AppState) {
+        let today = app.today;
+        let ids: Vec<_> = app.data.deeds.iter().map(|deed| deed.id).collect();
+        for id in ids {
+            app.data
+                .marks
+                .insert((id, today), werdy_core::MarkEntry::new(Mark::Done, today));
+        }
+    }
+
+    #[test]
+    fn badges_earned_before_the_feature_ran_are_celebrated_silently() -> TestResult {
+        let store = MemoryStore::default();
+        store.save(&prayers_marked_back(5, 5)?)?;
+        let mut app = started(&store)?;
+        assert_eq!(app.data.celebrated_badges, None);
+        assert_eq!(
+            app.badge_moment(),
+            None,
+            "nothing shows before the first settle"
+        );
+        app.settle_badges_on_open(&store);
+        assert_eq!(
+            app.data.celebrated_badges,
+            Some(["record-3".to_owned()].into())
+        );
+        assert_eq!(app.badge_moment(), None);
+        let reopened = started(&store)?;
+        assert_eq!(reopened.data.celebrated_badges, app.data.celebrated_badges);
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_badge_shows_once_and_is_remembered() -> TestResult {
+        let store = MemoryStore::default();
+        store.save(&prayers_marked_back(2, 2)?)?;
+        let mut app = started(&store)?;
+        app.settle_badges_on_open(&store);
+        assert_eq!(app.badge_moment(), None);
+
+        mark_today_done(&mut app);
+        let moment = app.badge_moment().map(|kind| kind.id);
+        assert_eq!(moment, Some("record-3"));
+
+        app.set_show_streak(false);
+        assert_eq!(
+            app.badge_moment(),
+            None,
+            "no moment while the streak is off"
+        );
+        app.set_show_streak(true);
+
+        app.celebrate_badge("record-3");
+        app.save_to(&store);
+        assert_eq!(app.badge_moment(), None);
+        let mut reopened = started(&store)?;
+        reopened.settle_badges_on_open(&store);
+        assert_eq!(reopened.badge_moment(), None);
         Ok(())
     }
 

@@ -146,6 +146,7 @@ pub fn StreakCard() -> Element {
                 span { class: "streak-card-days", "{days}" }
                 span { class: "streak-card-best", "{best}" }
             }
+            super::badges::RecentBadges {}
             span { class: "streak-card-go", "aria-hidden": "true", ChevronForward {} }
         }
     }
@@ -367,6 +368,7 @@ fn StreakIntro(on_close: EventHandler<()>) -> Element {
                 onclick: move |_| on_close.call(()),
                 {i18n.t("streak-intro-done")}
             }
+            super::badges::BadgeVault {}
         }
     }
 }

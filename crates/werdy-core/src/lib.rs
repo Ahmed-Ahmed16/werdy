@@ -74,6 +74,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+mod badges;
 mod consistency;
 mod day;
 mod day_boundaries;
@@ -95,6 +96,7 @@ mod sheet;
 mod stored;
 mod streak;
 
+pub use badges::{BADGES, Badge, BadgeIcon, BadgeKind, BadgeRule, FinishedBadges, badges};
 pub use consistency::{
     Consistency, DEFAULT_CONSISTENCY_WINDOW, consistency, kept_days, milestone_to_show,
     welcome_after_gap,
