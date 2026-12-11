@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn bundled_releases_are_valid_ordered_translated_and_cover_current_version()
+    fn bundled_releases_are_valid_ordered_translated_and_stay_within_current_version()
     -> Result<(), Box<dyn std::error::Error>> {
         let releases = load()?;
         let texts = crate::i18n::Texts::load();
@@ -172,11 +172,11 @@ mod tests {
                 }
             }
         }
-        assert!(
-            releases
-                .iter()
-                .any(|r| r.version == env!("CARGO_PKG_VERSION"))
-        );
+        // A patch release with no user facing change (such as a release check
+        // fix) has no entry; the newest entry may be older than the app, never newer.
+        let newest = releases.first().ok_or("no releases")?;
+        let current = Version::parse(env!("CARGO_PKG_VERSION")).ok_or("bad app version")?;
+        assert!(Version::parse(&newest.version).ok_or("bad version")? <= current);
         Ok(())
     }
 
