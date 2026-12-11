@@ -151,6 +151,23 @@ mod tests {
         assert!(notes_to_show(&releases[4..], None, "0.11.0", 3).is_empty());
     }
 
+    /// True when both versions share major and minor, such as 0.8.0 and 0.8.1.
+    fn same_minor(a: &str, b: &str) -> bool {
+        fn minor(v: &str) -> Vec<&str> {
+            v.split('.').take(2).collect()
+        }
+        a.split('.').count() == 3 && b.split('.').count() == 3 && minor(a) == minor(b)
+    }
+
+    #[test]
+    fn a_new_minor_app_needs_its_own_notes() {
+        assert!(same_minor("0.8.0", "0.8.1"));
+        assert!(same_minor("0.8.0", "0.8.0"));
+        assert!(!same_minor("0.8.0", "0.9.0"));
+        assert!(!same_minor("0.8.0", "1.8.0"));
+        assert!(!same_minor("0.8.0", "0.80.0"));
+    }
+
     #[test]
     fn bundled_releases_are_valid_ordered_translated_and_stay_within_current_version()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -173,10 +190,14 @@ mod tests {
             }
         }
         // A patch release with no user facing change (such as a release check
-        // fix) has no entry; the newest entry may be older than the app, never newer.
+        // fix) has no entry of its own, but its minor version must have one.
         let newest = releases.first().ok_or("no releases")?;
-        let current = Version::parse(env!("CARGO_PKG_VERSION")).ok_or("bad app version")?;
-        assert!(Version::parse(&newest.version).ok_or("bad version")? <= current);
+        assert!(
+            same_minor(&newest.version, env!("CARGO_PKG_VERSION")),
+            "the newest notes ({}) must be for the app's major and minor ({})",
+            newest.version,
+            env!("CARGO_PKG_VERSION")
+        );
         Ok(())
     }
 
