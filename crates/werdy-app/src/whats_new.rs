@@ -151,8 +151,25 @@ mod tests {
         assert!(notes_to_show(&releases[4..], None, "0.11.0", 3).is_empty());
     }
 
+    /// True when both versions share major and minor, such as 0.8.0 and 0.8.1.
+    fn same_minor(a: &str, b: &str) -> bool {
+        fn minor(v: &str) -> Vec<&str> {
+            v.split('.').take(2).collect()
+        }
+        a.split('.').count() == 3 && b.split('.').count() == 3 && minor(a) == minor(b)
+    }
+
     #[test]
-    fn bundled_releases_are_valid_ordered_translated_and_cover_current_version()
+    fn a_new_minor_app_needs_its_own_notes() {
+        assert!(same_minor("0.8.0", "0.8.1"));
+        assert!(same_minor("0.8.0", "0.8.0"));
+        assert!(!same_minor("0.8.0", "0.9.0"));
+        assert!(!same_minor("0.8.0", "1.8.0"));
+        assert!(!same_minor("0.8.0", "0.80.0"));
+    }
+
+    #[test]
+    fn bundled_releases_are_valid_ordered_translated_and_stay_within_current_version()
     -> Result<(), Box<dyn std::error::Error>> {
         let releases = load()?;
         let texts = crate::i18n::Texts::load();
@@ -172,10 +189,14 @@ mod tests {
                 }
             }
         }
+        // A patch release with no user facing change (such as a release check
+        // fix) has no entry of its own, but its minor version must have one.
+        let newest = releases.first().ok_or("no releases")?;
         assert!(
-            releases
-                .iter()
-                .any(|r| r.version == env!("CARGO_PKG_VERSION"))
+            same_minor(&newest.version, env!("CARGO_PKG_VERSION")),
+            "the newest notes ({}) must be for the app's major and minor ({})",
+            newest.version,
+            env!("CARGO_PKG_VERSION")
         );
         Ok(())
     }
