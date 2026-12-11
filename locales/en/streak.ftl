@@ -25,7 +25,7 @@ streak-today-left =
 streak-today-none = Nothing is due today. Your streak waits for you.
 streak-fresh-start = A fresh start today. Your best streak is still yours, and every day you fill builds a new one.
 streak-today-start = Start with one deed, and the rest will follow.
-streak-today-fill = Today is { $percent }% filled and counts at { $line }%. An honest ✗ counts too.
+streak-today-fill = Today is { $percent }% filled and counts at { $line }%. An honest “Missed” counts too.
 streak-best =
     { $days ->
         [one] Your best streak: { $days } day
@@ -61,7 +61,7 @@ streak-watch-off = This streak is turned off.
 streak-intro-open = How the streak works
 streak-intro-title = How your streak works
 streak-intro-count = A day counts when you mark at least { $line }% of that day's deeds, and every day that counts adds one to your streak.
-streak-intro-honest = An honest ✗ counts just like a ✓, so you never need to mark what you did not do to keep your streak.
+streak-intro-honest = An honest “Missed” counts just like “Done”, so you never need to mark a deed done that you skipped to keep your streak.
 streak-intro-grace = You get one grace day each week. If a day does not count, it keeps your streak, so you do not start from zero. Today stays open until Fajr.
 streak-intro-badges = Badges come with longer streaks, a full Ramadan and prayers in congregation. Only you and the people you accepted see them.
 streak-intro-off = You can turn the streak and badges off at any time in Settings, under Appearance.

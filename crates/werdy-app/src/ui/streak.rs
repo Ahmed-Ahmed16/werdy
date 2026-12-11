@@ -691,6 +691,18 @@ mod tests {
         // With Arabic digits, the day's fill and the 80% line match.
         let arabic = render("ar", true);
         assert!(arabic.contains("٠٪، ويُحسب عند ٨٠٪"), "{arabic}");
-        assert!(!arabic.contains("ال ✗"), "{arabic}");
+    }
+
+    /// The fonts have no check or cross glyph, and in Arabic a bare check
+    /// reads as the digit seven. So the text names the marks by their button
+    /// labels instead, on the page and in the explainer.
+    #[test]
+    fn the_text_names_the_marks_by_their_labels_not_symbols() {
+        for language in ["en", "ar"] {
+            let html = render(language, false);
+            assert!(!html.contains('✗') && !html.contains('✓'), "{html}");
+        }
+        assert!(render("ar", false).contains("«فات» الصادقة تُحسب مثل «تم»"));
+        assert!(render("en", false).contains("“Missed” counts just like “Done”"));
     }
 }
