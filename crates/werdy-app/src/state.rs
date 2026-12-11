@@ -5342,8 +5342,10 @@ mod tests {
         assert!(state.data.chosen_sets.is_empty());
         assert!(state.data.deeds.is_empty());
         assert!(state.data.first_run.setup_deed_ids.is_empty());
+        // Never saved, so they leave no tombstone to sync.
         for id in quran_ids {
-            assert!(state.data.deleted_deeds.contains(&id));
+            assert!(!state.data.deleted_deeds.contains(&id));
+            assert!(!state.data.starter_keys.contains_key(&id));
         }
         Ok(())
     }
