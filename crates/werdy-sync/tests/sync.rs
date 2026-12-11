@@ -601,7 +601,7 @@ fn upgrading_an_existing_install_does_not_push_the_streak_back_on() {
 }
 
 #[test]
-fn a_watcher_on_an_older_build_skips_the_streak_switch_row() {
+fn a_malformed_streak_switch_row_is_skipped_and_the_pull_goes_on() {
     let mut view = werdy_sync::WatchView::new().unwrap();
     let page = wire_page(
         2,

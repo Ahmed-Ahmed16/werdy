@@ -1,7 +1,7 @@
 # Streak and badges (decision 0068).
 
 streak-title = Streak and badges
-streak-back = Back to today
+streak-back = Back
 streak-chip-label =
     { $days ->
         [one] Streak: { $days } day. Today is { $percent }% filled. Open streak and badges
@@ -48,3 +48,10 @@ streak-off = Streak and badges are off. You can turn them on in Settings, under 
 streak-settings-title = Streak and badges
 streak-settings-toggle = Show streak and badges
 streak-settings-help = Days in a row where you fill at least 80% of your deeds, and the badges you earn. People you accepted see them too. Turn this off to see the kept days milestones instead.
+streak-watch-best =
+    { $days ->
+        [one] Best streak: { $days } day
+       *[other] Best streak: { $days } days
+    }
+streak-watch-fill = Today is { $percent }% filled. A day counts at 80%.
+streak-watch-off = This streak is turned off.

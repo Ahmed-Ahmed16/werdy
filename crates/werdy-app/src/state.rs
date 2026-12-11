@@ -553,6 +553,8 @@ pub struct AppState {
     pub screen: Screen,
     /// Screen to return to after changing location.
     pub location_return: Screen,
+    /// The tab that opened the Streak page, Today or Reports. Back returns there.
+    pub streak_parent: Screen,
     /// Feedback for one browser location request.
     pub location_request: LocationRequest,
     /// Selected rolling report period.
@@ -652,6 +654,7 @@ impl AppState {
             save_status,
             screen,
             location_return: Screen::Deeds,
+            streak_parent: Screen::Sheet,
             location_request: LocationRequest::default(),
             report_period: Period::Week,
             report_steps_back: 0,
@@ -779,7 +782,7 @@ impl AppState {
         self.data.settings.show_streak = shown;
         self.pending_settings.show_streak = Some(shown);
         if !shown && self.screen == Screen::Streak {
-            self.screen = Screen::Sheet;
+            self.screen = self.streak_parent;
         }
     }
 
@@ -809,6 +812,13 @@ impl AppState {
         let kept = kept_days(&self.data.records(), self.today);
         self.kept_days_cache.replace(Some((self.today, kept)));
         kept
+    }
+
+    /// Puts in records that came from elsewhere, such as a watched sheet, and
+    /// drops every count worked out from the old ones.
+    pub fn replace_data(&mut self, data: OwnerData) {
+        self.data = data;
+        self.invalidate_kept_days();
     }
 
     fn invalidate_kept_days(&self) {
@@ -1135,6 +1145,15 @@ impl AppState {
         } else if screen == Screen::FirstRunLocation {
             self.location_return = Screen::Deeds;
         }
+        if screen == Screen::Streak && matches!(self.screen, Screen::Sheet | Screen::Reports) {
+            self.streak_parent = self.screen;
+        }
+        // A history entry can point at the Streak page after the switch went off.
+        let screen = if screen == Screen::Streak && !self.streak_shown() {
+            self.streak_parent
+        } else {
+            screen
+        };
         if self.screen != screen {
             // The prompt belongs to the mark just made on the sheet (#258).
             self.pending_note_prompt = None;
@@ -2974,6 +2993,32 @@ mod tests {
     }
 
     #[test]
+    fn new_records_from_elsewhere_drop_the_cached_streak() -> TestResult {
+        let store = MemoryStore::default();
+        let mut data = five_prayers(today()?)?;
+        let yesterday = today()?.previous()?;
+        let first = yesterday.previous()?;
+        for deed in &mut data.deeds {
+            if let Some(rule) = deed.rule_on(today()?).cloned() {
+                *deed = werdy_core::Deed::new(deed.id, first, rule);
+            }
+        }
+        store.save(&data)?;
+        let mut app = started(&store)?;
+        let before = app.streak();
+        assert_eq!(before.current, 0);
+        for deed in &data.deeds {
+            data.marks.insert(
+                (deed.id, yesterday),
+                werdy_core::MarkEntry::new(Mark::Done, yesterday),
+            );
+        }
+        app.replace_data(data);
+        assert_eq!(app.streak().current, 1);
+        Ok(())
+    }
+
+    #[test]
     fn a_streak_switch_made_here_survives_the_next_pull() {
         let pending = super::PendingSettings {
             show_streak: Some(false),
@@ -3007,9 +3052,13 @@ mod tests {
         let mut app = started(&store)?;
         assert!(app.streak_shown());
         assert_eq!(app.sheet_milestone(), None);
+        app.show_screen(Screen::Reports);
         app.show_screen(Screen::Streak);
+        assert_eq!(app.streak_parent, Screen::Reports);
         app.set_show_streak(false);
-        assert_eq!(app.screen, Screen::Sheet);
+        assert_eq!(app.screen, Screen::Reports);
+        app.show_screen(Screen::Streak);
+        assert_eq!(app.screen, Screen::Reports);
         assert_eq!(app.sheet_milestone(), Some(7));
         app.save_to(&store);
         let again = started(&store)?;

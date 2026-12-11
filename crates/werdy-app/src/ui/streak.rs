@@ -107,7 +107,10 @@ pub fn StreakCard() -> Element {
         "streak-card-days",
         &[("days", FluentValue::from(streak.current))],
     );
-    let best = i18n.t_with("streak-best", &[("days", FluentValue::from(streak.best))]);
+    let best = i18n.t_with(
+        best_key(super::sharing::read_only()),
+        &[("days", FluentValue::from(streak.best))],
+    );
 
     rsx! {
         button {
@@ -140,12 +143,14 @@ pub fn StreakScreen() -> Element {
                         class: "icon-button",
                         aria_label: i18n.t("streak-back"),
                         title: i18n.t("streak-back"),
-                        onclick: move |_| actions.view(|app| app.show_screen(Screen::Sheet)),
+                        onclick: move |_| actions.view(|app| app.show_screen(app.streak_parent)),
                         ChevronBack {}
                     }
                     h1 { class: "day-title settings-page-title", {i18n.t("streak-title")} }
                 }
-                p { class: "streak-line", role: "status", {i18n.t("streak-off")} }
+                p { class: "streak-line", role: "status",
+                    {i18n.t(if super::sharing::read_only() { "streak-watch-off" } else { "streak-off" })}
+                }
             }
         };
     }
@@ -160,13 +165,20 @@ pub fn StreakScreen() -> Element {
     };
     let status = status_line(&i18n, &streak);
     let fill_line = i18n.t_with(
-        "streak-today-fill",
+        if read_only {
+            "streak-watch-fill"
+        } else {
+            "streak-today-fill"
+        },
         &[(
             "percent",
             FluentValue::from(streak.today.percent().unwrap_or(0)),
         )],
     );
-    let best = i18n.t_with("streak-best", &[("days", FluentValue::from(streak.best))]);
+    let best = i18n.t_with(
+        best_key(read_only),
+        &[("days", FluentValue::from(streak.best))],
+    );
     let unit = i18n.t_with(
         "streak-days-unit",
         &[("days", FluentValue::from(streak.current))],
@@ -189,7 +201,7 @@ pub fn StreakScreen() -> Element {
                     class: "icon-button",
                     aria_label: i18n.t("streak-back"),
                     title: i18n.t("streak-back"),
-                    onclick: move |_| actions.view(|app| app.show_screen(Screen::Sheet)),
+                    onclick: move |_| actions.view(|app| app.show_screen(app.streak_parent)),
                     ChevronBack {}
                 }
                 h1 { class: "day-title settings-page-title", {i18n.t("streak-title")} }
@@ -236,6 +248,15 @@ pub fn StreakScreen() -> Element {
                 p { class: "streak-grace", "{grace}" }
             }
         }
+    }
+}
+
+/// The best streak line speaks to the owner; a watcher reads it plainly.
+fn best_key(read_only: bool) -> &'static str {
+    if read_only {
+        "streak-watch-best"
+    } else {
+        "streak-best"
     }
 }
 
@@ -301,7 +322,7 @@ fn last_days(i18n: &I18n, streak: &Streak) -> Vec<(String, &'static str, String)
 mod tests {
     use werdy_core::{DayFill, Streak};
 
-    use super::{Status, deeds_left, status};
+    use super::{Status, best_key, deeds_left, status};
 
     fn streak_with(current: usize, best: usize, filled: usize, due: usize) -> Streak {
         let today = DayFill { filled, due };
@@ -313,6 +334,12 @@ mod tests {
             grace_free: true,
             last_days: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_watcher_reads_the_best_streak_plainly() {
+        assert_eq!(best_key(false), "streak-best");
+        assert_eq!(best_key(true), "streak-watch-best");
     }
 
     #[test]

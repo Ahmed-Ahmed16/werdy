@@ -715,7 +715,7 @@ pub(super) fn ReadOnlyRecords(
                 records.settings.show_streak = false;
             }
             let mut state = state.write();
-            state.data = records;
+            state.replace_data(records);
             state.update_today(today);
             state.welcome_visible = false;
         },
