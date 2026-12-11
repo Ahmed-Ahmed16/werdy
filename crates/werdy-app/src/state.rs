@@ -2145,9 +2145,14 @@ impl AppState {
     }
 
     /// Applies a done or missed tap made while the deed's count field is open.
+    /// A mark that stays the same is not written again, so a past day's on
+    /// time entry keeps its entry day (ADR 0021).
     pub fn set_counted(&mut self, deed_id: DeedId, tap: Tap, target: u32) {
-        let mark = set_counted(self.mark(deed_id), tap, target);
-        self.set_mark(deed_id, mark);
+        let current = self.mark(deed_id);
+        let mark = set_counted(current, tap, target);
+        if mark != current {
+            self.set_mark(deed_id, mark);
+        }
     }
 
     /// Invalid text leaves the old mark intact. Zero records an explicit miss.

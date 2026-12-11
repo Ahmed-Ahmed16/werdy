@@ -87,6 +87,13 @@ pub fn CountEntry(
     };
     let own_editing = use_signal(|| false);
     let mut editing = editing.unwrap_or(own_editing);
+    // The row keeps the shared signal, so close it when this entry goes away,
+    // for example when a sync removes the target, or it would reopen later.
+    use_drop(move || {
+        if let Ok(mut open) = editing.try_write() {
+            *open = false;
+        }
+    });
     let mut draft = use_signal(String::new);
     let mut invalid = use_signal(|| false);
     // Whether anything was typed since the field opened. A number field reports
@@ -560,6 +567,10 @@ mod tests {
         assert_eq!(app.mark(DeedId(1)), Some(Mark::Missed));
         app.set_counted(DeedId(1), Tap::Missed, 10);
         assert_eq!(app.mark(DeedId(1)), Some(Mark::Missed));
+        // A mark that stays the same is not written again (ADR 0021).
+        let before = app.data.marks.clone();
+        app.set_counted(DeedId(1), Tap::Missed, 10);
+        assert_eq!(app.data.marks, before);
         // With the field closed, done still toggles as before (ADR 0040).
         app.tap_counted(DeedId(1), Tap::Done, 10);
         app.tap_counted(DeedId(1), Tap::Done, 10);

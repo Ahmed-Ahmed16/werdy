@@ -80,9 +80,15 @@ if (input) {
         const MARK_CLICK_FALLBACK_MS = 1000;
         let waitingButton = null;
         let markClickTimer = null;
-        const saveIfStillWaiting = () => {
+        const saveIfStillWaiting = event => {
             markClickTimer = null;
             if (waitingButton === null) {
+                return;
+            }
+            if (isInside(event?.relatedTarget)) {
+                // Focus went back into the field, so the person is still editing.
+                stopWaiting();
+                closingOutside = false;
                 return;
             }
             if (stepper.isConnected === false) {
@@ -149,6 +155,7 @@ if (input) {
         };
         const onStepperPointerDown = event => {
             clearPointerInsideTimer();
+            stopWaiting();
             pointerInside = true;
             outsidePending = false;
             closingOutside = false;
@@ -250,6 +257,11 @@ if (input) {
             }
         });
         stepper.addEventListener("focusin", () => {
+            if (waitingButton !== null) {
+                // Back in the field: keep editing instead of waiting for a mark tap.
+                stopWaiting();
+                closingOutside = false;
+            }
             if (stepper.isConnected !== false) {
                 attachOutside();
             }

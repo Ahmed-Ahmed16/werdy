@@ -327,6 +327,27 @@ test("keyboard focus on a row mark button leaves the mark to it, and tabbing pas
     passed.doneListeners.focusout({});
     assert.deepEqual(passed.submitted, ["submit"]);
     assert.equal(passed.doneListeners.focusout, undefined);
+
+    // Shift+Tab back into the field keeps editing instead of saving.
+    const back = createStepperHarness();
+    back.stepperListeners.focusout({ relatedTarget: back.doneButton });
+    back.stepperListeners.focusin({});
+    assert.equal(back.doneListeners.focusout, undefined);
+    back.documentListeners.click({ target: back.doneButton });
+    assert.deepEqual(back.submitted, []);
+    back.stepperListeners.focusout({ relatedTarget: back.outsideNode });
+    assert.deepEqual(back.submitted, ["submit"]);
+});
+
+test("pressing the field again after a lost mark click cancels the fallback save", () => {
+    const { input, doneButton, stepperListeners, documentListeners, submitted, timers } = createStepperHarness();
+    documentListeners.pointerdown({ target: doneButton });
+    stepperListeners.focusout({ relatedTarget: null });
+    documentListeners.pointerup({ target: doneButton });
+    assert.equal(timers.size, 1);
+    stepperListeners.pointerdown({ type: "pointerdown", target: input });
+    assert.equal([...timers.values()].some(entry => entry.delay === 1000), false);
+    assert.deepEqual(submitted, []);
 });
 
 test("a cancelled press or a drag off a row mark button still saves the typed count", () => {
