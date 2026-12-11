@@ -52,6 +52,10 @@ pub fn MarkButton(
                 pressing.set(true);
                 armed.set(false);
             },
+            // A press that ends without a click must not block a later note.
+            onpointerup: move |_| pressing.set(false),
+            onpointercancel: move |_| pressing.set(false),
+            onpointerleave: move |_| pressing.set(false),
             onfocus: move |_| armed.set(!*pressing.peek() && field_is_open()),
             onblur: move |_| {
                 pressing.set(false);
