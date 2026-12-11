@@ -393,8 +393,6 @@ textarea:focus-visible {
 /* Streak chip and the Streak and badges page (decision 0068). The flame
    follows the palette's primary colour. */
 .streak-chip {
-  --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--mark-partial));
-  --flame-core: color-mix(in srgb, var(--mark-partial) 65%, var(--surface));
   min-height: var(--touch-min);
   display: inline-flex;
   align-items: center;
@@ -451,24 +449,43 @@ textarea:focus-visible {
   stroke: var(--mark-done);
 }
 
-.flame-icon {
-  overflow: visible;
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--flame-tip) 55%, transparent));
+.streak-chip,
+.streak-card,
+.streak-settings-title,
+.streak-screen {
+  --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--flame-warm));
+  --flame-core: color-mix(in srgb, var(--primary) 20%, var(--flame-light));
+  --flame-glow: color-mix(in srgb, var(--primary) 70%, transparent);
 }
 
-.flame-outer {
-  fill: var(--flame-tip);
+/* The outer path takes its gradient from the svg; the stops read the
+   palette here, so the flame follows the theme in light and dark. */
+.flame-icon {
+  overflow: visible;
+  filter: drop-shadow(0 0 3px var(--flame-glow)) drop-shadow(0 0 8px var(--flame-glow));
+  animation: flame-breathe 2.8s ease-in-out infinite;
+}
+
+.flame-stop-base {
+  stop-color: var(--primary);
+}
+
+.flame-stop-tip {
+  stop-color: var(--flame-tip);
 }
 
 .flame-inner {
   fill: var(--flame-core);
+  opacity: 0.9;
 }
 
-.streak-card,
-.streak-settings-title {
-  --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--mark-partial));
-  --flame-core: color-mix(in srgb, var(--mark-partial) 65%, var(--surface));
+@keyframes flame-breathe {
+  50% {
+    filter: drop-shadow(0 0 5px var(--flame-glow)) drop-shadow(0 0 16px var(--flame-glow));
+    transform: scale(1.04);
+  }
 }
+
 
 .streak-settings-title {
   display: flex;
@@ -527,27 +544,31 @@ textarea:focus-visible {
 }
 
 .streak-screen {
-  --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--mark-partial));
-  --flame-core: color-mix(in srgb, var(--mark-partial) 65%, var(--surface));
   display: grid;
   gap: var(--gap-l);
 }
 
 .streak-hero {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-l);
+  display: grid;
+  gap: var(--gap-m);
   padding: var(--gap-l);
   border: var(--stroke-thin) solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
 }
 
+/* The ring beside its lines, as on the prototype, at every width. */
+.streak-hero-top {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap-m);
+}
+
 .streak-hero-ring {
   position: relative;
-  flex: none;
-  width: 7.5rem;
-  height: 7.5rem;
+  width: 6.5rem;
+  height: 6.5rem;
 }
 
 .streak-hero-ring svg {
@@ -556,24 +577,38 @@ textarea:focus-visible {
   transform: rotate(-90deg);
 }
 
+.streak-ring-tick {
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
 .streak-hero-in {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  line-height: 1.1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 
 .streak-hero-number {
-  font-size: var(--size-score);
+  margin-top: 2px;
+  font-size: 1.75rem;
   font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
 }
 
-.streak-hero-unit,
+.streak-hero-unit {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
 .streak-line,
 .streak-grace,
+.streak-legend,
 .streak-day-name {
   color: var(--text-muted);
   font-size: var(--size-caption);
@@ -587,10 +622,12 @@ textarea:focus-visible {
 .streak-hero-text p,
 .streak-grace {
   margin: 0;
+  line-height: 1.45;
 }
 
 .streak-status {
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
+  line-height: 1.35;
 }
 
 .streak-section-title {
@@ -598,10 +635,14 @@ textarea:focus-visible {
   font-size: var(--size-title);
 }
 
+.streak-info {
+  margin-inline-start: auto;
+}
+
 .streak-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--gap-s);
+  gap: var(--gap-xs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -613,41 +654,111 @@ textarea:focus-visible {
   gap: var(--gap-xs);
 }
 
+.streak-day-name {
+  font-size: 0.6875rem;
+}
+
+.streak-day-dot,
+.streak-legend-dot {
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: var(--stroke-thin) solid var(--border-strong);
+}
+
 .streak-day-dot {
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: 50%;
-  border: 2px solid var(--track);
+  display: grid;
+  place-items: center;
+  font-size: var(--size-caption);
+  font-weight: var(--weight-bold);
+  line-height: 1;
 }
 
-.streak-day.counted .streak-day-dot {
-  border-color: var(--mark-done);
-  background: var(--mark-done);
-}
-
-.streak-day.grace .streak-day-dot {
-  border-style: dashed;
+.counted > .streak-day-dot,
+.counted > .streak-legend-dot {
   border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
-.streak-day.missed .streak-day-dot {
-  border-color: var(--mark-missed);
+.grace > .streak-day-dot,
+.grace > .streak-legend-dot {
+  border: 2px dashed var(--primary);
+}
+
+.missed > .streak-day-dot,
+.missed > .streak-legend-dot {
+  border-color: var(--surface-muted);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.today > .streak-day-dot,
+.today > .streak-legend-dot {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.streak-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-xs) var(--gap-m);
+  margin: 0;
+}
+
+.streak-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+}
+
+.streak-legend-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.today > .streak-legend-dot {
+  outline-offset: 1px;
+}
+
+.streak-intro {
+  justify-items: center;
+  text-align: center;
+}
+
+.streak-intro-title {
+  margin: 0;
+  font-size: var(--size-screen);
+}
+
+.streak-intro-points {
+  justify-self: stretch;
+  display: grid;
+  gap: var(--gap-s);
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  text-align: start;
+  line-height: 1.55;
+}
+
+.streak-intro-done {
+  justify-self: stretch;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .streak-ring-fill {
     transition: none;
   }
+
+  .flame-icon {
+    animation: none;
+  }
 }
 
 @media (max-width: 420px) {
   .streak-chip {
     padding-inline: var(--gap-xs) var(--gap-s);
-  }
-
-  .streak-hero {
-    flex-direction: column;
-    text-align: center;
   }
 }
 

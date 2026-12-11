@@ -25,7 +25,7 @@ streak-today-left =
 streak-today-none = Nothing is due today. Your streak waits for you.
 streak-fresh-start = A fresh start today. Your best streak is still yours, and every day you fill builds a new one.
 streak-today-start = Start with one deed, and the rest will follow.
-streak-today-fill = Today is { $percent }% filled and counts at 80%. An honest ✗ counts too.
+streak-today-fill = Today is { $percent }% filled and counts at { $line }%. An honest ✗ counts too.
 streak-best =
     { $days ->
         [one] Your best streak: { $days } day
@@ -36,6 +36,9 @@ streak-day-counted = counted
 streak-day-grace = grace day
 streak-day-missed = missed
 streak-day-skipped = nothing due
+streak-day-before = before the first mark
+streak-day-today = today
+streak-day-today-counts = today, counted
 streak-grace-note = You get one grace day each week. If a day does not count, it keeps your streak, so you do not start from zero.
 streak-grace-free = You have a grace day this week.
 streak-grace-used = This week's grace day is used.
@@ -53,5 +56,13 @@ streak-watch-best =
         [one] Best streak: { $days } day
        *[other] Best streak: { $days } days
     }
-streak-watch-fill = Today is { $percent }% filled. A day counts at 80%.
+streak-watch-fill = Today is { $percent }% filled. A day counts at { $line }%.
 streak-watch-off = This streak is turned off.
+streak-intro-open = How the streak works
+streak-intro-title = How your streak works
+streak-intro-count = A day counts when you mark at least 80% of that day's deeds, and every day that counts adds one to your streak.
+streak-intro-honest = An honest ✗ counts just like a ✓, so you never need to mark what you did not do to keep your streak.
+streak-intro-grace = You get one grace day each week. If a day does not count, it keeps your streak, so you do not start from zero. Today stays open until Fajr.
+streak-intro-badges = Badges come with longer streaks, a full Ramadan and prayers in congregation. Only you and the people you accepted see them.
+streak-intro-off = You can turn the streak and badges off at any time in Settings, under Appearance.
+streak-intro-done = Got it

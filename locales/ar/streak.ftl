@@ -38,7 +38,7 @@ streak-today-left =
 streak-today-none = لا شيء مطلوب اليوم. سلسلتك محفوظة.
 streak-fresh-start = بداية جديدة اليوم. أفضل سلسلة لك باقية، وكل يوم تملؤه يبني سلسلة جديدة.
 streak-today-start = ابدأ بعمل واحد، والباقي يتبعه.
-streak-today-fill = امتلأ يومك { $percent }٪، ويُحسب عند ٨٠٪. الـ ✗ الصادقة تُحسب أيضًا.
+streak-today-fill = امتلأ يومك { $percent }٪، ويُحسب عند { $line }٪. وعلامة ✗ الصادقة تُحسب أيضًا.
 streak-best =
     { $days ->
         [one] أفضل سلسلة لك: يوم واحد
@@ -52,6 +52,9 @@ streak-day-counted = محسوب
 streak-day-grace = يوم سماح
 streak-day-missed = فائت
 streak-day-skipped = لا شيء مستحق
+streak-day-before = قبل أول علامة
+streak-day-today = اليوم
+streak-day-today-counts = اليوم، محسوب
 streak-grace-note = لك يوم سماح كل أسبوع. لو لم يُحسب يوم، يحفظ سلسلتك فلا تبدأ من الصفر.
 streak-grace-free = معك يوم سماح هذا الأسبوع.
 streak-grace-used = استخدمت يوم السماح هذا الأسبوع.
@@ -77,5 +80,13 @@ streak-watch-best =
         [many] أفضل سلسلة: { $days } يومًا
        *[other] أفضل سلسلة: { $days } يوم
     }
-streak-watch-fill = امتلأ اليوم { $percent }٪، ويُحسب اليوم عند ٨٠٪.
+streak-watch-fill = امتلأ اليوم { $percent }٪، ويُحسب اليوم عند { $line }٪.
 streak-watch-off = هذه السلسلة مطفأة.
+streak-intro-open = كيف تعمل السلسلة
+streak-intro-title = كيف تعمل السلسلة
+streak-intro-count = يُحسب يومك حين تضع علامة على ٨٠٪ من أعمال اليوم على الأقل، وكل يوم يُحسب يزيد سلسلتك يومًا.
+streak-intro-honest = علامة ✗ الصادقة تُحسب مثل ✓، فلا تحتاج أن تكتب ما لم تفعله لتحفظ سلسلتك.
+streak-intro-grace = لك يوم سماح كل أسبوع. لو لم يُحسب يوم، يحفظ سلسلتك فلا تبدأ من الصفر. ويبقى يومك مفتوحًا حتى الفجر.
+streak-intro-badges = تأتي الأوسمة مع السلسلة الأطول، ورمضان كاملًا، والصلاة في جماعة. تراها أنت ومن قبلتهم فقط.
+streak-intro-off = يمكنك إطفاء السلسلة والأوسمة متى شئت من الإعدادات، في المظهر.
+streak-intro-done = فهمت

@@ -139,5 +139,6 @@ pub use score::{
 };
 pub use sheet::{DailySheet, RowTag, SheetRow, SheetSlot, daily_sheet};
 pub use streak::{
-    DayFill, FinishedStreak, GRACE_SPAN_DAYS, LAST_DAYS_SHOWN, Streak, StreakDay, streak,
+    DayFill, FinishedStreak, GRACE_SPAN_DAYS, LAST_DAYS_SHOWN, STREAK_LINE_PERCENT, Streak,
+    StreakDay, streak,
 };

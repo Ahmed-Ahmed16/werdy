@@ -284,6 +284,8 @@ pub struct OwnerData {
     pub last_welcome_day: Option<WerdyDay>,
     /// Latest app version whose release notes have been seen.
     pub last_seen_version: Option<String>,
+    /// Whether this device has shown how the streak works (0068).
+    pub streak_intro_seen: bool,
     /// Settings.
     pub settings: Settings,
 }
@@ -729,6 +731,7 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
         .dismissed_milestones
         .extend(&local.dismissed_milestones);
     merged.last_welcome_day = merged.last_welcome_day.max(local.last_welcome_day);
+    merged.streak_intro_seen |= local.streak_intro_seen;
     merged.last_seen_version = greater_app_version(
         stored.last_seen_version.as_deref(),
         local.last_seen_version.as_deref(),
@@ -944,6 +947,8 @@ struct DataFile<S = Settings> {
     last_welcome_day: Option<WerdyDay>,
     #[serde(default)]
     last_seen_version: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    streak_intro_seen: bool,
     settings: S,
 }
 
@@ -1020,6 +1025,7 @@ impl<S> DataFile<S> {
             dismissed_milestones: self.dismissed_milestones,
             last_welcome_day: self.last_welcome_day,
             last_seen_version: self.last_seen_version,
+            streak_intro_seen: self.streak_intro_seen,
             settings: convert(self.settings),
         }
     }
@@ -1167,6 +1173,7 @@ pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
         dismissed_milestones: data.dismissed_milestones.iter().copied().collect(),
         last_welcome_day: data.last_welcome_day,
         last_seen_version: data.last_seen_version.clone(),
+        streak_intro_seen: data.streak_intro_seen,
         settings: data.settings.clone(),
     };
     serde_json::to_string(&file).map_err(|error| StoreError::Corrupt(error.to_string()))
@@ -1354,6 +1361,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         dismissed_milestones,
         last_welcome_day: file.last_welcome_day,
         last_seen_version: file.last_seen_version,
+        streak_intro_seen: file.streak_intro_seen,
         settings: file.settings,
     };
     for (from, into) in file.starter_deed_aliases {

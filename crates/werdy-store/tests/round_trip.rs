@@ -101,6 +101,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         deed_note_revisions: BTreeMap::new(),
         cleared_deed_notes: BTreeMap::new(),
         dismissed_milestones: [7, 30].into(),
+        streak_intro_seen: true,
         last_welcome_day: Some(WerdyDay::new(2026, 10, 20)?),
         last_seen_version: None,
         settings: Settings {
@@ -843,5 +844,26 @@ fn a_when_it_comes_up_rule_round_trips() -> TestResult {
         Some(&comes_up)
     );
     assert_eq!(loaded, data);
+    Ok(())
+}
+
+#[test]
+fn a_file_without_the_streak_intro_flag_loads_as_not_seen() -> TestResult {
+    let mut old: serde_json::Value = serde_json::from_str(&to_json(&sample()?)?)?;
+    let object = old.as_object_mut().ok_or("expected object")?;
+    object.remove("streak_intro_seen");
+    let loaded = from_json(&old.to_string())?;
+    assert!(!loaded.streak_intro_seen);
+    Ok(())
+}
+
+#[test]
+fn the_streak_intro_stays_seen_after_a_merge_from_a_stale_tab() -> TestResult {
+    let mut seen = sample()?;
+    let mut stale = seen.clone();
+    seen.streak_intro_seen = true;
+    stale.streak_intro_seen = false;
+    assert!(werdy_store::merge_records(&seen, &stale)?.streak_intro_seen);
+    assert!(werdy_store::merge_records(&stale, &seen)?.streak_intro_seen);
     Ok(())
 }

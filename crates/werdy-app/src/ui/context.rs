@@ -242,6 +242,19 @@ impl Actions {
         self.change_note(prompt.day, |state| state.add_prompted_deed(prompt, id))
     }
 
+    /// Changes what this device remembers for itself, such as a sheet shown
+    /// once, then saves. It needs no date, so a clock problem never keeps a
+    /// sheet open. A watcher's view changes on screen only.
+    pub fn remember(self, change: impl FnOnce(&mut AppState)) {
+        let mut state = self.state;
+        let mut state = state.write();
+        change(&mut state);
+        if !self.read_only {
+            let store = self.store.read().clone();
+            state.save_to(store.as_ref());
+        }
+    }
+
     /// Changes only what is on screen, such as the day shown. Nothing is saved.
     pub fn view(self, change: impl FnOnce(&mut AppState)) {
         let mut state = self.state;
