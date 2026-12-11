@@ -440,3 +440,94 @@ fn a_group_clock_reminder_is_titled_with_the_group_name() -> TestResult {
     }
     Ok(())
 }
+
+/// A sheet with one starter deed in the Dhuhr slot, due every day.
+fn dhuhr_owner(starter_key: &str) -> Result<OwnerData, Box<dyn std::error::Error>> {
+    let mut owner = OwnerData::default();
+    owner.deeds.push(Deed::new(
+        DeedId(1),
+        WerdyDay::new(2026, 12, 1)?,
+        DeedRule {
+            schedule: Schedule::EveryDay,
+            target: None,
+            category: CategoryKey::new("prayer"),
+            slot: SlotKey::new("dhuhr"),
+        },
+    ));
+    owner.starter_keys.insert(DeedId(1), starter_key.into());
+    owner.last_deed_id = 1;
+    Ok(owner)
+}
+
+fn dhuhr_and_asr_plan(day: WerdyDay) -> Plan {
+    Plan {
+        notifications: ["dhuhr", "asr"]
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| Notification {
+                id: format!("{day:?}:slot:{slot}"),
+                date: day,
+                minute: 720 + index as u16 * 180,
+                werdy_day: day,
+                target: Target::Slot(SlotKey::new(slot)),
+                deeds: vec![DeedId(1)],
+            })
+            .collect(),
+        ..Plan::default()
+    }
+}
+
+#[test]
+fn the_friday_dhuhr_reminder_says_jumuah_when_the_sheet_shows_jumuah() -> TestResult {
+    let friday = WerdyDay::new(2026, 12, 11)?;
+    let thursday = WerdyDay::new(2026, 12, 10)?;
+    let texts = Texts::load();
+    let at = |date, minute| epoch_millis(date, minute, 120).map(Some);
+    let clean = |text: &str| text.replace(['\u{2068}', '\u{2069}'], "");
+    for (key, day, english, arabic) in [
+        ("jumuah_prayer", friday, "Jumuah", "الجمعة"),
+        // A Friday whose Dhuhr slot still holds the plain Dhuhr deed.
+        ("dhuhr_congregation", friday, "Dhuhr", "الظهر"),
+        ("jumuah_prayer", thursday, "Dhuhr", "الظهر"),
+    ] {
+        let mut owner = dhuhr_owner(key)?;
+        let plan = dhuhr_and_asr_plan(day);
+        for (language, name, question) in [
+            (
+                "en",
+                english,
+                format!("Did you pray {english}? Mark it now."),
+            ),
+            ("ar", arabic, format!("هل صليت {arabic}؟ سجّلها الآن.")),
+        ] {
+            owner.settings.language = language.into();
+            let batch = web_batch(&owner, &plan, &texts, at)?;
+            assert_eq!(clean(&batch[0].body), question, "{key} {day:?} {language}");
+            // The tap still opens the Dhuhr section, which carries the name.
+            assert!(batch[0].topic.starts_with("dhuhr-"));
+            // As the day's last push, it keeps the same name.
+            let only_dhuhr = Plan {
+                notifications: plan.notifications[..1].to_vec(),
+                ..Plan::default()
+            };
+            let last = web_batch(&owner, &only_dhuhr, &texts, at)?;
+            let keep = texts.get(
+                Language::from_code(language),
+                "reminders-push-last",
+                &[("prayer", FluentValue::from(name))],
+            );
+            assert_eq!(
+                clean(&last[0].body),
+                clean(&keep),
+                "{key} {day:?} {language}"
+            );
+            assert!(clean(&last[0].body).starts_with(&question));
+            let alarms = payload(&owner, &plan, &texts, at)?;
+            assert!(
+                clean(&alarms.notifications[0].title).contains(name),
+                "{key} {day:?} {language}"
+            );
+        }
+    }
+    Ok(())
+}
