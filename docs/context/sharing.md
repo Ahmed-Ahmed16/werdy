@@ -30,13 +30,13 @@ The remaining RPCs are `werdy_share_create`, `werdy_share_watchers`,
 List replies expose the other person's id, email and share creation time only.
 No other auth profile fields are exposed.
 
-Codes have ten characters from an alphabet without I, O, 0 or 1. They contain
-50 random bits, expire after 24 hours and can be redeemed once. At most five
-unused unexpired codes exist per owner. Creation locks the owner's sync head.
-Redemption locks the attempt row and code row. Ten failed attempts in a one hour
-window block further attempts until that window ends. Invalid, expired, used,
-self and throttled codes return the same `ok: false` result. This normal return
-is necessary to commit the failed attempt counter. Exceptions would undo it.
+Since #303 a share starts from a personal code: the other person enters it with
+`werdy_code_request`, and the share starts when the recipient accepts the
+request. Ten wrong personal codes in a one hour window block further attempts
+until that window ends (`share_attempts`). A wrong, own or throttled code returns
+`ok: false` rather than an exception, so the failed attempt counter commits.
+The old share codes (ten characters, 24 hours, at most five per owner) can still
+be created by old clients, but nothing redeems them.
 
 Revoke and leave delete the active share. Each watched page locks and checks
 that share, so revoke waits for an existing read and the next request after its
@@ -48,8 +48,8 @@ and `has_more`. A header split between pages waits for its rules.
 
 ## Client
 
-Settings offers create and copy, redeem, watcher list with revoke confirmation,
-and watched list with leave. Sharing requires sign in. QR is omitted.
+Settings offers the personal code and its Follow sheet, a watcher list with
+revoke confirmation, and a watched list with leave. Sharing requires sign in. QR is omitted.
 The sharing request coordinator serializes token refresh with owner sync and
 rejects completion after account generation changes. Watched data lives only
 in a separate in memory `WatchView`. It has no capture or push API. It never
@@ -67,11 +67,12 @@ Sign out drops sharing state. Network failures keep the view and offer retry.
    Any failure raises an exception. If execution stops on a failure, issue
    `rollback` before another script. No SQL checks were run against a project
    during implementation.
-2. With separate owner and watcher accounts, create a code. Confirm creation
-   alone gives no access. Redeem it once, then confirm reuse and self redemption
-   fail. Check five active codes and ten failed attempts in one hour are enforced.
-3. On the emulator and web, check Arabic and English, code copying, expiry,
-   invalid codes, offline failures and token refresh. Confirm owner records
+2. With separate owner and watcher accounts, enter the owner's personal code on
+   the watcher account. Confirm the request alone gives no access. Accept it on
+   the owner account, then confirm the watcher can read. Confirm your own code
+   fails and ten wrong codes in one hour are refused.
+3. On the emulator and web, check Arabic and English, code copying, wrong
+   codes, offline failures and token refresh. Confirm owner records
    still work without signing in. No location is sent in any request.
 4. Open the watched sheet and reports. Compare dates, scores, late marks, late
    notes, half and full excuse credits, note text, and counted marks. All edit
