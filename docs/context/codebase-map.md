@@ -101,7 +101,7 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `note_prompt.rs` | `NotePromptDialog` (after a deed turns yellow on a noted day) |
 | `reports.rs` | `ReportsScreen` and its blocks (prayers grid, sunnah, rest tiles, series) |
 | `deeds.rs` | `MyDeeds`, `DeedListRow`, `DeedEditor` |
-| `first_run.rs` | `LevelStep`, `ExtrasStep`, `OwnDeedsStep`, `LocationStep` (also the location screen from Settings), `WatcherStep`, `SummaryStep`, `SetPicker` |
+| `first_run.rs` | `SetsStep`, `OwnDeedsStep`, `LocationStep` (also the location screen from Settings), `WatcherStep`, `SummaryStep`, `SetPicker` |
 | `settings.rs` | `SettingsScreen` (the list of rows), `SettingsPageScreen` (one page), `AppearanceSettings`, `LocationSettings` |
 | `account.rs` | `AccountSection`, `SignInButton` (web: Google button; native: plain button) |
 | `sharing.rs` | `Sharing` state and `run`, `WatchRequestForm` (first run only), `WatchedScreen`, `ReadOnlyRecords` |

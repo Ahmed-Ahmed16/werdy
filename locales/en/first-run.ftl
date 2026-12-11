@@ -1,22 +1,17 @@
 first-run-title = Welcome. Set up your page
 first-run-lang-toggle = العربية
 first-run-lang-toggle-label = Switch language to Arabic
-first-run-level-title = Pick your Academy level
-first-run-level-help = We fill your sheet with your level's deeds. You can change them later.
-first-run-level-count =
+first-run-sets-title = What would you like to track?
+first-run-sets-help = Pick one set or more. You can change them later.
+first-run-set-count =
     { $count ->
         [one] { $count } deed
        *[other] { $count } deeds
     }
-first-run-level-show = Show the deeds
-first-run-level-hide = Hide the deeds
-first-run-level-next = Next
-first-run-level-empty = Not following the Academy? Start with an empty sheet
+first-run-next = Next
 first-run-watch-only = I'm here to support someone
-first-run-extras-title = Want to add more?
-first-run-extras-help = These sets are not in { $level }. All optional.
-first-run-extras-skip = Skip
-first-run-extras-back = Back
+first-run-skip = Skip
+first-run-back = Back
 first-run-intro = Choose a place for your day. You can change it later.
 first-run-own-title = Add your own deeds
 first-run-own-help = A deed that is not on the list? Add it here, or skip and add it later.

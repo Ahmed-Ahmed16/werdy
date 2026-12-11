@@ -42,8 +42,7 @@ fn reminder_destination(screen: Screen, is_today: bool, protected: bool) -> Remi
         | Screen::Support
         | Screen::SupportDashboard
         | Screen::Settings => ReminderDestination::OpenToday,
-        Screen::FirstRunLevel
-        | Screen::FirstRunExtras
+        Screen::FirstRunSets
         | Screen::FirstRunOwnDeeds
         | Screen::FirstRunLocation
         | Screen::FirstRunWatcher
@@ -154,8 +153,7 @@ mod tests {
     #[test]
     fn reminder_keeps_editors_setup_and_protected_views_open() {
         for screen in [
-            Screen::FirstRunLevel,
-            Screen::FirstRunExtras,
+            Screen::FirstRunSets,
             Screen::FirstRunOwnDeeds,
             Screen::FirstRunLocation,
             Screen::FirstRunWatcher,
