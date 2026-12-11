@@ -302,10 +302,14 @@ pub fn StreakScreen() -> Element {
 }
 
 /// The grace note, and whether this week's grace day is still free. With no
-/// streak yet there is nothing to keep, so only the note shows.
+/// streak before today there is nothing for grace to keep, so only the note
+/// shows: a first day that counts is not a streak that used its grace day.
 fn grace_line(i18n: &I18n, streak: &Streak) -> String {
     let note = i18n.t("streak-grace-note");
-    if streak.current == 0 {
+    let before_today = streak
+        .current
+        .saturating_sub(usize::from(streak.today_counts));
+    if before_today == 0 {
         return note;
     }
     let state = i18n.t(if streak.grace_free {
@@ -598,6 +602,13 @@ mod tests {
         let i18n = english();
         let mut streak = streak_with(0, 0, 0, 10);
         streak.grace_free = false;
+        assert_eq!(
+            super::grace_line(&i18n, &streak),
+            i18n.t("streak-grace-note")
+        );
+        // The first day of a new streak, counted today: nothing was saved.
+        streak.current = 1;
+        streak.today_counts = true;
         assert_eq!(
             super::grace_line(&i18n, &streak),
             i18n.t("streak-grace-note")
