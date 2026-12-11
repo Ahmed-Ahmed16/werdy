@@ -37,6 +37,7 @@ const RANKED_DEEDS: usize = 3;
 pub fn ReportsScreen() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
+    let streak_shown = state.read().streak_shown();
     let (report, period, steps_back, prayer_ids, first_marked) = {
         let state = state.read();
         (
@@ -52,6 +53,7 @@ pub fn ReportsScreen() -> Element {
         section { class: "reports",
             ReportHeader { period, steps_back, range: report.as_ref().ok().and_then(|report|
                 report.days.first().copied().zip(report.days.last().copied())) }
+            if streak_shown { super::streak::StreakCard {} }
             match report {
                 Ok(report) if report.overall.due == 0 => rsx! {
                     section { class: "report-surface report-empty",
@@ -1873,6 +1875,43 @@ mod tests {
 
     fn rendered_reports(sets: &'static [&'static str], language: &'static str) -> String {
         rendered(sets, language, Some(24))
+    }
+
+    /// The reports page with the streak switch on or off.
+    #[allow(clippy::unwrap_used)]
+    fn rendered_with_streak(shown: bool) -> String {
+        #[component]
+        fn Harness(shown: bool) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let mut app = AppState::start(
+                    &MemoryStore::default(),
+                    WerdyDay::new(2026, 11, 20).unwrap(),
+                    Vec::new(),
+                );
+                app.data.settings.language = "en".to_owned();
+                app.toggle_set("five_prayers").unwrap();
+                app.data.settings.show_streak = shown;
+                app
+            });
+            use_context_provider(|| state);
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            use_context_provider(|| Actions::new(state, store));
+            rsx! { ReportsScreen {} }
+        }
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { shown });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    #[test]
+    fn reports_show_the_streak_card_unless_it_is_switched_off() {
+        let on = rendered_with_streak(true);
+        assert!(on.contains("id=\"streak-card\""));
+        assert!(on.contains("0 days in a row"));
+        assert!(on.contains("Your best streak: 0 days"));
+        let off = rendered_with_streak(false);
+        assert!(!off.contains("id=\"streak-card\""));
     }
 
     #[allow(clippy::unwrap_used)]

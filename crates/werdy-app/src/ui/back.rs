@@ -20,7 +20,7 @@ enum Tab {
 impl Tab {
     fn shown(screen: Screen) -> Option<Self> {
         match screen {
-            Screen::Sheet | Screen::Streak => Some(Self::Today),
+            Screen::Sheet => Some(Self::Today),
             Screen::Reports => Some(Self::Reports),
             Screen::Deeds => Some(Self::Deeds),
             Screen::Support | Screen::SupportDashboard => Some(Self::Support),
@@ -49,8 +49,11 @@ struct Destination {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Entry {
     Settings(SettingsPage),
-    /// Streak and badges, a page under Today (0068).
-    Streak,
+    /// Streak and badges, a page under Today or Reports, whichever opened it (0068).
+    Streak {
+        #[serde(default)]
+        under_reports: bool,
+    },
     Cohort {
         id: String,
         student: Option<String>,
@@ -62,7 +65,9 @@ impl Entry {
     fn shown(app: &AppState, support: &SupportUi) -> Option<Self> {
         match app.screen {
             Screen::SettingsPage(page) => Some(Self::Settings(page)),
-            Screen::Streak => Some(Self::Streak),
+            Screen::Streak => Some(Self::Streak {
+                under_reports: app.streak_parent == Screen::Reports,
+            }),
             Screen::SupportDashboard => Some(Self::Cohort {
                 id: support.cohort.clone()?,
                 student: support.student.clone(),
@@ -89,6 +94,18 @@ impl Entry {
         }
     }
 
+    /// The tab a page sits under when its screen alone does not say.
+    fn tab(&self) -> Option<Tab> {
+        match self {
+            Self::Streak { under_reports } => Some(if *under_reports {
+                Tab::Reports
+            } else {
+                Tab::Today
+            }),
+            _ => None,
+        }
+    }
+
     fn depth(&self) -> i32 {
         if matches!(
             self,
@@ -106,7 +123,10 @@ impl Entry {
     fn home(&self) -> Screen {
         match self {
             Self::Settings(_) => Screen::Settings,
-            Self::Streak => Screen::Sheet,
+            Self::Streak {
+                under_reports: true,
+            } => Screen::Reports,
+            Self::Streak { .. } => Screen::Sheet,
             Self::Cohort { .. } => Screen::Support,
         }
     }
@@ -114,7 +134,7 @@ impl Entry {
     fn restore(&self, generation: u64, support: &mut SupportUi) -> Screen {
         match self {
             Self::Settings(page) => Screen::SettingsPage(*page),
-            Self::Streak => Screen::Streak,
+            Self::Streak { .. } => Screen::Streak,
             Self::Cohort {
                 id,
                 student,
@@ -168,7 +188,8 @@ struct BackHistory {
 
 impl BackHistory {
     fn on_view(&mut self, screen: Screen, target: Option<Entry>) -> Vec<Step> {
-        let Some(tab) = Tab::shown(screen).filter(|tab| *tab != self.tab) else {
+        let shown = Tab::shown(screen).or_else(|| target.as_ref().and_then(Entry::tab));
+        let Some(tab) = shown.filter(|tab| *tab != self.tab) else {
             return self.on_screen(target);
         };
         // Leaving a nested page first removes its entries. The popstate
@@ -318,13 +339,34 @@ mod tests {
 
     #[test]
     fn streak_page_is_a_page_under_today() {
+        let under_today = Entry::Streak {
+            under_reports: false,
+        };
         let mut history = BackHistory::default();
         assert_eq!(
-            history.on_view(Screen::Streak, Some(Entry::Streak)),
-            vec![Step::Push(Entry::Streak)]
+            history.on_view(Screen::Streak, Some(under_today.clone())),
+            vec![Step::Push(under_today.clone())]
         );
-        assert_eq!(Entry::Streak.home(), Screen::Sheet);
+        assert_eq!(under_today.home(), Screen::Sheet);
         assert_eq!(history.on_view(Screen::Sheet, None), vec![Step::Back(1)]);
+    }
+
+    #[test]
+    fn streak_page_opened_from_reports_stays_under_reports() {
+        let under_reports = Entry::Streak {
+            under_reports: true,
+        };
+        let mut history = BackHistory::default();
+        assert_eq!(
+            history.on_view(Screen::Reports, None),
+            vec![Step::PushTab(Tab::Reports)]
+        );
+        assert_eq!(
+            history.on_view(Screen::Streak, Some(under_reports.clone())),
+            vec![Step::Push(under_reports.clone())]
+        );
+        assert_eq!(under_reports.home(), Screen::Reports);
+        assert_eq!(history.on_view(Screen::Reports, None), vec![Step::Back(1)]);
     }
 
     #[test]

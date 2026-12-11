@@ -1,7 +1,7 @@
 # Streak and badges (decision 0068).
 
 streak-title = Streak and badges
-streak-back = Back to today
+streak-back = Back
 streak-chip-label =
     { $days ->
         [one] Streak: { $days } day. Today is { $percent }% filled. Open streak and badges
@@ -39,3 +39,19 @@ streak-day-skipped = nothing due
 streak-grace-note = You get one grace day each week. If a day does not count, it keeps your streak, so you do not start from zero.
 streak-grace-free = You have a grace day this week.
 streak-grace-used = This week's grace day is used.
+streak-card-days =
+    { $days ->
+        [one] { $days } day in a row
+       *[other] { $days } days in a row
+    }
+streak-off = Streak and badges are off. You can turn them on in Settings, under Appearance.
+streak-settings-title = Streak and badges
+streak-settings-toggle = Show streak and badges
+streak-settings-help = Days in a row where you fill at least 80% of your deeds, and the badges you earn. People you accepted see them too. Turn this off to see the kept days milestones instead.
+streak-watch-best =
+    { $days ->
+        [one] Best streak: { $days } day
+       *[other] Best streak: { $days } days
+    }
+streak-watch-fill = Today is { $percent }% filled. A day counts at 80%.
+streak-watch-off = This streak is turned off.

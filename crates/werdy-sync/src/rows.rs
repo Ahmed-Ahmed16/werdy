@@ -122,6 +122,9 @@ pub enum Setting {
     Palette(Palette),
     Digits(Digits),
     Calendar(CalendarSettings),
+    /// The streak and badges switch (0068). An older build keeps this row
+    /// unread (0052).
+    ShowStreak(bool),
 }
 
 /// A deed note with lasting deed identities in place of local deed ids.
@@ -224,6 +227,7 @@ impl Change {
                 Setting::Digits(_) => 2,
                 Setting::Calendar(_) => 3,
                 Setting::Palette(_) => 4,
+                Setting::ShowStreak(_) => 5,
             }),
         }
     }
@@ -464,6 +468,7 @@ pub(crate) fn settings_snapshot(settings: &Settings) -> Vec<Change> {
         Setting::Palette(settings.palette),
         Setting::Digits(settings.digits),
         Setting::Calendar(settings.calendar.clone()),
+        Setting::ShowStreak(settings.show_streak),
     ]
     .into_iter()
     .map(Change::Setting)
@@ -863,5 +868,6 @@ fn apply_setting(records: &mut OwnerData, setting: &Setting) {
         Setting::Palette(palette) => records.settings.palette = *palette,
         Setting::Digits(digits) => records.settings.digits = *digits,
         Setting::Calendar(calendar) => records.settings.calendar = calendar.clone(),
+        Setting::ShowStreak(shown) => records.settings.show_streak = *shown,
     }
 }

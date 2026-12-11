@@ -560,6 +560,63 @@ fn upgrading_an_existing_install_does_not_push_a_default_over_the_account_palett
 }
 
 #[test]
+fn the_streak_switch_reaches_the_other_phone_and_the_watcher() {
+    let mut backend = FakeBackend::new(1000);
+    let mut first = Sync::new("first").unwrap();
+    let mut account = OwnerData::default();
+    assert!(account.settings.show_streak);
+    sync(&mut first, &mut backend, &mut account);
+    let mut second = Sync::new("second").unwrap();
+    let mut other = OwnerData::default();
+    sync(&mut second, &mut backend, &mut other);
+
+    account.settings.show_streak = false;
+    sync(&mut first, &mut backend, &mut account);
+    sync(&mut second, &mut backend, &mut other);
+    assert!(!other.settings.show_streak);
+
+    let mut view = werdy_sync::WatchView::new().unwrap();
+    view.apply(run(backend.pull(0)).unwrap()).unwrap();
+    assert!(!view.records().settings.show_streak);
+}
+
+#[test]
+fn upgrading_an_existing_install_does_not_push_the_streak_back_on() {
+    let mut backend = FakeBackend::new(1000);
+    let mut first = Sync::new("first").unwrap();
+    let mut account = OwnerData::default();
+    account.settings.show_streak = false;
+    sync(&mut first, &mut backend, &mut account);
+
+    let mut saved = serde_json::to_value(Sync::new("older").unwrap()).unwrap();
+    saved["observed"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["Setting"].get("ShowStreak").is_none());
+    let mut older: Sync = serde_json::from_value(saved).unwrap();
+    let mut records = OwnerData::default();
+    sync(&mut older, &mut backend, &mut records);
+    assert!(!records.settings.show_streak);
+    assert_eq!(run(backend.pull(0)).unwrap().changes.len(), 1);
+}
+
+#[test]
+fn a_malformed_streak_switch_row_is_skipped_and_the_pull_goes_on() {
+    let mut view = werdy_sync::WatchView::new().unwrap();
+    let page = wire_page(
+        2,
+        vec![
+            wire_row(1, serde_json::json!({"Setting": {"ShowStreak": "maybe"}})),
+            wire_row(2, serde_json::json!({"Setting": {"Language": "en"}})),
+        ],
+    );
+    view.apply(serde_json::from_value(page).unwrap()).unwrap();
+    assert_eq!(view.cursor(), 2);
+    assert!(view.records().settings.show_streak);
+    assert_eq!(view.records().settings.language, "en");
+}
+
+#[test]
 fn a_deed_moved_into_a_group_reaches_the_other_phone_in_that_group() {
     let mut backend = FakeBackend::new(1_000);
     let mut first = Sync::new("first").unwrap();

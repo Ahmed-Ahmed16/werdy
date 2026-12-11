@@ -464,6 +464,64 @@ textarea:focus-visible {
   fill: var(--flame-core);
 }
 
+.streak-card,
+.streak-settings-title {
+  --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--mark-partial));
+  --flame-core: color-mix(in srgb, var(--mark-partial) 65%, var(--surface));
+}
+
+.streak-settings-title {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+}
+
+.streak-card {
+  width: 100%;
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  gap: var(--gap-m);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.streak-card-flame {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+.streak-card-text {
+  display: grid;
+  gap: var(--gap-xs);
+  flex: 1;
+  min-width: 0;
+}
+
+.streak-card-title {
+  font-weight: var(--weight-semibold);
+}
+
+.streak-card-days {
+  font-size: var(--size-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.streak-card-best {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.streak-card-go {
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
 .streak-chip-count {
   font-variant-numeric: tabular-nums;
 }

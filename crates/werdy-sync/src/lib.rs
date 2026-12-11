@@ -212,6 +212,8 @@ pub struct Sync {
 // Palette::Green (the original palette before Gold became the default).
 // Seeding Palette::Green here keeps an upgrading device with saved Green from
 // pushing a Green edit over an account palette such as Cream on its first sync.
+// Engines built before the streak switch (0068) implicitly observed it on, the
+// default, so an upgrading device never pushes "on" over another device's "off".
 fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Change>, D::Error> {
     let mut observed = Vec::<Change>::deserialize(input)?;
     if !observed
@@ -221,6 +223,12 @@ fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Chang
         observed.push(Change::Setting(Setting::Palette(
             werdy_store::Palette::Green,
         )));
+    }
+    if !observed
+        .iter()
+        .any(|row| matches!(row, Change::Setting(Setting::ShowStreak(_))))
+    {
+        observed.push(Change::Setting(Setting::ShowStreak(true)));
     }
     Ok(observed)
 }

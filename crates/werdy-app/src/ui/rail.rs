@@ -28,7 +28,7 @@ impl NavItem {
             ),
             Screen::Settings => matches!(screen, Screen::Settings | Screen::SettingsPage(_)),
             Screen::Support => matches!(screen, Screen::Support | Screen::SupportDashboard),
-            Screen::Sheet => matches!(screen, Screen::Sheet | Screen::Streak),
+            Screen::Sheet => screen == Screen::Sheet,
             own => own == screen,
         }
     }
@@ -83,10 +83,11 @@ fn use_nav() -> (Vec<NavItem>, Screen, usize) {
             .all_incoming,
     );
     let app = state.read();
-    let screen = if app.screen == Screen::FirstRunLocation {
-        app.location_return
-    } else {
-        app.screen
+    let screen = match app.screen {
+        Screen::FirstRunLocation => app.location_return,
+        // The Streak page belongs to the tab that opened it (0068).
+        Screen::Streak => app.streak_parent,
+        screen => screen,
     };
     (nav_items(support), screen, waiting)
 }

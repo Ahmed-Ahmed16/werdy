@@ -117,6 +117,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
             ),
             prayer_method: werdy_store::PrayerMethod::EgyptianGeneralAuthority,
             reminders: Default::default(),
+            show_streak: false,
         },
     })
 }

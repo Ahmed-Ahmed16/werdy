@@ -164,9 +164,6 @@ pub enum SettingsPage {
     Account,
 }
 
-/// Whether the streak shows. Fixed on until the streak switch lands (#429).
-const STREAK_SHOWN: bool = true;
-
 /// Screen selected in the navigation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Screen {
@@ -480,6 +477,7 @@ struct PendingSettings {
     digits: Option<Digits>,
     theme: Option<Theme>,
     palette: Option<Palette>,
+    show_streak: Option<bool>,
     location: Option<Option<Location>>,
     prayer_method: Option<PrayerMethod>,
     offsets: BTreeMap<WerdyDay, HijriOffset>,
@@ -500,6 +498,9 @@ impl PendingSettings {
         }
         if let Some(palette) = self.palette {
             settings.palette = palette;
+        }
+        if let Some(shown) = self.show_streak {
+            settings.show_streak = shown;
         }
         if let Some(location) = &self.location {
             settings.location.clone_from(location);
@@ -552,6 +553,8 @@ pub struct AppState {
     pub screen: Screen,
     /// Screen to return to after changing location.
     pub location_return: Screen,
+    /// The tab that opened the Streak page, Today or Reports. Back returns there.
+    pub streak_parent: Screen,
     /// Feedback for one browser location request.
     pub location_request: LocationRequest,
     /// Selected rolling report period.
@@ -651,6 +654,7 @@ impl AppState {
             save_status,
             screen,
             location_return: Screen::Deeds,
+            streak_parent: Screen::Sheet,
             location_request: LocationRequest::default(),
             report_period: Period::Week,
             report_steps_back: 0,
@@ -757,13 +761,28 @@ impl AppState {
 
     /// Returns the highest reached private milestone that is still new.
     /// The 0026 milestone notice as today's sheet shows it. The streak
-    /// replaces it while the streak shows (decision 0068). The streak switch
-    /// comes with #429; until then the streak always shows.
+    /// replaces it while the streak shows, and it comes back when the owner
+    /// turns the streak off (decision 0068).
     pub fn sheet_milestone(&self) -> Option<usize> {
-        if STREAK_SHOWN {
+        if self.streak_shown() {
             None
         } else {
             self.milestone_notice()
+        }
+    }
+
+    /// Whether the streak and badges show, for the owner and their watchers.
+    pub fn streak_shown(&self) -> bool {
+        self.data.settings.show_streak
+    }
+
+    /// Turns the streak and badges on or off. The switch syncs, so it also
+    /// reaches the owner's other phones and their watchers.
+    pub fn set_show_streak(&mut self, shown: bool) {
+        self.data.settings.show_streak = shown;
+        self.pending_settings.show_streak = Some(shown);
+        if !shown && self.screen == Screen::Streak {
+            self.screen = self.streak_parent;
         }
     }
 
@@ -793,6 +812,13 @@ impl AppState {
         let kept = kept_days(&self.data.records(), self.today);
         self.kept_days_cache.replace(Some((self.today, kept)));
         kept
+    }
+
+    /// Puts in records that came from elsewhere, such as a watched sheet, and
+    /// drops every count worked out from the old ones.
+    pub fn replace_data(&mut self, data: OwnerData) {
+        self.data = data;
+        self.invalidate_kept_days();
     }
 
     fn invalidate_kept_days(&self) {
@@ -1119,6 +1145,15 @@ impl AppState {
         } else if screen == Screen::FirstRunLocation {
             self.location_return = Screen::Deeds;
         }
+        if screen == Screen::Streak && matches!(self.screen, Screen::Sheet | Screen::Reports) {
+            self.streak_parent = self.screen;
+        }
+        // A history entry can point at the Streak page after the switch went off.
+        let screen = if screen == Screen::Streak && !self.streak_shown() {
+            self.streak_parent
+        } else {
+            screen
+        };
         if self.screen != screen {
             // The prompt belongs to the mark just made on the sheet (#258).
             self.pending_note_prompt = None;
@@ -2958,6 +2993,81 @@ mod tests {
     }
 
     #[test]
+    fn new_records_from_elsewhere_drop_the_cached_streak() -> TestResult {
+        let store = MemoryStore::default();
+        let mut data = five_prayers(today()?)?;
+        let yesterday = today()?.previous()?;
+        let first = yesterday.previous()?;
+        for deed in &mut data.deeds {
+            if let Some(rule) = deed.rule_on(today()?).cloned() {
+                *deed = werdy_core::Deed::new(deed.id, first, rule);
+            }
+        }
+        store.save(&data)?;
+        let mut app = started(&store)?;
+        let before = app.streak();
+        assert_eq!(before.current, 0);
+        for deed in &data.deeds {
+            data.marks.insert(
+                (deed.id, yesterday),
+                werdy_core::MarkEntry::new(Mark::Done, yesterday),
+            );
+        }
+        app.replace_data(data);
+        assert_eq!(app.streak().current, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_streak_switch_made_here_survives_the_next_pull() {
+        let pending = super::PendingSettings {
+            show_streak: Some(false),
+            ..super::PendingSettings::default()
+        };
+        let mut pulled = werdy_store::Settings::default();
+        pending.apply_to(&mut pulled);
+        assert!(!pulled.show_streak);
+    }
+
+    #[test]
+    fn turning_the_streak_off_brings_back_the_kept_day_milestone() -> TestResult {
+        let store = MemoryStore::default();
+        let mut data = five_prayers(today()?)?;
+        let first = WerdyDay::new(2026, 10, 20)?;
+        for deed in &mut data.deeds {
+            if let Some(rule) = deed.rule_on(today()?).cloned() {
+                *deed = werdy_core::Deed::new(deed.id, first, rule);
+            }
+        }
+        for number in 20..=26 {
+            let day = WerdyDay::new(2026, 10, number)?;
+            for deed in &data.deeds {
+                data.marks.insert(
+                    (deed.id, day),
+                    werdy_core::MarkEntry::new(Mark::Missed, day),
+                );
+            }
+        }
+        store.save(&data)?;
+        let mut app = started(&store)?;
+        assert!(app.streak_shown());
+        assert_eq!(app.sheet_milestone(), None);
+        app.show_screen(Screen::Reports);
+        app.show_screen(Screen::Streak);
+        assert_eq!(app.streak_parent, Screen::Reports);
+        app.set_show_streak(false);
+        assert_eq!(app.screen, Screen::Reports);
+        app.show_screen(Screen::Streak);
+        assert_eq!(app.screen, Screen::Reports);
+        assert_eq!(app.sheet_milestone(), Some(7));
+        app.save_to(&store);
+        let again = started(&store)?;
+        assert!(!again.streak_shown());
+        assert_eq!(again.sheet_milestone(), Some(7));
+        Ok(())
+    }
+
+    #[test]
     fn milestone_count_reuses_today_cache_and_rechecks_changed_history() -> TestResult {
         let store = MemoryStore::default();
         let mut data = five_prayers(today()?)?;
@@ -3044,6 +3154,7 @@ mod tests {
         state.set_digits(Digits::ArabicIndic);
         state.set_theme(Theme::Dark);
         state.set_palette(werdy_store::Palette::Cream);
+        state.set_show_streak(false);
         state.set_location(
             Location::new(
                 Some("cairo".to_owned()),
@@ -3061,6 +3172,7 @@ mod tests {
         assert_eq!(again.data.settings.digits, Digits::ArabicIndic);
         assert_eq!(again.data.settings.theme, Theme::Dark);
         assert_eq!(again.data.settings.palette, werdy_store::Palette::Cream);
+        assert!(!again.data.settings.show_streak);
         assert_eq!(again.data.settings.location, state.data.settings.location);
         assert_eq!(
             again.data.settings.prayer_method,

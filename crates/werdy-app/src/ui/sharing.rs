@@ -693,6 +693,7 @@ pub(super) fn ReadOnlyRecords(
         let mut app = AppState::start(memory.as_ref(), today, crate::starter::slot_order());
         if start_on_reports {
             app.show_screen(Screen::Reports);
+            app.data.settings.show_streak = false;
         }
         app
     });
@@ -708,8 +709,13 @@ pub(super) fn ReadOnlyRecords(
         (&records, &language, &today),
         move |(mut records, language, today)| {
             records.settings.language = language;
+            // The cohort report shows no streak (0068, 0012); a watcher sees the
+            // owner's streak unless the owner turned it off.
+            if start_on_reports {
+                records.settings.show_streak = false;
+            }
             let mut state = state.write();
-            state.data = records;
+            state.replace_data(records);
             state.update_today(today);
             state.welcome_visible = false;
         },
@@ -735,6 +741,7 @@ pub(super) fn ReadOnlyRecords(
             button {class:"secondary-button",onclick:move |_|state.write().show_screen(Screen::Sheet),{i18n.t("nav-sheet")}}
             button {class:"secondary-button",onclick:move |_|state.write().show_screen(Screen::Reports),{i18n.t("nav-reports")}}
             if state.read().screen==Screen::Reports {super::reports::ReportsScreen {}}
+            else if state.read().screen==Screen::Streak {super::streak::StreakScreen {}}
             else {
                 super::header::DayHeader {}
                 super::summary::TodayCard {}
@@ -773,6 +780,8 @@ mod tests {
             let html = dioxus_ssr::render(&dom);
             assert_eq!(html.contains("class=\"report-header\""), report);
             assert_eq!(html.contains("class=\"day-header\""), !report);
+            // The cohort report shows no streak (0068, 0012).
+            assert!(!html.contains("id=\"streak-card\""));
         }
     }
 
