@@ -18,10 +18,12 @@ begin
     where p.pronamespace in ('public'::regnamespace, 'werdy_private'::regnamespace)
         and p.prosrc ~ '\m(share_codes|cohort_invites|cohort_invite_attempts)\M';
     if missing is not null then raise exception 'functions still name a dropped table: %', missing; end if;
-    -- Deleting a user removes or clears every row that names them.
+    -- Deleting a user removes or clears every row of ours that names them.
+    -- Supabase's own auth tables are its business, so only our schemas count.
     select pg_catalog.string_agg(c.conrelid::regclass::text || '.' || c.conname, ', ') into missing
     from pg_catalog.pg_constraint c
     where c.contype = 'f' and c.confrelid = 'auth.users'::regclass
+        and c.connamespace in ('public'::regnamespace, 'werdy_private'::regnamespace)
         and c.confdeltype not in ('c', 'n');
     if missing is not null then raise exception 'foreign keys to auth.users that neither cascade nor set null: %', missing; end if;
 end $$;

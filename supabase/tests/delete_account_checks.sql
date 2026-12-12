@@ -81,7 +81,7 @@ begin
     if exists(select 1 from public.werdy_push_reminders r where r.subscription=t.gone_push) then raise exception 'push reminders kept'; end if;
     if not exists(select 1 from auth.users u where u.id=t.kept) then raise exception 'other user deleted'; end if;
     if not exists(select 1 from public.werdy_sync_changes c where c.owner=t.kept) then raise exception 'other changes deleted'; end if;
-    if not exists(select 1 from werdy_private.personal_codes c where c.owner=t.kept) then raise exception 'other codes deleted'; end if;
+    if not exists(select 1 from werdy_private.personal_codes c where c.owner=t.kept and c.code=t.code) then raise exception 'other code deleted or changed'; end if;
     if not exists(select 1 from public.werdy_push_subscriptions s where s.id=t.kept_push) then raise exception 'other push subscription deleted'; end if;
     if not exists(select 1 from public.werdy_push_reminders r where r.subscription=t.kept_push) then raise exception 'other push reminder deleted'; end if;
 end $$;

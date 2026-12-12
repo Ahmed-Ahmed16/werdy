@@ -13,10 +13,10 @@ select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object
 set local role authenticated;
 do $$
 declare
-    reply jsonb; i integer; rejected boolean := false;
+    rejected boolean := false;
     note jsonb := '{"install":"sharing_test","operation":2,"change":{"DeedNote":{"id":18446744073709551615,"note":{"day":20754,"text":"Travel","credit":"half","deeds":[{"install":"sharing_test","sequence":1}],"entered_on":20758}}}}';
 begin
-    if public.werdy_share_watchers() <> '[]'::jsonb then raise exception 'code granted access'; end if;
+    if public.werdy_share_watchers() <> '[]'::jsonb then raise exception 'new owner has watchers'; end if;
     perform public.werdy_sync_push('[{"install":"sharing_test","operation":1,"change":{"Note":{"day":20754,"note":{"text":"late and excused","credit":"half","entered_on":20758}}}}]');
     perform public.werdy_sync_push(pg_catalog.jsonb_build_array(note));
     if public.werdy_sync_push(pg_catalog.jsonb_build_array(note))->>'cursor' <> '2' then

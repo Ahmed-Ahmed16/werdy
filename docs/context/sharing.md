@@ -13,7 +13,6 @@ The sharing migration is one transaction and requests a schema cache reload.
 It uses built in `gen_random_uuid` and `sha256(bytea)`, requiring PostgreSQL 13
 or later, without a pgcrypto dependency.
 
-`werdy_private.share_codes` holds hashes, owner ids, expiry and used status.
 `werdy_private.share_attempts` holds a serialized failed attempt counter per
 watcher. `public.werdy_shares` holds active owner and watcher pairs. Every table
 has RLS enabled and no client table grants. Private schema access is revoked.
@@ -22,9 +21,9 @@ The only client access is through functions with `SECURITY DEFINER`, empty
 
 `werdy_share_redeem` was dropped in `20261211000000_remove_old_invites.sql`
 (#303): watching now starts from a personal code (`werdy_code_request`).
-`werdy_share_create` still makes codes for old clients, but no function accepts
-them any more, so a new code grants nothing.
-The remaining RPCs are `werdy_share_create`, `werdy_share_watchers`,
+`werdy_share_create` and the `share_codes` table were dropped in
+`20261212300000_drop_dead_share_tables.sql` (#451).
+The remaining RPCs are `werdy_share_watchers`,
 `werdy_share_watched`, `werdy_share_revoke`, `werdy_share_leave` and
 `werdy_watch_pull(owner_id, after_cursor, page_limit)`.
 List replies expose the other person's id, email and share creation time only.
