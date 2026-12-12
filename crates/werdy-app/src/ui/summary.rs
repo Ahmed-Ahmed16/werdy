@@ -274,9 +274,9 @@ pub fn WeekCard() -> Element {
                         p { class: "card-note", {i18n.t_with("reports-percent", &[("percent", FluentValue::from(percent))])} }
                     }
                     Series {
-                        entries: report.series,
-                        noted_days: report.noted_days,
-                        late_noted_days: report.late_noted_days,
+                        entries: report.series.clone(),
+                        noted_days: report.noted_days.clone(),
+                        late_noted_days: report.late_noted_days.clone(),
                         show_today: true,
                     }
                 },
@@ -305,6 +305,9 @@ pub fn StatusBanner() -> Element {
         p { class: "status-banner", role: "alert", {i18n.t(key)} }
     }
 }
+
+#[cfg(test)]
+mod render_counts;
 
 #[cfg(test)]
 mod tests {
@@ -437,5 +440,35 @@ mod tests {
         assert_eq!(html.matches("aria-current=\"date\"").count(), 1);
         assert!(html.contains("class=\"week-ribbon-day active\""));
         assert!(html.contains("data-band=\"open\""));
+    }
+
+    /// The week card keeps both today labels; CSS shows the short one on the
+    /// compact card (see `style_check`).
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn week_card_renders_the_short_today_label_next_to_the_long_one() {
+        fn root() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let today = WerdyDay::new(2026, 12, 9).unwrap();
+            let state = use_signal(|| {
+                let mut app = AppState::start(store.as_ref(), today, Vec::new());
+                app.data.settings.language = "en".into();
+                app
+            });
+            let store_signal = use_signal(|| store);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store_signal));
+            rsx! { super::WeekCard {} }
+        }
+        let mut dom = VirtualDom::new(root);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "");
+        assert!(
+            html.contains(
+                "<span class=\"report-today-label\">Today, in progress</span><span class=\"report-today-compact\">Today</span>"
+            ),
+            "{html}"
+        );
     }
 }

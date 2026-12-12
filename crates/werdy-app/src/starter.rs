@@ -910,7 +910,7 @@ pub fn rule(deed: &CatalogDeed) -> Option<DeedRule> {
         CatalogSchedule::Hijri(key) => Schedule::Hijri(
             crate::editor_data::ranges()
                 .ok()?
-                .into_iter()
+                .iter()
                 .find(|range| range.key == *key)?
                 .range()
                 .ok()?,

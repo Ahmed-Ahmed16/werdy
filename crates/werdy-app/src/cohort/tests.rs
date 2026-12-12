@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use werdy_core::{DeedId, PrayerPeriod, WerdyDay};
 
 use super::{
@@ -26,7 +28,7 @@ fn a_person_who_follows_nobody_has_no_cohorts() -> Result {
 fn the_prayers_card_has_five_lines_in_day_order_and_a_cell_per_day() -> Result {
     let source = demo()?;
     let students = source.students("cohort-1");
-    let records: Vec<_> = students.iter().map(|student| &student.records).collect();
+    let records: Vec<_> = students.iter().map(|student| &*student.records).collect();
     for (period, days) in [
         (PrayerPeriod::Yesterday, 1),
         (PrayerPeriod::ThreeDays, 3),
@@ -54,8 +56,8 @@ fn a_steady_student_scores_higher_than_a_lapsed_one() -> Result {
     let by_name = |name: &str| students.iter().find(|student| student.name == name);
     let steady = by_name("مريم").ok_or("missing student")?;
     let lapsed = by_name("خالد").ok_or("missing student")?;
-    let steady = prayer_block(&[&steady.records], PrayerPeriod::Week, today()?)?;
-    let lapsed = prayer_block(&[&lapsed.records], PrayerPeriod::Week, today()?)?;
+    let steady = prayer_block(&[&*steady.records], PrayerPeriod::Week, today()?)?;
+    let lapsed = prayer_block(&[&*lapsed.records], PrayerPeriod::Week, today()?)?;
     assert!(steady.total > lapsed.total);
     Ok(())
 }
@@ -94,8 +96,8 @@ fn dashboard_puts_expired_boundary_runs_first_and_keeps_unseen_students_unknown(
     students.truncate(2);
     students[0].name = "A unknown".to_owned();
     students[1].name = "B silent".to_owned();
-    students[1].records.marks.clear();
-    students[1].records.day_notes.clear();
+    Arc::make_mut(&mut students[1].records).marks.clear();
+    Arc::make_mut(&mut students[1].records).day_notes.clear();
     let flag_context = werdy_sync::CohortFlagContext {
         under_logged_percent: 50,
         flag_run_days: 2,
@@ -254,26 +256,25 @@ fn dashboard_pools_finished_scores_and_counts_explicit_yesterday_marks() -> Resu
         .ok_or("missing prayer rule")?;
 
     for (student, due) in students.iter_mut().zip([2, 3, 0, 1]) {
-        student.records = OwnerData {
+        student.records = Arc::new(OwnerData {
             deeds: (1..=due)
                 .map(|id| Deed::new(DeedId(id), yesterday, rule.clone()))
                 .collect(),
             ..OwnerData::default()
-        };
+        });
     }
-    students[0].records.marks.insert(
+    Arc::make_mut(&mut students[0].records).marks.insert(
         (DeedId(1), yesterday),
         MarkEntry::new(Mark::Missed, yesterday),
     );
-    students[0].records.marks.insert(
+    Arc::make_mut(&mut students[0].records).marks.insert(
         (DeedId(2), yesterday),
         MarkEntry::new(Mark::Done, yesterday),
     );
-    students[1]
-        .records
+    Arc::make_mut(&mut students[1].records)
         .marks
         .insert((DeedId(1), day), MarkEntry::new(Mark::Done, day));
-    students[3].records.marks.insert(
+    Arc::make_mut(&mut students[3].records).marks.insert(
         (DeedId(1), yesterday),
         MarkEntry::new(Mark::Missed, yesterday),
     );
@@ -388,5 +389,215 @@ fn a_ready_pick_never_gives_a_student_a_second_copy_of_a_tracked_starter_deed() 
     );
     assert_eq!(tracked(&source, &first, "duha")?, 1);
     assert_eq!(tracked(&source, &second, "duha")?, 1);
+    Ok(())
+}
+
+/// The prayers card as it was built before #449: every day scored again for
+/// each prayer line. Kept here to prove the new build gives the same card.
+fn prayer_block_scored_per_line(
+    students: &[&werdy_store::OwnerData],
+    period: PrayerPeriod,
+    today: WerdyDay,
+) -> Result<super::PrayerBlock> {
+    use std::collections::BTreeMap;
+    use werdy_core::{
+        ScoreBands, SlotKey, build_report, pooled_score, prayers_score, sunnah_score,
+    };
+
+    use crate::starter::{fard_prayer_sources, sunnah_sources};
+
+    let days = period.days(today);
+    let mut by_slot: BTreeMap<SlotKey, Vec<Vec<werdy_core::Score>>> = BTreeMap::new();
+    let mut sunnah = Vec::new();
+    for records in students {
+        let report = build_report(
+            &records.records(),
+            period.report_period(),
+            0,
+            today,
+            ScoreBands::default(),
+        )?;
+        for (slot, score) in
+            prayers_score(&report, &fard_prayer_sources(records), &days)?.per_prayer
+        {
+            let cells = by_slot
+                .entry(slot.clone())
+                .or_insert_with(|| vec![Vec::new(); days.len() + 1]);
+            cells[days.len()].push(score);
+            for (index, day) in days.iter().enumerate() {
+                let day_score = prayers_score(&report, &fard_prayer_sources(records), &[*day])?
+                    .per_prayer
+                    .into_iter()
+                    .find(|(key, _)| *key == slot)
+                    .map(|(_, score)| score);
+                cells[index].extend(day_score);
+            }
+        }
+        sunnah.push(sunnah_score(&report, &sunnah_sources(records), &days)?.total);
+    }
+    let order: Vec<SlotKey> = crate::editor_data::catalog()?
+        .fard_prayers
+        .iter()
+        .map(|prayer| SlotKey::new(&prayer.slot))
+        .collect();
+    let mut lines = Vec::new();
+    let mut totals = Vec::new();
+    for slot in order {
+        let Some(columns) = by_slot.get(&slot) else {
+            continue;
+        };
+        let total = pooled_score(&columns[days.len()])?;
+        totals.push(total);
+        let mut cells = Vec::new();
+        for column in &columns[..days.len()] {
+            cells.push(pooled_score(column)?.percent);
+        }
+        lines.push(super::PrayerLine {
+            slot,
+            percent: total.percent,
+            cells,
+        });
+    }
+    Ok(super::PrayerBlock {
+        lines,
+        total: pooled_score(&totals)?.percent,
+        sunnah: pooled_score(&sunnah)?.percent,
+    })
+}
+
+#[test]
+fn scoring_each_day_once_gives_the_same_prayers_card() -> Result {
+    let source = demo()?;
+    let mut groups: Vec<Vec<super::StudentInfo>> = vec![
+        source.students("cohort-1"),
+        source.students("cohort-2"),
+        // A student with no prayer deeds: the card has no lines.
+        vec![super::StudentInfo {
+            records: Arc::new(werdy_store::OwnerData::default()),
+            ..source.students("cohort-1")[0].clone()
+        }],
+    ];
+    groups.extend(
+        source
+            .students("cohort-1")
+            .into_iter()
+            .map(|student| vec![student]),
+    );
+    for students in &groups {
+        let records: Vec<_> = students.iter().map(|student| &*student.records).collect();
+        for period in [
+            PrayerPeriod::Yesterday,
+            PrayerPeriod::ThreeDays,
+            PrayerPeriod::Week,
+            PrayerPeriod::Month,
+        ] {
+            assert_eq!(
+                prayer_block(&records, period, today()?)?,
+                prayer_block_scored_per_line(&records, period, today()?)?
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_student_list_shares_the_records_instead_of_copying_them() -> Result {
+    let source = demo()?;
+    let first = source.students("cohort-1");
+    let second = source.students("cohort-1");
+    assert!(
+        first
+            .iter()
+            .zip(&second)
+            .all(|(one, two)| Arc::ptr_eq(&one.records, &two.records))
+    );
+    Ok(())
+}
+
+#[test]
+fn the_student_count_matches_the_student_list() -> Result {
+    let source = demo()?;
+    for cohort in ["cohort-1", "cohort-2", "unknown"] {
+        assert_eq!(source.student_count(cohort), source.students(cohort).len());
+    }
+    assert_eq!(source.student_count("cohort-1"), 6);
+    Ok(())
+}
+
+#[test]
+fn dashboard_rows_are_kept_until_their_data_changes() -> Result {
+    use std::cell::Cell;
+
+    let mut source = demo()?;
+    let today = today()?;
+    let mut memo = super::RowsMemo::default();
+    let builds = Cell::new(0);
+    let mut rows_for = |source: &FakeCohorts, version: u32, day: WerdyDay| {
+        let students = source.students("cohort-1");
+        memo.get(version, day, (), &students, || {
+            builds.set(builds.get() + 1);
+            super::dashboard_rows(&students, day, None)
+        })
+    };
+
+    let first = rows_for(&source, 1, today);
+    assert_eq!(builds.get(), 1);
+    assert_eq!(
+        *first,
+        super::dashboard_rows(&source.students("cohort-1"), today, None)
+    );
+    // A render with the same data gets the same rows and scores no one.
+    let again = rows_for(&source, 1, today);
+    assert!(std::rc::Rc::ptr_eq(&first, &again));
+    assert_eq!(builds.get(), 1);
+    // A new data version or a new day builds them again.
+    rows_for(&source, 2, today);
+    assert_eq!(builds.get(), 2);
+    rows_for(&source, 2, today.next()?);
+    assert_eq!(builds.get(), 3);
+    rows_for(&source, 2, today);
+    assert_eq!(builds.get(), 4);
+
+    // A change to one student's records builds them again, even under the
+    // same version, and the new rows show the change.
+    let student = source.students("cohort-1")[0].id.clone();
+    let deed = source.students("cohort-1")[0].records.deeds[0].id;
+    source
+        .archive_deed(&student, deed, today.previous()?.previous()?)
+        .map_err(|error| format!("{error:?}"))?;
+    let changed = rows_for(&source, 2, today);
+    assert_eq!(builds.get(), 5);
+    assert_eq!(
+        *changed,
+        super::dashboard_rows(&source.students("cohort-1"), today, None)
+    );
+    assert_ne!(*changed, *again);
+    Ok(())
+}
+
+#[test]
+fn the_cohort_prayers_card_is_kept_per_period() -> Result {
+    let source = demo()?;
+    let today = today()?;
+    let students = source.students("cohort-1");
+    let records: Vec<_> = students.iter().map(|student| &*student.records).collect();
+    let mut memo = super::BlockMemo::default();
+    let mut builds = 0;
+    let mut card = |period: PrayerPeriod| {
+        memo.get(1, today, period, &students, || {
+            builds += 1;
+            prayer_block(&records, period, today).ok()
+        })
+    };
+    let week = card(PrayerPeriod::Week);
+    assert!(std::rc::Rc::ptr_eq(&week, &card(PrayerPeriod::Week)));
+    let month = card(PrayerPeriod::Month);
+    assert_eq!(
+        *month,
+        prayer_block(&records, PrayerPeriod::Month, today).ok()
+    );
+    assert_ne!(*week, *month);
+    drop(card);
+    assert_eq!(builds, 2);
     Ok(())
 }

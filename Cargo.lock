@@ -6260,9 +6260,20 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
+ "werdy-bench",
  "werdy-calendar",
  "werdy-core",
  "werdy-data",
+ "werdy-reminders",
+ "werdy-store",
+ "werdy-sync",
+]
+
+[[package]]
+name = "werdy-bench"
+version = "0.1.0"
+dependencies = [
+ "werdy-core",
  "werdy-reminders",
  "werdy-store",
  "werdy-sync",
@@ -6315,6 +6326,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "werdy-calendar",
  "werdy-core",
 ]
 
@@ -6851,7 +6863,9 @@ version = "0.1.0"
 dependencies = [
  "percent-encoding",
  "resvg",
+ "serde",
  "serde_json",
+ "toml 1.1.8+spec-1.1.0",
  "url",
 ]
 

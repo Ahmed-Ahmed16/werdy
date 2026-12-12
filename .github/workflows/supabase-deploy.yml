@@ -19,6 +19,12 @@ on:
 permissions:
   contents: read
 
+# The live Supabase project. The owner can set the repository variable
+# SUPABASE_PROJECT_REF in the GitHub settings; until then the fallback holds.
+# A test in crates/xtask checks the fallback against the web app's config.
+env:
+  SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF || 'ysrvszrhkwgsqrrvvdhj' }}
+
 concurrency:
   group: supabase-deploy
   cancel-in-progress: false
@@ -73,6 +79,10 @@ jobs:
             echo '::notice::Owner must add the SUPABASE_ACCESS_TOKEN repository secret to deploy Edge Functions.'
             exit 0
           fi
+          if [[ ! "$SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]]; then
+            echo '::error::SUPABASE_PROJECT_REF must be a Supabase project ref: 20 lowercase letters or digits.'
+            exit 1
+          fi
           for entry in supabase/functions/*/index.ts; do
             [[ -f "$entry" ]] || continue
             name=$(basename "$(dirname "$entry")")
@@ -82,5 +92,5 @@ jobs:
               flags+=(--no-verify-jwt)
             fi
             supabase functions deploy "$name" \
-              --project-ref ysrvszrhkwgsqrrvvdhj --use-api "${flags[@]}"
+              --project-ref "$SUPABASE_PROJECT_REF" --use-api "${flags[@]}"
           done

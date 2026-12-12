@@ -1,3 +1,5 @@
+import { errorMessage } from "../_shared/cron.ts";
+
 const STUDENTS_PER_TICK = 8;
 // Each page holds up to 500 changes. These limits keep one tick well inside
 // the 45 second lease, the 55 second cron request and the Edge Function CPU
@@ -15,8 +17,9 @@ export async function scanBatch(rpc, scanners, clock = Date.now) {
   for (const student of students) {
     try {
       outcome[await scanStudent(student, rpc, scanners, budget, clock)]++;
-    } catch {
+    } catch (error) {
       // One bad stream should leave the other leased students scannable.
+      console.error("Flag scan failed for one student", errorMessage(error));
       outcome.failed++;
     }
   }
@@ -38,7 +41,7 @@ async function scanStudent(student, rpc, scanners, budget, clock) {
   // them first in the next claim, so no student waits behind the same one.
   if (budget.cpu >= CPU_BUDGET_MS || clock() >= budget.deadline) {
     await rpc("werdy_flag_scan_release", { student: student.owner, scan_lease: student.lease })
-      .catch(() => "false");
+      .catch((error) => console.error("Flag scan release failed", errorMessage(error)));
     return "paused";
   }
   const saved = await rpc("werdy_flag_scan_resume", { student: student.owner, scan_lease: student.lease });
@@ -79,7 +82,9 @@ async function scanStudent(student, rpc, scanners, budget, clock) {
     })) ? "completed" : "stale";
   } catch (error) {
     // Keep the pages already read, so a retry continues from there.
-    if (scanner.cursor() !== start) await keep().catch(() => false);
+    if (scanner.cursor() !== start) {
+      await keep().catch((saveError) => console.error("Flag scan save failed", errorMessage(saveError)));
+    }
     throw error;
   } finally {
     scanner.free();

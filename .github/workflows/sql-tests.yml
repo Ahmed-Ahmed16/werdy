@@ -22,6 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The rerun step compares against the base branch, so it needs history.
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: supabase/setup-cli@v1
         with:
@@ -34,12 +37,30 @@ jobs:
           # gotrue stays: it creates the auth schema. The rest is not needed.
           # supabase start applies supabase/migrations in file name order and fails on the first error.
           supabase start -x realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
-      - name: Rerun the two newest migrations (must be safe to rerun)
+      - name: Rerun every changed migration (must be safe to rerun)
         shell: bash
+        env:
+          # Called from ci.yml in the merge queue, the event is merge_group.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
-          newest=$(ls supabase/migrations/*.sql | sort | tail -n 2)
-          echo "rerun $newest"
-          for file in $newest; do psql -X -v ON_ERROR_STOP=1 -q -d "$DB_URL" -f "$file"; done
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            # Added, changed, renamed or copied, in file name order, which is
+            # the order they were applied in.
+            changed=$(git diff --name-only --diff-filter=ACMR --merge-base "$BASE" HEAD -- 'supabase/migrations/*.sql')
+          else
+            # A manual run has no base branch. Rerun the two newest instead.
+            changed=$(ls supabase/migrations/*.sql | sort | tail -n 2)
+            echo "No base commit to compare with. Rerunning the two newest migrations."
+          fi
+          files=()
+          if [[ -n "$changed" ]]; then
+            mapfile -t files <<< "$changed"
+          fi
+          echo "Migrations to rerun: ${#files[@]}"
+          for file in "${files[@]}"; do
+            echo "rerun $file"
+            psql -X -v ON_ERROR_STOP=1 -q -d "$DB_URL" -f "$file"
+          done
       - name: Run every check in supabase/tests
         shell: bash
         run: |

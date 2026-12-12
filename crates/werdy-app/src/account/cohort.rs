@@ -50,7 +50,7 @@ pub async fn perform(backend: &SupabaseBackend, request: &Request) -> Result<Rep
                 for student in &cohort.students {
                     match load_student(backend, &student.id).await {
                         Ok((records, cursor)) => {
-                            snapshot.records.insert(student.id.clone(), records);
+                            snapshot.records.insert(student.id.clone(), records.into());
                             snapshot.student_cursors.insert(student.id.clone(), cursor);
                         }
                         // Let the account executor refresh its token and retry.

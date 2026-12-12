@@ -6,7 +6,7 @@ use std::rc::Rc;
 use werdy_calendar::{Date, LocalTime, Method, Place, fajr};
 use werdy_core::{Error, WerdyDay};
 use werdy_store::Store;
-use werdy_store::{Location, PrayerMethod, Settings};
+use werdy_store::{Location, Settings};
 
 pub(super) mod local_time;
 pub mod tab_lock;
@@ -250,6 +250,12 @@ fn local_clock_at(seconds: i64, offset: i32) -> Result<(WerdyDay, u8, u8), Error
 const RECORDS_KEY: &str = "werdy.records";
 #[cfg(any(test, target_arch = "wasm32"))]
 const DEMO_RECORDS_KEY: &str = "werdy.demo.records";
+/// What the first paint needs, so index.html never parses the records
+/// (#444). Each data mode keeps its own copy next to its records.
+#[cfg(any(test, target_arch = "wasm32"))]
+const APPEARANCE_KEY: &str = "werdy.appearance";
+#[cfg(any(test, target_arch = "wasm32"))]
+const DEMO_APPEARANCE_KEY: &str = "werdy.demo.appearance";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DataMode {
@@ -270,6 +276,50 @@ impl DataMode {
             Self::Demo => DEMO_RECORDS_KEY,
         }
     }
+
+    fn appearance_key(self) -> &'static str {
+        match self {
+            Self::Normal => APPEARANCE_KEY,
+            Self::Demo => DEMO_APPEARANCE_KEY,
+        }
+    }
+}
+
+/// The theme, palette and language codes as index.html reads them before
+/// the app loads.
+#[cfg(any(test, target_arch = "wasm32"))]
+#[derive(serde::Serialize)]
+struct Appearance<'a> {
+    theme: &'a str,
+    palette: &'a str,
+    language: &'a str,
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn appearance_json(theme: &str, palette: &str, language: &str) -> String {
+    serde_json::to_string(&Appearance {
+        theme,
+        palette,
+        language,
+    })
+    .unwrap_or_default()
+}
+
+/// Keeps a tiny copy of the theme, palette and language next to the
+/// records, so the next start paints the right colours without parsing the
+/// whole history (#444). Only the web build starts from index.html.
+pub fn remember_appearance(mode: DataMode, theme: &str, palette: &str, language: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(storage) =
+        web_sys::window().and_then(|window| window.local_storage().ok().flatten())
+    {
+        let _ = storage.set_item(
+            mode.appearance_key(),
+            &appearance_json(theme, palette, language),
+        );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (mode, theme, palette, language);
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -357,7 +407,7 @@ pub fn app_address() -> String {
 pub fn open_store(mode: DataMode) -> Rc<dyn Store> {
     #[cfg(target_arch = "wasm32")]
     {
-        Rc::new(web::LocalStore { key: mode.key() })
+        Rc::new(web::LocalStore::new(mode.key()))
     }
     #[cfg(target_os = "android")]
     {
@@ -426,14 +476,6 @@ pub fn today() -> Result<WerdyDay, Error> {
     }
 }
 
-fn method(method: PrayerMethod) -> Method {
-    match method {
-        PrayerMethod::EgyptianGeneralAuthority => Method::EgyptianGeneralAuthority,
-        PrayerMethod::MuslimWorldLeague => Method::MuslimWorldLeague,
-        PrayerMethod::UmmAlQura => Method::UmmAlQura,
-    }
-}
-
 fn calendar_parts(
     day: WerdyDay,
     offset: i32,
@@ -477,7 +519,7 @@ fn fajr_with_offset_lookup(
     let Some((date, place)) = calendar_parts(day, midnight_offset, settings)? else {
         return Ok(None);
     };
-    let first = match fajr(date, place, method(settings.prayer_method)) {
+    let first = match fajr(date, place, Method::from(settings.prayer_method)) {
         Ok(time) => time.minutes_since_midnight(),
         Err(werdy_calendar::Error::FajrDoesNotOccur) => return Ok(None),
         Err(_) => return Err(Error::InvalidDate),
@@ -488,7 +530,7 @@ fn fajr_with_offset_lookup(
     }
     let place = Place::new(place.latitude(), place.longitude(), actual_offset)
         .map_err(|_| Error::InvalidDate)?;
-    fajr(date, place, method(settings.prayer_method))
+    fajr(date, place, Method::from(settings.prayer_method))
         .map(|time| Some(time.minutes_since_midnight()))
         .map_err(|_| Error::InvalidDate)
 }
@@ -716,6 +758,29 @@ fn request_location_with_timeout(
 
 #[cfg(all(test, target_arch = "wasm32"))]
 mod browser_tests;
+
+/// Writes a cause the screen does not show to the developer console, so a
+/// status such as "save failed" does not lose why it failed.
+pub fn log_error(context: &str, error: &dyn std::fmt::Display) {
+    let line = format!("{context}: {error}");
+    #[cfg(test)]
+    LOGGED.with(|logged| logged.borrow_mut().push(line.clone()));
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::error_1(&line.into());
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("{line}");
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The lines `log_error` wrote on this test thread, oldest first.
+#[cfg(test)]
+pub fn take_logged() -> Vec<String> {
+    LOGGED.with(|logged| std::mem::take(&mut *logged.borrow_mut()))
+}
 
 /// Milliseconds from the local clock, used to order mark changes in browser tabs.
 pub fn change_time() -> u64 {
@@ -1128,6 +1193,24 @@ mod tests {
     }
 
     #[test]
+    fn appearance_sits_next_to_the_records_of_each_mode() {
+        assert_eq!(super::DataMode::Normal.appearance_key(), "werdy.appearance");
+        assert_eq!(
+            super::DataMode::Demo.appearance_key(),
+            "werdy.demo.appearance"
+        );
+    }
+
+    #[test]
+    fn appearance_json_matches_what_index_html_reads() {
+        // tests/start-appearance.test.mjs feeds this same text to index.html.
+        assert_eq!(
+            super::appearance_json("dark", "sky", "en"),
+            r#"{"theme":"dark","palette":"sky","language":"en"}"#
+        );
+    }
+
+    #[test]
     fn demo_query_never_allows_push_upload() {
         assert!(!super::push_upload_allowed(super::mode_from_query("?demo")));
         assert!(!super::push_upload_allowed(super::mode_from_query(
@@ -1377,7 +1460,7 @@ mod tests {
         let (calendar_date, place) =
             super::calendar_parts(date, 0, &settings)?.ok_or("no place")?;
         let utc_fajr =
-            werdy_calendar::fajr(calendar_date, place, super::method(settings.prayer_method))
+            werdy_calendar::fajr(calendar_date, place, Method::from(settings.prayer_method))
                 .map_err(|error| format!("{error:?}"))?;
         let actual =
             super::boundary_start(
@@ -1600,7 +1683,24 @@ mod web {
 
     /// Store backed by the browser's localStorage.
     pub struct LocalStore {
-        pub key: &'static str,
+        key: &'static str,
+        /// Another tab can change the key, so the text is read again each time.
+        watch: werdy_store::TextWatch,
+    }
+
+    impl LocalStore {
+        pub fn new(key: &'static str) -> Self {
+            Self {
+                key,
+                watch: werdy_store::TextWatch::default(),
+            }
+        }
+
+        fn read(&self) -> Result<Option<String>, StoreError> {
+            storage()?
+                .get_item(self.key)
+                .map_err(|error| StoreError::Backend(format!("{error:?}")))
+        }
     }
 
     fn storage() -> Result<web_sys::Storage, StoreError> {
@@ -1613,16 +1713,28 @@ mod web {
 
     impl Store for LocalStore {
         fn load(&self) -> Result<Option<OwnerData>, StoreError> {
-            let text = storage()?
-                .get_item(self.key)
-                .map_err(|error| StoreError::Backend(format!("{error:?}")))?;
-            text.as_deref().map(from_json).transpose()
+            self.read()?.as_deref().map(from_json).transpose()
         }
 
         fn save(&self, data: &OwnerData) -> Result<(), StoreError> {
+            self.save_json(data, &to_json(data)?)
+        }
+
+        fn save_json(&self, _data: &OwnerData, json: &str) -> Result<(), StoreError> {
             storage()?
-                .set_item(self.key, &to_json(data)?)
-                .map_err(|error| StoreError::Backend(format!("{error:?}")))
+                .set_item(self.key, json)
+                .map_err(|error| StoreError::Backend(format!("{error:?}")))?;
+            self.watch.wrote(json);
+            Ok(())
+        }
+
+        fn records_token(&self) -> Option<u64> {
+            let text = self.read().ok()?;
+            Some(self.watch.read(text.as_deref()))
+        }
+
+        fn saved_token(&self) -> Option<u64> {
+            self.watch.saved()
         }
     }
 }

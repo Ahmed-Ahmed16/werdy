@@ -1867,3 +1867,102 @@ fn visible_phone_discovers_a_pc_edit_before_its_periodic_sync() {
     assert!(initial.marks.is_empty());
     assert_eq!(received.marks[&(DeedId(1), day())].mark, Mark::Done);
 }
+
+/// How many times this thread parsed a checkpoint and the records inside
+/// one, so a test can tell a start that parses the history twice (#444).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Parses {
+    pub checkpoints: u32,
+    pub records: u32,
+}
+
+thread_local! {
+    static PARSES: std::cell::Cell<Parses> = std::cell::Cell::new(Parses::default());
+}
+
+pub(super) fn count_parse(change: impl FnOnce(&mut Parses)) {
+    PARSES.with(|parses| {
+        let mut current = parses.get();
+        change(&mut current);
+        parses.set(current);
+    });
+}
+
+fn take_parses() -> Parses {
+    PARSES.with(|parses| parses.take())
+}
+
+#[test]
+fn a_signed_in_cold_start_parses_the_checkpoint_and_records_once() {
+    let vault = Rc::new(storage::MemoryVault::default());
+    AccountStore::open(
+        Rc::new(werdy_store::MemoryStore::default()),
+        vault.clone(),
+        true,
+    )
+    .sign_in(session(), &records())
+    .unwrap();
+    take_parses();
+
+    let store = AccountStore::open(Rc::new(werdy_store::MemoryStore::default()), vault, true);
+    let screen = AppState::start(&store, day(), vec![]);
+
+    assert_eq!(screen.data.deeds, records().deeds);
+    assert_eq!(
+        take_parses(),
+        Parses {
+            checkpoints: 1,
+            records: 1
+        }
+    );
+    // The parsed records serve one load only; the next load reads again.
+    assert_eq!(store.load().unwrap().unwrap().deeds, records().deeds);
+    assert_eq!(
+        take_parses(),
+        Parses {
+            checkpoints: 0,
+            records: 1
+        }
+    );
+}
+
+#[test]
+fn a_checkpoint_saved_after_open_wins_over_the_records_parsed_at_open() {
+    let vault = Rc::new(storage::MemoryVault::default());
+    AccountStore::open(
+        Rc::new(werdy_store::MemoryStore::default()),
+        vault.clone(),
+        true,
+    )
+    .sign_in(session(), &records())
+    .unwrap();
+    let opened = AccountStore::open(
+        Rc::new(werdy_store::MemoryStore::default()),
+        vault.clone(),
+        true,
+    );
+    let other = AccountStore::open(Rc::new(werdy_store::MemoryStore::default()), vault, true);
+    let mut changed = other.load().unwrap().unwrap();
+    changed.set_mark(DeedId(1), day(), Some(MarkEntry::new(Mark::Done, day())), 1);
+    other.save(&changed).unwrap();
+
+    assert_eq!(opened.load().unwrap().unwrap(), changed);
+}
+
+#[test]
+fn a_saved_checkpoint_wins_over_the_records_parsed_at_open() {
+    let vault = Rc::new(storage::MemoryVault::default());
+    AccountStore::open(
+        Rc::new(werdy_store::MemoryStore::default()),
+        vault.clone(),
+        true,
+    )
+    .sign_in(session(), &records())
+    .unwrap();
+    let store = AccountStore::open(Rc::new(werdy_store::MemoryStore::default()), vault, true);
+    let mut changed = records();
+    changed.set_mark(DeedId(1), day(), Some(MarkEntry::new(Mark::Done, day())), 1);
+    store.save(&changed).unwrap();
+
+    assert_eq!(store.load().unwrap().unwrap().marks, changed.marks);
+}

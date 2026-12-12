@@ -30,6 +30,8 @@ mod reports;
 mod settings;
 mod sharing;
 mod sheet;
+#[cfg(test)]
+mod start_timing;
 mod streak;
 mod summary;
 mod support;
@@ -39,7 +41,7 @@ mod update;
 use std::{collections::BTreeSet, rc::Rc};
 
 use dioxus::prelude::*;
-use werdy_store::{Store, Theme};
+use werdy_store::{Palette, Store, Theme};
 
 use crate::account::AccountStore;
 use crate::i18n::{Language, Texts};
@@ -62,7 +64,7 @@ pub fn native_start_page() -> String {
 
 // Keep local font files in the asset bundle for offline web and Android builds.
 #[used]
-static FONT_FILES: Asset = asset!("/assets/fonts", AssetOptions::folder());
+pub(crate) static FONT_FILES: Asset = asset!("/assets/fonts", AssetOptions::folder());
 
 fn demo_today() -> Result<werdy_core::WerdyDay, String> {
     let settings = demo::demo_settings().map_err(|error| error.to_string())?;
@@ -101,7 +103,7 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
     if mode == platform::DataMode::Normal && store.account.borrow().session.is_none() {
         let held = BTreeSet::new();
         state.move_level_deeds_to_groups(store, &held);
-        state.apply_friday_jumuah(store, &held);
+        state.apply_friday_jumuah_on_open(store, &held);
     }
     state.show_welcome_on_open(store);
     state.settle_badges_on_open(store);
@@ -122,33 +124,28 @@ fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
     scratch.save(&records).map_err(|error| error.to_string())?;
     let mut settled = AppState::start(&scratch, today, starter::slot_order());
     settled.settle_badges_on_open(&scratch);
-    records.celebrated_badges = settled.data.celebrated_badges;
+    records.celebrated_badges = settled.data.celebrated_badges.clone();
     store.save(&records).map_err(|error| error.to_string())?;
     Ok(AppState::start(store, today, starter::slot_order()))
 }
 
-fn theme_color_pair(palette: &str) -> (&'static str, &'static str) {
-    match palette {
-        "fajr" => ("#EEF6FC", "#11151A"),
-        "green" => ("#F4F6F3", "#0E1411"),
-        "cream" => ("#F8F3E9", "#1B1713"),
-        "sky" => ("#F1F7FC", "#0F1922"),
-        "gray" => ("#F4F4F4", "#101010"),
-        _ => ("#F7F3E6", "#101318"),
-    }
+/// The canvas colour of a palette, as `(light, dark)`.
+fn theme_color_pair(palette: Palette) -> (&'static str, &'static str) {
+    palette.spec().background
 }
 
-fn theme_colors(theme: &str, palette: &str) -> (&'static str, &'static str) {
+fn theme_colors(theme: Theme, palette: Palette) -> (&'static str, &'static str) {
     let (light, dark) = theme_color_pair(palette);
     match theme {
-        "light" => (light, light),
-        "dark" => (dark, dark),
-        _ => (light, dark),
+        Theme::Light => (light, light),
+        Theme::Dark => (dark, dark),
+        Theme::System => (light, dark),
     }
 }
 
-fn sync_document_theme_script(theme: &str, palette: &str) -> String {
+fn sync_document_theme_script(theme: Theme, palette: Palette) -> String {
     let (light, dark) = theme_colors(theme, palette);
+    let (theme, palette) = (theme.code(), palette.code());
     format!(
         "Object.assign(document.documentElement.dataset, {{ theme: '{theme}', palette: '{palette}' }});\
          if (window.werdySyncThemeColor) {{ window.werdySyncThemeColor('{theme}', '{palette}'); }} else {{\
@@ -192,6 +189,75 @@ mod tests {
             Rc::new(MemoryVault::default()),
             false,
         )
+    }
+
+    /// A saved sheet that counts how often it is read and written.
+    #[derive(Default)]
+    struct CountingStore {
+        inner: MemoryStore,
+        loads: std::cell::Cell<u32>,
+        saves: std::cell::Cell<u32>,
+    }
+
+    impl Store for CountingStore {
+        fn load(&self) -> Result<Option<werdy_store::OwnerData>, werdy_store::StoreError> {
+            self.loads.set(self.loads.get() + 1);
+            self.inner.load()
+        }
+
+        fn save(&self, data: &werdy_store::OwnerData) -> Result<(), werdy_store::StoreError> {
+            self.saves.set(self.saves.get() + 1);
+            self.inner.save(data)
+        }
+    }
+
+    /// A signed out sheet as a normal day finds it: set up, badges settled,
+    /// this version seen and today's welcome shown.
+    fn settled_sheet(
+        today: werdy_core::WerdyDay,
+    ) -> Result<werdy_store::OwnerData, Box<dyn std::error::Error>> {
+        let start = today.previous()?;
+        let mut records = werdy_store::OwnerData {
+            deeds: vec![Deed::new(
+                DeedId(1),
+                start,
+                DeedRule {
+                    schedule: Schedule::EveryDay,
+                    target: None,
+                    category: CategoryKey::new("quran"),
+                    slot: SlotKey::new("any_time"),
+                },
+            )],
+            last_deed_id: 1,
+            first_run_complete: true,
+            last_seen_version: Some(crate::whats_new::CURRENT_VERSION.to_owned()),
+            last_welcome_day: Some(today),
+            celebrated_badges: Some(std::collections::BTreeSet::new()),
+            ..Default::default()
+        };
+        records.set_mark(
+            DeedId(1),
+            start,
+            Some(werdy_core::MarkEntry::new(Mark::Done, start)),
+            1,
+        );
+        Ok(records)
+    }
+
+    #[test]
+    fn a_signed_out_cold_start_reads_the_saved_sheet_once() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let records = settled_sheet(crate::platform::today()?)?;
+        let saved = Rc::new(CountingStore::default());
+        saved.inner.save(&records)?;
+        let store = AccountStore::open(saved.clone(), Rc::new(MemoryVault::default()), true);
+
+        let state = start_app_state(DataMode::Normal, &store)?;
+
+        assert_eq!(state.data, records);
+        assert_eq!(saved.loads.get(), 1);
+        assert_eq!(saved.saves.get(), 0);
+        Ok(())
     }
 
     #[test]
@@ -538,6 +604,112 @@ mod tests {
         }
     }
 
+    /// Each `button` or `input` tag in `html` that has no class, leaving out
+    /// check boxes and radio buttons, which keep the browser's own look.
+    fn unstyled_controls(html: &str) -> Vec<String> {
+        let mut bare = Vec::new();
+        for tag in ["<button", "<input"] {
+            for (start, _) in html.match_indices(tag) {
+                let head = html[start..].split('>').next().unwrap_or_default();
+                let choice = head.contains("type=\"checkbox\"") || head.contains("type=\"radio\"");
+                if !choice && !head.contains(" class=") {
+                    bare.push(head.to_owned());
+                }
+            }
+        }
+        bare
+    }
+
+    #[test]
+    fn the_unstyled_control_check_skips_classes_and_choices() {
+        let html = concat!(
+            "<button class=\"a\">x</button><button>y</button>",
+            "<input type=\"radio\"/><input type=\"text\"/><input class=\"b\"/>",
+        );
+        assert_eq!(
+            unstyled_controls(html),
+            ["<button", "<input type=\"text\"/"]
+        );
+    }
+
+    /// A button or text field with no class falls back to the browser's plain
+    /// look, which read as broken on the settings screen. This renders every
+    /// settings page and the Support tab, signed out and in the demo.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn every_settings_button_and_text_field_has_a_style_class() {
+        use dioxus::prelude::*;
+
+        use crate::state::{Screen, SettingsPage};
+
+        thread_local! {
+            static SCREEN: std::cell::Cell<Screen> = const { std::cell::Cell::new(Screen::Settings) };
+        }
+
+        #[component]
+        fn ShellHarness(mode: DataMode) -> Element {
+            let texts = use_hook(|| Rc::new(crate::i18n::Texts::load()));
+            use_context_provider(|| texts);
+            let account = use_hook(|| Rc::new(demo_store()));
+            use_context_provider(|| crate::account::runtime::AccountHandle(account.clone()));
+            let initial = use_hook(|| {
+                let mut state = start_app_state(mode, &account).unwrap();
+                state.data.settings.language = "en".into();
+                state.screen = SCREEN.with(std::cell::Cell::get);
+                state
+            });
+            let store: Rc<dyn werdy_store::Store> = account;
+            rsx! { super::Shell { initial, store: super::StoreHandle(store), mode } }
+        }
+
+        fn rows() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| Rc::new(demo_store()));
+            let state = use_signal(|| {
+                let mut app = start_app_state(DataMode::Normal, &store).unwrap();
+                app.data.settings.language = "en".into();
+                app.data.settings.show_streak = true;
+                app
+            });
+            let store = use_signal(|| store as Rc<dyn werdy_store::Store>);
+            use_context_provider(|| state);
+            use_context_provider(|| super::context::Actions::new(state, store));
+            rsx! { super::reminders::PrayerReminderRows {} }
+        }
+
+        let mut screens = vec![Screen::Settings, Screen::Support];
+        screens.extend(
+            super::settings::settings_rows(true)
+                .iter()
+                .map(|row| Screen::SettingsPage(row.page)),
+        );
+        assert!(screens.contains(&Screen::SettingsPage(SettingsPage::Account)));
+        let mut bare = Vec::new();
+        let mut controls = 0;
+        for mode in [DataMode::Normal, DataMode::Demo] {
+            for &screen in &screens {
+                SCREEN.with(|cell| cell.set(screen));
+                let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
+                dom.rebuild_in_place();
+                let html = dioxus_ssr::render(&dom);
+                assert!(html.contains("settings-screen"), "{screen:?}: {html}");
+                controls += html.matches("<button").count() + html.matches("<input").count();
+                bare.extend(
+                    unstyled_controls(&html)
+                        .into_iter()
+                        .map(|head| format!("{mode:?} {screen:?}: {head}")),
+                );
+            }
+        }
+        let mut dom = VirtualDom::new(rows);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("reminder-switch"), "{html}");
+        bare.extend(unstyled_controls(&html));
+        assert!(controls > 40, "only {controls} controls rendered");
+        assert!(bare.is_empty(), "unstyled elements:\n{}", bare.join("\n"));
+    }
+
     #[test]
     #[allow(clippy::unwrap_used)]
     fn notifications_page_mounts_with_real_and_demo_contexts() {
@@ -597,23 +769,39 @@ mod tests {
 
     #[test]
     fn theme_color_sync_covers_every_palette_and_manual_theme() {
+        use werdy_store::Theme;
+
         let tokens = include_str!("../../assets/tokens.css");
         let index_html = include_str!("../../index.html");
         assert!(index_html.contains("window.werdySyncThemeColor"));
-        for palette in ["gold", "fajr", "green", "cream", "sky", "gray"] {
+        assert!(index_html.contains(&format!(
+            "window.werdyDefaultPalette = \"{}\";",
+            werdy_store::Palette::default().code()
+        )));
+        for &palette in werdy_store::Palette::ALL {
+            let code = palette.code();
             let (light, dark) = theme_color_pair(palette);
             assert!(
-                tokens.contains(light),
-                "missing light {light} for {palette}"
+                tokens.contains(&format!(
+                    "[data-palette=\"{code}\"] {{\n  --bg: {light};\n  --dark-bg: {dark};\n"
+                )),
+                "tokens.css has no canvas {light} / {dark} for {code}"
             );
-            assert!(tokens.contains(dark), "missing dark {dark} for {palette}");
-            assert!(index_html.contains(light), "index.html missing {light}");
-            assert!(index_html.contains(dark), "index.html missing {dark}");
-            assert_eq!(theme_colors("system", palette), (light, dark));
-            assert_eq!(theme_colors("light", palette), (light, light));
-            assert_eq!(theme_colors("dark", palette), (dark, dark));
-            let script = sync_document_theme_script("dark", palette);
-            assert!(script.contains(&format!("window.werdySyncThemeColor('dark', '{palette}')")));
+            assert!(
+                index_html.contains(&format!("{code}: [\"{light}\", \"{dark}\"],")),
+                "index.html map misses {code}"
+            );
+            assert!(
+                index_html.contains(&format!(
+                    "html[data-palette=\"{code}\"] {{ --start-light: {light}; --start-dark: {dark}; }}"
+                )),
+                "index.html start colours miss {code}"
+            );
+            assert_eq!(theme_colors(Theme::System, palette), (light, dark));
+            assert_eq!(theme_colors(Theme::Light, palette), (light, light));
+            assert_eq!(theme_colors(Theme::Dark, palette), (dark, dark));
+            let script = sync_document_theme_script(Theme::Dark, palette);
+            assert!(script.contains(&format!("window.werdySyncThemeColor('dark', '{code}')")));
             assert!(script.contains(dark));
         }
     }
@@ -846,41 +1034,39 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     back::use_back_button();
     #[cfg(target_arch = "wasm32")]
     update::use_update_provider();
+    marks::use_count_input_helper();
 
     let records_generation = state.read().records_generation;
     let settings = &state.read().data.settings;
     let language = Language::from_code(&settings.language);
     let texts = use_context::<Rc<Texts>>();
-    let theme = match settings.theme {
-        Theme::System => "system",
-        Theme::Light => "light",
-        Theme::Dark => "dark",
-    };
-
+    let (theme, palette) = (settings.theme, settings.palette);
     // The home screen icon follows the palette on Android.
     #[cfg(target_os = "android")]
-    use_effect(use_reactive((&settings.palette,), |(palette,)| {
-        crate::platform::use_launcher_palette(palette)
+    use_effect(use_reactive((&palette,), |(palette,)| {
+        platform::use_launcher_palette(palette)
     }));
-    let palette = settings.palette.code();
     // The browser paints the document behind the app during overscroll and
     // reads theme-color for Safari chrome and the Home Screen status bar.
+    use_effect(use_reactive((&theme, &palette), |(theme, palette)| {
+        let _ = document::eval(&sync_document_theme_script(theme, palette));
+        // The service worker reads the palette to draw prayer reminders.
+        #[cfg(target_arch = "wasm32")]
+        let _ = document::eval(&worker_look_script(palette.code()));
+    }));
+    // The next start reads these before the app loads (#444).
     let language_code = language.code();
     use_effect(use_reactive(
         (&theme, &palette, &language_code),
-        |(theme, palette, language)| {
-            let _ = document::eval(&sync_document_theme_script(theme, palette));
+        move |(theme, palette, language)| {
+            platform::remember_appearance(mode, theme.code(), palette.code(), language);
             // The Android start page reads this to open in the same look.
             #[cfg(not(target_arch = "wasm32"))]
             let _ = document::eval(&crate::native_index::remember_look_script(
-                theme, palette, language,
+                theme.code(),
+                palette.code(),
+                language,
             ));
-            // The service worker reads the palette to draw prayer reminders.
-            #[cfg(target_arch = "wasm32")]
-            {
-                let _ = language;
-                let _ = document::eval(&worker_look_script(palette));
-            }
         },
     ));
     if sharing.read().selected.is_some() {
@@ -895,8 +1081,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             class: "werdy-root",
             dir: language.dir(),
             lang: language.code(),
-            "data-theme": theme,
-            "data-palette": palette,
+            "data-theme": theme.code(),
+            "data-palette": palette.code(),
             if state.read().data.first_run_complete { rail::Rail {} }
             // The badge moment hands focus here when the control that had it
             // is gone.

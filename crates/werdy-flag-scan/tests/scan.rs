@@ -1,4 +1,4 @@
-use werdy_flag_scan::FlagScan;
+use werdy_flag_scan::{FlagScan, FlagScanError};
 
 #[test]
 fn the_worker_flags_an_expired_phone_window_and_skips_a_missing_upload()
@@ -553,5 +553,99 @@ fn stored_day_ends_stay_under_the_server_limit() -> Result<(), Box<dyn std::erro
     let kept = progress["boundaries"].as_array().ok_or("no day ends")?;
     assert_eq!(kept.len(), 450);
     assert_eq!(kept.last(), rows(765, 1).first());
+    Ok(())
+}
+
+#[test]
+fn a_checkpoint_that_cannot_be_restored_is_reported_and_replays_from_the_start()
+-> Result<(), Box<dyn std::error::Error>> {
+    let saved = serde_json::json!({"checkpoint": "not a view", "base_day": null, "replay": null})
+        .to_string();
+    let scan = FlagScan::resume(&saved, &input_on(3))?;
+    // The scan starts again from the first change, as before.
+    assert_eq!(scan.cursor(), "0");
+    assert!(scan.checkpoint_changed());
+    assert!(matches!(
+        scan.restore_failure(),
+        Some(werdy_sync::SyncError::CorruptCheckpoint(
+            werdy_sync::CheckpointError::Json(_)
+        ))
+    ));
+    let text = scan
+        .restore_error()
+        .ok_or("the failed restore was not reported")?;
+    assert!(text.starts_with("invalid sync data: "), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_restored_checkpoint_or_none_reports_no_restore_error() -> Result<(), Box<dyn std::error::Error>>
+{
+    let scan = FlagScan::resume(&settled_after_day_two()?, &input_on(6))?;
+    assert_eq!(scan.cursor(), "2");
+    assert!(!scan.checkpoint_changed());
+    assert_eq!(scan.restore_error(), None);
+    let empty = serde_json::json!({"checkpoint": null, "base_day": null, "replay": null});
+    let scan = FlagScan::resume(&empty.to_string(), &input_on(6))?;
+    assert_eq!(scan.restore_error(), None);
+    assert!(FlagScan::new()?.restore_failure().is_none());
+    Ok(())
+}
+
+/// The worker gets the same text it got when every error was a string.
+#[test]
+fn typed_errors_keep_the_text_the_worker_saw() -> Result<(), Box<dyn std::error::Error>> {
+    let saved = settled_after_day_two()?;
+    let bad_checkpoint = FlagScan::resume("{", &input_on(6)).err();
+    assert_eq!(bad_checkpoint, Some(FlagScanError::InvalidCheckpoint));
+    assert_eq!(
+        FlagScanError::InvalidCheckpoint.to_string(),
+        "invalid flag checkpoint"
+    );
+    let bad_input = FlagScan::resume(&saved, "{").err();
+    assert_eq!(bad_input, Some(FlagScanError::InvalidInput));
+    assert_eq!(
+        FlagScanError::InvalidInput.to_string(),
+        "invalid flag scan input"
+    );
+    let mut scan = FlagScan::new()?;
+    assert_eq!(scan.apply_page("{"), Err(FlagScanError::InvalidPage));
+    assert_eq!(
+        FlagScanError::InvalidPage.to_string(),
+        "invalid flag stream page"
+    );
+    let no_run = serde_json::json!({
+        "now_ms": 0, "under_logged_percent": 50, "flag_run_days": 0, "plan": null
+    });
+    let core = scan.assess(&no_run.to_string()).err();
+    assert_eq!(
+        core,
+        Some(FlagScanError::Core(werdy_core::Error::InvalidFlagRun))
+    );
+    assert_eq!(
+        FlagScanError::Core(werdy_core::Error::InvalidFlagRun).to_string(),
+        werdy_core::Error::InvalidFlagRun.to_string()
+    );
+    for (error, text) in [
+        (FlagScanError::InvalidChangeTime, "invalid change time"),
+        (
+            FlagScanError::EncodeProgress,
+            "could not encode the flag progress",
+        ),
+        (
+            FlagScanError::EncodeAssessment,
+            "could not encode the flag assessment",
+        ),
+        (
+            FlagScanError::EncodeSteps,
+            "could not encode the flag steps",
+        ),
+        (
+            FlagScanError::Sync(werdy_sync::SyncError::Exhausted),
+            "sync counter exhausted",
+        ),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
     Ok(())
 }

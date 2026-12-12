@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use werdy_core::{DeedId, DeedNote, ExcuseCredit, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
@@ -44,7 +45,9 @@ impl Request {
 pub struct Snapshot {
     pub cohorts: Vec<Cohort>,
     pub mine: Option<MyCohort>,
-    pub records: BTreeMap<String, OwnerData>,
+    /// Each loaded student's records. Shared, so the screens read them
+    /// without a copy.
+    pub records: BTreeMap<String, Arc<OwnerData>>,
     pub student_cursors: BTreeMap<String, u64>,
     pub assignment_candidates: BTreeMap<String, Vec<werdy_sync::CohortPerson>>,
     pub flag_context: Option<CohortFlagContext>,
@@ -482,7 +485,7 @@ impl CohortSource for LiveCohorts {
             .filter(|candidate| candidate.id == cohort)
             .flat_map(|cohort| &cohort.students)
             .filter_map(|student| {
-                let records = self.snapshot.records.get(&student.id)?.clone();
+                let records = Arc::clone(self.snapshot.records.get(&student.id)?);
                 Some(StudentInfo {
                     id: student.id.clone(),
                     name: student.email.clone().unwrap_or_else(|| student.id.clone()),
@@ -492,6 +495,16 @@ impl CohortSource for LiveCohorts {
                 })
             })
             .collect()
+    }
+
+    fn student_count(&self, cohort: &str) -> usize {
+        self.snapshot
+            .cohorts
+            .iter()
+            .filter(|candidate| candidate.id == cohort)
+            .flat_map(|cohort| &cohort.students)
+            .filter(|student| self.snapshot.records.contains_key(&student.id))
+            .count()
     }
 
     fn add_deed(
@@ -674,7 +687,7 @@ mod tests {
                         created_at: 1,
                     }],
                 }],
-                records: [("s".into(), own)].into_iter().collect(),
+                records: [("s".into(), Arc::new(own))].into_iter().collect(),
                 student_cursors: [("s".into(), 12)].into_iter().collect(),
                 mine: None,
                 ..Snapshot::default()
@@ -740,7 +753,7 @@ mod tests {
         use werdy_core::{ExcuseCredit, Mark, MarkEntry, NoteId};
 
         let mut live = source();
-        let student = live.snapshot.records.get_mut("s").unwrap();
+        let student = Arc::make_mut(live.snapshot.records.get_mut("s").unwrap());
         student.set_mark(
             DeedId(2),
             day(),
@@ -776,10 +789,7 @@ mod tests {
         ));
         assert!(werdy_sync::check_cohort_batch(std::slice::from_ref(operation.as_ref())).is_err());
         assert!(live.save_student_deed_note("s", None, &note, 11).is_err());
-        live.snapshot
-            .records
-            .get_mut("s")
-            .unwrap()
+        Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
             .set_deed_note(note.id(), Some(note.clone()), 2)
             .unwrap();
         let tomorrow = day().next().unwrap();
@@ -806,7 +816,7 @@ mod tests {
     fn noted_source(credit: werdy_core::ExcuseCredit) -> (LiveCohorts, DeedNote) {
         use werdy_core::{Mark, MarkEntry, NoteId};
         let mut live = source();
-        let student = live.snapshot.records.get_mut("s").unwrap();
+        let student = Arc::make_mut(live.snapshot.records.get_mut("s").unwrap());
         student.set_mark(
             DeedId(2),
             day(),
@@ -834,10 +844,7 @@ mod tests {
     fn student_saves(live: &mut LiveCohorts, note: &DeedNote, text: &str, credit: ExcuseCredit) {
         let newer =
             DeedNote::new(note.id(), day(), text, credit, note.deeds().to_vec(), day()).unwrap();
-        live.snapshot
-            .records
-            .get_mut("s")
-            .unwrap()
+        Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
             .set_deed_note(note.id(), Some(newer), 3)
             .unwrap();
     }
@@ -880,10 +887,7 @@ mod tests {
     fn a_deleted_note_comes_back_only_when_support_saves_it_as_new() {
         let (mut live, note) = noted_source(ExcuseCredit::Half);
         let draft = kept(Some(note.clone()), "Ill and travelling", ExcuseCredit::Half);
-        live.snapshot
-            .records
-            .get_mut("s")
-            .unwrap()
+        Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
             .set_deed_note(note.id(), None, 3)
             .unwrap();
 
@@ -981,10 +985,7 @@ mod tests {
         let id = NoteId(7);
         let original =
             DeedNote::new(id, date, "Ill", ExcuseCredit::Full, vec![DeedId(2)], date).unwrap();
-        live.snapshot
-            .records
-            .get_mut("s")
-            .unwrap()
+        Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
             .set_deed_note(id, Some(original.clone()), 1)
             .unwrap();
         let later = date.next().unwrap().next().unwrap().next().unwrap();
@@ -1013,15 +1014,12 @@ mod tests {
             werdy_core::DayNote::new("Rest", werdy_core::ExcuseCredit::None, day()).unwrap();
         let other =
             werdy_core::DayNote::new("Travel", werdy_core::ExcuseCredit::Half, day()).unwrap();
-        live.snapshot
-            .records
-            .get_mut("s")
-            .unwrap()
+        Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
             .day_notes
             .insert(day(), current.clone());
         let mut second = OwnerData::default();
         second.day_notes.insert(day(), other.clone());
-        live.snapshot.records.insert("second".into(), second);
+        live.snapshot.records.insert("second".into(), second.into());
 
         assert!(matches!(
             live.archive_student_note("s", day(), &other),
@@ -1066,6 +1064,10 @@ mod tests {
         let loaded = live.students("c");
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].id, "s");
+        assert_eq!(live.student_count("c"), 1);
+        assert_eq!(live.student_count("unknown"), 0);
+        // The list shares the loaded records; it does not copy them.
+        assert!(Arc::ptr_eq(&loaded[0].records, &live.snapshot.records["s"]));
     }
 
     #[test]
@@ -1082,7 +1084,7 @@ mod tests {
 
     #[test]
     fn locks_use_metadata_even_for_custom_deeds_and_ignore_deleted_ids() {
-        let mut own = source().snapshot.records.remove("s").unwrap();
+        let mut own = Arc::unwrap_or_clone(source().snapshot.records.remove("s").unwrap());
         own.cohort_locked_deeds.insert(DeedId(99));
         own.starter_keys.insert(DeedId(2), "quran_reading".into());
         assert_eq!(locked_deeds(&own), [DeedId(1)].into_iter().collect());
@@ -1094,10 +1096,7 @@ mod tests {
     #[test]
     fn a_ready_pick_the_student_already_tracks_is_refused_and_queues_nothing() {
         let mut live = source();
-        live.snapshot
-            .records
-            .get_mut("s")
-            .unwrap()
+        Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
             .starter_keys
             .insert(DeedId(2), "quran_reading".into());
         let pick = NewDeed {
@@ -1190,10 +1189,7 @@ mod tests {
     #[test]
     fn starter_edits_require_the_cursor_of_the_loaded_student() {
         let mut live = source();
-        live.snapshot
-            .records
-            .get_mut("s")
-            .unwrap()
+        Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
             .starter_keys
             .insert(DeedId(1), "quran_reading".into());
         live.snapshot.student_cursors.remove("s");

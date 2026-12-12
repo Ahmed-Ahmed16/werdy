@@ -56,7 +56,8 @@ mod tests {
 
     #[test]
     fn request_names_the_palette_and_every_palette_default_first() {
-        let sent: serde_json::Value = serde_json::from_str(&request(Palette::Sky)).unwrap();
+        let sky = Palette::from_code("sky").expect("sky palette");
+        let sent: serde_json::Value = serde_json::from_str(&request(sky)).unwrap();
         assert_eq!(sent["palette"], "sky");
         assert_eq!(
             sent["palettes"],
@@ -67,7 +68,7 @@ mod tests {
 
     #[test]
     fn every_palette_has_a_launcher_entry_and_only_the_default_starts_on() {
-        for palette in Palette::ALL {
+        for &palette in Palette::ALL {
             let entry = format!(
                 "android:name=\"com.ahmedhossam.werdy.icon.{}\"",
                 palette.code()

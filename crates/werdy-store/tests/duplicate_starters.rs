@@ -477,3 +477,26 @@ fn an_unlocked_support_starter_keeps_its_history_separate_from_the_personal_star
     }
     Ok(())
 }
+
+#[test]
+fn a_rule_edit_on_the_copy_before_the_kept_deeds_latest_rule_is_left_out() -> TestResult {
+    let mut records = OwnerData::default();
+    add(&mut records, 1, day(20)?, "web", "fajr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "fajr_on_time");
+    let kept_edit = DeedRule {
+        target: Some(Target::new(3, "rakah")?),
+        ..rule()
+    };
+    let copy_edit = DeedRule {
+        target: Some(Target::new(2, "rakah")?),
+        ..rule()
+    };
+    records.deeds[0].change_rule(day(29)?, kept_edit.clone())?;
+    records.deeds[1].change_rule(day(28)?, copy_edit)?;
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    let kept = &records.deeds[0];
+    assert_eq!(kept.id, DeedId(1));
+    assert_eq!(kept.rule_on(day(28)?), Some(&rule()));
+    assert_eq!(kept.rule_on(day(29)?), Some(&kept_edit));
+    Ok(())
+}

@@ -418,7 +418,8 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
     let sharing = use_context::<Signal<Sharing>>();
     let cohorts = use_context::<super::cohort::CohortHandle>();
     let mut confirm = use_signal(|| None::<String>);
-    let data = sharing.read().clone();
+    // Borrowed, not cloned: a watched sheet in the view can be large.
+    let data = sharing.read();
     let my_cohort = cohorts.my_cohort();
     let my_cohort_id = cohorts.current_live().and_then(|live| {
         live.borrow()
@@ -564,7 +565,8 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
     let cohorts = use_context::<super::cohort::CohortHandle>();
     let mut support_ui = use_context::<Signal<super::cohort::SupportUi>>();
     let mut confirm = use_signal(|| None::<String>);
-    let data = sharing.read().clone();
+    // Borrowed, not cloned: a watched sheet in the view can be large.
+    let data = sharing.read();
     let runs = cohorts.cohorts();
     // None while cohort data loads: the list waits rather than showing my
     // own students as people I merely read.
@@ -874,7 +876,8 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
             run(sharing, load_store.clone(), Request::MyCode);
         }
     });
-    let data = sharing.read().clone();
+    // Borrowed, not cloned: a watched sheet in the view can be large.
+    let data = sharing.read();
     let code = data.personal_code.clone().map(|code| code.code);
     let renew_store = handle.0.clone();
 
@@ -943,7 +946,8 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
     let first_cohort = cohorts.first().map(|cohort| cohort.id.clone());
     let mut cohort = use_signal(move || first_cohort);
     use_effect(move || sharing.write().sheet_opened());
-    let data = sharing.read().clone();
+    // Borrowed, not cloned: a watched sheet in the view can be large.
+    let data = sharing.read();
     let choices = follow_choices(!cohorts.is_empty());
     let code_store = handle.0.clone();
     // What is still offered: the cohort list may change while the sheet is open.
@@ -1412,14 +1416,42 @@ mod tests {
         );
     }
 
+    /// The code of every Rust file of the app, tests left out. Reading the
+    /// whole tree keeps the key scan below right when code moves to another
+    /// file.
+    fn app_code() -> String {
+        fn walk(dir: &std::path::Path, out: &mut String) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    let source = std::fs::read_to_string(&path).unwrap_or_default();
+                    out.push_str(source.split("#[cfg(test)]").next().unwrap_or_default());
+                    out.push('\n');
+                }
+            }
+        }
+        let mut code = String::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut code,
+        );
+        code
+    }
+
     /// Every text key the Support tab uses exists in both languages,
-    /// including the `-help` lines built from a label or choice key.
+    /// including the `-help` lines built from a label or choice key. Text
+    /// keys are literals, so this reads them from the code: rendering would
+    /// only reach the keys of the states a test sets up.
     #[test]
     fn every_support_key_has_arabic_and_english_text() {
         use crate::i18n::{Language, Texts};
         let texts = Texts::load();
-        let source = include_str!("support.rs");
-        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let code = app_code();
         // Literals passed to i18n.t or i18n.t_with.
         let mut keys: Vec<String> = ["t(\"", "t_with(\""]
             .iter()

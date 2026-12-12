@@ -1,7 +1,11 @@
 //! One overall streak of counted days, with one grace day in any 7 days
 //! (decision 0068). Every number here comes from the record; nothing is stored.
 
-use crate::{DeedId, ExcuseCredit, OwnerRecords, WerdyDay};
+use std::collections::btree_map::Range;
+use std::iter::Peekable;
+
+use crate::score::NotesByDay;
+use crate::{Deed, DeedId, DeedNote, ExcuseCredit, MarkEntry, Marks, OwnerRecords, WerdyDay};
 
 /// Days in the span that may hold at most one grace day.
 pub const GRACE_SPAN_DAYS: i64 = 7;
@@ -27,8 +31,17 @@ pub struct DayFill {
 impl DayFill {
     /// Counts the filled and due deeds of one werdy day.
     pub fn on(records: &OwnerRecords<'_>, day: WerdyDay) -> Self {
+        Self::from_deeds(due_deeds(
+            records,
+            day,
+            &notes_on(records, day),
+            marked_in(records, day),
+        ))
+    }
+
+    fn from_deeds(deeds: impl Iterator<Item = (DeedId, bool)>) -> Self {
         let mut fill = Self::default();
-        for (_, filled) in due_deeds(records, day) {
+        for (_, filled) in deeds {
             fill.due = fill.due.saturating_add(1);
             if filled {
                 fill.filled = fill.filled.saturating_add(1);
@@ -40,10 +53,15 @@ impl DayFill {
     /// The due deeds of one werdy day that are not filled yet, in record
     /// order: no mark, and no note with credit covers them.
     pub fn unfilled(records: &OwnerRecords<'_>, day: WerdyDay) -> Vec<DeedId> {
-        due_deeds(records, day)
-            .filter(|(_, filled)| !filled)
-            .map(|(id, _)| id)
-            .collect()
+        due_deeds(
+            records,
+            day,
+            &notes_on(records, day),
+            marked_in(records, day),
+        )
+        .filter(|(_, filled)| !filled)
+        .map(|(id, _)| id)
+        .collect()
     }
 
     /// The day counts when at least 80% of its due deeds are filled. A day
@@ -63,30 +81,82 @@ impl DayFill {
     }
 }
 
-/// Each due deed of the day, with whether it is filled.
+/// The deed notes on one day, in record order.
+fn notes_on<'a>(records: &OwnerRecords<'a>, day: WerdyDay) -> Vec<&'a DeedNote> {
+    records
+        .deed_notes
+        .iter()
+        .filter(|note| note.day() == day)
+        .collect()
+}
+
+/// Says whether a deed has a mark on `day`, by a lookup in the marks.
+fn marked_in<'a>(
+    records: &'a OwnerRecords<'_>,
+    day: WerdyDay,
+) -> impl FnMut(usize, &Deed) -> bool + 'a {
+    move |_, deed| records.marks.contains_key(&(deed.id, day))
+}
+
+/// Each deed's marks in day order, for a walk over many days in a row.
+/// One lookup per deed and day in a map with a mark for every deed and day
+/// was most of the streak's time (#448); stepping through each deed's
+/// marks in order finds the same marks without it.
+struct MarkCursors<'a> {
+    cursors: Vec<Peekable<Range<'a, (DeedId, WerdyDay), MarkEntry>>>,
+}
+
+impl<'a> MarkCursors<'a> {
+    /// Cursors over each deed's marks from `from` up to the day before `to`.
+    /// `from` must be before `to`.
+    fn new(records: &OwnerRecords<'a>, from: WerdyDay, to: WerdyDay) -> Self {
+        let marks: &'a Marks = records.marks;
+        Self {
+            cursors: records
+                .deeds
+                .iter()
+                .map(|deed| marks.range((deed.id, from)..(deed.id, to)).peekable())
+                .collect(),
+        }
+    }
+
+    /// Says whether the deed at `index` in the record has a mark on `day`.
+    /// Each cursor must be asked about days in order, oldest first.
+    fn marked(&mut self, index: usize, day: WerdyDay) -> bool {
+        let Some(cursor) = self.cursors.get_mut(index) else {
+            return false;
+        };
+        while cursor.next_if(|((_, marked), _)| *marked < day).is_some() {}
+        cursor.peek().is_some_and(|((_, marked), _)| *marked == day)
+    }
+}
+
+/// Each due deed of the day, with whether it is filled. `day_notes` holds
+/// the deed notes on `day`, and `marked` says whether the deed at an index
+/// in the record has a mark on `day`.
 fn due_deeds<'a>(
     records: &'a OwnerRecords<'_>,
     day: WerdyDay,
+    day_notes: &[&'a DeedNote],
+    mut marked: impl FnMut(usize, &Deed) -> bool + 'a,
 ) -> impl Iterator<Item = (DeedId, bool)> + 'a {
     let legacy_credit = records
         .day_notes
         .get(&day)
         .is_some_and(|note| note.credit() != ExcuseCredit::None);
-    let notes: Vec<_> = records
-        .deed_notes
+    let notes: Vec<&DeedNote> = day_notes
         .iter()
-        .filter(|note| note.day() == day && note.credit() != ExcuseCredit::None)
+        .copied()
+        .filter(|note| note.credit() != ExcuseCredit::None)
         .collect();
     records
         .deeds
         .iter()
-        .filter(move |deed| deed.is_due_on(day, &records.calendar, records.marks))
-        .map(move |deed| {
+        .enumerate()
+        .filter(move |(_, deed)| deed.is_due_on(day, &records.calendar, records.marks))
+        .map(move |(index, deed)| {
             let covered = legacy_credit || notes.iter().any(|note| note.covers(deed.id));
-            (
-                deed.id,
-                covered || records.marks.contains_key(&(deed.id, day)),
-            )
+            (deed.id, covered || marked(index, deed))
         })
 }
 
@@ -153,6 +223,9 @@ pub struct FinishedStreak {
     reached: Vec<WerdyDay>,
     /// The newest grace day or end of a streak among the finished days.
     last_event: Option<StreakEvent>,
+    /// The first day the walk has not judged yet, or None when there is
+    /// nothing left to walk (no mark, or the last day the calendar holds).
+    next: Option<WerdyDay>,
 }
 
 impl FinishedStreak {
@@ -160,13 +233,36 @@ impl FinishedStreak {
     ///
     /// Days before the first mark never count against the owner.
     pub fn through(records: &OwnerRecords<'_>, today: WerdyDay) -> Self {
-        let mut finished = Self::default();
-        let Some(first) = records.marks.keys().map(|(_, day)| *day).min() else {
-            return finished;
+        let mut finished = Self {
+            next: records.marks.keys().map(|(_, day)| *day).min(),
+            ..Self::default()
         };
-        let mut day = first;
-        while day < today {
-            let fill = DayFill::on(records, day);
+        finished.advance(records, today);
+        finished
+    }
+
+    /// Walks on from where the last walk stopped, up to the day before
+    /// `today`. The result is the same as [`FinishedStreak::through`] with
+    /// `today`, as long as `records` are the ones the walk started with.
+    /// A `today` at or before the last walk's end changes nothing.
+    pub fn advance(&mut self, records: &OwnerRecords<'_>, today: WerdyDay) {
+        let Some(mut day) = self.next else {
+            return;
+        };
+        if day >= today {
+            return;
+        }
+        let notes = NotesByDay::for_days(records.deed_notes, &[day, today]);
+        let mut marks = MarkCursors::new(records, day, today);
+        let finished = self;
+        loop {
+            if day >= today {
+                finished.next = Some(day);
+                return;
+            }
+            let fill = DayFill::from_deeds(due_deeds(records, day, notes.on(day), |index, _| {
+                marks.marked(index, day)
+            }));
             let kind = if fill.due == 0 {
                 StreakDay::Skipped
             } else if fill.counts() {
@@ -195,11 +291,11 @@ impl FinishedStreak {
                 finished.last_days.remove(0);
             }
             let Ok(next) = day.next() else {
-                break;
+                finished.next = None;
+                return;
             };
             day = next;
         }
-        finished
     }
 
     /// The newest grace day or end of a streak among the finished days.

@@ -453,3 +453,29 @@ fn unfilled_lists_the_due_deeds_without_a_mark_or_a_covering_note() -> Result<()
     assert!(!unfilled.contains(&DeedId(7)) && !unfilled.contains(&DeedId(8)));
     Ok(())
 }
+
+/// A walk that goes on with `advance` ends where a fresh walk ends (#448),
+/// through grace days, ended streaks and gaps with no mark.
+#[test]
+fn advancing_a_walk_matches_a_fresh_walk() -> Result<(), Error> {
+    let mut book = Book::new(10, day(10, 1)?);
+    book.fill_days(&october(3..=9)?, 9);
+    book.fill_days(&october(12..=14)?, 10);
+    book.fill_days(&[day(10, 16)?, day(10, 20)?], 5);
+    let records = book.records();
+    let mut walked = FinishedStreak::through(&records, day(10, 1)?);
+    for number in 1..=25 {
+        let today = day(10, number)?;
+        walked.advance(&records, today);
+        assert_eq!(
+            walked,
+            FinishedStreak::through(&records, today),
+            "{today:?}"
+        );
+    }
+    // A day before the walk's end changes nothing.
+    let before = walked.clone();
+    walked.advance(&records, day(10, 10)?);
+    assert_eq!(walked, before);
+    Ok(())
+}

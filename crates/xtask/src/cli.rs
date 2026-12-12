@@ -43,6 +43,13 @@ cargo xtask <job>
       every page, a title and a description on every page, and no file
       loaded from another host. Needs Node and npm.
 
+  palettes [--check]
+      Write every file that holds the colour palettes from
+      data/palettes.toml: the palette rules in tokens.css, the start
+      colours in index.html, the Rust table in werdy-store and the table
+      in docs/design/tokens.md. --check writes nothing and fails when a
+      file is out of date. Run it after you change the data file.
+
   release check-tag <tag>
       Check that the tag is v + the version in crates/werdy-app/Cargo.toml
       and print the version. The release workflow runs it first.
@@ -105,6 +112,9 @@ pub enum Command {
     },
     ReleaseCheckTag {
         tag: String,
+    },
+    Palettes {
+        check: bool,
     },
     SiteCheck,
     CleanMerged {
@@ -173,6 +183,12 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             tag: (*tag).to_string(),
         }),
         ["site", "check"] => Ok(Command::SiteCheck),
+        ["palettes", flags @ ..] => {
+            check_flags(flags, &["--check"])?;
+            Ok(Command::Palettes {
+                check: flags.contains(&"--check"),
+            })
+        }
         ["clean", "merged", flags @ ..] => {
             check_flags(flags, &["--yes"])?;
             Ok(Command::CleanMerged {
@@ -348,6 +364,20 @@ mod tests {
         assert!(parse_words("clean merged --force").is_err());
         assert!(parse_words("clean").is_err());
         assert_eq!(parse_words("disk"), Ok(Command::Disk));
+    }
+
+    #[test]
+    fn palettes_writes_unless_check_is_given() {
+        assert_eq!(
+            parse_words("palettes"),
+            Ok(Command::Palettes { check: false })
+        );
+        assert_eq!(
+            parse_words("palettes --check"),
+            Ok(Command::Palettes { check: true })
+        );
+        assert!(parse_words("palettes --fix").is_err());
+        assert!(HELP.contains("palettes [--check]"));
     }
 
     #[test]

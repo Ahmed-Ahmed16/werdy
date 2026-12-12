@@ -34,7 +34,7 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `locales/ar`, `locales/en` | Fluent `.ftl` files, one per feature (section 7) |
 | `data/` | `starter-sets.toml` (catalog), `cities.jsonc`, `prayer-methods.json`, `consistency.json`, `editor-hijri-ranges.json`, `whats-new.json`. Also `time-slots.json` and `starter-sets/five-prayers.json`, which no code reads (`git grep` finds no reference). Their purpose is `___` (flagged) |
 | `supabase/` | `migrations/` (SQL, deploy live on merge), `tests/` (SQL checks), `functions/flag-scan` and `functions/push-send` (Edge Functions) |
-| `.github/` | `workflows/` (`ci.yml`, `android-debug.yml`, `sql-tests.yml`, `supabase-deploy.yml`, `release.yml`, `landing-rebuild.yml`, `backup.yml`, `keep-alive.yml`, `push-setup.yml`), `actions/flag-scan` (builds the wasm scanner), `release-notes.md` |
+| `.github/` | `workflows/` (`ci.yml`, `android-debug.yml`, `sql-tests.yml`, `supabase-deploy.yml`, `release.yml`, `landing-rebuild.yml`, `backup.yml`, `keep-alive.yml`, `push-setup.yml`), `actions/flag-scan` (builds the wasm scanner), `actions/setup-dx` (installs the pinned, checksummed Dioxus CLI; the dx version lives only there), `release-notes.md` |
 | `.claude/skills/` | Installed agent skills (see `AGENTS.md` section 6) plus the local `werdy-cli` skill. `.claude/settings.json` denies `rm`, `rmdir`, `git clean` |
 | `scripts/` | `backup.sh`, `service-worker.template.js`, PowerShell helpers (`prepare-pages.ps1`, `build-android-release.ps1`, `test-android-release.ps1`), `tests/` (`service-worker.test.mjs`, `offline-smoke.mjs`, `backup.sh`) |
 | `.scratch/` | v1 spec drafts and idea notes, not code |
@@ -53,7 +53,7 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 
 | File | Role |
 | --- | --- |
-| `state.rs` | `AppState` and every tap. Calls core for numbers |
+| `state.rs` | `AppState` and its derived numbers; the methods live in `state/` by job: `marks`, `navigation`, `reports`, `editor`, `notes`, `streak`, `first_run`, `sets`, `settings`, `location`, `starter_rules`, `persistence`. Calls core for numbers |
 | `i18n.rs` | Fluent loading, `Texts`, `Language`, `format_digits`, `cohort_label` |
 | `platform.rs` and `platform/` | Web vs Android differences: `DataMode` (`:120`), `open_store` (`:183`), today, reminders, `tab_lock.rs` (cross tab save lock, `TabLock` trait `:18`), `web_reminders.rs` (web push), `android*.rs` (JNI), `push.js` |
 | `account/` | Sign in, sync loop, sharing and cohort requests (section 4) |
@@ -67,13 +67,13 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `style_check.rs`, `pwa_check.rs` | Test only style and manifest checks |
 | `src/android/` | Kotlin: `Reminders.kt`, `GoogleSignin.kt`, `FlagAlerts.kt`, Gradle files |
 
-### `AppState` and `Screen` (`src/state.rs`)
+### `AppState` and `Screen` (`src/state.rs`, `src/state/`)
 
-* `Screen` (`state.rs:146`): `FirstRunSets`, `FirstRunOwnDeeds`, `FirstRunLocation`, `FirstRunWatcher`, `FirstRunSummary`, `SetPicker`, `Sheet`, `Reports`, `Deeds`, `Support`, `Settings`, `Editor(Option<DeedId>)`.
-* `AppState` (`state.rs:449`): `data: OwnerData`, `today`, `viewing`, `slot_order`, `save_status: SaveStatus` (`:130`), `screen`, first run picks, `location_return: Screen` (`:470`), `location_request`, `report_period`, `report_steps_back`, `welcome_visible`, `whats_new`, plus private save bookkeeping.
+* `Screen` (`state/navigation.rs`): `FirstRunSets`, `FirstRunOwnDeeds`, `FirstRunLocation`, `FirstRunWatcher`, `FirstRunSummary`, `SetPicker`, `Sheet`, `Reports`, `Deeds`, `Support`, `Settings`, `Editor(Option<DeedId>)`.
+* `AppState` (`state.rs`): `data: OwnerData`, `today`, `viewing`, `slot_order`, `save_status: SaveStatus` (`state/persistence.rs`), `screen`, first run picks, `location_return: Screen`, `location_request`, `report_period`, `report_steps_back`, `welcome_visible`, `whats_new`, plus private save bookkeeping.
 * `AppState::start` (`:526`) loads from a `&dyn Store`.
-* Navigation is `show_screen` (`state.rs:1008`). It cancels a pending location request when leaving `FirstRunLocation`, sets `location_return` to `Settings` when the location screen opens from Settings and to `Deeds` otherwise, clears the note prompt on a screen change, and records the first run step while first run is not complete. The location screen's back button returns to `location_return` (`ui/first_run.rs:487`).
-* Save path: `begin_save`, `save_for_owner`, `finish_save`, `save_to`, `reload_from` (`state.rs:2213` to `:2349`).
+* Navigation is `show_screen` (`state/navigation.rs`). It cancels a pending location request when leaving `FirstRunLocation`, sets `location_return` to `Settings` when the location screen opens from Settings and to `Deeds` otherwise, clears the note prompt on a screen change, and records the first run step while first run is not complete. The location screen's back button returns to `location_return` (`ui/first_run.rs:487`).
+* Save path: `begin_save`, `save_for_owner`, `finish_save`, `save_to`, `reload_from` (`state/persistence.rs`).
 
 ### Actions and context pattern (`src/ui/context.rs`)
 
@@ -337,7 +337,7 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 `supabase/tests/*.sql`: each runs as the database owner inside `begin`, fakes users in `auth.users`, switches role with `set local role authenticated` and JWT claims, asserts in `do $$` blocks, and rolls back. Files: `sync.sql`, `sharing_checks.sql`, `watch_request_checks.sql`, `delete_account_checks.sql`, `push_checks.sql`, `keep_alive_checks.sql`, `cohort_checks.sql`, `cohort_invite_checks.sql`, `cohort_flag_context_checks.sql`, `cohort_starter_checks.sql`, `cohort_starter_tie_checks.sql`, `cohort_starter_upgrade_checks.sql`, `starter_note_aliases.sql`, `day_boundary_checks.sql`, `flag_warning_checks.sql`, `flag_boundary_compatibility_checks.sql`, `flag_push_retry_checks.sql`, `flag_scan_gap_checks.sql`, `flag_scan_claim_order_checks.sql`, `flag_device_poll_checks.sql`.
 
-They run in `.github/workflows/sql-tests.yml` on pull requests that touch `supabase/**`: `supabase start` on the real Supabase Postgres image applies every migration in file name order, the two newest migrations are run again (rerun safety), then every test file runs with `psql -v ON_ERROR_STOP=1`. Nothing touches the live project. Locally the same steps need the Supabase CLI and Docker.
+They run in `.github/workflows/sql-tests.yml` on pull requests that touch `supabase/**`: `supabase start` on the real Supabase Postgres image applies every migration in file name order, every migration the pull request adds or changes is run again (rerun safety; a manual run with no base branch reruns the two newest), then every test file runs with `psql -v ON_ERROR_STOP=1`. Nothing touches the live project. Locally the same steps need the Supabase CLI and Docker.
 
 ### Deploy
 
@@ -366,9 +366,9 @@ Edge Functions: `supabase/functions/push-send` (web push for prayer reminders an
 * Data: `data/whats-new.json`, `releases` newest first, each with a version and feature groups containing locale keys. The current release is 0.8.0.
 * Text: `locales/ar/whats-new.ftl`, `locales/en/whats-new.ftl` (`whats-new-title`, `-version`, `-close`, `-region`, and `whats-new-X-Y-Z-<topic>` per note).
 * Logic: `src/whats_new.rs`: `load` (parses and rejects duplicate versions), `notes_to_show(releases, seen, current, max)` opens the card when a release newer than `last_seen_version` is available for this build. It includes up to three releases with earlier versions folded.
-* State: `AppState::show_whats_new_on_open` (`state.rs:720`, normal mode only, called from `start_app_state`), `dismiss_whats_new` (`:742`), `acknowledge_whats_new` (`:750`, never lowers a saved version). First run records the version without showing a card.
+* State: `AppState::show_whats_new_on_open` (`state/first_run.rs`, normal mode only, called from `start_app_state`), `dismiss_whats_new`, `acknowledge_whats_new` (never lowers a saved version). First run records the version without showing a card.
 * Render: `src/ui/sheet.rs:142`, a `sheet-notice whats-new` section on the sheet; Got it calls `actions.change(AppState::acknowledge_whats_new)`.
-* Tests: `whats_new.rs` (`versions_parse_strictly_and_order_numerically`, `missed_notes_obey_seen_current_and_cap`, `empty_notes_do_not_consume_cap_and_input_is_sorted`, `bundled_releases_are_valid_ordered_translated_and_cover_current_version` at `:131`, `malformed_release_data_returns_error`), `state.rs:2637` to `:2675` (first run, legacy user, never lowered), `ui/mod.rs:170` (`demo_never_shows_or_records_whats_new`).
+* Tests: `whats_new.rs` (`versions_parse_strictly_and_order_numerically`, `missed_notes_obey_seen_current_and_cap`, `empty_notes_do_not_consume_cap_and_input_is_sorted`, `bundled_releases_are_valid_ordered_translated_and_cover_current_version` at `:131`, `malformed_release_data_returns_error`), `state/tests/mod.rs` (first run, legacy user, never lowered), `ui/mod.rs:170` (`demo_never_shows_or_records_whats_new`).
 * Releasing: bump `crates/werdy-app/Cargo.toml` version, add the release to the JSON and its keys to both `.ftl` files; the bundled release test requires the current version to be covered.
 
 ## 9. Tests and gates
@@ -377,7 +377,7 @@ Edge Functions: `supabase/functions/push-send` (web push for prayer reminders an
 | --- | --- |
 | Core rules | `crates/werdy-core/tests/*.rs` (scoring, reports, flags, notes, Hijri, schedules) and unit tests in `src/` |
 | Other crate tests | `crates/werdy-calendar/tests`, `werdy-data/tests/starter_sets.rs`, `werdy-store/tests`, `werdy-reminders/tests/schedule.rs`, `werdy-flag-scan/tests/scan.rs`, `werdy-sync/tests/sync.rs` (uses `FakeBackend`), `werdy-sync/tests/supabase_live.rs` (`#[ignore]`, needs `WERDY_SUPABASE_URL`, `_KEY`, `_TOKEN`), `werdy-sync/src/supabase/tests.rs` |
-| App unit tests | `#[cfg(test)]` modules in `crates/werdy-app/src`: `state.rs:2430` (largest), `account/tests.rs`, `cohort/tests.rs`, `reminders/tests.rs`, `ui/context.rs`, `ui/sharing.rs`, `ui/cohort.rs`, `ui/cohort_live.rs`, `ui/rail.rs`, `ui/settings.rs`, `i18n.rs`, `style_check.rs`, `pwa_check.rs`, `whats_new.rs` |
+| App unit tests | `#[cfg(test)]` modules in `crates/werdy-app/src`: `state/tests/` (largest), `account/tests.rs`, `cohort/tests.rs`, `reminders/tests.rs`, `ui/context.rs`, `ui/sharing.rs`, `ui/cohort.rs`, `ui/cohort_live.rs`, `ui/rail.rs`, `ui/settings.rs`, `i18n.rs`, `style_check.rs`, `pwa_check.rs`, `whats_new.rs` |
 | App browser tests | `platform/browser_tests.rs`, run with `wasm-bindgen-test` in headless Chrome in CI |
 | App integration tests | `crates/werdy-app/tests/branding.rs` (icons, manifest, launcher label) |
 | JS tests | `crates/werdy-app/tests/counter-input.test.mjs`, `google-signin.test.mjs`, `push.test.mjs` (`node --test`; not listed in `ci.yml`, so how and when they run is `___`, flagged). `scripts/tests/service-worker.test.mjs` and `offline-smoke.mjs` (CI), `supabase/functions/flag-scan/scan.test.mjs`, `push-send/core.test.ts` (CI) |
@@ -386,7 +386,7 @@ Edge Functions: `supabase/functions/push-send` (web push for prayer reminders an
 
 Common helpers:
 
-* `started(store)` in `state.rs:2570`: seeds `five_prayers` on 2026-10-27 into an empty store and returns `AppState::start`.
+* `started(store)` in `state/tests/mod.rs`: seeds `five_prayers` on 2026-10-27 into an empty store and returns `AppState::start`.
 * `MemoryStore` (`werdy-store`), `MemoryVault` (`account/storage.rs:112`), `AccountStore::open(Rc::new(MemoryStore::default()), Rc::new(MemoryVault::default()), enabled)`.
 * `FakeBackend::new(now)` (`werdy-sync/src/fake.rs`), with `set_time` and `fail_next_push`.
 * `FakeCohorts::demo(today, english)` (`cohort/fake.rs`) for Support screens.
@@ -477,7 +477,7 @@ CI workflows:
 
 | Task | Steps |
 | --- | --- |
-| Add a screen | Add a `Screen` variant in `state.rs:146`; render it in the `match` in `ui/mod.rs:466` and give it a `main` class at `:437`; write a component in a new or existing `src/ui/*.rs` and declare it in `ui/mod.rs`; open it with `actions.view(|s| s.show_screen(Screen::New))`. Check `show_screen` (`state.rs:1008`) if it needs a return screen like `location_return`. Add `state.rs` tests |
+| Add a screen | Add a `Screen` variant in `state/navigation.rs`; render it in the `match` in `ui/mod.rs:466` and give it a `main` class at `:437`; write a component in a new or existing `src/ui/*.rs` and declare it in `ui/mod.rs`; open it with `actions.view(|s| s.show_screen(Screen::New))`. Check `show_screen` (`state/navigation.rs`) if it needs a return screen like `location_return`. Add tests in `state/tests/` |
 | Add a nav item | Push a `NavItem` in `nav_items` (`ui/rail.rs:33`) with a locale key and a `line::` path; keep Settings last; update the tests in `rail.rs` |
 | Add a string | Add the key to the same feature file in `locales/ar/` and `locales/en/` (the parity test fails otherwise). A new file needs an `include_str!` in both lists in `src/i18n.rs:68`. Use `i18n.t` or `i18n.t_with`. Follow the writing rules; Support role copy says Support, not watcher |
 | Add an icon | Add a `pub const` path to `icons::line` (`ui/icons.rs:162`), drawn on a 24 by 24 grid for a 1.8 stroke; use `LineIcon { path: line::NAME }`. Gate it with `#[cfg]` if only one platform uses it, or clippy flags dead code |
