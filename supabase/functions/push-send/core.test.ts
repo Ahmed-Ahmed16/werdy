@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildHeaders, buildPayload, classifyReply, isAllowedPushEndpoint, planSends, runLimited, shouldClaimMore } from "./core.ts";
+import { buildHeaders, buildPayload, classifyReply, CLAIM_WINDOW_MS, isAllowedPushEndpoint, planSends, runLimited, shouldClaimMore } from "./core.ts";
+import { CALL_TIMEOUT_MS, RUN_BUDGET_MS } from "../_shared/cron.ts";
 
 test("allows only push service endpoints with safe URL parts", () => {
   for (const endpoint of [
@@ -103,7 +104,14 @@ test("processes every row with at most the allowed sends in flight after a failu
 
 test("claims again only after a nonempty batch within the time budget", () => {
   assert.equal(shouldClaimMore(1_000, 1_000, 20), true);
-  assert.equal(shouldClaimMore(1_000, 100_999, 1), true);
-  assert.equal(shouldClaimMore(1_000, 101_000, 1), false);
+  assert.equal(shouldClaimMore(1_000, 25_999, 1), true);
+  assert.equal(shouldClaimMore(1_000, 26_000, 1), false);
   assert.equal(shouldClaimMore(1_000, 2_000, 0), false);
+});
+
+test("stops claiming early enough for a full batch to end inside the run budget", () => {
+  // A batch starts with two claims. The cron request waits 55 seconds and
+  // the next one comes after 60, so a run must end before then.
+  assert.ok(CLAIM_WINDOW_MS + 2 * CALL_TIMEOUT_MS <= RUN_BUDGET_MS);
+  assert.ok(RUN_BUDGET_MS < 55_000);
 });
