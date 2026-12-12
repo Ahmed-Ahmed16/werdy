@@ -1,0 +1,289 @@
+//! A large made up history for one owner, and timings for the paths that
+//! grow with history (#442). The numbers are for comparing two versions of
+//! the code on the same machine, not limits on their own.
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+use werdy_core::{
+    CategoryKey, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit, Mark, MarkEntry, NoteId,
+    Period, Schedule, ScoreBands, SlotKey, Target, Weekday, WerdyDay, build_report, streak,
+};
+use werdy_store::{
+    ClockTime, DeedName, Location, OwnerData, PrayerDelay, SlotReminder, from_json, merge_records,
+    to_json,
+};
+
+/// The size of a made up history.
+#[derive(Clone, Copy, Debug)]
+pub struct Scale {
+    /// Number of deeds.
+    pub deeds: u64,
+    /// Number of days with marks, ending the day before `today`.
+    pub days: u32,
+    /// Number of deed notes, spread over the days.
+    pub notes: u32,
+}
+
+impl Scale {
+    /// Three years, 60 deeds and 1000 notes: the size named in #442.
+    pub const LARGE: Self = Self {
+        deeds: 60,
+        days: 3 * 365,
+        notes: 1000,
+    };
+
+    /// A small history for quick checks in tests.
+    pub const SMALL: Self = Self {
+        deeds: 6,
+        days: 30,
+        notes: 10,
+    };
+}
+
+const SLOTS: [&str; 8] = [
+    "fajr", "morning", "dhuhr", "asr", "maghrib", "isha", "night", "any",
+];
+const PRAYERS: [&str; 5] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
+const CATEGORIES: [&str; 5] = ["prayer", "quran", "adhkar", "study", "health"];
+
+/// The last finished day of every made up history.
+pub fn today() -> Result<WerdyDay, Error> {
+    WerdyDay::new(2026, 12, 12)
+}
+
+fn first_day(scale: Scale) -> Result<WerdyDay, Error> {
+    let mut day = today()?;
+    for _ in 0..scale.days {
+        day = day.previous()?;
+    }
+    Ok(day)
+}
+
+fn rule(index: u64) -> Result<DeedRule, Error> {
+    let position = usize::try_from(index).unwrap_or(0);
+    let schedule = match index % 10 {
+        7 => Schedule::Weekdays(BTreeSet::from([Weekday::Monday, Weekday::Thursday])),
+        8 => Schedule::OnceAWeek,
+        9 => Schedule::WhenItComesUp,
+        _ => Schedule::EveryDay,
+    };
+    let target = if index % 4 == 3 {
+        Some(Target::new(5, "pages")?)
+    } else {
+        None
+    };
+    Ok(DeedRule {
+        schedule,
+        target,
+        category: CategoryKey::new(CATEGORIES[position % CATEGORIES.len()]),
+        slot: SlotKey::new(SLOTS[position % SLOTS.len()]),
+    })
+}
+
+/// A cheap, repeatable stand in for randomness.
+fn pick(deed: u64, day: u32, modulus: u64) -> u64 {
+    (deed.wrapping_mul(2_654_435_761) ^ u64::from(day).wrapping_mul(40_503)) % modulus
+}
+
+/// Builds the history: every deed from the first day, most days marked with a
+/// mix of done, half, missed and counts, and notes spread across the days.
+pub fn history(scale: Scale) -> Result<OwnerData, BenchError> {
+    let start = first_day(scale).map_err(fail)?;
+    let mut records = OwnerData {
+        last_deed_id: scale.deeds,
+        first_run_complete: true,
+        ..OwnerData::default()
+    };
+    for index in 1..=scale.deeds {
+        let id = DeedId(index);
+        records
+            .deeds
+            .push(Deed::new(id, start, rule(index).map_err(fail)?));
+        records
+            .names
+            .insert(id, DeedName::Text(format!("Deed {index}")));
+    }
+    add_reminders(&mut records)?;
+    let mut day = start;
+    let mut stamp = 1_u64;
+    for number in 0..scale.days {
+        for index in 1..=scale.deeds {
+            let roll = pick(index, number, 100);
+            let mark = match roll {
+                0..=9 => continue,
+                10..=19 => Mark::Missed,
+                20..=29 if index % 4 == 3 => Mark::Count(2),
+                20..=29 => Mark::Partial(werdy_core::Fraction::new(0.5).map_err(fail)?),
+                _ if index % 4 == 3 => Mark::Count(5),
+                _ => Mark::Done,
+            };
+            records.set_mark(DeedId(index), day, Some(MarkEntry::new(mark, day)), stamp);
+            stamp += 1;
+        }
+        day = day.next().map_err(fail)?;
+    }
+    let mut day = start;
+    let step = (scale.days / scale.notes.max(1)).max(1);
+    for number in 0..scale.notes {
+        let deed = DeedId(u64::from(number) % scale.deeds + 1);
+        let note = DeedNote::new(
+            NoteId(u128::from(number) + 1),
+            day,
+            "travel",
+            ExcuseCredit::Half,
+            vec![deed],
+            day,
+        )
+        .map_err(fail)?;
+        records
+            .set_deed_note(NoteId(u128::from(number) + 1), Some(note), stamp)
+            .map_err(fail)?;
+        stamp += 1;
+        if number % step == step - 1 {
+            day = day.next().map_err(fail)?;
+        }
+    }
+    Ok(records)
+}
+
+/// A clock reminder on every slot and on the first ten deeds, so the
+/// planner, and its streak reminder after Isha, has work to do.
+fn add_reminders(records: &mut OwnerData) -> Result<(), BenchError> {
+    records.settings.location = Location::new(None, Some("EG".to_owned()), 30.03, 31.47);
+    for (hour, slot) in (5_u8..).zip(SLOTS) {
+        let reminder = if PRAYERS.contains(&slot) {
+            SlotReminder::Prayer {
+                offset_minutes: PrayerDelay::default(),
+            }
+        } else {
+            SlotReminder::Clock(ClockTime::new(hour, 30).map_err(fail)?)
+        };
+        records
+            .settings
+            .reminders
+            .slots
+            .insert(SlotKey::new(slot), reminder);
+    }
+    for index in 1..=10 {
+        let time = ClockTime::new(20, 0).map_err(fail)?;
+        records.settings.reminders.deeds.insert(DeedId(index), time);
+    }
+    Ok(())
+}
+
+/// One timed step.
+#[derive(Debug)]
+pub struct Timing {
+    /// What was timed.
+    pub name: &'static str,
+    /// The fastest of the runs.
+    pub best: Duration,
+}
+
+fn time<T>(name: &'static str, runs: u32, mut work: impl FnMut() -> T) -> Timing {
+    let mut best = Duration::MAX;
+    for _ in 0..runs.max(1) {
+        let start = Instant::now();
+        std::hint::black_box(work());
+        best = best.min(start.elapsed());
+    }
+    Timing { name, best }
+}
+
+/// A failed step while timing.
+#[derive(Debug)]
+pub struct BenchError(pub String);
+
+fn fail(error: impl std::fmt::Debug) -> BenchError {
+    BenchError(format!("{error:?}"))
+}
+
+/// Times each hot path once per run and keeps the fastest run.
+pub fn run(scale: Scale, runs: u32) -> Result<Vec<Timing>, BenchError> {
+    let mut timings = Vec::new();
+    let start = Instant::now();
+    let records = history(scale)?;
+    timings.push(Timing {
+        name: "build the history",
+        best: start.elapsed(),
+    });
+    let today = today().map_err(fail)?;
+    let view = records.records();
+    for (name, period) in [
+        ("report: week", Period::Week),
+        ("report: month", Period::Month),
+        ("report: year", Period::Year),
+    ] {
+        let mut result = Ok(());
+        timings.push(time(name, runs, || {
+            result = build_report(&view, period, 0, today, ScoreBands::default()).map(drop);
+        }));
+        result.map_err(fail)?;
+    }
+    timings.push(time("streak", runs, || streak(&view, today)));
+    let now = werdy_reminders::LocalMoment::new(today, 9, 0).map_err(fail)?;
+    let mut result = Ok(());
+    timings.push(time("reminders: plan 7 days", runs, || {
+        result = werdy_reminders::schedule(&records, now, 7, |_, _| 0).map(drop);
+    }));
+    result.map_err(fail)?;
+    let json = to_json(&records).map_err(fail)?;
+    let mut result = Ok(());
+    timings.push(time("save: to_json", runs, || {
+        result = to_json(&records).map(drop);
+    }));
+    result.map_err(fail)?;
+    let mut result = Ok(());
+    timings.push(time("load: from_json", runs, || {
+        result = from_json(&json).map(drop);
+    }));
+    result.map_err(fail)?;
+    let mut tapped = records.clone();
+    tapped.set_mark(
+        DeedId(1),
+        today,
+        Some(MarkEntry::new(Mark::Done, today)),
+        u64::MAX / 2,
+    );
+    let mut result = Ok(());
+    timings.push(time("merge after one tap", runs, || {
+        result = merge_records(&records, &tapped).map(drop);
+    }));
+    result.map_err(fail)?;
+    timings.extend(sync_timings(&records, &tapped, runs)?);
+    timings.push(json_size(&json));
+    Ok(timings)
+}
+
+fn sync_timings(
+    records: &OwnerData,
+    tapped: &OwnerData,
+    runs: u32,
+) -> Result<Vec<Timing>, BenchError> {
+    let mut timings = Vec::new();
+    let engine = werdy_sync::Sync::new("bench").map_err(fail)?;
+    let mut result = Ok(());
+    timings.push(time("sync: first capture", runs, || {
+        let mut fresh = engine.clone();
+        result = fresh.capture(records);
+    }));
+    result.map_err(fail)?;
+    let mut captured = engine.clone();
+    captured.capture(records).map_err(fail)?;
+    let mut result = Ok(());
+    timings.push(time("sync: capture after one tap", runs, || {
+        let mut next = captured.clone();
+        result = next.capture(tapped);
+    }));
+    result.map_err(fail)?;
+    Ok(timings)
+}
+
+fn json_size(json: &str) -> Timing {
+    // Reported in the same table: the size in bytes, shown as microseconds.
+    Timing {
+        name: "saved JSON size (KB, shown in the time column)",
+        best: Duration::from_millis(u64::try_from(json.len() / 1024).unwrap_or(u64::MAX)),
+    }
+}
