@@ -707,6 +707,7 @@ pub(super) fn ReadOnlyRecords(
     // The watched vault replays a medal here, never over the watcher's own app.
     let replay = use_signal(|| None::<&'static str>);
     use_context_provider(|| super::badges::BadgeReplay(replay));
+    super::badges::use_replay_closes_off_streak(replay, state);
     super::sheet::provide_fold_choices(today);
     use_effect(use_reactive(
         (&records, &language, &today),

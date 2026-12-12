@@ -279,21 +279,28 @@ pub fn RecentBadges() -> Element {
 }
 
 /// The badge whose moment is open again from the vault. The shell owns it,
-/// so a replay and a new award never open together.
+/// so a replay and a new award never open together; the watched view keeps
+/// its own, so a watched medal never opens over the watcher's app.
 #[derive(Clone, Copy)]
 pub struct BadgeReplay(pub Signal<Option<&'static str>>);
 
-/// A badge opened again from the vault. It shows only on the Streak page,
-/// and closes when the page changes, as after Back or an account switch.
-#[component]
-pub fn ReplayMoment() -> Element {
-    let BadgeReplay(mut replay) = use_context::<BadgeReplay>();
-    let state = use_context::<Signal<AppState>>();
+/// Closes a replay when the page leaves Streak, as after Back or an account
+/// switch. Called where the replay lives, which stays on the page even when
+/// a note dialog takes the moment's place.
+pub fn use_replay_closes_off_streak(replay: Signal<Option<&'static str>>, state: Signal<AppState>) {
+    let mut replay = replay;
     use_effect(move || {
         if replay().is_some() && state.read().screen != Screen::Streak {
             replay.set(None);
         }
     });
+}
+
+/// A badge opened again from the vault, shown only on the Streak page.
+#[component]
+pub fn ReplayMoment() -> Element {
+    let BadgeReplay(mut replay) = use_context::<BadgeReplay>();
+    let state = use_context::<Signal<AppState>>();
     let on_streak = state.read().screen == Screen::Streak;
     let Some(id) = replay().filter(|_| on_streak) else {
         return rsx! {};
@@ -468,6 +475,51 @@ mod tests {
         let ids: Vec<_> = recent(&list, 3).iter().map(|badge| badge.kind.id).collect();
         assert_eq!(ids, ["jamaah-five-7", "record-7", "ramadan"]);
         Ok(())
+    }
+
+    /// Renders a replay of record-3 with the app on `screen`.
+    #[allow(clippy::unwrap_used)]
+    fn rendered_replay(screen: crate::state::Screen) -> String {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_store::MemoryStore;
+
+        use crate::state::AppState;
+
+        #[component]
+        fn Harness(screen: crate::state::Screen) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let today = WerdyDay::new(2026, 11, 20).unwrap();
+                let mut app = AppState::start(&MemoryStore::default(), today, Vec::new());
+                app.data.settings.language = "en".to_owned();
+                app.screen = screen;
+                app
+            });
+            use_context_provider(|| state);
+            let replay = use_signal(|| Some("record-3"));
+            use_context_provider(|| super::BadgeReplay(replay));
+            rsx! { super::ReplayMoment {} }
+        }
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { screen });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn a_replay_is_a_modal_dialog_only_on_the_streak_page() {
+        let html = rendered_replay(crate::state::Screen::Streak);
+        assert!(html.contains("<dialog"), "{html}");
+        assert!(html.contains("badge-moment-shade"), "{html}");
+        assert!(
+            html.contains("aria-labelledby=\"badge-moment-name\""),
+            "{html}"
+        );
+        assert_eq!(html.matches("<button").count(), 1, "one control: {html}");
+
+        let html = rendered_replay(crate::state::Screen::Sheet);
+        assert!(!html.contains("<dialog"), "{html}");
     }
 
     #[allow(clippy::unwrap_used)]

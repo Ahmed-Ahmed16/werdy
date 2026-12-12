@@ -668,6 +668,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     // just earned. A new badge waits while a replay is open.
     let replay = use_signal(|| None::<&'static str>);
     use_context_provider(|| badges::BadgeReplay(replay));
+    badges::use_replay_closes_off_streak(replay, state);
     // The badge just earned, with the records it belongs to, so an account
     // switch never shows one account's moment to another.
     let mut fresh_badge = use_signal(|| None::<(u64, &'static str)>);
