@@ -36,7 +36,7 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `supabase/` | `migrations/` (SQL, deploy live on merge), `tests/` (SQL checks), `functions/flag-scan` and `functions/push-send` (Edge Functions) |
 | `.github/` | `workflows/` (`ci.yml`, `android-debug.yml`, `sql-tests.yml`, `supabase-deploy.yml`, `release.yml`, `landing-rebuild.yml`, `backup.yml`, `keep-alive.yml`, `push-setup.yml`), `actions/flag-scan` (builds the wasm scanner), `release-notes.md` |
 | `.claude/skills/` | Installed agent skills (see `AGENTS.md` section 6) plus the local `werdy-cli` skill. `.claude/settings.json` denies `rm`, `rmdir`, `git clean` |
-| `scripts/` | `backup.sh`, `service-worker.template.js`, PowerShell helpers (`prepare-pages.ps1`, `build-android-release.ps1`, `make-icons.ps1`, `test-android-release.ps1`), `tests/` (`service-worker.test.mjs`, `offline-smoke.mjs`, `backup.sh`) |
+| `scripts/` | `backup.sh`, `service-worker.template.js`, PowerShell helpers (`prepare-pages.ps1`, `build-android-release.ps1`, `test-android-release.ps1`), `tests/` (`service-worker.test.mjs`, `offline-smoke.mjs`, `backup.sh`) |
 | `.scratch/` | v1 spec drafts and idea notes, not code |
 | `CONTEXT.md` | Domain glossary |
 
