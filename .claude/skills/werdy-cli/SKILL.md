@@ -1,6 +1,6 @@
 ---
 name: werdy-cli
-description: werdy's shared task runner, `cargo xtask`. Use it for every recurring job in this repo instead of writing a one off script, temp file or inline loop: running the CI gates locally, building and checking the landing site, inspecting an APK (SDK levels, CPU types, signer), reading a PR's review threads, waiting for CodeRabbit to finish on a PR, removing worktrees and branches of merged pull requests, or checking free disk space before a large build.
+description: werdy's shared task runner, `cargo xtask`. Use it for every recurring job in this repo instead of writing a one off script, temp file or inline loop: running the CI gates locally, building and checking the landing site, inspecting an APK (SDK levels, CPU types, signer), reading a PR's review threads, waiting for CodeRabbit to finish on a PR, removing worktrees and branches of merged pull requests, writing the colour palette files from `data/palettes.toml`, or checking free disk space before a large build.
 ---
 
 # werdy CLI (`cargo xtask`)
@@ -28,6 +28,8 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 | List cohorts with mentors and student counts | `cargo xtask cohort list` | 1 when psql or the database fails |
 | Create a cohort | `cargo xtask cohort create "Cohort 3"` | 1 on a duplicate or bad name |
 | Appoint or remove a mentor by Google email | `cargo xtask cohort add-mentor "Cohort 1" a@gmail.com` and `cohort remove-mentor ...` | 1 over the limit, unknown cohort or bad email |
+| Write the palette files after editing `data/palettes.toml` | `cargo xtask palettes` | 1 when the data file has a mistake |
+| Check that the palette files match the data file (CI runs this as a test) | `cargo xtask palettes --check` | 1 when a file is out of date |
 | Check a release tag against the app version | `cargo xtask release check-tag <tag>` | 1 when they differ |
 | See which merged worktrees and branches would go, with sizes | `cargo xtask clean merged` | 1 when git or gh fails |
 | Remove them (orchestrators, after merging) | `cargo xtask clean merged --yes` | 1 when any removal failed |

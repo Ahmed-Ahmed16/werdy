@@ -3983,7 +3983,7 @@ mod tests {
         state.set_language("en");
         state.set_digits(Digits::ArabicIndic);
         state.set_theme(Theme::Dark);
-        state.set_palette(werdy_store::Palette::Cream);
+        state.set_palette(werdy_store::Palette::from_code("cream").ok_or("no cream")?);
         state.set_show_streak(false);
         state.set_location(
             Location::new(
@@ -4001,7 +4001,7 @@ mod tests {
         assert_eq!(again.data.settings.language, "en");
         assert_eq!(again.data.settings.digits, Digits::ArabicIndic);
         assert_eq!(again.data.settings.theme, Theme::Dark);
-        assert_eq!(again.data.settings.palette, werdy_store::Palette::Cream);
+        assert_eq!(again.data.settings.palette.code(), "cream");
         assert!(!again.data.settings.show_streak);
         assert_eq!(again.data.settings.location, state.data.settings.location);
         assert_eq!(

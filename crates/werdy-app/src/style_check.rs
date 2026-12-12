@@ -55,66 +55,91 @@ fn contrast(first: &str, second: &str) -> Option<f64> {
 #[test]
 fn text_and_background_token_pairs_pass_contrast_in_both_themes() {
     use std::collections::BTreeMap;
+    use werdy_store::Palette;
+    use werdy_store::palette::TOKEN_NAMES;
 
     let tokens: BTreeMap<_, _> = colour_tokens()
         .into_iter()
         .map(|(name, light, dark)| (name, (light, dark)))
         .collect();
-    check_palette_contrast("gold", &tokens);
+    // The default palette repeats the shared light and dark values, so the
+    // page looks the same before and after the app sets data-palette.
+    for (token, light, dark) in Palette::default().spec().tokens() {
+        assert_eq!(
+            tokens.get(token),
+            Some(&(light.to_owned(), dark.to_owned())),
+            "default palette {token} differs from the shared colour table"
+        );
+    }
     let table = TOKENS_MD
         .split("## Colour palettes")
         .nth(1)
         .expect("palette table");
-    for (column, name) in ["fajr", "green", "cream", "sky", "gray"]
-        .into_iter()
-        .enumerate()
-    {
+    let rows: Vec<Vec<&str>> = table
+        .lines()
+        .take_while(|line| !line.starts_with("## "))
+        .filter(|line| line.starts_with('|'))
+        .map(|row| row.split('|').map(str::trim).collect())
+        .collect();
+    for (column, &palette) in Palette::ALL.iter().enumerate() {
+        let spec = palette.spec();
+        let name = spec.code;
+        assert_eq!(rows[0][column + 2], spec.name, "docs column for {name}");
         let mut colours = tokens.clone();
         let css =
             rule_body(TOKENS_CSS, &format!(r#"[data-palette="{name}"]"#)).expect("palette rule");
-        for row in table.lines().take_while(|line| !line.starts_with("## ")) {
-            let cells: Vec<_> = row.split('|').map(str::trim).collect();
-            let Some(token) = cells
-                .get(1)
-                .and_then(|value| value.strip_prefix('`'))
-                .and_then(|value| value.strip_suffix('`'))
-            else {
-                continue;
-            };
-            let (light, dark) = cells[column + 2].split_once(" / ").expect("palette pair");
-            let pair = (
-                light.trim_matches('`').to_owned(),
-                dark.trim_matches('`').to_owned(),
+        for (token, light, dark) in spec.tokens() {
+            assert!(
+                has_declaration(css, &format!("--{token}"), light),
+                "{name} {token}"
             );
-            assert!(has_declaration(css, &format!("--{token}"), &pair.0));
-            assert!(has_declaration(css, &format!("--dark-{token}"), &pair.1));
-            colours.insert(token.to_owned(), pair);
+            assert!(
+                has_declaration(css, &format!("--dark-{token}"), dark),
+                "{name} {token}"
+            );
+            let row = rows
+                .iter()
+                .find(|cells| cells.get(1) == Some(&format!("`{token}`").as_str()))
+                .expect("docs row");
+            assert_eq!(
+                row[column + 2],
+                format!("`{light}` / `{dark}`"),
+                "docs {name} {token}"
+            );
+            colours.insert(token.to_owned(), (light.to_owned(), dark.to_owned()));
         }
         check_palette_contrast(name, &colours);
-    }
-    for name in ["gold", "fajr", "green", "cream", "sky", "gray"] {
         let swatch_rule = rule_body(
             TOKENS_CSS,
             &format!(r#".palette-choice[data-sample="{name}"]"#),
         )
         .expect("palette swatch rule");
-        for token in ["--swatch-1:", "--swatch-2:", "--swatch-3:"] {
-            assert!(swatch_rule.contains(token), "missing {token} for {name}");
+        for (index, colour) in spec.swatch.iter().enumerate() {
+            let token = format!("--swatch-{}", index + 1);
+            assert!(
+                swatch_rule.contains(&format!(" {token}: {colour};")),
+                "{token} for {name}"
+            );
         }
     }
-    assert!(
-        rule_body(
-            TOKENS_CSS,
-            r#"[data-theme="dark"][data-palette]:not([data-palette="gold"])"#
-        )
-        .is_some_and(|body| has_declaration(body, "--bg", "var(--dark-bg)"))
-    );
-    assert!(media_rule_has(
-        TOKENS_CSS,
-        "(prefers-color-scheme: dark)",
-        r#"[data-theme="system"][data-palette]:not([data-palette="gold"])"#,
-        ("--bg", "var(--dark-bg)")
-    ));
+    for token in TOKEN_NAMES {
+        let property = format!("--{token}");
+        let value = format!("var(--dark-{token})");
+        assert!(
+            rule_body(TOKENS_CSS, r#"[data-theme="dark"][data-palette]"#)
+                .is_some_and(|body| has_declaration(body, &property, &value)),
+            "dark theme misses {property}"
+        );
+        assert!(
+            media_rule_has(
+                TOKENS_CSS,
+                "(prefers-color-scheme: dark)",
+                r#"[data-theme="system"][data-palette]"#,
+                (&property, &value)
+            ),
+            "system theme misses {property}"
+        );
+    }
 }
 
 fn check_palette_contrast(

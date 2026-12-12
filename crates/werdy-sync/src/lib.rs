@@ -209,8 +209,8 @@ pub struct Sync {
 }
 
 // Older engines built before palette support existed implicitly observed
-// Palette::Green (the original palette before Gold became the default).
-// Seeding Palette::Green here keeps an upgrading device with saved Green from
+// the green palette (the original palette before gold became the default).
+// Seeding green here keeps an upgrading device with saved Green from
 // pushing a Green edit over an account palette such as Cream on its first sync.
 // Engines built before the streak switch (0068) implicitly observed it on, the
 // default, so an upgrading device never pushes "on" over another device's "off".
@@ -219,10 +219,9 @@ fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Chang
     if !observed
         .iter()
         .any(|row| matches!(row, Change::Setting(Setting::Palette(_))))
+        && let Some(green) = werdy_store::Palette::from_code("green")
     {
-        observed.push(Change::Setting(Setting::Palette(
-            werdy_store::Palette::Green,
-        )));
+        observed.push(Change::Setting(Setting::Palette(green)));
     }
     if !observed
         .iter()

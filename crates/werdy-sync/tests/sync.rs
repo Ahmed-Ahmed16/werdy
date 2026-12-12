@@ -514,7 +514,7 @@ fn two_phones_converge_and_keep_different_rule_edits() {
     other.deeds[0].change_rule(later, rule("evening")).unwrap();
     account.settings.language = "en".to_owned();
     other.settings.theme = werdy_store::Theme::Dark;
-    account.settings.palette = werdy_store::Palette::Sky;
+    account.settings.palette = palette("sky");
     sync(&mut first, &mut backend, &mut account);
     sync(&mut second, &mut backend, &mut other);
     sync(&mut first, &mut backend, &mut account);
@@ -530,7 +530,7 @@ fn two_phones_converge_and_keep_different_rule_edits() {
     );
     assert_eq!(account.settings.language, "en");
     assert_eq!(account.settings.theme, werdy_store::Theme::Dark);
-    assert_eq!(account.settings.palette, werdy_store::Palette::Sky);
+    assert_eq!(account.settings.palette, palette("sky"));
 }
 
 #[test]
@@ -538,7 +538,7 @@ fn upgrading_an_existing_install_does_not_push_a_default_over_the_account_palett
     let mut backend = FakeBackend::new(1000);
     let mut first = Sync::new("first").unwrap();
     let mut account = OwnerData::default();
-    account.settings.palette = werdy_store::Palette::Cream;
+    account.settings.palette = palette("cream");
     sync(&mut first, &mut backend, &mut account);
 
     let mut saved = serde_json::to_value(Sync::new("older").unwrap()).unwrap();
@@ -548,15 +548,15 @@ fn upgrading_an_existing_install_does_not_push_a_default_over_the_account_palett
         .retain(|row| row["Setting"].get("Palette").is_none());
     let mut older: Sync = serde_json::from_value(saved).unwrap();
     let mut records = OwnerData::default();
-    records.settings.palette = werdy_store::Palette::Green;
+    records.settings.palette = palette("green");
     sync(&mut older, &mut backend, &mut records);
-    assert_eq!(records.settings.palette, werdy_store::Palette::Cream);
+    assert_eq!(records.settings.palette, palette("cream"));
     assert_eq!(run(backend.pull(0)).unwrap().changes.len(), 1);
 
-    records.settings.palette = werdy_store::Palette::Green;
+    records.settings.palette = palette("green");
     sync(&mut older, &mut backend, &mut records);
     sync(&mut first, &mut backend, &mut account);
-    assert_eq!(account.settings.palette, werdy_store::Palette::Green);
+    assert_eq!(account.settings.palette, palette("green"));
 }
 
 #[test]
@@ -2364,4 +2364,8 @@ fn a_saved_watch_view_resumes_to_the_same_records_as_a_full_replay() {
         werdy_sync::WatchView::restore("{\"cursor\":1}"),
         Err(SyncError::Invalid(_))
     ));
+}
+
+fn palette(code: &str) -> werdy_store::Palette {
+    werdy_store::Palette::from_code(code).unwrap()
 }

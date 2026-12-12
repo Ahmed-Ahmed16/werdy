@@ -109,7 +109,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         settings: Settings {
             language: "ar".to_owned(),
             theme: Theme::Dark,
-            palette: werdy_store::Palette::Cream,
+            palette: palette("cream")?,
             digits: Digits::ArabicIndic,
             calendar: CalendarSettings::new(HijriOffset::PLUS_ONE),
             location: werdy_store::Location::new(
@@ -144,22 +144,23 @@ fn records_without_a_palette_keep_their_mode_and_use_gold() -> TestResult {
         .as_object_mut()
         .ok_or("settings missing")?
         .remove("palette");
-    original.settings.palette = werdy_store::Palette::Gold;
+    original.settings.palette = palette("gold")?;
     assert_eq!(from_json(&json.to_string())?, original);
     Ok(())
 }
 
+fn palette(code: &str) -> Result<werdy_store::Palette, String> {
+    werdy_store::Palette::from_code(code).ok_or(format!("no {code} palette"))
+}
+
 #[test]
 fn saved_green_and_gold_palettes_round_trip_with_expected_codes() -> TestResult {
-    for (palette, code) in [
-        (werdy_store::Palette::Gold, "gold"),
-        (werdy_store::Palette::Fajr, "fajr"),
-        (werdy_store::Palette::Green, "green"),
-        (werdy_store::Palette::Cream, "cream"),
-        (werdy_store::Palette::Sky, "sky"),
-        (werdy_store::Palette::Gray, "gray"),
-    ] {
-        assert_eq!(palette.code(), code);
+    // Codes saved by earlier builds must keep loading.
+    for code in ["gold", "fajr", "green", "cream", "sky", "gray"] {
+        assert!(werdy_store::Palette::from_code(code).is_some(), "{code}");
+    }
+    for &palette in werdy_store::Palette::ALL {
+        let code = palette.code();
         let mut data = sample()?;
         data.settings.palette = palette;
         let text = to_json(&data)?;
@@ -167,6 +168,15 @@ fn saved_green_and_gold_palettes_round_trip_with_expected_codes() -> TestResult 
         assert_eq!(json["settings"]["palette"], code);
         assert_eq!(from_json(&text)?.settings.palette, palette);
     }
+    Ok(())
+}
+
+#[test]
+fn theme_codes_match_the_saved_json() -> TestResult {
+    for theme in Theme::ALL {
+        assert_eq!(serde_json::to_value(theme)?, theme.code());
+    }
+    assert_eq!(Theme::ALL.len(), 3);
     Ok(())
 }
 
