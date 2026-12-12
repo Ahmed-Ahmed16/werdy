@@ -679,7 +679,10 @@ fn glass_chrome_is_only_drawn_where_supported_and_can_be_turned_off() {
     // Every glass rule sits under the guard and skips the solid choice.
     for line in block.lines().filter(|line| line.trim_end().ends_with('{')) {
         let line = line.trim();
-        if line.starts_with("@supports") || line.starts_with("and ") {
+        if line.starts_with("@supports")
+            || line.starts_with("and ")
+            || line.starts_with(".glass-setting")
+        {
             continue;
         }
         assert!(
@@ -687,6 +690,9 @@ fn glass_chrome_is_only_drawn_where_supported_and_can_be_turned_off() {
             "glass rule outside the switch: {line}"
         );
     }
+    // The switch hides where glass can not draw.
+    assert!(block.contains("@supports not ("));
+    assert!(block.contains(".glass-setting { display: none; }"));
     // iOS Safari needs the prefixed property next to every blur.
     assert_eq!(
         block
@@ -703,7 +709,13 @@ fn glass_keeps_most_of_the_surface_colour_for_contrast() {
     let block = glass_block();
     assert!(block.contains("--glass-opacity: 90%;"));
     // Lists and cards stay solid: glass is for the chrome only.
-    for selector in [".slot ", ".deed-row", ".settings-card", ".report-surface"] {
+    for selector in [
+        ".slot ",
+        ".slot-strip",
+        ".deed-row",
+        ".settings-card",
+        ".report-surface",
+    ] {
         assert!(!block.contains(selector), "{selector} must stay solid");
     }
 }

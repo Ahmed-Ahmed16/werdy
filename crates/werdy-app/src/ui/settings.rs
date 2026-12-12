@@ -365,7 +365,7 @@ fn AppearanceSettings() -> Element {
                     }
                 }
             }
-            section { class: "settings-card",
+            section { class: "settings-card glass-setting",
                 label { class: "reminder-switch",
                     input { id: "settings-glass", r#type: "checkbox", role: "switch", checked: glass,
                         onchange: move |event| super::surface::set_surface(if event.checked() { Surface::Glass } else { Surface::Solid })

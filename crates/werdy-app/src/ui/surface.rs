@@ -1,6 +1,6 @@
 //! The glass look of the app chrome (issue 383).
 //!
-//! The bottom bar, the side rail, the slot strip and the sheets can be frosted
+//! The bottom bar, the side rail, the first run footer and the sheets can be frosted
 //! glass or solid. Glass is the default. The choice belongs to this device,
 //! not to the account: glass costs a blur on every frame, and an older phone
 //! may want it off while a newer one keeps it. So it is kept in the webview's
@@ -8,7 +8,10 @@
 //!
 //! The styles read one attribute on the app root, `data-surface`, and draw
 //! glass only where the browser supports `backdrop-filter`. Everywhere else
-//! the chrome stays solid whatever the setting says.
+//! the chrome stays solid whatever the setting says, and the switch hides.
+//!
+//! Known limit: on Android the choice is read after the first paint, so a
+//! person who picked solid sees glass for a moment at start.
 
 use dioxus::prelude::*;
 
@@ -44,21 +47,34 @@ impl Surface {
 
 /// The current look, shared through the context.
 #[derive(Clone, Copy)]
-pub struct SurfaceChoice(pub Signal<Surface>);
+pub struct SurfaceChoice {
+    pub current: Signal<Surface>,
+    /// Whether the person used the switch since the app started.
+    changed: Signal<bool>,
+}
 
 /// Provides the look for the app, read from this device's storage.
 pub fn use_surface_provider() -> SurfaceChoice {
-    let choice = use_context_provider(|| SurfaceChoice(Signal::new(saved_surface())));
+    let choice = use_context_provider(|| SurfaceChoice {
+        current: Signal::new(saved_surface()),
+        changed: Signal::new(false),
+    });
     #[cfg(not(target_arch = "wasm32"))]
     {
         // Outside the browser build the storage lives in the webview, so it is
-        // read once through a script after the first paint.
-        let mut signal = choice.0;
+        // read once through a script after the first paint. A person who
+        // already used the switch wins over that late read.
+        let SurfaceChoice {
+            mut current,
+            changed,
+        } = choice;
         use_effect(move || {
             spawn(async move {
                 let script = format!("return localStorage.getItem(\"{SURFACE_KEY}\") ?? \"\";");
-                if let Ok(value) = document::eval(&script).join::<String>().await {
-                    signal.set(Surface::from_saved(Some(value.as_str())));
+                if let Ok(value) = document::eval(&script).join::<String>().await
+                    && !*changed.peek()
+                {
+                    current.set(Surface::from_saved(Some(value.as_str())));
                 }
             });
         });
@@ -69,13 +85,18 @@ pub fn use_surface_provider() -> SurfaceChoice {
 /// The look, or glass where no provider exists (screens rendered alone in
 /// tests).
 pub fn current_surface() -> Surface {
-    try_consume_context::<SurfaceChoice>().map_or(Surface::Glass, |choice| *choice.0.read())
+    try_consume_context::<SurfaceChoice>().map_or(Surface::Glass, |choice| *choice.current.read())
 }
 
 /// Changes the look on this device and keeps it for the next start.
 pub fn set_surface(surface: Surface) {
-    if let Some(SurfaceChoice(mut signal)) = try_consume_context::<SurfaceChoice>() {
-        signal.set(surface);
+    if let Some(SurfaceChoice {
+        mut current,
+        mut changed,
+    }) = try_consume_context::<SurfaceChoice>()
+    {
+        changed.set(true);
+        current.set(surface);
     }
     save_surface(surface);
 }

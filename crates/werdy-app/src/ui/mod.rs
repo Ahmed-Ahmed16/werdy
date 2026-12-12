@@ -1086,7 +1086,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             lang: language.code(),
             "data-theme": theme.code(),
             "data-palette": palette.code(),
-            "data-surface": surface.0.read().code(),
+            "data-surface": surface.current.read().code(),
             if state.read().data.first_run_complete { rail::Rail {} }
             // The badge moment hands focus here when the control that had it
             // is gone.
