@@ -37,7 +37,8 @@ pub struct PushReminder {
     pub topic: String,
 }
 
-/// Builds a server replacement with prayer names only.
+/// Builds a server replacement with prayer names and the streak nudge only,
+/// never deed names or counts.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub fn web_batch(
     owner: &OwnerData,

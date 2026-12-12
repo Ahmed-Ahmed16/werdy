@@ -563,12 +563,12 @@ fn the_streak_reminder_reaches_the_web_and_android_in_both_languages() -> TestRe
         (
             "en",
             "Keep your streak",
-            "Your streak is waiting. A few deeds are left today.",
+            "Your streak is waiting. Some of today's deeds are still open.",
         ),
         (
             "ar",
             "حافظ على الستريك",
-            "الستريك ينتظرك. بقيت أعمال قليلة اليوم.",
+            "الستريك ينتظرك. بقي من أعمال اليوم ما لم تسجّله.",
         ),
     ] {
         owner.settings.language = language.into();
