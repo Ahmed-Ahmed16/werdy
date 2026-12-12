@@ -142,6 +142,7 @@ support-load-failed = Could not load cohort data. Try again.
 support-refresh-failed = Could not refresh cohorts. Showing the last loaded data.
 support-students-incomplete = Some records could not load. Refresh students to try again.
 support-student-unavailable = Student records unavailable
+support-student-row-error = Could not work out this student's numbers
 # Support screens as in the design canvas (dashboard, one student, add deed, Support card).
 support-flagged-title = Need follow up · { $count }
 support-last-week = The last seven days

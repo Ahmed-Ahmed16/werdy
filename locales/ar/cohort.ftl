@@ -148,6 +148,7 @@ support-load-failed = تعذّر تحميل بيانات الدفعات. حاو�
 support-refresh-failed = تعذر تحديث الدفعات. تظهر آخر بيانات تم تحميلها.
 support-students-incomplete = تعذر تحميل بعض السجلات. حدّث قائمة الطلاب وحاول مرة أخرى.
 support-student-unavailable = سجلات الطالب غير متاحة
+support-student-row-error = تعذّر حساب أرقام هذا الطالب
 # Support screens as in the design canvas (dashboard, one student, add deed, Support card).
 support-flagged-title = يحتاجون متابعة · { $count }
 support-last-week = آخر سبعة أيام
