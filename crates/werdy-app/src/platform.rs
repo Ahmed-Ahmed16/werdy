@@ -839,7 +839,8 @@ pub fn local_slot() -> &'static str {
 /// Scrolls a visible time slot into view in the browser.
 pub fn scroll_slot(slot: &str) {
     #[cfg(target_os = "android")]
-    if let Ok(id) = serde_json::to_string(&format!("slot-{slot}")) {
+    {
+        let id = crate::ui::js_string(&format!("slot-{slot}"));
         let _ =
             dioxus::document::eval(&format!("document.getElementById({id})?.scrollIntoView();"));
     }
@@ -966,7 +967,8 @@ fn dialog_by_id(id: &str) -> Option<web_sys::HtmlDialogElement> {
 /// clicks, keys or screen reader focus until it closes.
 pub fn show_modal(id: &str) {
     #[cfg(target_os = "android")]
-    if let Ok(id) = serde_json::to_string(id) {
+    {
+        let id = crate::ui::js_string(id);
         let _ = dioxus::document::eval(&format!(
             "const dialog = document.getElementById({id});
              if (dialog instanceof HTMLDialogElement && !dialog.open) {{
@@ -988,7 +990,8 @@ pub fn show_modal(id: &str) {
 /// Closes a modal opened with `show_modal`.
 pub fn close_modal(id: &str) {
     #[cfg(target_os = "android")]
-    if let Ok(id) = serde_json::to_string(id) {
+    {
+        let id = crate::ui::js_string(id);
         let _ = dioxus::document::eval(&format!(
             "const dialog = document.getElementById({id});
              if (dialog instanceof HTMLDialogElement) {{ dialog.close(); }}"
@@ -1041,7 +1044,8 @@ pub fn forget_focus() {
 /// `fallback`, so keyboard users never land at the top of the page.
 pub fn restore_focus(fallback: &str) {
     #[cfg(target_os = "android")]
-    if let Ok(fallback) = serde_json::to_string(fallback) {
+    {
+        let fallback = crate::ui::js_string(fallback);
         let _ = dioxus::document::eval(&format!(
             "const back = window.werdyFocusReturn;
              window.werdyFocusReturn = null;
@@ -1066,7 +1070,8 @@ pub fn restore_focus(fallback: &str) {
 /// Focuses a page control after modal state changes.
 pub fn focus_element(id: &str) {
     #[cfg(target_os = "android")]
-    if let Ok(id) = serde_json::to_string(id) {
+    {
+        let id = crate::ui::js_string(id);
         let _ = dioxus::document::eval(&format!("document.getElementById({id})?.focus();"));
     }
     #[cfg(target_arch = "wasm32")]

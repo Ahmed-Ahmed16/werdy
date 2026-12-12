@@ -117,8 +117,9 @@ fn ReportJump(target: &'static str, label: &'static str, icon: &'static str) -> 
     let i18n = use_i18n();
     rsx! {
         button { aria_controls: target, onclick: move |_| {
+            let target = super::js_string(target);
             let _ = document::eval(&format!(
-                "const section = document.getElementById('{target}'); section?.focus({{preventScroll:true}}); section?.scrollIntoView({{block:'start'}})"
+                "const section = document.getElementById({target}); section?.focus({{preventScroll:true}}); section?.scrollIntoView({{block:'start'}})"
             ));
         },
             LineIcon { path: icon }

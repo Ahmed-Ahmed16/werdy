@@ -474,8 +474,7 @@ pub(super) fn use_count_input_helper() {
 }
 
 fn count_input_call(deed_id: DeedId) -> String {
-    let id = serde_json::to_string(&format!("count-input-{}", deed_id.0))
-        .unwrap_or_else(|_| "\"\"".into());
+    let id = super::js_string(&format!("count-input-{}", deed_id.0));
     format!("window.werdyCountInput?.({id});")
 }
 
