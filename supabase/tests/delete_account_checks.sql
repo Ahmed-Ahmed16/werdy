@@ -20,11 +20,11 @@ begin
             'title','Kept','body','Kept reminder','topic','kept_1')));
     update delete_test set kept_push = (select id from public.werdy_push_subscriptions
         where endpoint = 'https://fcm.googleapis.com/kept');
-    update delete_test set code=public.werdy_share_create()->>'code';
+    update delete_test set code=public.werdy_code_mine()->>'code';
 end $$;
 reset role;
 
--- The leaving user has data, an open code, a failed attempt and shares both ways.
+-- The leaving user has data, a personal code, a failed attempt and shares both ways.
 select pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub',gone,'role','authenticated')::text,true) from delete_test;
 set local role authenticated;
 do $$
@@ -38,9 +38,8 @@ begin
             'title','Gone','body','Gone reminder','topic','gone_1')));
     update delete_test set gone_push = (select id from public.werdy_push_subscriptions
         where endpoint = 'https://fcm.googleapis.com/gone');
-    own_code := public.werdy_share_create()->>'code';
-    perform public.werdy_share_create();
-    update delete_test set code=own_code;
+    own_code := public.werdy_code_mine()->>'code';
+    if own_code is null then raise exception 'setup personal code missing'; end if;
     -- A wrong personal code leaves a failed attempt row for delete to clear.
     if (public.werdy_code_request('AAAAAAAAAA', 'view', null)->>'ok')::boolean then raise exception 'setup bad code accepted'; end if;
 end $$;
@@ -76,13 +75,13 @@ begin
     if exists(select 1 from public.werdy_sync_changes c where c.owner=t.gone) then raise exception 'changes kept'; end if;
     if exists(select 1 from public.werdy_sync_heads h where h.owner=t.gone) then raise exception 'head kept'; end if;
     if exists(select 1 from public.werdy_shares s where s.owner=t.gone or s.watcher=t.gone) then raise exception 'shares kept'; end if;
-    if exists(select 1 from werdy_private.share_codes c where c.owner=t.gone) then raise exception 'codes kept'; end if;
+    if exists(select 1 from werdy_private.personal_codes c where c.owner=t.gone) then raise exception 'codes kept'; end if;
     if exists(select 1 from werdy_private.share_attempts a where a.watcher=t.gone) then raise exception 'attempts kept'; end if;
     if exists(select 1 from public.werdy_push_subscriptions s where s.id=t.gone_push) then raise exception 'push subscription kept'; end if;
     if exists(select 1 from public.werdy_push_reminders r where r.subscription=t.gone_push) then raise exception 'push reminders kept'; end if;
     if not exists(select 1 from auth.users u where u.id=t.kept) then raise exception 'other user deleted'; end if;
     if not exists(select 1 from public.werdy_sync_changes c where c.owner=t.kept) then raise exception 'other changes deleted'; end if;
-    if not exists(select 1 from werdy_private.share_codes c where c.owner=t.kept) then raise exception 'other codes deleted'; end if;
+    if not exists(select 1 from werdy_private.personal_codes c where c.owner=t.kept and c.code=t.code) then raise exception 'other code deleted or changed'; end if;
     if not exists(select 1 from public.werdy_push_subscriptions s where s.id=t.kept_push) then raise exception 'other push subscription deleted'; end if;
     if not exists(select 1 from public.werdy_push_reminders r where r.subscription=t.kept_push) then raise exception 'other push reminder deleted'; end if;
 end $$;

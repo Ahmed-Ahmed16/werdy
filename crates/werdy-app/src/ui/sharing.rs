@@ -943,7 +943,7 @@ mod tests {
         let mut sharing = Sharing::default();
         for error in [
             SyncError::Http(400),
-            SyncError::Invalid(werdy_sync::ReplyError::ShareReply.into()),
+            SyncError::Invalid(werdy_sync::ReplyError::RpcResponse.into()),
         ] {
             sharing.receive(&Request::Answer("r".into(), None, None), Err(error));
             assert_eq!(sharing.card_error("r"), Some("sharing-request-error"));

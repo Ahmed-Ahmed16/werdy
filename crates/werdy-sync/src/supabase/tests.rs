@@ -338,7 +338,7 @@ fn only_send_limit_errors_get_a_specific_error() {
             limit.as_slice(),
         ),
         (
-            "werdy_share_create",
+            "werdy_share_watchers",
             StatusCode::BAD_REQUEST,
             limit.as_slice(),
         ),

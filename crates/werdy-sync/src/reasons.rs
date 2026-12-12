@@ -256,8 +256,6 @@ pub enum ReplyError {
     SessionOwnerChanged,
     /// "invalid personal code reply"
     PersonalCodeReply,
-    /// "invalid share reply"
-    ShareReply,
     /// "invalid watch page"
     WatchPage,
 }
@@ -280,7 +278,6 @@ impl ReplyError {
             Self::MissingSessionExpiry => "missing session expiry",
             Self::SessionOwnerChanged => "refreshed session changed owner",
             Self::PersonalCodeReply => "invalid personal code reply",
-            Self::ShareReply => "invalid share reply",
             Self::WatchPage => "invalid watch page",
         }
     }
@@ -740,7 +737,6 @@ mod tests {
                 ReplyError::PersonalCodeReply.into(),
                 "invalid personal code reply",
             ),
-            (ReplyError::ShareReply.into(), "invalid share reply"),
             (ReplyError::WatchPage.into(), "invalid watch page"),
             (Refusal::AccountDelete.into(), "account delete refused"),
             (Refusal::CohortRequest.into(), "cohort request refused"),

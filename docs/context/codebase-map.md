@@ -191,7 +191,7 @@ Guard test `every_settings_button_and_text_field_has_a_style_class`: scans the f
 `attempt` runs `Sync::sync` against `SupabaseBackend`, then uploads day boundaries (`werdy_day_boundary_begin`, `werdy_day_boundaries_replace_ordered`), reads flag warnings (`werdy_flag_warnings`), and on web refreshes flag push.
 
 `account::sharing::Request` variants: `Cohort(live::Request)`, `Lists`, `SendWatchRequest(email, direction, access)`, `Accept(id, access)`, `Decline(id)`, `Cancel(id)`, `Create`, `Redeem(code)`, `Revoke(id)`, `Leave(id)`, `Read(id, Box<WatchView>)`, `DeleteAccount`, `FlagPreference(bool)`, `DismissFlag(id)`, `RegisterPhone` (Android).
-`Reply` variants: `Cohort(cohort::Reply)`, `Lists(watchers, watched, incoming, outgoing)`, `Code(ShareCode)`, `Changed`, `View(Box<WatchView>)`, `Flags(FlagWarnings)`, `DeviceToken(String)` (Android).
+`Reply` variants: `Cohort(cohort::Reply)`, `Lists(watchers, watched, incoming, outgoing)`, `MyCode(PersonalCode)`, `Changed`, `View(Box<WatchView>)`, `Flags(FlagWarnings)`, `DeviceToken(String)` (Android).
 
 `cohort::live::Request` (`src/cohort/live.rs:10`): `Load`, `Push(DeedScope, Vec<Pending>)`, `EditStarter { student, operation, expected_cursor }`, `ArchiveNote(student, op)`, `SaveDeedNote { student, operation, expected_cursor, edit }`, `Invite(cohort)`, `Redeem(code)`, `Assign { student, cohort }`. `Load` reads `werdy_cohort_mine`, `werdy_my_cohort`, `werdy_cohort_flag_context`, `werdy_cohort_candidates` per cohort, and pages each student with `werdy_watch_pull`.
 
@@ -217,7 +217,6 @@ RPC wrappers and the SQL function each calls:
 | `cancel_watch_request` | `:175` | `werdy_request_cancel` |
 | `accept_watch_request` / `accept_cohort_watch_request` | `:181`, `:188` | `werdy_request_accept` (without, with consent) |
 | `decline_watch_request` | `:201` | `werdy_request_decline` |
-| `create_share_code` | `:208` | `werdy_share_create` (checks 10 chars of the alphabet) |
 | `list_watchers` / `list_watched` | `:228`, `:232` | `werdy_share_watchers`, `werdy_share_watched` |
 | `revoke_watcher` / `leave_share` | `:236`, `:242` | `werdy_share_revoke`, `werdy_share_leave` |
 | `watch_pull` | `:245` | `werdy_watch_pull` |
@@ -276,7 +275,6 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `werdy_private.share_codes` | `hash` (sha256 of the code), `owner`, `expires_at`, `used` | Plain code never stored. Nothing redeems these since #303 |
 | `public.werdy_shares` | `owner`, `watcher`, `created_at`, `cohort_consent` (added in cohorts migration) | One row per watch relation. `owner` is the person watched |
 | `werdy_private.share_attempts` | `watcher`, `window_start`, `failures` | Wrong personal code tries (`werdy_code_request`) |
 | `werdy_private.watch_requests` | `sender`, `receiver_email`, `direction` (`watch_me` or `watch_them`), `created_at`, `expires_at`, `cohort_consent` | Unique per sender, email, direction. A trigger on `auth.users` delete removes requests to that email |
@@ -288,12 +286,10 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 | `werdy_private.cohort_ops` | `cohort_id`, `seq`, `pending` | Cohort log replayed to students who join later |
 | `werdy_private.archived_cohort_notes` | | Notes Support archived |
 | `werdy_private.cohort_starter_skips` | | Starter deeds skipped for a student (20261202060000) |
-| `werdy_private.cohort_invites` | `hash`, `cohort_id`, `created_by`, `expires_at`, `used` | Unused since #303 (no function reads it) |
-| `werdy_private.cohort_invite_attempts` | `person`, `window_start`, `failures` | Unused since #303 |
 
 #### Code format and limits
 
-* Share codes and the old cohort invite codes used 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (base32 without I, O, 0, 1), 50 bits. Since #303 (`20261211000000_remove_old_invites.sql`) no function redeems either kind; `werdy_share_create` still makes share codes (24 hours, at most 5 active per owner) for old clients only.
+* Share codes and the old cohort invite codes used 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (base32 without I, O, 0, 1), 50 bits. Since #303 (`20261211000000_remove_old_invites.sql`) no function redeems either kind, and `20261212300000_drop_dead_share_tables.sql` (#451) dropped `werdy_share_create` with the `share_codes`, `cohort_invites` and `cohort_invite_attempts` tables.
 * Wrong personal code tries (`werdy_code_request`): 10 failures per hour per person in `share_attempts`. A failed try returns `{ok: false}` (not an exception) so the counter persists. Once over the limit every try returns `{ok: false}` until the hour window resets.
 * Watch requests: expire after 30 days (2592000000 ms); at most 5 waiting per sender (`watch request limit reached`, P0001 → `SyncError::WatchRequestLimit`); one per sender, email and direction.
 * Cohort watchers: at most `cohort_watcher_limit` (3) per cohort (`cohort watcher limit reached`, P0001).
@@ -302,7 +298,6 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 | Function | Defined in | What it does |
 | --- | --- | --- |
-| `werdy_share_create()` | `20261029000000_sharing.sql:41` | Owner makes a code. Returns `{code, expires_at}` |
 | `werdy_share_redeem(code)` | dropped in `20261211000000_remove_old_invites.sql` | Removed (#303). Watching starts from a personal code (`werdy_code_request`) |
 | `werdy_share_watchers()` / `werdy_share_watched()` | `:107`, `:117` | Who watches me; whom I watch (id, email, created_at) |
 | `werdy_share_revoke(watcher_id)` | last defined `20261201000000_cohorts.sql:806` | Owner removes a watcher and ends waiting requests both ways. Refused (42501) when that watcher is a watcher of the caller's cohort |
@@ -337,7 +332,7 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 ### SQL tests
 
-`supabase/tests/*.sql`: each runs as the database owner inside `begin`, fakes users in `auth.users`, switches role with `set local role authenticated` and JWT claims, asserts in `do $$` blocks, and rolls back. Files: `sync.sql`, `sharing_checks.sql`, `watch_request_checks.sql`, `delete_account_checks.sql`, `push_checks.sql`, `keep_alive_checks.sql`, `cohort_checks.sql`, `cohort_invite_checks.sql`, `cohort_flag_context_checks.sql`, `cohort_starter_checks.sql`, `cohort_starter_tie_checks.sql`, `cohort_starter_upgrade_checks.sql`, `starter_note_aliases.sql`, `day_boundary_checks.sql`, `flag_warning_checks.sql`, `flag_boundary_compatibility_checks.sql`, `flag_push_retry_checks.sql`, `flag_scan_gap_checks.sql`, `flag_scan_claim_order_checks.sql`, `flag_device_poll_checks.sql`.
+`supabase/tests/*.sql`: each runs as the database owner inside `begin`, fakes users in `auth.users`, switches role with `set local role authenticated` and JWT claims, asserts in `do $$` blocks, and rolls back. Files: `sync.sql`, `sharing_checks.sql`, `watch_request_checks.sql`, `delete_account_checks.sql`, `push_checks.sql`, `keep_alive_checks.sql`, `cohort_checks.sql`, `cohort_invite_checks.sql`, `cohort_flag_context_checks.sql`, `cohort_starter_checks.sql`, `cohort_starter_tie_checks.sql`, `cohort_starter_upgrade_checks.sql`, `starter_note_aliases.sql`, `day_boundary_checks.sql`, `flag_warning_checks.sql`, `flag_boundary_compatibility_checks.sql`, `flag_push_retry_checks.sql`, `flag_scan_gap_checks.sql`, `flag_scan_claim_order_checks.sql`, `flag_device_poll_checks.sql`, `dead_share_tables_checks.sql`.
 
 They run in `.github/workflows/sql-tests.yml` on pull requests that touch `supabase/**`: `supabase start` on the real Supabase Postgres image applies every migration in file name order, every migration the pull request adds or changes is run again (rerun safety; a manual run with no base branch reruns the two newest), then every test file runs with `psql -v ON_ERROR_STOP=1`. Nothing touches the live project. Locally the same steps need the Supabase CLI and Docker.
 

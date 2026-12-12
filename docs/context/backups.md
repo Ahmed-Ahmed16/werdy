@@ -27,8 +27,8 @@ Supabase CLI 2.54.11 runs two dumps through Docker on the GitHub runner:
 * `manifest.txt`: source commit, CLI version and archive creation time in UTC.
 
 Current app tables are `public.werdy_sync_heads`, `public.werdy_sync_changes`,
-`public.werdy_shares`, `werdy_private.share_codes` and
-`werdy_private.share_attempts`. Whole app schemas are selected so a later table
+`public.werdy_shares` and `werdy_private.share_attempts`, with the cohort, flag
+and personal code tables in `werdy_private`. Whole app schemas are selected so a later table
 in either schema is included too. Schema and data dumps use separate snapshots.
 Do not apply migrations during a backup. All selected data shares one data dump
 snapshot, so ordinary concurrent app writes do not split related rows.
@@ -204,14 +204,14 @@ the app and migration context.
    union all select 'public.werdy_sync_heads', count(*) from public.werdy_sync_heads
    union all select 'public.werdy_sync_changes', count(*) from public.werdy_sync_changes
    union all select 'public.werdy_shares', count(*) from public.werdy_shares
-   union all select 'werdy_private.share_codes', count(*) from werdy_private.share_codes
+   union all select 'werdy_private.personal_codes', count(*) from werdy_private.personal_codes
    union all select 'werdy_private.share_attempts', count(*) from werdy_private.share_attempts;
    select count(*) as orphaned_owners from (
      select owner as id from public.werdy_sync_heads
      union all select owner from public.werdy_sync_changes
      union all select owner from public.werdy_shares
      union all select watcher from public.werdy_shares
-     union all select owner from werdy_private.share_codes
+     union all select owner from werdy_private.personal_codes
      union all select watcher from werdy_private.share_attempts
      union all select user_id from auth.identities
    ) refs left join auth.users users on users.id = refs.id where users.id is null;

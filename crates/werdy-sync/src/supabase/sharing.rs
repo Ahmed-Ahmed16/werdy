@@ -2,14 +2,6 @@ use crate::reasons::{InputError, Refusal, ReplyError};
 use crate::{Batch, BatchRow, SupabaseBackend, SyncError, invalid, normalize_email};
 use serde::{Deserialize, Serialize};
 
-/// A bearer secret, intentionally without Debug or serialization for logging.
-#[derive(Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ShareCode {
-    pub code: String,
-    pub expires_at: u64,
-}
-
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SharePerson {
@@ -343,20 +335,6 @@ impl SupabaseBackend {
         )
     }
 
-    pub async fn create_share_code(&self) -> Result<ShareCode, SyncError> {
-        let reply: ShareCode = self
-            .rpc("werdy_share_create", &super::TimeRequest {})
-            .await?;
-        if reply.code.len() != 10
-            || !reply
-                .code
-                .bytes()
-                .all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(&b))
-        {
-            return Err(invalid(ReplyError::ShareReply));
-        }
-        Ok(reply)
-    }
     pub async fn list_watchers(&self) -> Result<Vec<SharePerson>, SyncError> {
         self.rpc("werdy_share_watchers", &super::TimeRequest {})
             .await
@@ -664,11 +642,6 @@ mod tests {
             SupabaseBackend::new("https://example.test", "sb_publishable_test", "jwt").unwrap();
         for (name, body, expected) in [
             (
-                "werdy_share_create",
-                serde_json::json!({}),
-                serde_json::json!({}),
-            ),
-            (
                 "werdy_share_watchers",
                 serde_json::json!({}),
                 serde_json::json!({}),
@@ -709,9 +682,6 @@ mod tests {
                 expected
             );
         }
-        let code: ShareCode =
-            super::super::parse_response(br#"{"code":"ABCDEFGHJK","expires_at":1000}"#).unwrap();
-        assert_eq!(code.expires_at, 1000);
         let people: Vec<SharePerson> = super::super::parse_response(
             br#"[{"id":"id","email":"owner@example.test","created_at":1}]"#,
         )
@@ -723,7 +693,7 @@ mod tests {
         assert!(outcome(Outcome { ok: true }).is_ok());
         assert!(outcome(Outcome { ok: false }).is_err());
         let error =
-            super::super::parse_response::<ShareCode>(br#"{"code":"SECRET","token":"JWT"}"#)
+            super::super::parse_response::<PersonalCode>(br#"{"code":"SECRET","token":"JWT"}"#)
                 .err()
                 .unwrap()
                 .to_string();
