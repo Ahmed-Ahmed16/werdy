@@ -274,9 +274,9 @@ pub fn WeekCard() -> Element {
                         p { class: "card-note", {i18n.t_with("reports-percent", &[("percent", FluentValue::from(percent))])} }
                     }
                     Series {
-                        entries: report.series,
-                        noted_days: report.noted_days,
-                        late_noted_days: report.late_noted_days,
+                        entries: report.series.clone(),
+                        noted_days: report.noted_days.clone(),
+                        late_noted_days: report.late_noted_days.clone(),
                         show_today: true,
                     }
                 },
@@ -305,6 +305,9 @@ pub fn StatusBanner() -> Element {
         p { class: "status-banner", role: "alert", {i18n.t(key)} }
     }
 }
+
+#[cfg(test)]
+mod render_counts;
 
 #[cfg(test)]
 mod tests {
