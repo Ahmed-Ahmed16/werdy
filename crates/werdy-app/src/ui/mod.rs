@@ -677,11 +677,13 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         // moment at once.
         if !state.read().streak_shown() {
             let mut replay = replay;
-            if fresh_badge.peek().is_some() {
+            let was_open = fresh_badge.peek().is_some() || replay.peek().is_some();
+            if was_open {
                 fresh_badge.set(None);
-            }
-            if replay.peek().is_some() {
                 replay.set(None);
+                // The moment left without its close, which gives focus
+                // back: send it to the main content, not the page body.
+                platform::focus_element(badges::FOCUS_FALLBACK);
             }
             return;
         }
