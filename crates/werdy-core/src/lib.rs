@@ -43,6 +43,8 @@ pub enum Error {
     InvalidHijriRange,
     /// Flag run length is outside the supported range.
     InvalidFlagRun,
+    /// Tracker range ends before it starts or is longer than the limit.
+    InvalidTrackerRange,
 }
 
 impl std::fmt::Display for Error {
@@ -67,6 +69,7 @@ impl std::fmt::Display for Error {
             Self::OffsetBeforeLatest => "Hijri offset change starts before the latest change",
             Self::InvalidHijriRange => "Hijri range is invalid",
             Self::InvalidFlagRun => "flag run is outside the supported range",
+            Self::InvalidTrackerRange => "tracker range is empty or too long",
         };
         formatter.write_str(text)
     }
@@ -96,6 +99,7 @@ mod sheet;
 #[cfg(feature = "serde")]
 mod stored;
 mod streak;
+mod tracker;
 
 pub use badges::{BADGES, Badge, BadgeIcon, BadgeKind, BadgeRule, FinishedBadges, badges};
 pub use consistency::{
@@ -145,4 +149,7 @@ pub use sheet::{DailySheet, RowTag, SheetRow, SheetSlot, daily_sheet};
 pub use streak::{
     DayFill, FinishedStreak, GRACE_SPAN_DAYS, LAST_DAYS_SHOWN, STREAK_LINE_PERCENT, Streak,
     StreakDay, StreakEvent, streak,
+};
+pub use tracker::{
+    MAX_TRACKER_DAYS, TrackerCell, TrackerGrid, TrackerRow, tracker_days, tracker_grid,
 };

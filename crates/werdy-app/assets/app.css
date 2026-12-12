@@ -5535,3 +5535,135 @@ button.report-dot-button:focus-visible {
   .glass-setting { display: none; }
 }
 /* Glass chrome: end. */
+
+/* Printable tracker (issue 172): start.
+ *
+ * On screen the grid scrolls sideways inside its card. On paper only the grid
+ * prints: every element that neither holds it nor sits inside it is hidden.
+ * Browsers without :has print the whole page instead, which still works.
+ * Marks are glyphs, so the page reads in black and white.
+ */
+.print-tracker-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gap-xs);
+}
+
+.print-tracker-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+  margin-block-end: var(--gap-m);
+}
+
+.print-tracker-range {
+  margin: 0 0 var(--gap-s);
+  color: var(--text-muted);
+}
+
+.print-tracker-scroll {
+  overflow-x: auto;
+}
+
+.print-tracker-grid {
+  border-collapse: collapse;
+  font-size: var(--size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.print-tracker-grid th,
+.print-tracker-grid td {
+  border: var(--stroke-thin) solid var(--border-strong);
+  padding: 2px 4px;
+  text-align: center;
+  min-inline-size: 1.6rem;
+}
+
+.print-tracker-grid thead th span {
+  display: block;
+}
+
+.print-tracker-weekday {
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+.print-tracker-grid .print-tracker-deed {
+  text-align: start;
+  min-inline-size: 9rem;
+  font-weight: normal;
+}
+
+.print-tracker-grid .tracker-off {
+  background: var(--surface-muted);
+}
+
+.print-tracker-legend {
+  margin-block-start: var(--gap-s);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+@media print {
+  /* Only the tracker turns sideways: other prints keep the default page. */
+  @page tracker {
+    size: landscape;
+    margin: 10mm;
+  }
+
+  .print-tracker {
+    page: tracker;
+  }
+
+  .werdy-root:has(.print-tracker) :not(:has(.print-tracker)):not(.print-tracker):not(.print-tracker *) {
+    display: none !important;
+  }
+
+  .print-tracker .print-tracker-tools {
+    display: none !important;
+  }
+
+  .print-tracker,
+  .print-tracker-scroll {
+    overflow: visible;
+    box-shadow: none;
+    border: 0;
+  }
+
+  /* Paper is white whatever the theme: dark ink from the light system
+     colours, never the dark theme's pale text. */
+  .print-tracker {
+    color-scheme: light;
+    color: CanvasText;
+    background: Canvas;
+  }
+
+  .print-tracker .report-block-title,
+  .print-tracker .print-tracker-range,
+  .print-tracker .print-tracker-legend,
+  .print-tracker .print-tracker-weekday {
+    color: CanvasText;
+  }
+
+  .print-tracker-grid th,
+  .print-tracker-grid td {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .print-tracker-grid .tracker-off {
+    background: color-mix(in srgb, CanvasText 15%, Canvas);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-tracker-grid {
+    inline-size: 100%;
+  }
+
+  .print-tracker-grid tr {
+    break-inside: avoid;
+  }
+}
+/* Printable tracker: end. */

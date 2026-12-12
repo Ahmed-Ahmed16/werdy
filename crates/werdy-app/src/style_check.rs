@@ -719,3 +719,23 @@ fn glass_keeps_most_of_the_surface_colour_for_contrast() {
         assert!(!block.contains(selector), "{selector} must stay solid");
     }
 }
+
+#[test]
+fn the_tracker_prints_dark_ink_on_white_in_both_themes() {
+    let start = APP_CSS
+        .find("/* Printable tracker (issue 172): start.")
+        .expect("tracker start");
+    let end = APP_CSS
+        .find("/* Printable tracker: end. */")
+        .expect("tracker end");
+    let block = &APP_CSS[start..end];
+    let print = &block[block.find("@media print").expect("print rules")..];
+    assert!(print.contains("color-scheme: light;"));
+    assert!(print.contains("color: CanvasText;"));
+    assert!(print.contains("background: Canvas;"));
+    // Only the tracker's own page turns sideways.
+    assert!(print.contains("@page tracker {"));
+    assert!(!print.contains("@page {"));
+    // Shaded squares keep their shade in Safari too.
+    assert!(print.contains("-webkit-print-color-adjust: exact;"));
+}

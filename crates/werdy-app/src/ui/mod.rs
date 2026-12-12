@@ -37,6 +37,7 @@ mod streak;
 mod summary;
 mod support;
 mod surface;
+mod tracker;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod update;
 

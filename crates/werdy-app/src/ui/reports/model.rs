@@ -14,7 +14,7 @@ use crate::starter::{fard_prayer_sources, sunnah_other_sources, sunnah_sources};
 use crate::state::AppState;
 use crate::ui::context::I18n;
 
-pub(super) fn range_text(i18n: &I18n, first: WerdyDay, last: WerdyDay) -> String {
+pub(crate) fn range_text(i18n: &I18n, first: WerdyDay, last: WerdyDay) -> String {
     let (start_year, start_month, start_day) = first.date_parts();
     let (end_year, end_month, end_day) = last.date_parts();
     i18n.t_with(
@@ -516,7 +516,7 @@ pub(super) fn habit_name_key(key: &str) -> String {
     format!("habit-{}", key.replace('_', "-"))
 }
 
-pub(super) fn deed_name(state: &AppState, i18n: &I18n, id: DeedId) -> String {
+pub(crate) fn deed_name(state: &AppState, i18n: &I18n, id: DeedId) -> String {
     match state.deed_name(id) {
         Some(DeedName::Key(key)) => i18n.t(key),
         Some(DeedName::Text(text)) => text.clone(),
