@@ -360,8 +360,8 @@ async function checkHomeIcon(page) {
     canvas.width = canvas.height = 180;
     const ctx = canvas.getContext("2d");
     ctx.drawImage(icon, 0, 0);
-    // The top bead, bend of the check, and solid green corner of the brand mark.
-    for (const [x, y, expected] of [[90, 53, [255, 255, 255, 255]], [87, 101, [255, 255, 255, 255]], [0, 0, [15, 92, 69, 255]]]) {
+    // The top bead and bend of the check in dark ink, on the golden tile of the default palette.
+    for (const [x, y, expected] of [[90, 53, [23, 19, 8, 255]], [87, 101, [23, 19, 8, 255]], [0, 0, [223, 189, 114, 255]]]) {
       const pixel = ctx.getImageData(x, y, 1, 1).data;
       if (expected.some((channel, i) => Math.abs(pixel[i] - channel) > 2)) {
         throw new Error("Home Screen icon does not show the Werdy mark");

@@ -158,6 +158,20 @@ fn sync_document_theme_script(theme: &str, palette: &str) -> String {
     )
 }
 
+/// Saves the chosen palette where the service worker reads it, so a prayer
+/// reminder on the web shows that palette's sky picture. The cache and file
+/// names match `LOOK_CACHE` and `lookUrl` in scripts/service-worker.template.js.
+#[cfg(any(test, target_arch = "wasm32"))]
+fn worker_look_script(palette: &str) -> String {
+    format!(
+        "if (navigator.serviceWorker && self.caches) {{\
+         navigator.serviceWorker.ready.then((registration) => caches.open('werdy.look').then((cache) =>\
+         cache.put(new URL('look.json', registration.scope).href, new Response(JSON.stringify({{ palette: '{palette}' }}),\
+         {{ headers: {{ 'content-type': 'application/json' }} }})))).catch(() => {{}});\
+         }}"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
@@ -166,6 +180,7 @@ mod tests {
 
     use super::{
         reset_demo, start_app_state, sync_document_theme_script, theme_color_pair, theme_colors,
+        worker_look_script,
     };
     use crate::account::{AccountStore, storage::MemoryVault};
     use crate::platform::DataMode;
@@ -602,6 +617,19 @@ mod tests {
             assert!(script.contains(dark));
         }
     }
+
+    #[test]
+    fn worker_look_uses_the_cache_the_service_worker_reads() {
+        let worker = include_str!("../../../../scripts/service-worker.template.js");
+        assert!(worker.contains(r#"const LOOK_CACHE = "werdy.look";"#));
+        assert!(worker.contains(r#"new URL("look.json""#));
+        for palette in ["gold", "fajr", "green", "cream", "sky", "gray"] {
+            let script = worker_look_script(palette);
+            assert!(script.contains("caches.open('werdy.look')"));
+            assert!(script.contains("new URL('look.json', registration.scope)"));
+            assert!(script.contains(&format!("palette: '{palette}'")));
+        }
+    }
 }
 
 /// Root component: loads texts and data, then shows the shell.
@@ -842,8 +870,12 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             let _ = document::eval(&crate::native_index::remember_look_script(
                 theme, palette, language,
             ));
+            // The service worker reads the palette to draw prayer reminders.
             #[cfg(target_arch = "wasm32")]
-            let _ = language;
+            {
+                let _ = language;
+                let _ = document::eval(&worker_look_script(palette));
+            }
         },
     ));
     if sharing.read().selected.is_some() {

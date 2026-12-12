@@ -4,26 +4,33 @@ The `android` CI job checks Android code with clippy and uploads a debug APK for
 
 ## App name and icons
 
-From the repo root on Windows, run:
+From the repo root, on any system, run:
 
-```powershell
-./scripts/make-icons.ps1
+```sh
+cargo xtask icons
 ```
 
-PowerShell and Windows System.Drawing are the only requirements. Commit the
-generated files with the source. The script reads `assets/icon/icon.svg` and
-checks its green and white against `assets/tokens.css`. It renders the SVG's
-circles and polyline, with smoothing, into the web PNGs and Android launcher
-PNGs at 48, 72, 96, 144 and 192 px. It also copies the SVG to the web favicon
-and makes the Android vector foreground and solid background. Keep source
-artwork within the central circle of radius 33 in the 108 unit canvas so
-Android launcher masks cannot cut it off. This artwork fits within radius 27.
-The renderer supports this SVG's rect, circles and polyline only. Extend it
-before adding other SVG shapes.
+Commit the generated files with the source. The job reads the palettes in
+`assets/tokens.css` and draws the werdy mark (ten beads and a check) in the
+default palette's dark theme colours: the tile is its `--primary` and the
+mark is its `--on-primary`, golden horizon today. It writes
+`assets/icon/icon.svg`, the web favicon, the web and Apple touch PNGs, the
+Android launcher PNGs at 48, 72, 96, 144 and 192 px, the Android vector
+foreground and the solid background colour. It also draws the prayer reminder
+pictures (`public/notify/` and `drawable-nodpi/notify_*`), one per palette and
+prayer, and the one colour bead ring for the notification bar
+(`public/icons/badge-96.png` and `drawable/ic_reminder.xml`). So when the default palette or
+its colours change, rerun it and nothing is edited by hand. Changing
+which palette is the default touches three places together: `DEFAULT_PALETTE`
+in `crates/xtask/src/icons.rs`, the `[data-theme="dark"]` block in
+`assets/tokens.css`, and the two expected colours (`#DFBD72` and `#171308`)
+in the tests of `icons.rs`. Keep the artwork
+within the central circle of radius 33 in the 108 unit canvas so Android
+launcher masks cannot cut it off. This artwork fits within radius 27.
 
-`[application].name` in `Dioxus.toml` is the name source for this script. It
-generates `assets/icon/AndroidManifest.xml` with one application label; the
-launcher activity inherits it. Rerun the script after changing the name.
+`assets/icon/AndroidManifest.xml` gives the app one label, the same as
+`[application].name` in `Dioxus.toml`; the launcher activity inherits it.
+Change both together when the name changes.
 The `app-name` Fluent message is werdy in English and وِردي in Arabic.
 
 In dx 0.7.10, `bundled_app_name()` uses the Cargo binary name in PascalCase,
@@ -34,8 +41,8 @@ Neither `[application].name` nor `[bundle]` changes this Android label.
 keeps dx's native activity, `main` library entry point, theme and network
 settings. Reminder permissions and receivers still come from the existing
 Android library manifest through Gradle merging. Future manifest settings in
-`Dioxus.toml` must also be reflected in our generator because dx copies custom
-manifests verbatim.
+`Dioxus.toml` must also be written into that manifest by hand, because dx
+copies custom manifests verbatim.
 
 `[bundle].icon` names the PNG for bundlers that use it. Android in dx 0.7.10
 writes stock `ic_launcher` resources without reading that list. Our manifest
