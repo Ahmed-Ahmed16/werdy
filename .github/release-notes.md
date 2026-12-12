@@ -2,14 +2,13 @@
 
 ### الجديد في {version}
 
-* **الستريك في صفحة اليوم:** يُحسب يومك حين تضع علامة على 80٪ من أعماله على الأقل، وعلامة «فات» الصادقة تُحسب مثل «تم». اضغط على الشعلة لترى الستريك وأفضل ستريك لك وآخر 7 أيام. ولك يوم سماح كل أسبوع.
-* **الأوسمة:** تأتي مع أطول ستريكس، ورمضان كاملًا، والصلاة في جماعة. وتخبرك ملاحظة قصيرة في صفحة اليوم حين تنال وسامًا، وحين يحفظ يوم السماح الستريك، وحين تبدأ بداية جديدة.
-* **تذكير الحفاظ على الستريك:** بعد تذكير العشاء بساعة، ما دام يومك دون 80٪. يحتاج موقعًا محفوظًا وتذكير العشاء مفعّلًا.
-* **الستريك في التقارير والدعم:** يراه من قبلتهم في «الدعم» فقط. ويمكنك إطفاء الستريك والأوسمة من الإعدادات، في «اللغة والمظهر».
-* **الجمعة في قسم واحد:** يظهر الظهر وأعمال الجمعة معًا يوم الجمعة، ويقول تذكير ظهر الجمعة «الجمعة».
-* **بداية أسهل:** يبدأ المستخدم الجديد بمجموعات جاهزة من الأعمال.
-* **إصلاح:** إذا كتبت عددًا ثم ضغطت «تم» أو «فات» في الصف نفسه، تبقى العلامة التي ضغطتها.
-* **رموز الدعوة القديمة:** لم تعد رموز الدعوة من الإصدار 0.1.2 تعمل. استخدم الرموز الشخصية في «الدعم».
+* **السماع في مجموعة القرآن:** عمل جديد يُعدّ بعدد المرات التي استمعت فيها إلى القرآن في اليوم.
+* **أسرع في كل خطوة:** صار وضع العلامة والمزامنة والتقارير وفتح التطبيق أسرع، خاصة حين يطول سجلك.
+* **الأفق الذهبي في كل مكان:** «أفق ذهبي» هو المظهر الافتراضي، وأيقونة التطبيق ذهبية.
+* **أيقونة تتبع ألوانك:** على أندرويد تتبع أيقونة الشاشة الرئيسية لوحة الألوان التي تختارها، وتتغير حين تغادر التطبيق.
+* **شاشة البداية:** يفتح تطبيق أندرويد بشاشة البداية نفسها التي في المتصفح.
+* **تذكير الصلاة بلون السماء:** صورة تذكير كل صلاة بلون السماء في وقتها، مع رسم صغير للصلاة.
+* **إضافة عمل أوضح:** تظهر وحدة العمل نفسه في قائمة وحدات الهدف، ويبقى العمل الذي كتبته في البداية حين تضغط «التالي».
 
 ### التثبيت
 
@@ -23,14 +22,13 @@
 
 ### What's new in {version}
 
-* **Your streak on Today:** a day counts when you mark at least 80% of its deeds, and an honest Missed counts just like Done. Tap the flame to see your streak, your best one and the last 7 days. You get one grace day each week.
-* **Badges:** they come with longer streaks, a full Ramadan and prayers in congregation. A short note on Today tells you when a badge arrives, when a grace day kept your streak, and when a fresh start begins.
-* **Keep your streak reminder:** an hour after your Isha reminder, while today is under 80%. It needs a saved location and the Isha reminder on.
-* **Streak in Reports and Support:** only the people you accepted in Support see it. You can turn the streak and badges off in Settings, under Language and theme.
-* **Jumuah as one section:** on Friday, Dhuhr and the Friday deeds show together, and the Friday Dhuhr reminder says Jumuah.
-* **An easier start:** a new user starts with ready sets of deeds.
-* **Fix:** typing a count and then tapping Done or Missed on the same row keeps the mark you tapped.
-* **Old invite codes:** codes from werdy 0.1.2 no longer work. Use the personal codes in Support.
+* **Listening in the Quran set:** a new deed, counted in the times you listened to the Quran that day.
+* **Faster everywhere:** marking a deed, syncing, reports and opening the app are faster, most of all with a long history.
+* **Golden horizon everywhere:** it is the default look now, and the app icon is golden.
+* **An icon that follows your colours:** on Android the home screen icon follows the palette you pick, and changes when you leave the app.
+* **Start screen:** the Android app opens with the same start screen as the browser.
+* **Prayer reminders in the sky's colour:** each prayer reminder's picture has the sky's colour at that hour, with a small drawing of the prayer.
+* **Clearer new deed steps:** the deed's own unit shows in the target unit list, and a deed you typed in the first run stays when you press Next.
 
 ### Install
 
