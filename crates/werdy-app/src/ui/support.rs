@@ -7,6 +7,7 @@ use werdy_sync::{LinkRole, SentWatchRequest, WatchDirection, WatchRequest};
 
 use super::context::{use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward, CrossIcon, LineIcon, PlusIcon, line};
+use super::modal_sheet::ModalSheet;
 use super::sharing::{Sharing, copy_code, open_record, run, share_link, share_qr, shared_code};
 use crate::account::runtime::{AccountHandle, AccountView};
 use crate::account::sharing::{Request, WatchAccess};
@@ -837,8 +838,7 @@ pub(super) fn initial(name: &str) -> String {
 fn SheetFrame(title: String, on_close: EventHandler<()>, children: Element) -> Element {
     let i18n = use_i18n();
     rsx! {
-        div { class: "support-backdrop", onclick: move |_| on_close.call(()) }
-        div { class: "support-sheet", "data-reminder-draft": "true", role: "dialog", aria_modal: "true", aria_label: "{title}",
+        ModalSheet { class: "support-sheet", label: title.clone(), draft: true, on_close,
             div { class: "support-sheet-head",
                 h2 { class: "card-title", "{title}" }
                 button { class: "icon-button", aria_label: i18n.t("support-close"), onclick: move |_| on_close.call(()),
@@ -1077,7 +1077,7 @@ pub fn DashboardScreen() -> Element {
                 ChevronBack {}
             }
         }
-        super::cohort::SupportScreen {}
+        super::cohort::CohortDashboard {}
     }
 }
 

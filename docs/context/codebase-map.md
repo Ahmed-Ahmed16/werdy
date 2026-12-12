@@ -100,13 +100,15 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `note.rs` | `NoteDialog`, `NoteEditor`, `DeedPicker`, `CreditChoice`, `DeedNoteDetails` |
 | `note_prompt.rs` | `NotePromptDialog` (after a deed turns yellow on a noted day) |
 | `reports.rs` | `ReportsScreen` and its blocks (prayers grid, sunnah, rest tiles, series) |
+| `reports/model.rs` | What the report blocks show, worked out before they draw: labels, selected cells, grid density |
+| `modal_sheet.rs` | `ModalSheet`: the shade and dialog panel the Support sheets and the streak intro use; Escape or a tap on the shade closes it |
 | `deeds.rs` | `MyDeeds`, `DeedListRow`, `DeedEditor` |
 | `first_run.rs` | `SetsStep`, `OwnDeedsStep`, `LocationStep` (also the location screen from Settings), `WatcherStep`, `SummaryStep`, `SetPicker` |
 | `settings.rs` | `SettingsScreen` (the list of rows), `SettingsPageScreen` (one page), `AppearanceSettings`, `LocationSettings` |
 | `account.rs` | `AccountSection`, `SignInButton` (web: Google button; native: plain button) |
 | `sharing.rs` | `Sharing` state and `run`, `WatchRequestForm` (first run only), `WatchedScreen`, `ReadOnlyRecords` |
 | `support.rs` | The Support tab for everyone: `SupportScreen`, `FollowingMe`, `IFollow`, `RequestCard`, `ShareSheet`, `FollowSheet`, `DashboardScreen` |
-| `cohort.rs` | `SupportScreen`, `StudentScreen`, `AddDeedSheet`, `PrayersCard`, `SummaryTiles`, `DashboardStudent`, `MonthCalendar`, `DeedItem`, `LockedTag`; also `CohortHandle`, `SupportUi` |
+| `cohort.rs` | `CohortDashboard`, `StudentScreen`, `AddDeedSheet`, `PrayersCard`, `SummaryTiles`, `DashboardStudent`, `MonthCalendar`, `DeedItem`, `LockedTag`; also `CohortHandle`, `SupportUi` |
 | `cohort_live.rs` | `LiveStatus`, `AssignStudent`, `use_live_cohorts`, `run`, `try_run` |
 | `cohort_live/notes.rs` | `StudentNotes`, `SupportDeedNoteEditor`, `StudentNoteEditor` |
 | `flag_warnings.rs` | `FlagWarningBanner`, `FlagWarningSettings`, `BrowserFlagPush`, `PhoneFlagPush` |
@@ -164,7 +166,7 @@ Guard test `every_settings_button_and_text_field_has_a_style_class`: scans the f
 
 * `CohortHandle` (`:28`): wraps a `CohortSource` (`FakeCohorts` in demo, `LiveCohorts` when real) and a version signal. `has_support()` (`:116`) is true when `cohorts()` is not empty, that is, when the person is a watcher of at least one cohort. Other methods: `students`, `locked_deeds`, `my_cohort`, `change` (applies a local change and runs the pending live request).
 * `SupportUi`: the chosen cohort's id (an id, so a reload that adds or removes a cohort does not swap it), prayer period, open student, open add sheet.
-* `SupportScreen` (`:490`): cohort tabs, `LiveStatus`, `SummaryTiles`, `PrayersCard`, flagged students first, then the rest (`DashboardStudent`), then the manage section with `AssignStudent` (`Request::Assign` → `werdy_cohort_set_student` with `only_if_unassigned = true`; candidates from `werdy_cohort_candidates`), and a floating button for `AddDeedSheet` with `DeedScope::Cohort`.
+* `CohortDashboard` (`:648`): cohort tabs, `LiveStatus`, `SummaryTiles`, `PrayersCard`, flagged students first, then the rest (`DashboardStudent`), then the manage section with `AssignStudent` (`Request::Assign` → `werdy_cohort_set_student` with `only_if_unassigned = true`; candidates from `werdy_cohort_candidates`), and a floating button for `AddDeedSheet` with `DeedScope::Cohort`.
 * `StudentScreen` (`:681`): one student, tabs for sheet, reports and notes (`StudentNotes`), deed list with lock tags, add deed for one student (`DeedScope::Student`).
 * `AddDeedSheet` (`:902`): ready deeds (`support_picks`) or a custom deed. Writes go through `CohortSource`, which for live data queues `Request::Push(scope, batch)` → `werdy_cohort_push` or `werdy_watcher_push`, or `Request::EditStarter` → `werdy_watcher_edit_starter`.
 * Notes from Support: `Request::ArchiveNote` → `werdy_watcher_archive_note` or `werdy_watcher_archive_deed_note`; `Request::SaveDeedNote` → `werdy_watcher_save_deed_note`. A 409 asks to refresh (`support-note-refresh`).

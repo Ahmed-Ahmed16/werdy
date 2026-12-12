@@ -16,6 +16,7 @@ pub(crate) mod icons;
 mod install;
 mod logged_on_time;
 mod marks;
+mod modal_sheet;
 mod note;
 mod note_prompt;
 mod prayer_icon;
