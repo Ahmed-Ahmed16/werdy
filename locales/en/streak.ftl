@@ -66,3 +66,14 @@ streak-intro-grace = You get one grace day each week. If a day does not count, i
 streak-intro-badges = Badges come with longer streaks, a full Ramadan and prayers in congregation. Only you and the people you accepted see them.
 streak-intro-off = You can turn the streak and badges off at any time in Settings, under “Language and theme”.
 streak-intro-done = Got it
+
+## What's new in 0.8.5 (data/whats-new.json). They live here so that the
+## streak words stay in this file.
+whats-new-0-8-5-streak-title = Your streak on Today
+whats-new-0-8-5-streak = A day counts when you mark at least 80% of its deeds, and an honest Missed counts just like Done. Tap the flame on Today to see your streak, your best one and the last 7 days. One grace day each week keeps your streak if a day does not count. You can turn the streak and badges off in Settings, under Language and theme.
+whats-new-0-8-5-badges-title = Badges
+whats-new-0-8-5-badges = Badges come with longer streaks, a full Ramadan and prayers in congregation. A short note on Today tells you when a new badge arrives, when a grace day kept your streak, and when a fresh start begins.
+whats-new-0-8-5-streak-reminder-title = Keep your streak reminder
+whats-new-0-8-5-streak-reminder = An hour after your Isha reminder, werdy can remind you while your streak is going and today is still under 80%. It needs a saved location and the Isha reminder on, and the switch says what it is waiting for.
+whats-new-0-8-5-streak-card-title = Streak in Reports and Support
+whats-new-0-8-5-streak-card = Reports show your streak and your best one. The people you accepted in Support see your streak and badges too, and nobody else does.
