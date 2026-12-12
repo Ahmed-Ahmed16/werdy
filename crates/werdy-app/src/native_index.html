@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>werdy</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- The styles load before the first paint, as on the web, so the splash
+         has the theme colours from the start. -->
+    <link rel="stylesheet" href="{tokens_css}">
+    <link rel="stylesheet" href="{app_css}">
+    <script>
+      // The app saves its look under werdy.start each time it changes (see
+      // src/native_index.rs), so the next start opens in the same colours.
+      try {
+        const look = JSON.parse(localStorage.getItem("werdy.start") ?? "null");
+        const root = document.documentElement;
+        // Any palette code works: tokens.css decides its colours, and an
+        // unknown code falls back to the default palette.
+        if (/^[a-z]+$/.test(look?.palette ?? "")) root.dataset.palette = look.palette;
+        if (look?.theme === "light" || look?.theme === "dark") root.dataset.theme = look.theme;
+        if (/^[a-z]+$/.test(look?.language ?? "")) root.dataset.startLang = look.language;
+      } catch {
+        // Without a saved look the splash uses the default palette and follows the system.
+      }
+    </script>
+  </head>
+  <body>
+    <div id="main"></div>
+    {splash}
+  </body>
+</html>
