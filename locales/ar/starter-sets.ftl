@@ -126,6 +126,7 @@ deed-witr = الوتر
 deed-quran-reading = قراءة القرآن
 deed-quran-memorising = حفظ جديد
 deed-quran-review = مراجعة المحفوظ
+deed-quran-listening = السماع
 
 ## Everyday adhkar.
 
