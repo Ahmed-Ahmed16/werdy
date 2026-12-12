@@ -1,4 +1,4 @@
-use crate::reasons::{Refusal, ReplyError};
+use crate::reasons::{InputError, Refusal, ReplyError};
 use crate::{Batch, BatchRow, SupabaseBackend, SyncError, invalid, normalize_email};
 use serde::{Deserialize, Serialize};
 
@@ -306,11 +306,11 @@ impl SupabaseBackend {
         cohort: Option<&str>,
     ) -> Result<(), SyncError> {
         if code.len() > 32 {
-            return Err(invalid(Refusal::ShareRequest));
+            return Err(invalid(InputError::CodeTooLong));
         }
         let role = role
             .wire()
-            .ok_or_else(|| invalid(ReplyError::UnknownRole))?;
+            .ok_or_else(|| invalid(InputError::UnknownRole))?;
         outcome(
             self.rpc("werdy_code_request", &CodeRequest { code, role, cohort })
                 .await?,
@@ -332,7 +332,7 @@ impl SupabaseBackend {
                     role: match role {
                         Some(role) => Some(
                             role.wire()
-                                .ok_or_else(|| invalid(ReplyError::UnknownRole))?,
+                                .ok_or_else(|| invalid(InputError::UnknownRole))?,
                         ),
                         None => None,
                     },
@@ -391,7 +391,7 @@ impl SupabaseBackend {
         page_limit: u16,
     ) -> Result<WatchPage, SyncError> {
         if !(1..=500).contains(&page_limit) {
-            return Err(invalid(ReplyError::WatchLimit));
+            return Err(invalid(InputError::WatchLimit));
         }
         let page: WatchPage = self
             .rpc(

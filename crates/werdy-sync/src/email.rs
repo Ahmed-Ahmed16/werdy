@@ -1,4 +1,4 @@
-use crate::reasons::ReplyError;
+use crate::reasons::InputError;
 use crate::{SyncError, invalid};
 
 /// Match Google email addresses without applying alias rules.
@@ -13,7 +13,7 @@ pub fn normalize_email(input: &str) -> Result<String, SyncError> {
         || parts.next().is_some()
         || email.chars().any(char::is_whitespace)
     {
-        return Err(invalid(ReplyError::Email));
+        return Err(invalid(InputError::Email));
     }
     Ok(email)
 }

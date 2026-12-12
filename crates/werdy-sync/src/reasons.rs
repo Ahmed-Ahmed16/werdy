@@ -228,12 +228,10 @@ impl fmt::Display for StreamError {
 /// A server reply, a saved session or a sync setting could not be read or used.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReplyError {
-    /// "invalid email"
-    Email,
     /// "Supabase URL must be a secure project origin"
     InsecureUrl,
     /// "Supabase requires a public publishable key"
-    SecretKey,
+    NotPublishableKey,
     /// "invalid RPC path"
     RpcPath,
     /// "invalid Supabase RPC response"
@@ -246,8 +244,6 @@ pub enum ReplyError {
     CredentialHeader,
     /// "invalid sync URL"
     SyncUrl,
-    /// "sync batch exceeds 1024 operations"
-    BatchTooLarge,
     /// "invalid Google credential"
     GoogleCredential,
     /// "invalid saved session"
@@ -258,56 +254,84 @@ pub enum ReplyError {
     MissingSessionExpiry,
     /// "refreshed session changed owner"
     SessionOwnerChanged,
-    /// "deed note required"
-    DeedNoteRequired,
-    /// "invalid id"
-    Id,
-    /// "note required"
-    NoteRequired,
     /// "invalid personal code reply"
     PersonalCodeReply,
     /// "invalid share reply"
     ShareReply,
-    /// "invalid watch limit"
-    WatchLimit,
     /// "invalid watch page"
     WatchPage,
-    /// "unknown role"
-    UnknownRole,
 }
 
 impl ReplyError {
     /// The text this reason had before it was a type.
     pub fn text(self) -> &'static str {
         match self {
-            Self::Email => "invalid email",
             Self::InsecureUrl => "Supabase URL must be a secure project origin",
-            Self::SecretKey => "Supabase requires a public publishable key",
+            Self::NotPublishableKey => "Supabase requires a public publishable key",
             Self::RpcPath => "invalid RPC path",
             Self::RpcResponse => "invalid Supabase RPC response",
             Self::SupabaseUrl => "invalid Supabase URL",
             Self::AccessToken => "invalid access token",
             Self::CredentialHeader => "invalid credential header",
             Self::SyncUrl => "invalid sync URL",
-            Self::BatchTooLarge => "sync batch exceeds 1024 operations",
             Self::GoogleCredential => "invalid Google credential",
             Self::SavedSession => "invalid saved session",
             Self::SessionExpiry => "invalid session expiry",
             Self::MissingSessionExpiry => "missing session expiry",
             Self::SessionOwnerChanged => "refreshed session changed owner",
-            Self::DeedNoteRequired => "deed note required",
-            Self::Id => "invalid id",
-            Self::NoteRequired => "note required",
             Self::PersonalCodeReply => "invalid personal code reply",
             Self::ShareReply => "invalid share reply",
-            Self::WatchLimit => "invalid watch limit",
             Self::WatchPage => "invalid watch page",
-            Self::UnknownRole => "unknown role",
         }
     }
 }
 
 impl fmt::Display for ReplyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.text())
+    }
+}
+
+/// The caller's own input was refused before any request was sent.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InputError {
+    /// "invalid email"
+    Email,
+    /// "sync batch exceeds 1024 operations"
+    BatchTooLarge,
+    /// "invalid id"
+    Id,
+    /// "note required"
+    NoteRequired,
+    /// "deed note required"
+    DeedNoteRequired,
+    /// "unknown role"
+    UnknownRole,
+    /// "invalid watch limit"
+    WatchLimit,
+    /// "share request refused": a typed code longer than 32 bytes. The
+    /// text is what the server gives for a wrong code, so the screen
+    /// treats both alike.
+    CodeTooLong,
+}
+
+impl InputError {
+    /// The text this reason had before it was a type.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Email => "invalid email",
+            Self::BatchTooLarge => "sync batch exceeds 1024 operations",
+            Self::Id => "invalid id",
+            Self::NoteRequired => "note required",
+            Self::DeedNoteRequired => "deed note required",
+            Self::UnknownRole => "unknown role",
+            Self::WatchLimit => "invalid watch limit",
+            Self::CodeTooLong => "share request refused",
+        }
+    }
+}
+
+impl fmt::Display for InputError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.text())
     }
@@ -373,6 +397,7 @@ pub enum InvalidReason {
     Watcher(WatcherError),
     Stream(StreamError),
     Reply(ReplyError),
+    Input(InputError),
     Refused(Refusal),
     Local(LocalError),
     /// A row broke a rule of the deed model, for example a rule change
@@ -389,6 +414,7 @@ impl fmt::Display for InvalidReason {
             Self::Watcher(reason) => reason.fmt(formatter),
             Self::Stream(reason) => reason.fmt(formatter),
             Self::Reply(reason) => reason.fmt(formatter),
+            Self::Input(reason) => reason.fmt(formatter),
             Self::Refused(reason) => reason.fmt(formatter),
             Self::Local(reason) => reason.fmt(formatter),
             Self::Core(error) => error.fmt(formatter),
@@ -439,6 +465,12 @@ impl From<werdy_store::StoreError> for InvalidReason {
     }
 }
 
+impl From<InputError> for InvalidReason {
+    fn from(reason: InputError) -> Self {
+        Self::Input(reason)
+    }
+}
+
 impl From<LocalError> for InvalidReason {
     fn from(reason: LocalError) -> Self {
         Self::Local(reason)
@@ -453,6 +485,28 @@ mod tests {
     #[test]
     fn each_reason_prints_its_old_text() {
         let cases: &[(InvalidReason, &str)] = &[
+            (InputError::Email.into(), "invalid email"),
+            (
+                InputError::BatchTooLarge.into(),
+                "sync batch exceeds 1024 operations",
+            ),
+            (InputError::Id.into(), "invalid id"),
+            (InputError::NoteRequired.into(), "note required"),
+            (InputError::DeedNoteRequired.into(), "deed note required"),
+            (InputError::UnknownRole.into(), "unknown role"),
+            (InputError::WatchLimit.into(), "invalid watch limit"),
+            (InputError::CodeTooLong.into(), "share request refused"),
+            (LocalError::Checkpoint.into(), "invalid sync checkpoint"),
+            (LocalError::SyncedRecords.into(), "invalid synced records"),
+            (LocalError::AccountChanged.into(), "account changed"),
+            (
+                LocalError::Json("expected value".into()).into(),
+                "expected value",
+            ),
+            (
+                werdy_core::Error::NoteTooLong.into(),
+                "note text exceeds 8192 bytes",
+            ),
             (
                 RowError::ArchivePeriodReversed.into(),
                 "archive period is empty or reversed",
@@ -648,13 +702,12 @@ mod tests {
                 StreamError::IncompleteAck.into(),
                 "incomplete push acknowledgement",
             ),
-            (ReplyError::Email.into(), "invalid email"),
             (
                 ReplyError::InsecureUrl.into(),
                 "Supabase URL must be a secure project origin",
             ),
             (
-                ReplyError::SecretKey.into(),
+                ReplyError::NotPublishableKey.into(),
                 "Supabase requires a public publishable key",
             ),
             (ReplyError::RpcPath.into(), "invalid RPC path"),
@@ -670,10 +723,6 @@ mod tests {
             ),
             (ReplyError::SyncUrl.into(), "invalid sync URL"),
             (
-                ReplyError::BatchTooLarge.into(),
-                "sync batch exceeds 1024 operations",
-            ),
-            (
                 ReplyError::GoogleCredential.into(),
                 "invalid Google credential",
             ),
@@ -687,21 +736,21 @@ mod tests {
                 ReplyError::SessionOwnerChanged.into(),
                 "refreshed session changed owner",
             ),
-            (ReplyError::DeedNoteRequired.into(), "deed note required"),
-            (ReplyError::Id.into(), "invalid id"),
-            (ReplyError::NoteRequired.into(), "note required"),
             (
                 ReplyError::PersonalCodeReply.into(),
                 "invalid personal code reply",
             ),
             (ReplyError::ShareReply.into(), "invalid share reply"),
-            (ReplyError::WatchLimit.into(), "invalid watch limit"),
             (ReplyError::WatchPage.into(), "invalid watch page"),
-            (ReplyError::UnknownRole.into(), "unknown role"),
             (Refusal::AccountDelete.into(), "account delete refused"),
             (Refusal::CohortRequest.into(), "cohort request refused"),
             (Refusal::ShareRequest.into(), "share request refused"),
         ];
+        let store = werdy_store::StoreError::Backend("disk full".into());
+        assert_eq!(
+            InvalidReason::from(store.clone()).to_string(),
+            store.to_string()
+        );
         for (reason, text) in cases {
             assert_eq!(reason.to_string(), *text);
             assert_eq!(

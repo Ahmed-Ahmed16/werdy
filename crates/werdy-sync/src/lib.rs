@@ -29,7 +29,7 @@ mod rows;
 mod undo;
 mod watch;
 pub use reasons::{
-    InvalidReason, LocalError, Refusal, ReplyError, RowError, StreamError, WatcherError,
+    InputError, InvalidReason, LocalError, Refusal, ReplyError, RowError, StreamError, WatcherError,
 };
 pub use watch::{CheckpointError, WatchView};
 #[cfg(feature = "supabase")]

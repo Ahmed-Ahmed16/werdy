@@ -8,7 +8,7 @@ use reqwest::{Client, Request, StatusCode, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use werdy_core::DayBoundary;
 
-use crate::reasons::{Refusal, ReplyError};
+use crate::reasons::{InputError, Refusal, ReplyError};
 use crate::{Accepted, Backend, Batch, Pending, SyncError, invalid, rows};
 
 pub(crate) mod auth;
@@ -117,7 +117,7 @@ impl SupabaseBackend {
             return Err(invalid(ReplyError::InsecureUrl));
         }
         if !publishable_key.starts_with("sb_publishable_") || publishable_key.len() > 1_024 {
-            return Err(invalid(ReplyError::SecretKey));
+            return Err(invalid(ReplyError::NotPublishableKey));
         }
         rpc_url.set_path("/rest/v1/rpc/");
         let builder = Client::builder();
@@ -267,7 +267,7 @@ impl SupabaseBackend {
 impl Backend for SupabaseBackend {
     async fn push(&mut self, changes: &[Pending]) -> Result<Batch, SyncError> {
         if changes.len() > 1_024 {
-            return Err(invalid(ReplyError::BatchTooLarge));
+            return Err(invalid(InputError::BatchTooLarge));
         }
         for pending in changes {
             rows::validate_pending(pending)?;
