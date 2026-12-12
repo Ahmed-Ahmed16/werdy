@@ -9,10 +9,52 @@
             android:configChanges="orientation|screenLayout|screenSize|keyboardHidden">
             <meta-data android:name="android.app.lib_name" android:value="main"/>
             <meta-data android:name="android.app.func_name" android:value="ANativeActivity_onCreate"/>
+        </activity>
+        <!-- The home screen opens the app through one of these entries, one per
+             palette, so its icon can follow the palette the user picks. -->
+        <!-- launcher icons: written by cargo xtask icons -->
+        <activity-alias android:name="com.ahmedhossam.werdy.icon.gold" android:targetActivity="dev.dioxus.main.MainActivity"
+            android:enabled="true" android:exported="true" android:icon="@mipmap/werdy_launcher_gold" android:roundIcon="@mipmap/werdy_launcher_gold">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias android:name="com.ahmedhossam.werdy.icon.fajr" android:targetActivity="dev.dioxus.main.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/werdy_launcher_fajr" android:roundIcon="@mipmap/werdy_launcher_fajr">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.ahmedhossam.werdy.icon.green" android:targetActivity="dev.dioxus.main.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/werdy_launcher_green" android:roundIcon="@mipmap/werdy_launcher_green">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.ahmedhossam.werdy.icon.cream" android:targetActivity="dev.dioxus.main.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/werdy_launcher_cream" android:roundIcon="@mipmap/werdy_launcher_cream">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.ahmedhossam.werdy.icon.sky" android:targetActivity="dev.dioxus.main.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/werdy_launcher_sky" android:roundIcon="@mipmap/werdy_launcher_sky">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.ahmedhossam.werdy.icon.gray" android:targetActivity="dev.dioxus.main.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/werdy_launcher_gray" android:roundIcon="@mipmap/werdy_launcher_gray">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <!-- end of launcher icons -->
     </application>
 </manifest>

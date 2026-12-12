@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/werdy_icon_background_fajr"/>
+    <foreground android:drawable="@drawable/werdy_foreground_fajr"/>
+</adaptive-icon>

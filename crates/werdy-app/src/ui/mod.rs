@@ -1042,6 +1042,11 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     let language = Language::from_code(&settings.language);
     let texts = use_context::<Rc<Texts>>();
     let (theme, palette) = (settings.theme, settings.palette);
+    // The home screen icon follows the palette on Android.
+    #[cfg(target_os = "android")]
+    use_effect(use_reactive((&palette,), |(palette,)| {
+        platform::use_launcher_palette(palette)
+    }));
     // The browser paints the document behind the app during overscroll and
     // reads theme-color for Safari chrome and the Home Screen status bar.
     use_effect(use_reactive((&theme, &palette), |(theme, palette)| {

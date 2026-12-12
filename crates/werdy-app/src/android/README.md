@@ -110,3 +110,14 @@ the warnings arrive once the person allows notifications.
 `ExternalLinks.openUrl` accepts `https://` URLs with a host and sends a browsable
 `ACTION_VIEW` intent on the UI thread. It returns JSON with `ok` or a generic
 `error`. Check the Settings links on Android with and without a handler.
+
+## Launcher icon
+
+`LauncherIcon` (`com.ahmedhossam.werdy.launcher`) takes
+`{"palette":"sky","palettes":["gold",...]}`, with the default palette first,
+and returns `{"ok":true}` or `{"error":"reason"}`. It only stores the request.
+When werdy's activity stops, it turns on the alias
+`com.ahmedhossam.werdy.icon.<palette>` and turns off the others with
+`DONT_KILL_APP`, the new one first, so the app always has a launcher entry.
+An alias that the app never changed keeps the manifest state, where only the
+default palette is on. Rust skips the call when the palette has not changed.

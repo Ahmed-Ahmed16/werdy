@@ -30,6 +30,13 @@ pub const BEADS: [(u32, u32); 10] = [
 const BEAD_RADIUS: u32 = 4;
 const CHECK: &str = "45,54 52,61 64,47";
 const CHECK_WIDTH: u32 = 4;
+/// Launcher entries in the Android manifest are named by this prefix and the
+/// palette code. `LauncherIcon.kt` builds the same names.
+pub const LAUNCHER_ALIAS_PREFIX: &str = "com.ahmedhossam.werdy.icon.";
+/// The Android manifest that carries the launcher entries, under `werdy-app`.
+pub const MANIFEST: &str = "assets/icon/AndroidManifest.xml";
+const ALIASES_START: &str = "<!-- launcher icons: written by cargo xtask icons -->";
+const ALIASES_END: &str = "<!-- end of launcher icons -->";
 /// Pixels of a prayer reminder picture: Android shows it at 64dp, 192 px on
 /// the densest screens.
 const NOTIFY_SIZE: u32 = 192;
@@ -354,11 +361,7 @@ pub fn outputs(tokens: &str) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
         ),
         (
             res.join("values/werdy_icon.xml"),
-            format!(
-                "<resources><color name=\"werdy_icon_background\">{}</color></resources>\n",
-                default.tile.hex()
-            )
-            .into_bytes(),
+            icon_colours(default, &looks).into_bytes(),
         ),
     ];
     files.push((
@@ -385,19 +388,113 @@ pub fn outputs(tokens: &str) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
             ));
         }
     }
-    for (density, size) in [
-        ("mdpi", 48),
-        ("hdpi", 72),
-        ("xhdpi", 96),
-        ("xxhdpi", 144),
-        ("xxxhdpi", 192),
-    ] {
+    for (density, size) in LAUNCHER_SIZES {
         files.push((
             res.join(format!("mipmap-{density}/werdy_launcher.png")),
             render_png(&svg, size)?,
         ));
     }
+    // One launcher icon per palette, so the home screen can follow the
+    // palette the user picks. Android 8 and later use the adaptive icon; older
+    // phones use the PNGs.
+    for look in &looks {
+        let name = &look.palette;
+        files.push((
+            res.join(format!("drawable/werdy_foreground_{name}.xml")),
+            android_foreground(look).into_bytes(),
+        ));
+        files.push((
+            res.join(format!("mipmap-anydpi-v26/werdy_launcher_{name}.xml")),
+            adaptive_icon(name).into_bytes(),
+        ));
+        let palette_svg = app_icon_svg(look);
+        for (density, size) in LAUNCHER_SIZES {
+            files.push((
+                res.join(format!("mipmap-{density}/werdy_launcher_{name}.png")),
+                render_png(&palette_svg, size)?,
+            ));
+        }
+    }
     Ok(files)
+}
+
+/// Launcher PNG sizes by screen density.
+const LAUNCHER_SIZES: [(&str, u32); 5] = [
+    ("mdpi", 48),
+    ("hdpi", 72),
+    ("xhdpi", 96),
+    ("xxhdpi", 144),
+    ("xxxhdpi", 192),
+];
+
+/// The tile colours: the default one, which the app's own icon uses, and one
+/// per palette for the launcher entries.
+fn icon_colours(default: &IconLook, looks: &[IconLook]) -> String {
+    let mut xml = format!(
+        "<resources>\n    <color name=\"werdy_icon_background\">{}</color>\n",
+        default.tile.hex()
+    );
+    for look in looks {
+        xml.push_str(&format!(
+            "    <color name=\"werdy_icon_background_{}\">{}</color>\n",
+            look.palette,
+            look.tile.hex()
+        ));
+    }
+    xml.push_str("</resources>\n");
+    xml
+}
+
+/// One palette's adaptive launcher icon: its tile colour behind its mark.
+fn adaptive_icon(palette: &str) -> String {
+    format!(
+        "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    \
+         <background android:drawable=\"@color/werdy_icon_background_{palette}\"/>\n    \
+         <foreground android:drawable=\"@drawable/werdy_foreground_{palette}\"/>\n</adaptive-icon>\n"
+    )
+}
+
+/// The launcher entries: one alias of the app's activity per palette, each
+/// with that palette's icon. Only the default palette's entry starts on, so a
+/// new install shows one icon; the app turns on the entry for the palette the
+/// user picks and turns the rest off.
+pub fn launcher_aliases(looks: &[IconLook]) -> String {
+    let mut xml = format!("{ALIASES_START}\n");
+    for look in looks {
+        let name = &look.palette;
+        let enabled = name == DEFAULT_PALETTE;
+        xml.push_str(&format!(
+            "        <activity-alias android:name=\"{LAUNCHER_ALIAS_PREFIX}{name}\" \
+             android:targetActivity=\"dev.dioxus.main.MainActivity\"\n            \
+             android:enabled=\"{enabled}\" android:exported=\"true\" \
+             android:icon=\"@mipmap/werdy_launcher_{name}\" android:roundIcon=\"@mipmap/werdy_launcher_{name}\">\n            \
+             <intent-filter>\n                \
+             <action android:name=\"android.intent.action.MAIN\"/>\n                \
+             <category android:name=\"android.intent.category.LAUNCHER\"/>\n            \
+             </intent-filter>\n        </activity-alias>\n"
+        ));
+    }
+    xml.push_str("        ");
+    xml.push_str(ALIASES_END);
+    xml
+}
+
+/// The manifest with its launcher entries replaced by `aliases`. The two
+/// marker comments must already be in the manifest.
+pub fn with_aliases(manifest: &str, aliases: &str) -> Result<String, String> {
+    let start = manifest
+        .find(ALIASES_START)
+        .ok_or("AndroidManifest.xml has no launcher icons marker")?;
+    let end = manifest[start..]
+        .find(ALIASES_END)
+        .ok_or("AndroidManifest.xml has no end of launcher icons marker")?
+        + start
+        + ALIASES_END.len();
+    Ok(format!(
+        "{}{aliases}{}",
+        &manifest[..start],
+        &manifest[end..]
+    ))
 }
 
 /// Writes every icon under `crates/werdy-app`.
@@ -413,7 +510,16 @@ pub fn run() -> Result<(), String> {
         }
         fs::write(&target, bytes).map_err(|error| format!("{}: {error}", target.display()))?;
     }
-    println!("wrote {} icon files under crates/werdy-app", files.len());
+    let manifest_path = app.join(MANIFEST);
+    let manifest = fs::read_to_string(&manifest_path)
+        .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
+    let updated = with_aliases(&manifest, &launcher_aliases(&palettes(&tokens)?))?;
+    fs::write(&manifest_path, updated)
+        .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
+    println!(
+        "wrote {} icon files and the launcher entries under crates/werdy-app",
+        files.len()
+    );
     Ok(())
 }
 
@@ -589,6 +695,73 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn launcher_has_one_entry_per_palette_and_only_the_default_starts_on() {
+        let looks = palettes(TOKENS).unwrap();
+        let aliases = launcher_aliases(&looks);
+        assert_eq!(aliases.matches("<activity-alias").count(), looks.len());
+        assert_eq!(aliases.matches("android:enabled=\"true\"").count(), 1);
+        assert!(aliases.contains(&format!(
+            "android:name=\"{LAUNCHER_ALIAS_PREFIX}{DEFAULT_PALETTE}\" \
+             android:targetActivity=\"dev.dioxus.main.MainActivity\"\n            \
+             android:enabled=\"true\""
+        )));
+        for look in &looks {
+            let name = &look.palette;
+            assert!(aliases.contains(&format!("@mipmap/werdy_launcher_{name}\"")));
+        }
+    }
+
+    #[test]
+    fn every_palette_gets_launcher_files() {
+        let files: Vec<PathBuf> = outputs(TOKENS)
+            .unwrap()
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        let res = Path::new("src/android/src/main/res");
+        for look in palettes(TOKENS).unwrap() {
+            let name = &look.palette;
+            assert!(
+                files.contains(&res.join(format!("mipmap-anydpi-v26/werdy_launcher_{name}.xml")))
+            );
+            assert!(files.contains(&res.join(format!("drawable/werdy_foreground_{name}.xml"))));
+            for (density, _) in LAUNCHER_SIZES {
+                assert!(
+                    files
+                        .contains(&res.join(format!("mipmap-{density}/werdy_launcher_{name}.png")))
+                );
+            }
+        }
+        let colours = icon_colours(&palettes(TOKENS).unwrap()[0], &palettes(TOKENS).unwrap());
+        assert!(colours.contains("<color name=\"werdy_icon_background\">#DFBD72</color>"));
+        assert!(colours.contains("<color name=\"werdy_icon_background_gold\">#DFBD72</color>"));
+    }
+
+    #[test]
+    fn committed_manifest_has_the_launcher_entries() {
+        let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../werdy-app");
+        let manifest = fs::read_to_string(app.join(MANIFEST))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let fresh = with_aliases(&manifest, &launcher_aliases(&palettes(TOKENS).unwrap())).unwrap();
+        assert_eq!(
+            manifest, fresh,
+            "AndroidManifest.xml is out of date: run cargo xtask icons"
+        );
+        // The app's activity no longer has its own launcher entry, or the
+        // home screen would show two icons.
+        let activity_end = manifest.find("</activity>").unwrap();
+        assert!(!manifest[..activity_end].contains("android.intent.category.LAUNCHER"));
+    }
+
+    #[test]
+    fn manifest_without_markers_is_an_error() {
+        assert!(with_aliases("<manifest/>", "x").is_err());
+        let marked = format!("a{ALIASES_START}old{ALIASES_END}b");
+        assert_eq!(with_aliases(&marked, "new").unwrap(), "anewb");
     }
 
     #[test]

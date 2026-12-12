@@ -18,6 +18,8 @@ mod android;
 pub(crate) mod android_bridge;
 #[cfg(any(test, target_os = "android"))]
 mod android_external_links;
+#[cfg(any(test, target_os = "android"))]
+mod android_launcher_icon;
 #[cfg(target_os = "android")]
 mod android_reminders;
 #[cfg(target_os = "android")]
@@ -168,6 +170,16 @@ pub fn open_exact_alarm_settings() {
     #[cfg(target_os = "android")]
     if let Err(error) = android_reminders::open_exact_alarm_settings() {
         dioxus::prelude::warn!("Exact alarm settings failed: {error}");
+    }
+}
+
+/// Asks Android to show the home screen icon of this palette once werdy
+/// leaves the screen. Repeats of the same palette are skipped, and a failure is
+/// logged while the icon stays as it was.
+#[cfg(target_os = "android")]
+pub fn use_launcher_palette(palette: werdy_store::Palette) {
+    if let Err(error) = android_launcher_icon::use_palette(palette) {
+        dioxus::prelude::warn!("Launcher icon change failed: {error}");
     }
 }
 
