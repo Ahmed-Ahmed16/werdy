@@ -70,7 +70,7 @@ pub fn Sheet() -> Element {
     let saying = if welcome {
         crate::consistency_data::notices()
             .ok()
-            .and_then(|data| data.sayings.into_iter().find(|entry| entry.is_verified()))
+            .and_then(|data| data.sayings.iter().find(|entry| entry.is_verified()))
     } else {
         None
     };
@@ -184,11 +184,11 @@ pub fn Sheet() -> Element {
                     if let Some(saying) = saying {
                         p { class: "sheet-saying",
                             {i18n.t_with("sheet-saying", &[("text", FluentValue::from(match i18n.language {
-                                crate::i18n::Language::Arabic => saying.text_ar,
-                                crate::i18n::Language::English => saying.text_en,
+                                crate::i18n::Language::Arabic => saying.text_ar.as_str(),
+                                crate::i18n::Language::English => saying.text_en.as_str(),
                             }))])}
                         }
-                        small { {i18n.t_with("sheet-saying-source", &[("source", FluentValue::from(saying.source))])} }
+                        small { {i18n.t_with("sheet-saying-source", &[("source", FluentValue::from(saying.source.as_str()))])} }
                     }
                 }
             }

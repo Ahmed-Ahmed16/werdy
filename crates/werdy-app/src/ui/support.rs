@@ -418,7 +418,8 @@ fn FollowingMe(on_add: EventHandler<()>) -> Element {
     let sharing = use_context::<Signal<Sharing>>();
     let cohorts = use_context::<super::cohort::CohortHandle>();
     let mut confirm = use_signal(|| None::<String>);
-    let data = sharing.read().clone();
+    // Borrowed, not cloned: a watched sheet in the view can be large.
+    let data = sharing.read();
     let my_cohort = cohorts.my_cohort();
     let my_cohort_id = cohorts.current_live().and_then(|live| {
         live.borrow()
@@ -564,7 +565,8 @@ fn IFollow(on_follow: EventHandler<()>) -> Element {
     let cohorts = use_context::<super::cohort::CohortHandle>();
     let mut support_ui = use_context::<Signal<super::cohort::SupportUi>>();
     let mut confirm = use_signal(|| None::<String>);
-    let data = sharing.read().clone();
+    // Borrowed, not cloned: a watched sheet in the view can be large.
+    let data = sharing.read();
     let runs = cohorts.cohorts();
     // None while cohort data loads: the list waits rather than showing my
     // own students as people I merely read.
@@ -874,7 +876,8 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
             run(sharing, load_store.clone(), Request::MyCode);
         }
     });
-    let data = sharing.read().clone();
+    // Borrowed, not cloned: a watched sheet in the view can be large.
+    let data = sharing.read();
     let code = data.personal_code.clone().map(|code| code.code);
     let renew_store = handle.0.clone();
 
@@ -943,7 +946,8 @@ fn FollowSheet(on_close: EventHandler<()>) -> Element {
     let first_cohort = cohorts.first().map(|cohort| cohort.id.clone());
     let mut cohort = use_signal(move || first_cohort);
     use_effect(move || sharing.write().sheet_opened());
-    let data = sharing.read().clone();
+    // Borrowed, not cloned: a watched sheet in the view can be large.
+    let data = sharing.read();
     let choices = follow_choices(!cohorts.is_empty());
     let code_store = handle.0.clone();
     // What is still offered: the cohort list may change while the sheet is open.

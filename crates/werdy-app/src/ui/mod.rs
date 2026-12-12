@@ -116,7 +116,7 @@ fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
     scratch.save(&records).map_err(|error| error.to_string())?;
     let mut settled = AppState::start(&scratch, today, starter::slot_order());
     settled.settle_badges_on_open(&scratch);
-    records.celebrated_badges = settled.data.celebrated_badges;
+    records.celebrated_badges = settled.data.celebrated_badges.clone();
     store.save(&records).map_err(|error| error.to_string())?;
     Ok(AppState::start(store, today, starter::slot_order()))
 }
