@@ -704,6 +704,9 @@ pub(super) fn ReadOnlyRecords(
     use_context_provider(|| state);
     use_context_provider(|| Actions::read_only(state, store));
     use_context_provider(|| ReadOnly(true));
+    // The watched vault replays a medal here, never over the watcher's own app.
+    let replay = use_signal(|| None::<&'static str>);
+    use_context_provider(|| super::badges::BadgeReplay(replay));
     super::sheet::provide_fold_choices(today);
     use_effect(use_reactive(
         (&records, &language, &today),
@@ -754,6 +757,7 @@ pub(super) fn ReadOnlyRecords(
                 }
                 super::sheet::Sheet {}
             }
+            super::badges::ReplayMoment {}
         }
     }
 }

@@ -666,7 +666,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
     // One owner for the badge moment: a replay from the vault, or a badge
     // just earned. A new badge waits while a replay is open.
-    let mut replay = use_signal(|| None::<&'static str>);
+    let replay = use_signal(|| None::<&'static str>);
     use_context_provider(|| badges::BadgeReplay(replay));
     // The badge just earned, with the records it belongs to, so an account
     // switch never shows one account's moment to another.
@@ -809,17 +809,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                         state.write().dismiss_note_prompt();
                     }
                 }
-            } else if let Some(id) = replay() {
-                badges::BadgeMoment {
-                    key: "replay-{id}",
-                    id,
-                    fresh: false,
-                    on_close: move |_| {
-                        replay.set(None);
-                        // Back to the medal that opened it, for keyboard users.
-                        platform::focus_element(&badges::tile_button_id(id));
-                    },
-                }
+            } else if replay().is_some() {
+                badges::ReplayMoment {}
             } else if let Some((_, id)) = fresh_badge().filter(|(owner, _)| *owner == records_generation) {
                 badges::BadgeMoment {
                     key: "{id}",

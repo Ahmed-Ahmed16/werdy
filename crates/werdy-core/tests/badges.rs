@@ -380,6 +380,19 @@ fn a_ramadan_of_28_days_after_an_offset_jump_earns_it() -> Result<(), Box<dyn st
     let ramadan = find(&midway, "ramadan")?;
     assert_eq!((ramadan.have, ramadan.need), (11, 28), "today is kept too");
 
+    let blank = Book::new(start);
+    let empty = OwnerRecords {
+        calendar: records.calendar.clone(),
+        ..blank.records()
+    };
+    let first_day = badges(&empty, start, &sources());
+    let ramadan = find(&first_day, "ramadan")?;
+    assert_eq!(
+        (ramadan.have, ramadan.need),
+        (0, 28),
+        "the first day, not marked yet, shows the month's real length"
+    );
+
     let last = *month.last().ok_or("empty month")?;
     let list = badges(&records, jump.next()?, &sources());
     let ramadan = find(&list, "ramadan")?;

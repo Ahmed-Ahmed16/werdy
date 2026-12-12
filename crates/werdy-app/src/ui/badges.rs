@@ -7,7 +7,7 @@ use fluent_bundle::FluentValue;
 use werdy_core::{BADGES, Badge, BadgeIcon, BadgeKind, WerdyDay};
 
 use super::context::{I18n, use_i18n};
-use crate::state::AppState;
+use crate::state::{AppState, Screen};
 
 /// The outer arch of the medallion, in a 100 by 100 box.
 const ARCH: &str = "M14 94V46C14 25 30 11 50 4C70 11 86 25 86 46V94Z";
@@ -52,7 +52,7 @@ fn kind_by_id(id: &str) -> Option<&'static BadgeKind> {
 }
 
 /// Id of an earned medal's button in the vault, so focus can come back to it.
-pub fn tile_button_id(id: &str) -> String {
+fn tile_button_id(id: &str) -> String {
     format!("badge-open-{id}")
 }
 
@@ -283,6 +283,35 @@ pub fn RecentBadges() -> Element {
 #[derive(Clone, Copy)]
 pub struct BadgeReplay(pub Signal<Option<&'static str>>);
 
+/// A badge opened again from the vault. It shows only on the Streak page,
+/// and closes when the page changes, as after Back or an account switch.
+#[component]
+pub fn ReplayMoment() -> Element {
+    let BadgeReplay(mut replay) = use_context::<BadgeReplay>();
+    let state = use_context::<Signal<AppState>>();
+    use_effect(move || {
+        if replay().is_some() && state.read().screen != Screen::Streak {
+            replay.set(None);
+        }
+    });
+    let on_streak = state.read().screen == Screen::Streak;
+    let Some(id) = replay().filter(|_| on_streak) else {
+        return rsx! {};
+    };
+    rsx! {
+        BadgeMoment {
+            key: "replay-{id}",
+            id,
+            fresh: false,
+            on_close: move |_| {
+                replay.set(None);
+                // Back to the medal that opened it, for keyboard users.
+                crate::platform::focus_element(&tile_button_id(id));
+            },
+        }
+    }
+}
+
 /// The id of the moment's modal dialog.
 const MOMENT_ID: &str = "badge-moment-shade";
 
@@ -302,7 +331,15 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
     // Gone without a close, as when the records change under it: drop the
     // remembered control so a later moment never focuses a stale one.
     use_drop(crate::platform::forget_focus);
+    // Escape can reach both the key handler and the dialog's cancel event,
+    // so the moment closes once.
+    let closed = use_signal(|| false);
     let close = move || {
+        let mut closed = closed;
+        if *closed.peek() {
+            return;
+        }
+        closed.set(true);
         crate::platform::close_modal(MOMENT_ID);
         crate::platform::restore_focus(FOCUS_FALLBACK);
         on_close.call(());

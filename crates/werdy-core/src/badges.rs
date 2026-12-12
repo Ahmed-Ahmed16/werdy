@@ -202,6 +202,9 @@ struct RamadanRun {
 struct RamadanState {
     current: Option<RamadanRun>,
     earned: Option<(WerdyDay, usize)>,
+    /// Werdy days in today's Ramadan when today starts it and is not kept
+    /// yet, so the progress shows the month's real length.
+    today_length: Option<usize>,
 }
 
 impl RamadanState {
@@ -267,7 +270,11 @@ impl RamadanState {
     ) -> Self {
         if keeps_ramadan(fill) {
             self.step(today, month, fill, last);
-        } else if month.is_none() {
+        } else if let Some(month) = month {
+            if self.current.is_none() {
+                self.today_length = Some(month.length);
+            }
+        } else {
             self.finish();
         }
         self
@@ -293,7 +300,7 @@ impl RamadanState {
         let (have, need) = match self.current {
             Some(run) if run.whole => (run.counted.min(run.length), run.length),
             Some(run) => (0, run.length),
-            None => (0, LONGEST_MONTH),
+            None => (0, self.today_length.unwrap_or(LONGEST_MONTH)),
         };
         Badge {
             kind,
