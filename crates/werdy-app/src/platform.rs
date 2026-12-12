@@ -238,6 +238,12 @@ fn local_clock_at(seconds: i64, offset: i32) -> Result<(WerdyDay, u8, u8), Error
 const RECORDS_KEY: &str = "werdy.records";
 #[cfg(any(test, target_arch = "wasm32"))]
 const DEMO_RECORDS_KEY: &str = "werdy.demo.records";
+/// What the first paint needs, so index.html never parses the records
+/// (#444). Each data mode keeps its own copy next to its records.
+#[cfg(any(test, target_arch = "wasm32"))]
+const APPEARANCE_KEY: &str = "werdy.appearance";
+#[cfg(any(test, target_arch = "wasm32"))]
+const DEMO_APPEARANCE_KEY: &str = "werdy.demo.appearance";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DataMode {
@@ -258,6 +264,50 @@ impl DataMode {
             Self::Demo => DEMO_RECORDS_KEY,
         }
     }
+
+    fn appearance_key(self) -> &'static str {
+        match self {
+            Self::Normal => APPEARANCE_KEY,
+            Self::Demo => DEMO_APPEARANCE_KEY,
+        }
+    }
+}
+
+/// The theme, palette and language codes as index.html reads them before
+/// the app loads.
+#[cfg(any(test, target_arch = "wasm32"))]
+#[derive(serde::Serialize)]
+struct Appearance<'a> {
+    theme: &'a str,
+    palette: &'a str,
+    language: &'a str,
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn appearance_json(theme: &str, palette: &str, language: &str) -> String {
+    serde_json::to_string(&Appearance {
+        theme,
+        palette,
+        language,
+    })
+    .unwrap_or_default()
+}
+
+/// Keeps a tiny copy of the theme, palette and language next to the
+/// records, so the next start paints the right colours without parsing the
+/// whole history (#444). Only the web build starts from index.html.
+pub fn remember_appearance(mode: DataMode, theme: &str, palette: &str, language: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(storage) =
+        web_sys::window().and_then(|window| window.local_storage().ok().flatten())
+    {
+        let _ = storage.set_item(
+            mode.appearance_key(),
+            &appearance_json(theme, palette, language),
+        );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (mode, theme, palette, language);
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -1113,6 +1163,24 @@ mod tests {
             "werdy.records"
         );
         assert_eq!(super::mode_from_query("").key(), "werdy.records");
+    }
+
+    #[test]
+    fn appearance_sits_next_to_the_records_of_each_mode() {
+        assert_eq!(super::DataMode::Normal.appearance_key(), "werdy.appearance");
+        assert_eq!(
+            super::DataMode::Demo.appearance_key(),
+            "werdy.demo.appearance"
+        );
+    }
+
+    #[test]
+    fn appearance_json_matches_what_index_html_reads() {
+        // tests/start-appearance.test.mjs feeds this same text to index.html.
+        assert_eq!(
+            super::appearance_json("dark", "sky", "en"),
+            r#"{"theme":"dark","palette":"sky","language":"en"}"#
+        );
     }
 
     #[test]
