@@ -395,7 +395,7 @@ pub fn app_address() -> String {
 pub fn open_store(mode: DataMode) -> Rc<dyn Store> {
     #[cfg(target_arch = "wasm32")]
     {
-        Rc::new(web::LocalStore { key: mode.key() })
+        Rc::new(web::LocalStore::new(mode.key()))
     }
     #[cfg(target_os = "android")]
     {
@@ -1656,7 +1656,24 @@ mod web {
 
     /// Store backed by the browser's localStorage.
     pub struct LocalStore {
-        pub key: &'static str,
+        key: &'static str,
+        /// Another tab can change the key, so the text is read again each time.
+        watch: werdy_store::TextWatch,
+    }
+
+    impl LocalStore {
+        pub fn new(key: &'static str) -> Self {
+            Self {
+                key,
+                watch: werdy_store::TextWatch::default(),
+            }
+        }
+
+        fn read(&self) -> Result<Option<String>, StoreError> {
+            storage()?
+                .get_item(self.key)
+                .map_err(|error| StoreError::Backend(format!("{error:?}")))
+        }
     }
 
     fn storage() -> Result<web_sys::Storage, StoreError> {
@@ -1669,16 +1686,28 @@ mod web {
 
     impl Store for LocalStore {
         fn load(&self) -> Result<Option<OwnerData>, StoreError> {
-            let text = storage()?
-                .get_item(self.key)
-                .map_err(|error| StoreError::Backend(format!("{error:?}")))?;
-            text.as_deref().map(from_json).transpose()
+            self.read()?.as_deref().map(from_json).transpose()
         }
 
         fn save(&self, data: &OwnerData) -> Result<(), StoreError> {
+            self.save_json(data, &to_json(data)?)
+        }
+
+        fn save_json(&self, _data: &OwnerData, json: &str) -> Result<(), StoreError> {
             storage()?
-                .set_item(self.key, &to_json(data)?)
-                .map_err(|error| StoreError::Backend(format!("{error:?}")))
+                .set_item(self.key, json)
+                .map_err(|error| StoreError::Backend(format!("{error:?}")))?;
+            self.watch.wrote(json);
+            Ok(())
+        }
+
+        fn records_token(&self) -> Option<u64> {
+            let text = self.read().ok()?;
+            Some(self.watch.read(text.as_deref()))
+        }
+
+        fn saved_token(&self) -> Option<u64> {
+            self.watch.saved()
         }
     }
 }

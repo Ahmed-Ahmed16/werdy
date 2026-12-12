@@ -600,3 +600,34 @@ fn the_streak_reminder_reaches_the_web_and_android_in_both_languages() -> TestRe
     }
     Ok(())
 }
+
+fn reminder(id: &str, send_at_ms: i64) -> PushReminder {
+    PushReminder {
+        id: id.to_owned(),
+        send_at_ms,
+        title: "Fajr".to_owned(),
+        body: "Time to pray".to_owned(),
+        topic: "fajr".to_owned(),
+    }
+}
+
+#[test]
+fn an_unchanged_batch_for_the_same_subscription_is_not_sent_again() {
+    let batch = [reminder("a", 1_000), reminder("b", 2_000)];
+    let key = SentBatch::key(1, "https://push.example/1", &batch);
+    let mut sent = SentBatch::default();
+    assert!(!sent.is_sent(key));
+    sent.sent(key);
+    assert!(sent.is_sent(SentBatch::key(1, "https://push.example/1", &batch)));
+    for other in [
+        SentBatch::key(2, "https://push.example/1", &batch),
+        SentBatch::key(1, "https://push.example/2", &batch),
+        SentBatch::key(1, "https://push.example/1", &batch[..1]),
+        SentBatch::key(1, "https://push.example/1", &[reminder("a", 1_001)]),
+    ] {
+        assert!(!sent.is_sent(other));
+    }
+    sent.forget();
+    assert!(!sent.is_sent(key));
+    assert!(!sent.is_sent(None));
+}

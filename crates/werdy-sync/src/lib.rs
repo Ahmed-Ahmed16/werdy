@@ -628,15 +628,25 @@ impl Sync {
     /// After capture, persist these domain identities with the same records.
     /// They survive deletion of the account session and sync cursor.
     pub fn remember_deed_keys(&self, records: &mut OwnerData) {
+        records.deed_keys = self.remembered_deed_keys(records);
+    }
+
+    /// The deed keys `remember_deed_keys` would leave in `records`, without
+    /// changing them, so a caller copies the records only when keys change.
+    pub fn remembered_deed_keys(&self, records: &OwnerData) -> BTreeMap<DeedId, DeedKey> {
         let ids = records.retained_deed_ids();
-        records.deed_keys.retain(|id, _| ids.contains(id));
+        let mut keys: BTreeMap<_, _> = records
+            .deed_keys
+            .iter()
+            .filter(|(id, _)| ids.contains(id))
+            .map(|(id, key)| (*id, key.clone()))
+            .collect();
         for binding in self.bindings.iter() {
             if ids.contains(&binding.local) {
-                records
-                    .deed_keys
-                    .insert(binding.local, binding.remote.clone());
+                keys.insert(binding.local, binding.remote.clone());
             }
         }
+        keys
     }
 
     /// Captures edits, measures the clock, pushes then pulls from the last read

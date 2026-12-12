@@ -14,7 +14,7 @@ use werdy_core::{
 };
 use werdy_store::{
     ClockTime, DeedName, Digits, Location, OwnerData, Palette, PrayerMethod, Settings,
-    SlotReminder, Store, Theme, merge_records,
+    SlotReminder, Store, Theme, merge_records, merge_records_into,
 };
 
 pub mod derived;
@@ -614,6 +614,10 @@ pub struct AppState {
     /// new device before sign in. Read again from the data at each start.
     baseline_before_history: bool,
     last_saved_data: OwnerData,
+    /// The store's records token right after this screen saved
+    /// `last_saved_data`. While the store still shows it, a save skips the
+    /// load and uses `last_saved_data` (#447).
+    saved_token: Option<u64>,
     pub(crate) records_generation: u64,
     pending_settings: PendingSettings,
     sets_dirty: bool,
@@ -653,6 +657,7 @@ impl AppState {
         *self.data = records;
         self.held_deed_ids.clone_from(held_deed_ids);
         self.last_saved_data.clone_from(&self.data);
+        self.saved_token = None;
         self.pending_settings = PendingSettings::default();
         self.sets_dirty = false;
         self.first_run_dirty = false;
@@ -733,6 +738,7 @@ impl AppState {
             quiet_badges: BTreeSet::new(),
             baseline_before_history,
             last_saved_data,
+            saved_token: None,
             records_generation,
             pending_settings: PendingSettings::default(),
             sets_dirty: migrated,
@@ -2800,36 +2806,70 @@ impl AppState {
             || self.pending_friday_upgrade
     }
 
-    fn local_records_for_merge(&self) -> OwnerData {
-        let mut local = OwnerData::clone(&self.data);
-        let saved = &self.last_saved_data;
-        let mark_changed = |key: &(DeedId, WerdyDay)| {
-            self.data.marks.get(key) != saved.marks.get(key)
-                || self.data.mark_revisions.get(key) != saved.mark_revisions.get(key)
-                || self.data.cleared_marks.get(key) != saved.cleared_marks.get(key)
-        };
-        local.marks.retain(|key, _| mark_changed(key));
-        local.mark_revisions.retain(|key, _| mark_changed(key));
-        local.cleared_marks.retain(|key, _| mark_changed(key));
-        let note_changed = |day: &WerdyDay| {
-            self.data.day_notes.get(day) != saved.day_notes.get(day)
-                || self.data.note_revisions.get(day) != saved.note_revisions.get(day)
-                || self.data.cleared_notes.get(day) != saved.cleared_notes.get(day)
-        };
-        local.day_notes.retain(|day, _| note_changed(day));
-        local.note_revisions.retain(|day, _| note_changed(day));
-        local.cleared_notes.retain(|day, _| note_changed(day));
-        let deed_note_changed = |id| {
-            self.data.deed_note_revisions.get(&id) != saved.deed_note_revisions.get(&id)
-                || self.data.cleared_deed_notes.get(&id) != saved.cleared_deed_notes.get(&id)
-        };
-        local.deed_notes.retain(|note| deed_note_changed(note.id()));
-        local
-            .deed_note_revisions
-            .retain(|id, _| deed_note_changed(*id));
-        local
-            .cleared_deed_notes
-            .retain(|id, _| deed_note_changed(*id));
+    /// The records with only the marks and notes this screen changed since
+    /// its last save. The history is compared in order, not copied (#447).
+    fn local_records_for_merge(&mut self) -> OwnerData {
+        // One mutable borrow of the versioned data (#461); the history goes
+        // back before this returns, and the save replaces the data anyway.
+        let data = &mut *self.data;
+        // Lift the history out so the copy holds only the small parts.
+        let history = (
+            std::mem::take(&mut data.marks),
+            std::mem::take(&mut data.mark_revisions),
+            std::mem::take(&mut data.cleared_marks),
+            std::mem::take(&mut data.day_notes),
+            std::mem::take(&mut data.note_revisions),
+            std::mem::take(&mut data.cleared_notes),
+            std::mem::take(&mut data.deed_notes),
+            std::mem::take(&mut data.deed_note_revisions),
+            std::mem::take(&mut data.cleared_deed_notes),
+        );
+        let mut local = data.clone();
+        (
+            data.marks,
+            data.mark_revisions,
+            data.cleared_marks,
+            data.day_notes,
+            data.note_revisions,
+            data.cleared_notes,
+            data.deed_notes,
+            data.deed_note_revisions,
+            data.cleared_deed_notes,
+        ) = history;
+        let (data, saved) = (&self.data, &self.last_saved_data);
+        let mut marks = BTreeSet::new();
+        changed_keys(&data.marks, &saved.marks, &mut marks);
+        changed_keys(&data.mark_revisions, &saved.mark_revisions, &mut marks);
+        changed_keys(&data.cleared_marks, &saved.cleared_marks, &mut marks);
+        local.marks = entries(&data.marks, &marks);
+        local.mark_revisions = entries(&data.mark_revisions, &marks);
+        local.cleared_marks = entries(&data.cleared_marks, &marks);
+        let mut days = BTreeSet::new();
+        changed_keys(&data.day_notes, &saved.day_notes, &mut days);
+        changed_keys(&data.note_revisions, &saved.note_revisions, &mut days);
+        changed_keys(&data.cleared_notes, &saved.cleared_notes, &mut days);
+        local.day_notes = entries(&data.day_notes, &days);
+        local.note_revisions = entries(&data.note_revisions, &days);
+        local.cleared_notes = entries(&data.cleared_notes, &days);
+        let mut notes = BTreeSet::new();
+        changed_keys(
+            &data.deed_note_revisions,
+            &saved.deed_note_revisions,
+            &mut notes,
+        );
+        changed_keys(
+            &data.cleared_deed_notes,
+            &saved.cleared_deed_notes,
+            &mut notes,
+        );
+        local.deed_notes = data
+            .deed_notes
+            .iter()
+            .filter(|note| notes.contains(&note.id()))
+            .cloned()
+            .collect();
+        local.deed_note_revisions = entries(&data.deed_note_revisions, &notes);
+        local.cleared_deed_notes = entries(&data.cleared_deed_notes, &notes);
         local
     }
 
@@ -2873,6 +2913,21 @@ impl AppState {
         }
     }
 
+    /// Loads the store, unless it still holds exactly what this screen saved
+    /// last. Then that copy stands in for the load, so one tap does not parse
+    /// the whole history again (#447). The token is read first, so a sign in
+    /// or sign out in another copy still shows as an owner change.
+    fn load_unless_saved(
+        &self,
+        store: &dyn Store,
+    ) -> Result<Option<OwnerData>, werdy_store::StoreError> {
+        let token = store.records_token();
+        if token.is_some() && token == self.saved_token && !self.owner_changed(store) {
+            return Ok(Some(self.last_saved_data.clone()));
+        }
+        store.load()
+    }
+
     /// Saves the data, unless saved data could not be read at start.
     pub fn save_to(&mut self, store: &dyn Store) {
         self.save_to_with_friday_holds(store, &BTreeSet::new());
@@ -2883,7 +2938,7 @@ impl AppState {
             return;
         }
         let mut settled = false;
-        self.save_status = match store.load() {
+        self.save_status = match self.load_unless_saved(store) {
             Ok(stored) => {
                 if self.owner_changed(store) {
                     let had_history = has_history(&self.data);
@@ -2903,10 +2958,16 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
-                let merged = stored.as_ref().map_or_else(
-                    || Ok(OwnerData::clone(&self.data)),
-                    |data| merge_records(data, &self.local_records_for_merge()),
-                );
+                let local = stored.as_ref().map(|_| self.local_records_for_merge());
+                // The Friday check below compares with the stored copy, so
+                // only then is it kept; otherwise the merge takes it.
+                let (merged, stored) = match (stored, local) {
+                    (Some(data), Some(local)) if !self.pending_friday_upgrade => {
+                        (merge_records_into(data, &local), None)
+                    }
+                    (Some(data), Some(local)) => (merge_records(&data, &local), Some(data)),
+                    (stored, _) => (Ok(OwnerData::clone(&self.data)), stored),
+                };
                 let Ok(mut merged) = merged else {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
@@ -2978,6 +3039,11 @@ impl AppState {
                         let had_history = has_history(&self.data);
                         *self.data = merged;
                         self.last_saved_data.clone_from(&self.data);
+                        self.saved_token = if already_saved {
+                            None
+                        } else {
+                            store.saved_token()
+                        };
                         settled = self.settle_history_that_arrived(had_history);
                         self.pending_settings = PendingSettings::default();
                         self.sets_dirty = false;
@@ -3029,7 +3095,8 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
-                let Ok(mut merged) = merge_records(&stored, &self.local_records_for_merge()) else {
+                let local = self.local_records_for_merge();
+                let Ok(mut merged) = merge_records(&stored, &local) else {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 };
@@ -3045,6 +3112,7 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
+                self.saved_token = None;
                 if merged == stored && !self.pending_friday_upgrade {
                     *self.data = stored;
                     self.last_saved_data.clone_from(&self.data);
@@ -3079,6 +3147,7 @@ impl AppState {
         }
         *self.data = stored.clone();
         self.last_saved_data.clone_from(stored);
+        self.saved_token = None;
         self.viewing = self.today;
         self.screen = Screen::Sheet;
         self.report_steps_back = 0;
@@ -3102,6 +3171,56 @@ fn has_history(data: &OwnerData) -> bool {
     !(data.marks.is_empty() && data.day_notes.is_empty() && data.deed_notes.is_empty())
 }
 
+/// Adds each key whose value differs between the two maps, or that only one
+/// of them holds. Both maps are walked once, in key order.
+fn changed_keys<K: Ord + Copy, V: PartialEq>(
+    now: &BTreeMap<K, V>,
+    saved: &BTreeMap<K, V>,
+    changed: &mut BTreeSet<K>,
+) {
+    let mut now = now.iter().peekable();
+    let mut saved = saved.iter().peekable();
+    loop {
+        match (now.peek(), saved.peek()) {
+            (None, None) => return,
+            (Some((key, _)), None) => {
+                changed.insert(**key);
+                now.next();
+            }
+            (None, Some((key, _))) => {
+                changed.insert(**key);
+                saved.next();
+            }
+            (Some((now_key, now_value)), Some((saved_key, saved_value))) => {
+                match now_key.cmp(saved_key) {
+                    std::cmp::Ordering::Less => {
+                        changed.insert(**now_key);
+                        now.next();
+                    }
+                    std::cmp::Ordering::Greater => {
+                        changed.insert(**saved_key);
+                        saved.next();
+                    }
+                    std::cmp::Ordering::Equal => {
+                        if now_value != saved_value {
+                            changed.insert(**now_key);
+                        }
+                        now.next();
+                        saved.next();
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The entries of `map` under the given keys.
+fn entries<K: Ord + Copy, V: Clone>(map: &BTreeMap<K, V>, keys: &BTreeSet<K>) -> BTreeMap<K, V> {
+    keys.iter()
+        .filter_map(|key| map.get(key).map(|value| (*key, value.clone())))
+        .collect()
+}
+
 /// The badges settled on this device before it had any history, so the
 /// first history to arrive opens calmly (0068).
 fn settled_before_history(data: &OwnerData) -> bool {
@@ -3116,6 +3235,9 @@ mod friday_tests;
 
 #[cfg(test)]
 mod derived_tests;
+
+#[cfg(test)]
+mod tap_save_tests;
 
 #[cfg(test)]
 mod tests {

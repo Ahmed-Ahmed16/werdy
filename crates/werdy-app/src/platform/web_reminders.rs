@@ -44,6 +44,12 @@ struct Queue {
     store: Weak<AccountStore>,
     pending: Option<OwnerData>,
     running: bool,
+    sent: reminders::SentBatch,
+}
+
+/// Another path changed what the server holds for this subscription.
+fn forget_sent_batch() {
+    QUEUE.with_borrow_mut(|queue| queue.sent.forget());
 }
 
 thread_local! { static QUEUE: RefCell<Queue> = RefCell::new(Queue::default()); }
@@ -114,6 +120,7 @@ pub async fn finish_subscribe(
     owner: &OwnerData,
     request: Eval,
 ) -> Result<bool, String> {
+    forget_sent_batch();
     let uploaded: RefCell<Option<(SupabaseBackend, PushSubscription)>> = RefCell::new(None);
     let result = super::subscribe_and_upload(
         || async move {
@@ -263,6 +270,7 @@ async fn forget_with_intent(
     store: &AccountStore,
     intent: super::ForgetIntent,
 ) -> Result<(), String> {
+    forget_sent_batch();
     if matches!(
         intent,
         super::ForgetIntent::SignOut | super::ForgetIntent::AccountDeleted
@@ -426,15 +434,27 @@ async fn replace(store: &AccountStore, owner: &OwnerData) -> Result<(), String> 
     let batch = reminders::web_batch(owner, &plan, &Texts::load(), |date, minute| {
         super::local_time::epoch_with_lookup(date, minute, offset_at)
     })?;
+    // Most saves, like a mark tap, leave the reminders as they were.
+    let key = reminders::SentBatch::key(
+        store.account.borrow().generation,
+        &subscription.endpoint,
+        &batch,
+    );
+    if QUEUE.with_borrow(|queue| queue.sent.is_sent(key)) {
+        return Ok(());
+    }
     let (backend, generation) = backend(store).await?;
     if !enabled() || store.account.borrow().generation != generation {
         return Ok(());
     }
+    forget_sent_batch();
     backend
         .push_replace(&subscription, &batch)
         .await
         .map_err(|error| error.to_string())?;
-    if !enabled() || store.account.borrow().generation != generation {
+    if enabled() && store.account.borrow().generation == generation {
+        QUEUE.with_borrow_mut(|queue| queue.sent.sent(key));
+    } else {
         let cleanup = if store.account.borrow().generation == generation && flag_push_enabled() {
             backend.push_stop_reminders(&subscription.endpoint).await
         } else {
