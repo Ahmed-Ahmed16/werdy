@@ -15,9 +15,6 @@ begin
     from pg_catalog.pg_constraint c
     where c.contype = 'f'
         and c.connamespace in ('public'::regnamespace, 'werdy_private'::regnamespace)
-        -- No function reads this old invite table any more (20261211000000).
-        -- Its index covers cohort_id alone; dropping the table is left for later.
-        and c.conrelid <> 'werdy_private.cohort_invites'::regclass
         and not exists (
             select 1 from pg_catalog.pg_index i
             where i.indrelid = c.conrelid and i.indpred is null and i.indisvalid

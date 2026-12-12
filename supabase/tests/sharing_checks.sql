@@ -16,9 +16,6 @@ declare
     reply jsonb; i integer; rejected boolean := false;
     note jsonb := '{"install":"sharing_test","operation":2,"change":{"DeedNote":{"id":18446744073709551615,"note":{"day":20754,"text":"Travel","credit":"half","deeds":[{"install":"sharing_test","sequence":1}],"entered_on":20758}}}}';
 begin
-    reply := public.werdy_share_create();
-    if pg_catalog.length(reply->>'code') <> 10 then raise exception 'code shape failed'; end if;
-    perform public.werdy_share_create();
     if public.werdy_share_watchers() <> '[]'::jsonb then raise exception 'code granted access'; end if;
     perform public.werdy_sync_push('[{"install":"sharing_test","operation":1,"change":{"Note":{"day":20754,"note":{"text":"late and excused","credit":"half","entered_on":20758}}}}]');
     perform public.werdy_sync_push(pg_catalog.jsonb_build_array(note));
@@ -32,10 +29,6 @@ begin
         rejected := sqlerrm = 'invalid sync operation';
     end;
     if not rejected then raise exception 'oversize deed note passed validation'; end if;
-    rejected := false;
-    for i in 1..3 loop perform public.werdy_share_create(); end loop;
-    begin perform public.werdy_share_create(); exception when invalid_parameter_value then rejected:=true; end;
-    if not rejected then raise exception 'active code limit failed'; end if;
 end $$;
 reset role;
 insert into public.werdy_shares select owner, watcher, 0 from sharing_test;
@@ -131,8 +124,8 @@ set local role anon;
 do $$
 declare rejected boolean:=false;
 begin
-    begin perform public.werdy_share_create(); exception when insufficient_privilege then rejected:=true; end;
-    if not rejected then raise exception 'anon create allowed'; end if;
+    begin perform public.werdy_share_watchers(); exception when insufficient_privilege then rejected:=true; end;
+    if not rejected then raise exception 'anon share call allowed'; end if;
 end $$;
 reset role;
 do $$
@@ -148,7 +141,7 @@ set local role authenticated;
 do $$
 declare rejected boolean:=false;
 begin
-    begin perform public.werdy_share_create(); exception when insufficient_privilege then rejected:=true; end;
+    begin perform public.werdy_share_watchers(); exception when insufficient_privilege then rejected:=true; end;
     if not rejected then raise exception 'missing identity accepted'; end if;
 end $$;
 reset role;
