@@ -294,6 +294,29 @@ fn a_grace_day_inside_ramadan_does_not_earn_it() -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
+/// The owner keeps no deed on Fridays, so each Friday of Ramadan has nothing
+/// due. Those days are skipped, as the streak skips them, and the month
+/// still counts.
+#[test]
+fn ramadan_days_with_nothing_due_do_not_break_the_month() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (start, length) = ramadan_1448()?;
+    let mut book = Book::new(start);
+    for filler in &mut book.deeds {
+        let no_friday = Schedule::EveryDay
+            .without_weekday(Weekday::Friday)
+            .ok_or("no schedule left")?;
+        *filler = deed(filler.id.0, start, no_friday, "any_time");
+    }
+    let month = days_from(start, length)?;
+    book.count_days(&month);
+    let last = *month.last().ok_or("empty month")?;
+    let list = badges(&book.records(), last.next()?.next()?, &sources());
+
+    assert_eq!(find(&list, "ramadan")?.earned_on, Some(last));
+    Ok(())
+}
+
 #[test]
 fn a_ramadan_joined_halfway_does_not_earn_it() -> Result<(), Box<dyn std::error::Error>> {
     let (start, length) = ramadan_1448()?;

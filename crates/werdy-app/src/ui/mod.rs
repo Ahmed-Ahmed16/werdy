@@ -110,7 +110,10 @@ fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
     let mut records = demo::demo_records(today).map_err(|error| error.to_string())?;
     records.demo_generation = Some(platform::demo_generation());
     store.save(&records).map_err(|error| error.to_string())?;
-    Ok(AppState::start(store, today, starter::slot_order()))
+    let mut state = AppState::start(store, today, starter::slot_order());
+    // A fresh demo opens calmly, as a cold start does.
+    state.settle_badges_on_open(store);
+    Ok(state)
 }
 
 fn theme_color_pair(palette: &str) -> (&'static str, &'static str) {
@@ -260,6 +263,20 @@ mod tests {
         );
         assert_eq!(first.mark(marked), None);
         assert!(fresh.deeds.iter().any(|deed| deed.id == deleted));
+        Ok(())
+    }
+
+    #[test]
+    fn a_reset_demo_opens_calmly_like_a_cold_start() -> Result<(), Box<dyn std::error::Error>> {
+        let store = demo_store();
+        let fresh = reset_demo(&store)?;
+        assert!(fresh.data.celebrated_badges.is_some(), "badges settled");
+        assert_eq!(fresh.badge_moment(), None);
+        assert_eq!(
+            store.load()?.and_then(|data| data.celebrated_badges),
+            fresh.data.celebrated_badges,
+            "the settled list is saved"
+        );
         Ok(())
     }
 
@@ -705,7 +722,9 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     key: "{kind.id}",
                     id: kind.id,
                     fresh: true,
-                    on_close: move |_| actions.change(|app| app.celebrate_badge(kind.id)),
+                    // Remember, not change: a clock problem must never keep
+                    // this full screen moment open.
+                    on_close: move |_| actions.remember(|app| app.celebrate_badge(kind.id)),
                 }
             } else {
                 {update_toast()}

@@ -279,6 +279,12 @@ impl RamadanState {
     }
 }
 
+/// A Ramadan day keeps the month when it counts for the streak, or when
+/// nothing was due on it: the streak skips such a day, so the month does too.
+fn keeps_ramadan(fill: DayFill) -> bool {
+    fill.due == 0 || fill.counts()
+}
+
 /// Badge progress over the finished days, up to yesterday. Today is added by
 /// [`FinishedBadges::with_today`], so a mark on today needs no new walk.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -300,7 +306,7 @@ impl FinishedBadges {
         let mut day = first;
         while day < today {
             let date = ramadan_date(records, day);
-            let counts = date.is_some() && DayFill::on(records, day).counts();
+            let counts = date.is_some() && keeps_ramadan(DayFill::on(records, day));
             finished.ramadan.step(day, date, counts);
             finished
                 .five
