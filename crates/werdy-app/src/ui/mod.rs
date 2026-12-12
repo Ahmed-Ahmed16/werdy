@@ -823,14 +823,18 @@ mod tests {
         }
     }
 
-    /// Runs a script in node and returns what it printed, or None when node
-    /// is missing.
+    /// Runs a script in node and returns what it printed. Without node it
+    /// returns None and says so, except in CI, where node must be there.
     fn run_node(script: &str) -> Option<String> {
-        let output = std::process::Command::new("node")
+        let Ok(output) = std::process::Command::new("node")
             .arg("-e")
             .arg(script)
             .output()
-            .ok()?;
+        else {
+            assert!(std::env::var_os("CI").is_none(), "node is missing in CI");
+            eprintln!("skipped: node is not installed");
+            return None;
+        };
         assert!(
             output.status.success(),
             "node failed: {}",

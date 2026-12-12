@@ -78,7 +78,7 @@ const SW_UPDATE_HELPER: &str = concat!(
 fn eval_script(operation: &str) -> String {
     format!(
         "return await window.werdySwUpdate({});",
-        serde_json::to_string(operation).unwrap_or_else(|_| "\"\"".into())
+        super::js_string(operation)
     )
 }
 
