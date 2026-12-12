@@ -1416,14 +1416,42 @@ mod tests {
         );
     }
 
+    /// The code of every Rust file of the app, tests left out. Reading the
+    /// whole tree keeps the key scan below right when code moves to another
+    /// file.
+    fn app_code() -> String {
+        fn walk(dir: &std::path::Path, out: &mut String) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    let source = std::fs::read_to_string(&path).unwrap_or_default();
+                    out.push_str(source.split("#[cfg(test)]").next().unwrap_or_default());
+                    out.push('\n');
+                }
+            }
+        }
+        let mut code = String::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut code,
+        );
+        code
+    }
+
     /// Every text key the Support tab uses exists in both languages,
-    /// including the `-help` lines built from a label or choice key.
+    /// including the `-help` lines built from a label or choice key. Text
+    /// keys are literals, so this reads them from the code: rendering would
+    /// only reach the keys of the states a test sets up.
     #[test]
     fn every_support_key_has_arabic_and_english_text() {
         use crate::i18n::{Language, Texts};
         let texts = Texts::load();
-        let source = include_str!("support.rs");
-        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let code = app_code();
         // Literals passed to i18n.t or i18n.t_with.
         let mut keys: Vec<String> = ["t(\"", "t_with(\""]
             .iter()

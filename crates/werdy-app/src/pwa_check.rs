@@ -118,8 +118,54 @@ fn bundled_fonts_match_font_face_declarations_and_woff2_header() {
         "font license must record SIL OFL 1.1"
     );
 
-    let ui_mod = include_str!("ui/mod.rs");
-    assert!(!ui_mod.contains("fonts.googleapis.com"));
-    assert!(!ui_mod.contains("fonts.gstatic.com"));
-    assert!(ui_mod.contains(r#"asset!("/assets/fonts", AssetOptions::folder())"#));
+    // The fonts folder ships whole with the app, so the fonts work offline.
+    let fonts = crate::ui::FONT_FILES.bundled();
+    assert!(
+        Path::new(fonts.absolute_source_path()).ends_with("assets/fonts"),
+        "{}",
+        fonts.absolute_source_path()
+    );
+    assert!(matches!(
+        fonts.options().variant(),
+        dioxus::prelude::manganis::AssetVariant::Folder(_)
+    ));
+    // No page or app file loads a font from Google.
+    let mut files = vec![
+        include_str!("../index.html").to_owned(),
+        tokens_css.to_owned(),
+        include_str!("../assets/app.css").to_owned(),
+    ];
+    collect_rust_files(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    assert!(files.len() > 50, "the scan found too few files");
+    for file in files {
+        assert!(!file.contains("fonts.googleapis.com"));
+        assert!(!file.contains("fonts.gstatic.com"));
+    }
+}
+
+/// The code of every Rust file under `dir`, tests and this file left out.
+fn collect_rust_files(dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rust_files(&path, out);
+        } else if path.extension().is_some_and(|extension| extension == "rs")
+            && !path.ends_with("pwa_check.rs")
+        {
+            let source = fs::read_to_string(&path).unwrap_or_default();
+            out.push(
+                source
+                    .split("#[cfg(test)]")
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
+        }
+    }
 }

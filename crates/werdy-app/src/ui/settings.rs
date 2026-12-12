@@ -454,16 +454,14 @@ fn LocationSettings() -> Element {
 
 #[cfg(test)]
 mod tests {
-    /// Source of every section the settings screen shows.
-    const SECTIONS: [(&str, &str); 9] = [
-        ("support.rs", include_str!("support.rs")),
-        ("settings.rs", include_str!("settings.rs")),
-        ("account.rs", include_str!("account.rs")),
+    /// Source of the settings sections that only the web or Android build
+    /// shows. Host tests cannot render them, so their controls are checked in
+    /// the source. Every other section is rendered in
+    /// `ui::tests::every_settings_button_and_text_field_has_a_style_class`.
+    const PLATFORM_SECTIONS: [(&str, &str); 4] = [
         ("reminders.rs", include_str!("reminders.rs")),
         ("install.rs", include_str!("install.rs")),
         ("flag_warnings.rs", include_str!("flag_warnings.rs")),
-        ("cohort_live.rs", include_str!("cohort_live.rs")),
-        ("sharing.rs", include_str!("sharing.rs")),
         ("update.rs", include_str!("update.rs")),
     ];
 
@@ -490,9 +488,9 @@ mod tests {
     /// A button or text field with no class falls back to the browser's plain
     /// look, which read as broken on the settings screen.
     #[test]
-    fn every_settings_button_and_text_field_has_a_style_class() {
+    fn every_platform_settings_button_and_text_field_has_a_style_class() {
         let mut bare = Vec::new();
-        for (file, source) in SECTIONS {
+        for (file, source) in PLATFORM_SECTIONS {
             for (line, head) in element_heads(source) {
                 let choice = head.contains("\"checkbox\"") || head.contains("\"radio\"");
                 if !choice && !head.contains("class") {

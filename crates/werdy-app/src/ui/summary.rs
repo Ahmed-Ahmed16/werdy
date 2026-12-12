@@ -441,4 +441,34 @@ mod tests {
         assert!(html.contains("class=\"week-ribbon-day active\""));
         assert!(html.contains("data-band=\"open\""));
     }
+
+    /// The week card keeps both today labels; CSS shows the short one on the
+    /// compact card (see `style_check`).
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn week_card_renders_the_short_today_label_next_to_the_long_one() {
+        fn root() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let today = WerdyDay::new(2026, 12, 9).unwrap();
+            let state = use_signal(|| {
+                let mut app = AppState::start(store.as_ref(), today, Vec::new());
+                app.data.settings.language = "en".into();
+                app
+            });
+            let store_signal = use_signal(|| store);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store_signal));
+            rsx! { super::WeekCard {} }
+        }
+        let mut dom = VirtualDom::new(root);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "");
+        assert!(
+            html.contains(
+                "<span class=\"report-today-label\">Today, in progress</span><span class=\"report-today-compact\">Today</span>"
+            ),
+            "{html}"
+        );
+    }
 }

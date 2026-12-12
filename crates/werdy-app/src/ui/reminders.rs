@@ -473,6 +473,25 @@ fn clock_places() -> Vec<String> {
     places
 }
 
+/// The reminder a slot switch asks for once the box is `checked` or not: a
+/// prayer keeps its delay, a clock slot keeps the time in its field.
+fn switched_reminder(
+    checked: bool,
+    prayer: bool,
+    delay: PrayerDelay,
+    time: &str,
+) -> Option<SlotReminder> {
+    if !checked {
+        None
+    } else if prayer {
+        Some(SlotReminder::Prayer {
+            offset_minutes: delay,
+        })
+    } else {
+        parse_time(time).map(SlotReminder::Clock)
+    }
+}
+
 #[component]
 fn SlotReminderRow(slot: String) -> Element {
     let i18n = use_i18n();
@@ -531,9 +550,7 @@ fn SlotReminderRow(slot: String) -> Element {
             }
             label { class: "reminder-switch notification-toggle",
                 input { id: "reminder-switch-{slot}", aria_label: "{name}", r#type: "checkbox", role: "switch", checked: rule.is_some(), onchange: move |event| {
-                    let reminder = if !event.checked() { None }
-                        else if prayer { Some(SlotReminder::Prayer { offset_minutes: delay }) }
-                        else { parse_time(&toggle_time).map(SlotReminder::Clock) };
+                    let reminder = switched_reminder(event.checked(), prayer, delay, &toggle_time);
                     actions.change(|app| app.set_slot_reminder(toggle_key.clone(), reminder));
                 } }
                 span { aria_hidden: "true" }
@@ -667,5 +684,78 @@ mod tests {
                 "{key}: {ar}"
             );
         }
+    }
+
+    /// The Fajr reminder row in English, with a reminder chosen when `on`.
+    #[allow(clippy::unwrap_used)]
+    fn rendered_slot_row(on: bool) -> String {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::{SlotKey, WerdyDay};
+        use werdy_store::{MemoryStore, Store};
+
+        use crate::state::AppState;
+        use crate::ui::context::Actions;
+
+        #[component]
+        fn Harness(on: bool) -> Element {
+            use_context_provider(|| Rc::new(Texts::load()));
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let state = use_signal(|| {
+                let today = WerdyDay::new(2026, 12, 10).unwrap();
+                let mut app = AppState::start(store.read().as_ref(), today, Vec::new());
+                app.data.settings.language = "en".to_owned();
+                let reminder = on.then(|| SlotReminder::Prayer {
+                    offset_minutes: PrayerDelay::default(),
+                });
+                app.set_slot_reminder(SlotKey::new("fajr"), reminder);
+                app
+            });
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            rsx! { super::SlotReminderRow { slot: "fajr" } }
+        }
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { on });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    /// The reminder row keeps a native checkbox with the switch role, named by
+    /// its visible label and checked only while a reminder is chosen.
+    #[test]
+    fn slot_reminder_switch_keeps_a_native_checkbox_named_by_its_label() {
+        for on in [false, true] {
+            let html = rendered_slot_row(on);
+            assert!(
+                html.contains(
+                    r#"<label class="notification-name" for="reminder-switch-fajr">Fajr</label>"#
+                ),
+                "{html}"
+            );
+            let switch = r#"<label class="reminder-switch notification-toggle"><input id="reminder-switch-fajr" aria-label="Fajr" type="checkbox" role="switch""#;
+            let checked = format!("{switch} checked=true");
+            assert!(html.contains(switch), "{html}");
+            assert_eq!(html.contains(&checked), on, "{html}");
+        }
+    }
+
+    /// The switch turns the reminder on or off from the box's checked state.
+    #[test]
+    fn a_slot_switch_follows_the_checked_state_of_its_box() {
+        let delay = PrayerDelay::default();
+        assert_eq!(super::switched_reminder(false, true, delay, "09:00"), None);
+        assert_eq!(super::switched_reminder(false, false, delay, "09:00"), None);
+        assert_eq!(
+            super::switched_reminder(true, true, delay, "09:00"),
+            Some(SlotReminder::Prayer {
+                offset_minutes: delay
+            })
+        );
+        assert!(matches!(
+            super::switched_reminder(true, false, delay, "07:30"),
+            Some(SlotReminder::Clock(_))
+        ));
+        assert_eq!(super::switched_reminder(true, false, delay, "late"), None);
     }
 }
