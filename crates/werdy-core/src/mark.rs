@@ -216,6 +216,15 @@ impl Mark {
         self.exact_value(rule).value()
     }
 
+    /// Says whether this mark finishes the deed under the rule in force on
+    /// the marked day. It uses the same exact value as the score, so a deed
+    /// the sheet shows as full is finished everywhere (#446): Done, a full
+    /// Partial, a count that reaches the target, or any count above zero
+    /// when the deed has no target.
+    pub fn is_complete(self, rule: &DeedRule) -> bool {
+        self.exact_value(rule) == Fraction::ONE
+    }
+
     pub(crate) fn exact_value(self, rule: &DeedRule) -> Fraction {
         match self {
             Self::Done => Fraction::ONE,
