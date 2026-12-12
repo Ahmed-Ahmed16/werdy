@@ -21,8 +21,11 @@
         const records = localStorage.getItem(demo ? "werdy.demo.records" : "werdy.records");
         const settings = records && JSON.parse(records).settings;
         const theme = settings?.theme;
-        if (["fajr", "green", "cream", "sky", "gray"].includes(settings?.palette)) document.documentElement.dataset.palette = settings.palette;
+        // Any palette code works: tokens.css decides its colours, and an
+        // unknown code falls back to the default palette.
+        if (/^[a-z]+$/.test(settings?.palette ?? "")) document.documentElement.dataset.palette = settings.palette;
         if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+        if (/^[a-z]+$/.test(settings?.language ?? "")) document.documentElement.dataset.startLang = settings.language;
       } catch {
         // If storage is unavailable the starting background follows the system.
       }
@@ -64,6 +67,58 @@
   </head>
   <body>
     <div id="main"></div>
+    <!-- Start splash (#440). Colours and motion live in assets/app.css. -->
+    <div class="werdy-splash" id="werdy-splash" aria-hidden="true">
+      <div class="werdy-splash-mark">
+        <svg class="werdy-splash-logo" viewBox="0 0 108 108">
+          <defs>
+            <clipPath id="werdy-splash-clip"><rect width="108" height="108" rx="28"/></clipPath>
+            <linearGradient id="werdy-splash-light" x1="0" x2="1">
+              <stop class="werdy-splash-sheen-stop" offset="0" stop-opacity="0"/>
+              <stop class="werdy-splash-sheen-stop" offset="0.5" stop-opacity="0.5"/>
+              <stop class="werdy-splash-sheen-stop" offset="1" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <rect class="werdy-splash-tile" width="108" height="108" rx="28"/>
+          <circle class="werdy-splash-bead" style="--bead: 0" cx="54" cy="32" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 1" cx="67" cy="36" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 2" cx="75" cy="47" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 3" cx="75" cy="61" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 4" cx="67" cy="72" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 5" cx="54" cy="76" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 6" cx="41" cy="72" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 7" cx="33" cy="61" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 8" cx="33" cy="47" r="4"/>
+          <circle class="werdy-splash-bead" style="--bead: 9" cx="41" cy="36" r="4"/>
+          <polyline class="werdy-splash-check" points="45,54 52,61 64,47"/>
+          <g clip-path="url(#werdy-splash-clip)">
+            <rect class="werdy-splash-sheen" x="0" y="-20" width="36" height="148" fill="url(#werdy-splash-light)"/>
+          </g>
+        </svg>
+        <span class="werdy-splash-name" lang="ar">وِردي</span>
+        <span class="werdy-splash-name" lang="en">werdy</span>
+      </div>
+    </div>
+    <script>
+      // Fade the splash once the app root is on screen. It never waits for
+      // its own animation, so it adds nothing to the start time.
+      (() => {
+        const splash = document.getElementById("werdy-splash");
+        const main = document.getElementById("main");
+        if (!splash || !main) return;
+        const leave = () => {
+          watcher.disconnect();
+          splash.classList.add("is-leaving");
+          const gone = parseFloat(getComputedStyle(splash).transitionDuration) * 1000 || 0;
+          setTimeout(() => splash.remove(), gone);
+        };
+        const watcher = new MutationObserver(() => {
+          if (main.querySelector(".werdy-root")) leave();
+        });
+        if (main.querySelector(".werdy-root")) leave();
+        else watcher.observe(main, { childList: true, subtree: true });
+      })();
+    </script>
     <script>
       // Chrome can offer the install prompt before the app loads; Settings uses it later.
       window.addEventListener("beforeinstallprompt", (event) => {
