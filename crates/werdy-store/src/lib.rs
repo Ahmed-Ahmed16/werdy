@@ -1651,7 +1651,9 @@ impl TextWatch {
     }
 }
 
-fn fingerprint(text: &str) -> (u64, usize) {
+/// A hash and the length of `text`, to tell two texts apart without keeping
+/// either of them.
+pub fn fingerprint(text: &str) -> (u64, usize) {
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
     (
         BuildHasherDefault::<DefaultHasher>::default().hash_one(text),

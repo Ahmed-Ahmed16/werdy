@@ -1966,3 +1966,99 @@ fn a_saved_checkpoint_wins_over_the_records_parsed_at_open() {
 
     assert_eq!(store.load().unwrap().unwrap().marks, changed.marks);
 }
+
+/// A checkpoint as builds before #447's nested records read it.
+#[derive(serde::Deserialize)]
+struct OldBuildCheckpoint {
+    owner_id: String,
+    records: String,
+}
+
+fn nested_json(checkpoint: &Checkpoint) -> String {
+    let mut value = serde_json::to_value(checkpoint).unwrap();
+    value["records"] = serde_json::from_str(&checkpoint.records).unwrap();
+    serde_json::to_string(&value).unwrap()
+}
+
+fn sample_checkpoint() -> Checkpoint {
+    let mut data = records();
+    data.set_mark(DeedId(1), day(), Some(MarkEntry::new(Mark::Done, day())), 1);
+    Checkpoint {
+        owner_id: "owner".into(),
+        install_id: "install".into(),
+        engine: werdy_sync::Sync::new("install").unwrap(),
+        records: to_json(&data).unwrap(),
+        last_sync: Some(5),
+    }
+}
+
+/// Fails once `SAVE_NESTED_RECORDS` is on. That is the moment to check no
+/// build older than #447's nested records is still in use, then change it.
+#[test]
+fn todays_checkpoint_saves_records_as_a_string_an_older_build_reads() {
+    let checkpoint = sample_checkpoint();
+    let json = serde_json::to_string(&checkpoint).unwrap();
+    let old: OldBuildCheckpoint = serde_json::from_str(&json).unwrap();
+    assert_eq!(old.owner_id, "owner");
+    assert_eq!(old.records, checkpoint.records);
+}
+
+#[test]
+fn a_checkpoint_reads_its_records_saved_as_a_string_or_nested() {
+    let checkpoint = sample_checkpoint();
+    let as_string = serde_json::to_string(&checkpoint).unwrap();
+    let nested = nested_json(&checkpoint);
+    assert!(as_string.contains(r#""records":"{"#));
+    assert!(nested.contains(r#""records":{"#));
+    for json in [as_string, nested] {
+        let read = parse_checkpoint(&json).unwrap();
+        assert_eq!(
+            from_json(&read.records).unwrap(),
+            from_json(&checkpoint.records).unwrap()
+        );
+        assert_eq!(read.owner_id, checkpoint.owner_id);
+        assert_eq!(read.last_sync, checkpoint.last_sync);
+    }
+}
+
+#[test]
+fn a_checkpoint_with_records_that_are_neither_object_nor_string_is_refused() {
+    let checkpoint = sample_checkpoint();
+    for bad in ["null", "1", "true", "[]"] {
+        let mut value = serde_json::to_value(&checkpoint).unwrap();
+        value["records"] = serde_json::from_str(bad).unwrap();
+        assert!(parse_checkpoint(&value.to_string()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn the_nested_writer_saves_json_that_reads_back_the_same() {
+    let checkpoint = sample_checkpoint();
+    let mut out = Vec::new();
+    records_field::write(
+        &checkpoint.records,
+        true,
+        &mut serde_json::Serializer::new(&mut out),
+    )
+    .unwrap();
+    let written = String::from_utf8(out).unwrap();
+    assert!(written.starts_with('{'), "{written}");
+    assert_eq!(written, checkpoint.records);
+    // A whole checkpoint with nested records restores in the store.
+    let vault = Rc::new(storage::MemoryVault::default());
+    let store = AccountStore::open(
+        Rc::new(werdy_store::MemoryStore::default()),
+        vault.clone(),
+        true,
+    );
+    store
+        .sign_in(session(), &from_json(&checkpoint.records).unwrap())
+        .unwrap();
+    let saved = parse_checkpoint(&vault.read(File::Sync).unwrap().unwrap()).unwrap();
+    vault.write(File::Sync, &nested_json(&saved)).unwrap();
+    let reopened = AccountStore::open(Rc::new(werdy_store::MemoryStore::default()), vault, true);
+    assert_eq!(
+        reopened.load().unwrap().unwrap(),
+        from_json(&saved.records).unwrap()
+    );
+}
