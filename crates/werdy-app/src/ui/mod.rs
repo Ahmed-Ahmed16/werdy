@@ -64,7 +64,7 @@ pub fn native_start_page() -> String {
 
 // Keep local font files in the asset bundle for offline web and Android builds.
 #[used]
-static FONT_FILES: Asset = asset!("/assets/fonts", AssetOptions::folder());
+pub(crate) static FONT_FILES: Asset = asset!("/assets/fonts", AssetOptions::folder());
 
 fn demo_today() -> Result<werdy_core::WerdyDay, String> {
     let settings = demo::demo_settings().map_err(|error| error.to_string())?;
@@ -602,6 +602,112 @@ mod tests {
                 count(&chosen_twin, "reminders-off") + usize::from(!chosen),
             );
         }
+    }
+
+    /// Each `button` or `input` tag in `html` that has no class, leaving out
+    /// check boxes and radio buttons, which keep the browser's own look.
+    fn unstyled_controls(html: &str) -> Vec<String> {
+        let mut bare = Vec::new();
+        for tag in ["<button", "<input"] {
+            for (start, _) in html.match_indices(tag) {
+                let head = html[start..].split('>').next().unwrap_or_default();
+                let choice = head.contains("type=\"checkbox\"") || head.contains("type=\"radio\"");
+                if !choice && !head.contains(" class=") {
+                    bare.push(head.to_owned());
+                }
+            }
+        }
+        bare
+    }
+
+    #[test]
+    fn the_unstyled_control_check_skips_classes_and_choices() {
+        let html = concat!(
+            "<button class=\"a\">x</button><button>y</button>",
+            "<input type=\"radio\"/><input type=\"text\"/><input class=\"b\"/>",
+        );
+        assert_eq!(
+            unstyled_controls(html),
+            ["<button", "<input type=\"text\"/"]
+        );
+    }
+
+    /// A button or text field with no class falls back to the browser's plain
+    /// look, which read as broken on the settings screen. This renders every
+    /// settings page and the Support tab, signed out and in the demo.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn every_settings_button_and_text_field_has_a_style_class() {
+        use dioxus::prelude::*;
+
+        use crate::state::{Screen, SettingsPage};
+
+        thread_local! {
+            static SCREEN: std::cell::Cell<Screen> = const { std::cell::Cell::new(Screen::Settings) };
+        }
+
+        #[component]
+        fn ShellHarness(mode: DataMode) -> Element {
+            let texts = use_hook(|| Rc::new(crate::i18n::Texts::load()));
+            use_context_provider(|| texts);
+            let account = use_hook(|| Rc::new(demo_store()));
+            use_context_provider(|| crate::account::runtime::AccountHandle(account.clone()));
+            let initial = use_hook(|| {
+                let mut state = start_app_state(mode, &account).unwrap();
+                state.data.settings.language = "en".into();
+                state.screen = SCREEN.with(std::cell::Cell::get);
+                state
+            });
+            let store: Rc<dyn werdy_store::Store> = account;
+            rsx! { super::Shell { initial, store: super::StoreHandle(store), mode } }
+        }
+
+        fn rows() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| Rc::new(demo_store()));
+            let state = use_signal(|| {
+                let mut app = start_app_state(DataMode::Normal, &store).unwrap();
+                app.data.settings.language = "en".into();
+                app.data.settings.show_streak = true;
+                app
+            });
+            let store = use_signal(|| store as Rc<dyn werdy_store::Store>);
+            use_context_provider(|| state);
+            use_context_provider(|| super::context::Actions::new(state, store));
+            rsx! { super::reminders::PrayerReminderRows {} }
+        }
+
+        let mut screens = vec![Screen::Settings, Screen::Support];
+        screens.extend(
+            super::settings::settings_rows(true)
+                .iter()
+                .map(|row| Screen::SettingsPage(row.page)),
+        );
+        assert!(screens.contains(&Screen::SettingsPage(SettingsPage::Account)));
+        let mut bare = Vec::new();
+        let mut controls = 0;
+        for mode in [DataMode::Normal, DataMode::Demo] {
+            for &screen in &screens {
+                SCREEN.with(|cell| cell.set(screen));
+                let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
+                dom.rebuild_in_place();
+                let html = dioxus_ssr::render(&dom);
+                assert!(html.contains("settings-screen"), "{screen:?}: {html}");
+                controls += html.matches("<button").count() + html.matches("<input").count();
+                bare.extend(
+                    unstyled_controls(&html)
+                        .into_iter()
+                        .map(|head| format!("{mode:?} {screen:?}: {head}")),
+                );
+            }
+        }
+        let mut dom = VirtualDom::new(rows);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("reminder-switch"), "{html}");
+        bare.extend(unstyled_controls(&html));
+        assert!(controls > 40, "only {controls} controls rendered");
+        assert!(bare.is_empty(), "unstyled elements:\n{}", bare.join("\n"));
     }
 
     #[test]

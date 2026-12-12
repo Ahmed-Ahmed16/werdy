@@ -432,14 +432,10 @@ fn type_sizes_follow_the_phone_text_size() {
     }
 }
 
+/// The markup side of the switch is checked by rendering it, in
+/// `ui::reminders` tests.
 #[test]
-fn slot_reminder_switch_keeps_native_checkbox_and_visible_states() {
-    let reminders = include_str!("ui/reminders.rs");
-    assert!(reminders.contains("label { class: \"reminder-switch notification-toggle\","));
-    assert!(reminders.contains("r#type: \"checkbox\", role: \"switch\", checked: rule.is_some()"));
-    assert!(reminders.contains("event.checked()"));
-    assert!(reminders.contains("r#for: \"reminder-switch-{slot}\", \"{name}\""));
-    assert!(reminders.contains("id: \"reminder-switch-{slot}\""));
+fn slot_reminder_switch_keeps_visible_states() {
     assert!(touch_sized(APP_CSS, ".reminder-switch"));
     for (selector, property, value) in [
         (
@@ -522,7 +518,7 @@ fn compact_week_keeps_note_signs_and_short_today_label() {
         rule_body(APP_CSS, ".week-card .report-today-compact")
             .is_some_and(|body| has_declaration(body, "display", "inline"))
     );
-    assert!(include_str!("ui/reports.rs").contains("reports-today-short"));
+    // The rendered week shows the short today label: see `ui::reports` tests.
 }
 
 #[test]
