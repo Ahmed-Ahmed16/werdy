@@ -304,7 +304,41 @@ fn sync_timings(
         });
     }));
     result?;
+    timings.push(watch_timing(&mut backend, runs)?);
     Ok(timings)
+}
+
+/// Rows per page when a watcher reads the stream, like the server's pages.
+const WATCH_PAGE: usize = 1_000;
+
+/// A watcher reading the whole stream page by page (#445).
+fn watch_timing(backend: &mut werdy_sync::FakeBackend, runs: u32) -> Result<Timing, BenchError> {
+    use werdy_sync::Backend as _;
+    let stream = finish(backend.pull(0))?.map_err(fail)?;
+    let pages: Vec<werdy_sync::Batch> = stream
+        .changes
+        .chunks(WATCH_PAGE)
+        .map(|rows| werdy_sync::Batch {
+            cursor: rows.last().map_or(0, |row| row.stamp().sequence),
+            changes: rows.to_vec(),
+        })
+        .collect();
+    // Each run gets its own pages and an empty view, made before timing.
+    let mut inputs: Vec<_> = (0..runs.max(1))
+        .map(|_| werdy_sync::WatchView::new().map(|view| (view, pages.clone())))
+        .collect::<Result<_, _>>()
+        .map_err(fail)?;
+    let mut result = Ok(());
+    let timing = time("watch: read the stream in pages of 1000", runs, || {
+        let Some((mut view, pages)) = inputs.pop() else {
+            result = Err(werdy_sync::SyncError::Exhausted);
+            return None;
+        };
+        result = pages.into_iter().try_for_each(|page| view.apply(page));
+        Some(view)
+    });
+    result.map_err(fail)?;
+    Ok(timing)
 }
 
 /// Runs a future of the in memory backend, which never has to wait.

@@ -334,17 +334,30 @@ impl FlagScan {
     /// Bad input leaves the scan untouched.
     pub fn apply_page(&mut self, payload: &str) -> Result<(), FlagScanError> {
         let batch: Batch = serde_json::from_str(payload).map_err(|_| FlagScanError::InvalidPage)?;
-        if self.replay.is_none() {
-            // The view keeps itself unchanged on bad input.
+        // The view keeps itself unchanged on bad input.
+        let Some(replay) = self.replay.as_mut() else {
             self.view.apply(batch)?;
             self.changed = true;
             return Ok(());
+        };
+        // Only the replay needs a copy: it is short (judged days and day
+        // ends), while the view undoes its own changes without copying the
+        // history. Nothing else on the scan changes while a page is read.
+        let before = replay.clone();
+        let known = &self.known;
+        match self
+            .view
+            .atomically(|view| apply_batch(view, replay, known, batch))
+        {
+            Ok(()) => {
+                self.changed = true;
+                Ok(())
+            }
+            Err(error) => {
+                *replay = before;
+                Err(error)
+            }
         }
-        let mut staged = self.clone();
-        staged.apply_batch(batch)?;
-        staged.changed = true;
-        *self = staged;
-        Ok(())
     }
 
     /// The stream state to store. It holds no plan, so it stays valid when the plan changes.
@@ -443,36 +456,37 @@ impl FlagScan {
         )?;
         Assessment::from_progress(progress, input.flag_run_days)
     }
+}
 
-    /// Splits the page where a day ends between two changes, and judges the
-    /// days that ended before the later change arrived.
-    fn apply_batch(&mut self, batch: Batch) -> Result<(), FlagScanError> {
-        let Some(replay) = self.replay.as_mut() else {
-            return Ok(self.view.apply(batch)?);
-        };
-        let mut chunk = Vec::new();
-        for row in batch.changes {
-            let stamp = row.stamp();
-            let at =
-                i64::try_from(stamp.received_at).map_err(|_| FlagScanError::InvalidChangeTime)?;
-            let finished = replay.plan.finished_by(at, &self.known)?;
-            if let Some(day) = finished
-                && day > replay.state.through
+/// Splits the page where a day ends between two changes, and judges the
+/// days that ended before the later change arrived.
+fn apply_batch(
+    view: &mut WatchView,
+    replay: &mut Replay,
+    known: &[DayBoundary],
+    batch: Batch,
+) -> Result<(), FlagScanError> {
+    let mut chunk = Vec::new();
+    for row in batch.changes {
+        let stamp = row.stamp();
+        let at = i64::try_from(stamp.received_at).map_err(|_| FlagScanError::InvalidChangeTime)?;
+        let finished = replay.plan.finished_by(at, known)?;
+        if let Some(day) = finished
+            && day > replay.state.through
+        {
+            if let Some(cursor) = chunk
+                .last()
+                .map(|row: &werdy_sync::BatchRow| row.stamp().sequence)
             {
-                if let Some(cursor) = chunk
-                    .last()
-                    .map(|row: &werdy_sync::BatchRow| row.stamp().sequence)
-                {
-                    let changes = std::mem::take(&mut chunk);
-                    self.view.apply(Batch { changes, cursor })?;
-                }
-                replay.observe(&self.view, day)?;
+                let changes = std::mem::take(&mut chunk);
+                view.apply(Batch { changes, cursor })?;
             }
-            chunk.push(row);
+            replay.observe(view, day)?;
         }
-        Ok(self.view.apply(Batch {
-            changes: chunk,
-            cursor: batch.cursor,
-        })?)
+        chunk.push(row);
     }
+    Ok(view.apply(Batch {
+        changes: chunk,
+        cursor: batch.cursor,
+    })?)
 }
