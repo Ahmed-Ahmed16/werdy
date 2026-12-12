@@ -317,6 +317,62 @@ fn ramadan_days_with_nothing_due_do_not_break_the_month() -> Result<(), Box<dyn 
     Ok(())
 }
 
+/// The owner moves the Hijri date a day back right after the plain month
+/// ends, so their Ramadan gets one more day. The badge waits for that day.
+#[test]
+fn a_ramadan_made_longer_by_the_offset_waits_for_its_last_day()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (start, length) = ramadan_1448()?;
+    let month = days_from(start, length + 1)?;
+    let extra = *month.last().ok_or("empty month")?;
+    let mut calendar = CalendarSettings::default();
+    calendar.change_offset(extra, HijriOffset::new(-1)?)?;
+    assert_eq!(extra.hijri(calendar.offset_on(extra))?.month, 9);
+
+    let mut book = Book::new(start);
+    book.count_days(month.get(..length).ok_or("short month")?);
+    let today = extra.next()?.next()?;
+    let missed = OwnerRecords {
+        calendar: calendar.clone(),
+        ..book.records()
+    };
+    let list = badges(&missed, today, &sources());
+    assert_eq!(
+        find(&list, "ramadan")?.earned_on,
+        None,
+        "its last day was missed"
+    );
+
+    book.count_days(&[extra]);
+    let kept = OwnerRecords {
+        calendar,
+        ..book.records()
+    };
+    let list = badges(&kept, today, &sources());
+    assert_eq!(find(&list, "ramadan")?.earned_on, Some(extra));
+    Ok(())
+}
+
+/// The last day of Ramadan has nothing due and is today. The month is
+/// already whole today.
+#[test]
+fn a_last_ramadan_day_with_nothing_due_earns_it_today() -> Result<(), Box<dyn std::error::Error>> {
+    let (start, length) = ramadan_1448()?;
+    let month = days_from(start, length)?;
+    let last = *month.last().ok_or("empty month")?;
+    let mut book = Book::new(start);
+    let skip = Schedule::EveryDay
+        .without_weekday(last.weekday())
+        .ok_or("no schedule left")?;
+    for filler in &mut book.deeds {
+        *filler = deed(filler.id.0, start, skip.clone(), "any_time");
+    }
+    book.count_days(&month);
+    let list = badges(&book.records(), last, &sources());
+    assert_eq!(find(&list, "ramadan")?.earned_on, Some(last));
+    Ok(())
+}
+
 #[test]
 fn a_ramadan_joined_halfway_does_not_earn_it() -> Result<(), Box<dyn std::error::Error>> {
     let (start, length) = ramadan_1448()?;

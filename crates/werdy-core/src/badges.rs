@@ -200,7 +200,10 @@ struct RamadanState {
 }
 
 impl RamadanState {
-    fn step(&mut self, day: WerdyDay, date: Option<HijriDate>, counts: bool) {
+    /// Steps one day. `last` says the next day leaves Ramadan under the
+    /// owner's Hijri offset, so an offset that lengthens or shortens the
+    /// month still earns it on its real last day.
+    fn step(&mut self, day: WerdyDay, date: Option<HijriDate>, counts: bool, last: bool) {
         let Some(date) = date.filter(|date| date.month == RAMADAN) else {
             self.finish();
             return;
@@ -228,8 +231,8 @@ impl RamadanState {
         } else {
             run.whole = false;
         }
-        if run.whole && usize::from(date.day) >= run.length && self.earned.is_none() {
-            self.earned = Some((day, run.length));
+        if run.whole && last && run.seen >= SHORTEST_MONTH && self.earned.is_none() {
+            self.earned = Some((day, run.seen));
         }
     }
 
@@ -247,9 +250,15 @@ impl RamadanState {
     }
 
     /// Adds today when it counts. Today never breaks the month while in progress.
-    fn with_today(mut self, today: WerdyDay, date: Option<HijriDate>, counts: bool) -> Self {
+    fn with_today(
+        mut self,
+        today: WerdyDay,
+        date: Option<HijriDate>,
+        counts: bool,
+        last: bool,
+    ) -> Self {
         if counts {
-            self.step(today, date, true);
+            self.step(today, date, true, last);
         } else if date.is_none_or(|date| date.month != RAMADAN) {
             self.finish();
         }
@@ -307,7 +316,9 @@ impl FinishedBadges {
         while day < today {
             let date = ramadan_date(records, day);
             let counts = date.is_some() && keeps_ramadan(DayFill::on(records, day));
-            finished.ramadan.step(day, date, counts);
+            finished
+                .ramadan
+                .step(day, date, counts, last_of_ramadan(records, day));
             finished
                 .five
                 .step(day, all_five(records, prayers, day), need(Rule::Five));
@@ -338,9 +349,12 @@ impl FinishedBadges {
         let fajr = self
             .fajr
             .with_today(today, fajr(records, prayers, today), need(Rule::Fajr));
-        let ramadan = self
-            .ramadan
-            .with_today(today, ramadan_date(records, today), today_counts);
+        let ramadan = self.ramadan.with_today(
+            today,
+            ramadan_date(records, today),
+            keeps_ramadan(DayFill::on(records, today)),
+            last_of_ramadan(records, today),
+        );
         BADGES
             .iter()
             .map(|kind| match kind.rule {
@@ -403,6 +417,13 @@ fn first_record(records: &OwnerRecords<'_>) -> Option<WerdyDay> {
 }
 
 /// The day's Hijri date, read only when it falls in Ramadan.
+/// Whether the day after `day` is no longer Ramadan for the owner.
+fn last_of_ramadan(records: &OwnerRecords<'_>, day: WerdyDay) -> bool {
+    day.next()
+        .ok()
+        .is_none_or(|next| ramadan_date(records, next).is_none())
+}
+
 fn ramadan_date(records: &OwnerRecords<'_>, day: WerdyDay) -> Option<HijriDate> {
     day.hijri(records.calendar.offset_on(day))
         .ok()
