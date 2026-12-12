@@ -108,7 +108,8 @@ fn to_json_by_copy(data: &OwnerData) -> Result<String, StoreError> {
         streak_intro_seen: data.streak_intro_seen,
         settings: data.settings.clone(),
     };
-    serde_json::to_string(&file).map_err(|error| StoreError::Corrupt(error.to_string()))
+    serde_json::to_string(&file)
+        .map_err(|error| StoreError::Corrupt(crate::Corruption::Json(error.to_string())))
 }
 
 fn rule(slot: &str) -> DeedRule {

@@ -87,6 +87,7 @@ mod logged_on_time;
 mod mark;
 mod mark_split;
 mod note;
+mod prayer;
 mod prayer_columns;
 mod prayer_score;
 mod report;
@@ -114,7 +115,7 @@ pub use flags::{
     is_under_logged,
 };
 pub use habit_score::{HabitPrayer, HabitScore, HabitSource, habit_scores};
-pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange};
+pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange, RAMADAN};
 pub use logged_on_time::{LoggedOnTime, logged_on_time};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
 pub use mark_split::{
@@ -122,6 +123,7 @@ pub use mark_split::{
     prayer_split,
 };
 pub use note::{DayNote, DeedNote, ExcuseCredit, MAX_NOTE_BYTES, NoteId};
+pub use prayer::Prayer;
 pub use prayer_columns::{
     GridColumn, GridLayout, GridStep, PrayerColumns, grid_layout, prayer_column_scores,
 };

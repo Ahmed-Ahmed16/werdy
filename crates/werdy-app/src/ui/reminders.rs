@@ -17,7 +17,7 @@ use crate::{
 };
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::SlotKey;
+use werdy_core::{Prayer, SlotKey};
 use werdy_store::{PrayerDelay, SlotReminder};
 
 const PRAYER_DELAY_CHOICES: [u8; 7] = [0, 5, 10, 15, 20, 30, 45];
@@ -397,8 +397,8 @@ pub(super) fn PrayerReminderRows() -> Element {
     rsx! {
         section { class: "settings-card",
             h2 { class: "slot-title", {i18n.t("reminders-prayer-group")} }
-            for slot in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
-                SlotReminderRow { key: "{slot}", slot: slot.to_owned() }
+            for prayer in Prayer::ALL {
+                SlotReminderRow { key: "{prayer}", slot: prayer.key().to_owned() }
             }
             StreakReminderRow {}
         }
@@ -488,7 +488,7 @@ fn SlotReminderRow(slot: String) -> Element {
         .slots
         .get(&slot_key)
         .cloned();
-    let prayer = matches!(slot.as_str(), "fajr" | "dhuhr" | "asr" | "maghrib" | "isha");
+    let prayer = Prayer::from_slot(&slot_key).is_some();
     let delay = match &rule {
         Some(SlotReminder::Prayer { offset_minutes }) => *offset_minutes,
         _ => PrayerDelay::default_for(&slot_key),
@@ -589,7 +589,7 @@ pub fn DeedReminder(mut draft: Signal<EditorDraft>) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use werdy_core::SlotKey;
+    use werdy_core::Prayer;
     use werdy_store::{PrayerDelay, ReminderSettings, SlotReminder};
 
     use super::PRAYER_DELAY_CHOICES;
@@ -606,8 +606,8 @@ mod tests {
             assert!(PrayerDelay::try_from(minutes).is_ok());
         }
         assert!(PRAYER_DELAY_CHOICES.contains(&u8::from(PrayerDelay::default())));
-        for slot in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
-            let delay = u8::from(PrayerDelay::default_for(&SlotKey::new(slot)));
+        for slot in Prayer::ALL {
+            let delay = u8::from(PrayerDelay::default_for(&slot.slot()));
             assert!(
                 PRAYER_DELAY_CHOICES.contains(&delay),
                 "missing default delay {delay} for {slot}"

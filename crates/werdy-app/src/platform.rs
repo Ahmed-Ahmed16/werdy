@@ -6,7 +6,7 @@ use std::rc::Rc;
 use werdy_calendar::{Date, LocalTime, Method, Place, fajr};
 use werdy_core::{Error, WerdyDay};
 use werdy_store::Store;
-use werdy_store::{Location, PrayerMethod, Settings};
+use werdy_store::{Location, Settings};
 
 pub(super) mod local_time;
 pub mod tab_lock;
@@ -464,14 +464,6 @@ pub fn today() -> Result<WerdyDay, Error> {
     }
 }
 
-fn method(method: PrayerMethod) -> Method {
-    match method {
-        PrayerMethod::EgyptianGeneralAuthority => Method::EgyptianGeneralAuthority,
-        PrayerMethod::MuslimWorldLeague => Method::MuslimWorldLeague,
-        PrayerMethod::UmmAlQura => Method::UmmAlQura,
-    }
-}
-
 fn calendar_parts(
     day: WerdyDay,
     offset: i32,
@@ -515,7 +507,7 @@ fn fajr_with_offset_lookup(
     let Some((date, place)) = calendar_parts(day, midnight_offset, settings)? else {
         return Ok(None);
     };
-    let first = match fajr(date, place, method(settings.prayer_method)) {
+    let first = match fajr(date, place, Method::from(settings.prayer_method)) {
         Ok(time) => time.minutes_since_midnight(),
         Err(werdy_calendar::Error::FajrDoesNotOccur) => return Ok(None),
         Err(_) => return Err(Error::InvalidDate),
@@ -526,7 +518,7 @@ fn fajr_with_offset_lookup(
     }
     let place = Place::new(place.latitude(), place.longitude(), actual_offset)
         .map_err(|_| Error::InvalidDate)?;
-    fajr(date, place, method(settings.prayer_method))
+    fajr(date, place, Method::from(settings.prayer_method))
         .map(|time| Some(time.minutes_since_midnight()))
         .map_err(|_| Error::InvalidDate)
 }
@@ -754,6 +746,29 @@ fn request_location_with_timeout(
 
 #[cfg(all(test, target_arch = "wasm32"))]
 mod browser_tests;
+
+/// Writes a cause the screen does not show to the developer console, so a
+/// status such as "save failed" does not lose why it failed.
+pub fn log_error(context: &str, error: &dyn std::fmt::Display) {
+    let line = format!("{context}: {error}");
+    #[cfg(test)]
+    LOGGED.with(|logged| logged.borrow_mut().push(line.clone()));
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::error_1(&line.into());
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("{line}");
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The lines `log_error` wrote on this test thread, oldest first.
+#[cfg(test)]
+pub fn take_logged() -> Vec<String> {
+    LOGGED.with(|logged| std::mem::take(&mut *logged.borrow_mut()))
+}
 
 /// Milliseconds from the local clock, used to order mark changes in browser tabs.
 pub fn change_time() -> u64 {
@@ -1433,7 +1448,7 @@ mod tests {
         let (calendar_date, place) =
             super::calendar_parts(date, 0, &settings)?.ok_or("no place")?;
         let utc_fajr =
-            werdy_calendar::fajr(calendar_date, place, super::method(settings.prayer_method))
+            werdy_calendar::fajr(calendar_date, place, Method::from(settings.prayer_method))
                 .map_err(|error| format!("{error:?}"))?;
         let actual =
             super::boundary_start(

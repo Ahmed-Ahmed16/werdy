@@ -26,7 +26,7 @@ pub use cohort::{
 pub use email::normalize_email;
 mod rows;
 mod watch;
-pub use watch::WatchView;
+pub use watch::{CheckpointError, WatchView};
 #[cfg(feature = "supabase")]
 mod supabase;
 
@@ -66,6 +66,8 @@ pub enum SyncError {
     Http(u16),
     Backend(String),
     Invalid(String),
+    /// A saved watch view could not be written or read back.
+    CorruptCheckpoint(CheckpointError),
     Exhausted,
     WatchRequestLimit,
     CohortAccessDenied,
@@ -82,6 +84,7 @@ impl std::fmt::Display for SyncError {
             Self::Http(status) => write!(formatter, "Supabase returned HTTP {status}"),
             Self::Backend(reason) => write!(formatter, "sync backend failed: {reason}"),
             Self::Invalid(reason) => write!(formatter, "invalid sync data: {reason}"),
+            Self::CorruptCheckpoint(reason) => write!(formatter, "invalid sync data: {reason}"),
             Self::OperationReused | Self::Collision(_) => {
                 formatter.write_str("operation id reused for different change")
             }

@@ -39,12 +39,12 @@ pub fn current_slot(hour: u8, minute: u8) -> &'static str {
     // TODO(#11): replace fixed bounds with computed prayer times.
     let time = u16::from(hour) * 60 + u16::from(minute);
     match time {
-        240..360 => "fajr",
+        240..360 => werdy_core::Prayer::Fajr.key(),
         360..720 => "morning",
-        720..930 => "dhuhr",
-        930..1080 => "asr",
-        1080..1170 => "maghrib",
-        1170..1320 => "isha",
+        720..930 => werdy_core::Prayer::Dhuhr.key(),
+        930..1080 => werdy_core::Prayer::Asr.key(),
+        1080..1170 => werdy_core::Prayer::Maghrib.key(),
+        1170..1320 => werdy_core::Prayer::Isha.key(),
         _ => "night",
     }
 }
@@ -710,7 +710,10 @@ impl AppState {
         let (mut data, save_status) = match loaded {
             Ok(Some(data)) => (data, SaveStatus::Saved),
             Ok(None) => (OwnerData::default(), SaveStatus::Saved),
-            Err(_) => (OwnerData::default(), SaveStatus::LoadFailed),
+            Err(error) => {
+                crate::platform::log_error("load failed", &error);
+                (OwnerData::default(), SaveStatus::LoadFailed)
+            }
         };
         let last_saved_data = data.clone();
         let baseline_before_history = settled_before_history(&data);
@@ -2758,10 +2761,11 @@ impl AppState {
                     if let Some(existing) =
                         merged.deeds.iter_mut().find(|existing| existing.id == *id)
                     {
-                        *existing = apply_friday_selection_edit(existing, before, after)
-                            .ok_or_else(|| {
-                                werdy_store::StoreError::Corrupt("Friday deed rules".into())
-                            })?;
+                        *existing = apply_friday_selection_edit(existing, before, after).ok_or(
+                            werdy_store::StoreError::Corrupt(
+                                werdy_store::Corruption::FridayDeedRules,
+                            ),
+                        )?;
                     }
                 }
                 DeedChange::Delete => {
@@ -3056,10 +3060,16 @@ impl AppState {
                         crate::platform::reschedule_reminders(&self.data);
                         SaveStatus::Saved
                     }
-                    Err(_) => SaveStatus::SaveFailed,
+                    Err(error) => {
+                        crate::platform::log_error("save failed", &error);
+                        SaveStatus::SaveFailed
+                    }
                 }
             }
-            Err(_) => SaveStatus::SaveFailed,
+            Err(error) => {
+                crate::platform::log_error("save failed to read the stored records", &error);
+                SaveStatus::SaveFailed
+            }
         };
         if settled {
             self.save_to(store);
@@ -3137,7 +3147,10 @@ impl AppState {
                 }
             }
             Ok(None) => {}
-            Err(_) => self.save_status = SaveStatus::LoadFailed,
+            Err(error) => {
+                crate::platform::log_error("reload failed", &error);
+                self.save_status = SaveStatus::LoadFailed;
+            }
         }
     }
 
@@ -3238,6 +3251,9 @@ mod derived_tests;
 
 #[cfg(test)]
 mod tap_save_tests;
+
+#[cfg(test)]
+mod save_log_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3354,7 +3370,9 @@ mod tests {
 
     impl Store for BrokenStore {
         fn load(&self) -> Result<Option<OwnerData>, StoreError> {
-            Err(StoreError::Corrupt("test".to_owned()))
+            Err(StoreError::Corrupt(werdy_store::Corruption::Json(
+                "test".to_owned(),
+            )))
         }
 
         fn save(&self, _data: &OwnerData) -> Result<(), StoreError> {

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use werdy_core::{DeedId, SlotKey};
+use werdy_core::{DeedId, Prayer, SlotKey};
 
 /// Minutes since midnight, from 0 through 1439. JSON holds this number.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -43,20 +43,20 @@ impl From<ClockTime> for u16 {
 #[serde(try_from = "u8", into = "u8")]
 pub struct PrayerDelay(u8);
 
-const DEFAULT_PRAYER_DELAYS: [(&str, PrayerDelay); 5] = [
-    ("fajr", PrayerDelay(45)),
-    ("dhuhr", PrayerDelay(30)),
-    ("asr", PrayerDelay(30)),
-    ("maghrib", PrayerDelay(20)),
-    ("isha", PrayerDelay(30)),
-];
-
 impl PrayerDelay {
+    /// The delay a new reminder after this prayer starts with.
+    pub fn default_after(prayer: Prayer) -> Self {
+        match prayer {
+            Prayer::Fajr => Self(45),
+            Prayer::Dhuhr | Prayer::Asr | Prayer::Isha => Self(30),
+            Prayer::Maghrib => Self(20),
+        }
+    }
+
+    /// The default delay for a prayer slot, and zero for any other slot.
     pub fn default_for(slot: &SlotKey) -> Self {
-        DEFAULT_PRAYER_DELAYS
-            .iter()
-            .find(|(key, _)| *key == slot.0)
-            .map(|(_, delay)| *delay)
+        Prayer::from_slot(slot)
+            .map(Self::default_after)
             .unwrap_or_default()
     }
 }

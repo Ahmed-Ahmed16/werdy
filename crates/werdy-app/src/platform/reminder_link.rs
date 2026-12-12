@@ -19,10 +19,7 @@ pub(super) fn reminder_from_query(query: &str) -> Option<SlotKey> {
 }
 
 pub(crate) fn reminder_prayer(prayer: &str) -> Option<SlotKey> {
-    match prayer {
-        "fajr" | "dhuhr" | "asr" | "maghrib" | "isha" => Some(SlotKey(prayer.to_owned())),
-        _ => None,
-    }
+    werdy_core::Prayer::from_key(prayer).map(werdy_core::Prayer::slot)
 }
 
 pub(super) fn address_without_reminder(path: &str, query: &str, hash: &str) -> Option<String> {

@@ -96,11 +96,22 @@ pub enum PrayerMethod {
     UmmAlQura,
 }
 
+/// The one mapping from the saved method to the calculation method.
+impl From<PrayerMethod> for werdy_calendar::Method {
+    fn from(method: PrayerMethod) -> Self {
+        match method {
+            PrayerMethod::EgyptianGeneralAuthority => Self::EgyptianGeneralAuthority,
+            PrayerMethod::MuslimWorldLeague => Self::MuslimWorldLeague,
+            PrayerMethod::UmmAlQura => Self::UmmAlQura,
+        }
+    }
+}
+
 /// Error from loading or saving records. Bad data never panics.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StoreError {
     /// The text is not valid JSON or holds an invalid value.
-    Corrupt(String),
+    Corrupt(Corruption),
     /// The data was written by a newer werdy with a layout we do not know.
     UnsupportedVersion(u32),
     /// Two deeds with one id, two marks for one day, or two notes for one day.
@@ -123,6 +134,44 @@ impl std::fmt::Display for StoreError {
 }
 
 impl std::error::Error for StoreError {}
+
+/// What is wrong with stored data. The text of each one is the text
+/// `StoreError::Corrupt` held before this type existed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Corruption {
+    /// serde could not read or write the JSON. Holds serde's own message,
+    /// since its error type cannot be cloned or compared.
+    Json(String),
+    /// The saved location is outside the coordinate range.
+    LocationOutOfRange,
+    /// A deed note id is zero.
+    InvalidDeedNoteId,
+    /// A deed note id is zero, cleared, or used twice.
+    InvalidOrDuplicateDeedNoteId,
+    /// A deed has no valid lasting identity.
+    InvalidDeedIdentity,
+    /// Two deeds share one lasting identity.
+    DuplicateDeedIdentity,
+    /// Two copies give one deed different lasting identities.
+    ConflictingDeedIdentity,
+    /// A Friday selection edit does not fit the deed's rules.
+    FridayDeedRules,
+}
+
+impl std::fmt::Display for Corruption {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Json(reason) => reason,
+            Self::LocationOutOfRange => "location is outside coordinate range",
+            Self::InvalidDeedNoteId => "invalid deed note id",
+            Self::InvalidOrDuplicateDeedNoteId => "invalid or duplicate deed note id",
+            Self::InvalidDeedIdentity => "invalid deed identity",
+            Self::DuplicateDeedIdentity => "duplicate deed identity",
+            Self::ConflictingDeedIdentity => "conflicting deed identity",
+            Self::FridayDeedRules => "Friday deed rules",
+        })
+    }
+}
 
 /// The name shown for a deed: a translation key for starter deeds, or the
 /// owner's own text.
@@ -408,7 +457,7 @@ impl OwnerData {
         changed_at: u64,
     ) -> Result<(), StoreError> {
         if id.0 == 0 || note.as_ref().is_some_and(|note| note.id() != id) {
-            return Err(StoreError::Corrupt("invalid deed note id".into()));
+            return Err(StoreError::Corrupt(Corruption::InvalidDeedNoteId));
         }
         self.deed_notes.retain(|existing| existing.id() != id);
         self.deed_note_revisions.remove(&id);
@@ -662,8 +711,16 @@ impl OwnerData {
                     {
                         *kept_deed = revised;
                     }
-                } else if before.is_some() && kept_deed.rule_on(day) != Some(rule) {
-                    kept_deed.change_rule(day, rule.clone()).ok();
+                } else if before.is_some()
+                    && kept_deed.rule_on(day) != Some(rule)
+                    && let Err(error) = kept_deed.change_rule(day, rule.clone())
+                {
+                    // An edit dated before the kept deed's latest rule leaves
+                    // the kept history in place. The kept deed is the oldest
+                    // copy, so no edit starts before it and no other error is
+                    // expected. A debug build stops on one, so a test finds
+                    // it; a release keeps the history.
+                    debug_assert_eq!(error, werdy_core::Error::RuleBeforeLatest);
                 }
             }
             if let Some(friday) = upgrade_day.and_then(friday_on_or_after) {
@@ -815,14 +872,14 @@ impl OwnerData {
         for (id, key) in &local.deed_keys {
             if ids.contains(id) {
                 if keys.get(id).is_some_and(|stored| stored != key) {
-                    return Err(StoreError::Corrupt("conflicting deed identity".into()));
+                    return Err(StoreError::Corrupt(Corruption::ConflictingDeedIdentity));
                 }
                 keys.insert(*id, key.clone());
             }
         }
         let unique: BTreeSet<_> = keys.values().collect();
         if unique.len() != keys.len() {
-            return Err(StoreError::Corrupt("duplicate deed identity".into()));
+            return Err(StoreError::Corrupt(Corruption::DuplicateDeedIdentity));
         }
         self.deed_keys = keys;
         Ok(())
@@ -1105,7 +1162,7 @@ struct VersionProbe {
 /// collection is copied just to be written (#447).
 pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
     serde_json::to_string(&DataFileOut::new(data))
-        .map_err(|error| StoreError::Corrupt(error.to_string()))
+        .map_err(|error| StoreError::Corrupt(Corruption::Json(error.to_string())))
 }
 
 /// The same JSON layout as [`DataFile`], written from borrowed records.
@@ -1329,7 +1386,8 @@ struct DeedNoteRecordOut<'a> {
 
 /// Reads records from JSON text. Bad JSON or invalid values return an error.
 pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
-    let corrupt = |error: serde_json::Error| StoreError::Corrupt(error.to_string());
+    let corrupt =
+        |error: serde_json::Error| StoreError::Corrupt(Corruption::Json(error.to_string()));
     let probe: VersionProbe = serde_json::from_str(text).map_err(corrupt)?;
     if !(1..=SCHEMA_VERSION).contains(&probe.schema_version) {
         return Err(StoreError::UnsupportedVersion(probe.schema_version));
@@ -1344,9 +1402,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         && (!(-9_000..=9_000).contains(&location.latitude_hundredths)
             || !(-18_000..=18_000).contains(&location.longitude_hundredths))
     {
-        return Err(StoreError::Corrupt(
-            "location is outside coordinate range".to_owned(),
-        ));
+        return Err(StoreError::Corrupt(Corruption::LocationOutOfRange));
     }
 
     let mut deed_ids = BTreeSet::new();
@@ -1443,13 +1499,13 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
             || deed_note_revisions.insert(id, record.changed_at).is_some()
         {
             return Err(StoreError::Corrupt(
-                "invalid or duplicate deed note id".into(),
+                Corruption::InvalidOrDuplicateDeedNoteId,
             ));
         }
         deed_notes.push(record.note);
     }
     if file.cleared_deed_notes.contains_key(&NoteId(0)) {
-        return Err(StoreError::Corrupt("invalid deed note id".into()));
+        return Err(StoreError::Corrupt(Corruption::InvalidDeedNoteId));
     }
     deed_notes.sort_unstable_by_key(DeedNote::id);
     let retained_alias_ids: BTreeSet<_> = file
@@ -1473,7 +1529,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         {
-            return Err(StoreError::Corrupt("invalid deed identity".into()));
+            return Err(StoreError::Corrupt(Corruption::InvalidDeedIdentity));
         }
         if !wire_ids.insert(entry.key.clone())
             || deed_keys.insert(entry.deed_id, entry.key).is_some()

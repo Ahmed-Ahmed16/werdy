@@ -1,6 +1,30 @@
 use crate::{Batch, Sync, SyncError, rows};
 use werdy_store::OwnerData;
 
+/// Why a saved watch view could not be written or read back. The text is
+/// the text `SyncError::Invalid` held before this type existed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CheckpointError {
+    /// serde could not write or read the saved state. Holds serde's own
+    /// message, since its error type cannot be cloned or compared.
+    Json(String),
+    /// The saved state holds local rows, which a view never has.
+    LocalRows,
+}
+
+impl std::fmt::Display for CheckpointError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Json(reason) => reason,
+            Self::LocalRows => "a watch view has no local rows",
+        })
+    }
+}
+
+fn corrupt_checkpoint(error: &serde_json::Error) -> SyncError {
+    SyncError::CorruptCheckpoint(CheckpointError::Json(error.to_string()))
+}
+
 /// An isolated projection of one owner's stream. No capture, push or mutable
 /// records API is exposed. Drop this view when access is refused or left.
 #[derive(Clone)]
@@ -32,18 +56,16 @@ impl WatchView {
     /// Saves the stream state as JSON. The records are rebuilt from it on
     /// restore, so a resumed view matches one that read every page.
     pub fn save(&self) -> Result<String, SyncError> {
-        serde_json::to_string(&self.engine).map_err(|error| SyncError::Invalid(error.to_string()))
+        serde_json::to_string(&self.engine).map_err(|error| corrupt_checkpoint(&error))
     }
 
     /// Rebuilds a view saved by [`Self::save`]. A view never captures or
     /// pushes, so saved state with local rows is refused.
     pub fn restore(saved: &str) -> Result<Self, SyncError> {
         let mut engine: Sync =
-            serde_json::from_str(saved).map_err(|error| SyncError::Invalid(error.to_string()))?;
+            serde_json::from_str(saved).map_err(|error| corrupt_checkpoint(&error))?;
         if !engine.outbox.is_empty() || !engine.local_only.is_empty() {
-            return Err(SyncError::Invalid(
-                "a watch view has no local rows".to_owned(),
-            ));
+            return Err(SyncError::CorruptCheckpoint(CheckpointError::LocalRows));
         }
         engine.retry_held()?;
         // Local ids already handed out stay taken, as in a view that never stopped.

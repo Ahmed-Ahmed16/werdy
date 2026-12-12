@@ -65,10 +65,7 @@ pub fn web_batch(
         let Target::Slot(slot) = &notice.target else {
             continue;
         };
-        if !matches!(
-            slot.0.as_str(),
-            "fajr" | "dhuhr" | "asr" | "maghrib" | "isha"
-        ) {
+        if werdy_core::Prayer::from_slot(slot).is_none() {
             continue;
         }
         let Some(send_at_ms) = epoch_at(notice.date, notice.minute)? else {
@@ -151,7 +148,8 @@ fn slot_name(
     texts: &Texts,
     language: Language,
 ) -> String {
-    let jumuah = slot.0 == "dhuhr" && crate::starter::jumuah_section_on(owner, day);
+    let jumuah =
+        werdy_core::Prayer::Dhuhr.is_slot(slot) && crate::starter::jumuah_section_on(owner, day);
     texts.get(
         language,
         &crate::sheet_view::section_name_key(slot, jumuah),
