@@ -285,7 +285,7 @@ pub struct OwnerData {
     /// added without a moment.
     pub celebrated_badges: Option<BTreeSet<String>>,
     /// The newest finished day whose grace day or fresh start moment this
-    /// device has shown or dismissed (decision 0068). Moments on or before
+    /// device has dismissed (decision 0068). Moments on or before
     /// it never show again.
     pub streak_moment_seen: Option<WerdyDay>,
     /// Last werdy day when a welcome was shown.

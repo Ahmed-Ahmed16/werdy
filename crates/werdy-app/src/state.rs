@@ -3726,6 +3726,37 @@ mod tests {
     }
 
     #[test]
+    fn the_streak_line_waits_while_a_badge_moment_can_open() -> TestResult {
+        let store = MemoryStore::default();
+        let mut data = prayers_with_gaps(4, &[2])?;
+        data.celebrated_badges = Some(BTreeSet::new());
+        data.first_run_complete = true;
+        store.save(&data)?;
+        let mut app = started(&store)?;
+        assert_eq!(app.badge_moment().map(|kind| kind.id), Some("record-3"));
+        assert_eq!(app.streak_moment(), None, "the badge goes first");
+
+        app.celebrate_badge("record-3");
+        assert_eq!(
+            app.streak_moment(),
+            Some(super::StreakMoment::Grace {
+                day: days_back(2)?,
+                current: 3,
+            })
+        );
+
+        data.first_run_complete = false;
+        let unfinished = MemoryStore::default();
+        unfinished.save(&data)?;
+        let app = started(&unfinished)?;
+        assert!(
+            app.streak_moment().is_some(),
+            "a badge that cannot open yet holds nothing back"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn the_grace_line_counts_today_like_the_streak_card() -> TestResult {
         let store = MemoryStore::default();
         let mut app = opened_with(&prayers_with_gaps(10, &[2])?, &store)?;
