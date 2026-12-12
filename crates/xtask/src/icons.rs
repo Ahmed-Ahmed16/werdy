@@ -477,6 +477,10 @@ mod tests {
 
     /// The committed icons are what `cargo xtask icons` draws today, so a
     /// palette change without a rerun fails here.
+    /// How far a committed PNG channel may drift from a fresh drawing, for
+    /// rounding that differs between systems.
+    const PIXEL_TOLERANCE: u8 = 3;
+
     #[test]
     fn committed_icons_match_the_tokens() {
         let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../werdy-app");
@@ -485,27 +489,22 @@ mod tests {
                 .unwrap_or_else(|_| panic!("{} is missing: run cargo xtask icons", path.display()));
             if path.extension().is_some_and(|ext| ext == "png") {
                 // Pixels can differ by a rounding step between systems, so a
-                // PNG is checked by size and by a few pixels, within 2 steps.
+                // PNG is checked by size and by every pixel, within a few
+                // steps. Every pixel, so a stale bead or check cannot pass.
                 let (old, new) = (
                     tiny_skia::Pixmap::decode_png(&committed).unwrap(),
                     tiny_skia::Pixmap::decode_png(&bytes).unwrap(),
                 );
                 assert_eq!(old.width(), new.width(), "{}", path.display());
-                let size = new.width();
-                for (x, y) in [
-                    (1, 1),
-                    (size / 2, size / 2),
-                    (1, size - 2),
-                    (size / 3, size / 4),
-                ] {
-                    let (a, b) = (old.pixel(x, y).unwrap(), new.pixel(x, y).unwrap());
-                    let near = |p: u8, q: u8| p.abs_diff(q) <= 2;
+                assert_eq!(old.height(), new.height(), "{}", path.display());
+                let near = |p: u8, q: u8| p.abs_diff(q) <= PIXEL_TOLERANCE;
+                for (index, (a, b)) in old.pixels().iter().zip(new.pixels()).enumerate() {
                     assert!(
                         near(a.red(), b.red())
                             && near(a.green(), b.green())
                             && near(a.blue(), b.blue())
                             && near(a.alpha(), b.alpha()),
-                        "{} is out of date: run cargo xtask icons",
+                        "{} is out of date at pixel {index}: run cargo xtask icons",
                         path.display()
                     );
                 }

@@ -338,9 +338,7 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
                         output { {i18n.num(selected.target_amount)} }
                         button { class: "step-button", aria_label: i18n.t("editor-target-plus"), onclick: move |_| { let amount = werdy_core::increase_target_amount(draft().target_amount); draft.write().target_amount = amount; }, "+" }
                         label { class: "editor-label", r#for: "target-unit", {i18n.t("editor-unit")} }
-                        select { id: "target-unit", class: "editor-input", value: "{selected.target_unit}", onchange: move |event| draft.write().target_unit = event.value(),
-                            for unit in units { option { value: "{unit.key}", {i18n.t(&format!("editor-unit-{}", unit.key))} } }
-                        }
+                        UnitSelect { units: units.iter().map(|unit| unit.key.clone()).collect::<Vec<_>>(), chosen: selected.target_unit.clone(), onchange: move |unit| draft.write().target_unit = unit }
                     }
                 }
             }
@@ -358,5 +356,65 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The unit list of a deed's target. Each option carries its own selected
+/// state, because a select's value set before its options exist is lost and
+/// the browser then shows the first unit while the deed saves another.
+#[component]
+fn UnitSelect(units: Vec<String>, chosen: String, onchange: EventHandler<String>) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        select { id: "target-unit", class: "editor-input", value: "{chosen}", onchange: move |event| onchange.call(event.value()),
+            for unit in units { option { key: "{unit}", value: "{unit}", selected: unit == chosen, {i18n.t(&format!("editor-unit-{unit}"))} } }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use dioxus::prelude::*;
+
+    use crate::i18n::Texts;
+
+    fn option_tag<'a>(html: &'a str, unit: &str) -> &'a str {
+        let start = html
+            .find(&format!("<option value=\"{unit}\""))
+            .unwrap_or_else(|| panic!("{unit} option missing"));
+        let end = html[start..]
+            .find('>')
+            .map_or(html.len(), |end| start + end);
+        &html[start..end]
+    }
+
+    /// The list showed "pages" while a new deed saved as "times".
+    #[test]
+    fn unit_list_shows_the_chosen_unit() {
+        fn root() -> Element {
+            use_context_provider(|| Rc::new(Texts::load()));
+            let day = werdy_core::WerdyDay::new(2026, 12, 12).unwrap_or_else(|_| unreachable!());
+            let state = use_signal(|| {
+                crate::state::AppState::start(&werdy_store::MemoryStore::default(), day, Vec::new())
+            });
+            use_context_provider(|| state);
+            let units = crate::editor_data::catalog()
+                .map(|catalog| {
+                    catalog
+                        .units
+                        .iter()
+                        .map(|unit| unit.key.clone())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            rsx! { super::UnitSelect { units, chosen: "times".to_owned(), onchange: |_| {} } }
+        }
+        let mut dom = VirtualDom::new(root);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(option_tag(&html, "times").contains("selected"), "{html}");
+        assert!(!option_tag(&html, "pages").contains("selected"), "{html}");
     }
 }

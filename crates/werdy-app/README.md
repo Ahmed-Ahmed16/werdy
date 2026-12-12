@@ -20,7 +20,11 @@ foreground and the solid background colour. It also draws the prayer reminder
 pictures (`public/notify/` and `drawable-nodpi/notify_*`), one per palette and
 prayer, and the one colour bead ring for the notification bar
 (`public/icons/badge-96.png` and `drawable/ic_reminder.xml`). So when the default palette or
-its colours change, rerun it and nothing is edited by hand. Keep the artwork
+its colours change, rerun it and nothing is edited by hand. Changing
+which palette is the default touches three places together: `DEFAULT_PALETTE`
+in `crates/xtask/src/icons.rs`, the `[data-theme="dark"]` block in
+`assets/tokens.css`, and the two expected colours (`#DFBD72` and `#171308`)
+in the tests of `icons.rs`. Keep the artwork
 within the central circle of radius 33 in the 108 unit canvas so Android
 launcher masks cannot cut it off. This artwork fits within radius 27.
 
