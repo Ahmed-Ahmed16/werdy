@@ -101,3 +101,16 @@ badge-jamaah-five-7-name = People of the congregation
 badge-jamaah-five-7-line = All five prayers in congregation, 7 days in a row
 badge-jamaah-fajr-40-name = Light of Fajr
 badge-jamaah-fajr-40-line = Fajr in congregation, 40 days in a row
+
+## Grace day and fresh start lines on Today (issue 432).
+streak-moment-grace =
+    { $days ->
+        [one] Your grace day kept your streak going. It stands at { $days } day.
+       *[other] Your grace day kept your streak going. It stands at { $days } days.
+    }
+streak-moment-fresh =
+    { $length ->
+        [one] A fresh start. Your last streak ran { $length } day, and every day you fill builds a new one.
+       *[other] A fresh start. Your last streak ran { $length } days, and every day you fill builds a new one.
+    }
+streak-moment-dismiss = Close this streak note

@@ -5321,6 +5321,51 @@ button.report-dot-button:focus-visible {
 }
 /* Safe areas: end. */
 
+/* The grace day and fresh start line on Today (issue 432): one calm card,
+   the flame at the start and the close button at the end. */
+.streak-moment {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-s);
+  padding-block: var(--gap-s);
+  padding-inline: var(--gap-m) var(--gap-xs);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.streak-moment-icon {
+  flex: none;
+  display: inline-flex;
+  padding-block-start: var(--gap-xs);
+}
+
+.streak-moment-text {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  padding-block-start: var(--gap-xs);
+}
+
+.streak-moment-best {
+  display: block;
+  margin-block-start: var(--gap-xs);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+/* As on the streak page, Arabic in the line is a little heavier, with
+   more room between lines, and its best streak line is not shrunk. */
+.werdy-root[lang="ar"] .streak-moment-text {
+  font-weight: var(--weight-medium);
+  line-height: 1.65;
+}
+
+.werdy-root[lang="ar"] .streak-moment-best {
+  font-size: var(--size-label);
+}
+
 /* The after Isha streak reminder row (issue 431): the flame sits where the
    prayer icons sit in the rows above it. */
 .streak-reminder-icon {

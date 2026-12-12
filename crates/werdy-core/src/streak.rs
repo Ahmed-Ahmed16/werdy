@@ -103,6 +103,25 @@ pub enum StreakDay {
     Skipped,
 }
 
+/// The newest turn the finished days took (decision 0068): a grace day
+/// that kept the streak, or a missed day that ended it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StreakEvent {
+    /// The grace day on `day` kept the streak alive.
+    Grace { day: WerdyDay },
+    /// The streak of `length` days ended on `day`.
+    Ended { day: WerdyDay, length: usize },
+}
+
+impl StreakEvent {
+    /// The finished day the event happened on.
+    pub fn day(self) -> WerdyDay {
+        match self {
+            Self::Grace { day } | Self::Ended { day, .. } => day,
+        }
+    }
+}
+
 /// The streak as of today.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Streak {
@@ -132,6 +151,8 @@ pub struct FinishedStreak {
     /// The day the run first reached each length: entry `k` is the day it
     /// first reached `k + 1` days. Its length is the best finished streak.
     reached: Vec<WerdyDay>,
+    /// The newest grace day or end of a streak among the finished days.
+    last_event: Option<StreakEvent>,
 }
 
 impl FinishedStreak {
@@ -156,8 +177,15 @@ impl FinishedStreak {
                 StreakDay::Counted
             } else if finished.run > 0 && grace_free_on(day, finished.last_grace) {
                 finished.last_grace = Some(day);
+                finished.last_event = Some(StreakEvent::Grace { day });
                 StreakDay::Grace
             } else {
+                if finished.run > 0 {
+                    finished.last_event = Some(StreakEvent::Ended {
+                        day,
+                        length: finished.run,
+                    });
+                }
                 finished.run = 0;
                 StreakDay::Missed
             };
@@ -174,13 +202,18 @@ impl FinishedStreak {
         finished
     }
 
+    /// The newest grace day or end of a streak among the finished days.
+    pub fn last_event(&self) -> Option<StreakEvent> {
+        self.last_event
+    }
+
     /// Counted days in a row ending yesterday.
-    pub(crate) fn run(&self) -> usize {
+    pub fn run(&self) -> usize {
         self.run
     }
 
     /// The longest streak among the finished days.
-    pub(crate) fn best(&self) -> usize {
+    pub fn best(&self) -> usize {
         self.best
     }
 
