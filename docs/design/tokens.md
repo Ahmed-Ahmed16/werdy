@@ -62,6 +62,8 @@ The streak flame (decision 0068) blends the palette's primary with these two, so
 | `--flame-warm` | `#FFE9A8` | Warm tip, mixed 55% into the primary |
 | `--flame-light` | `#FFF6D8` | Light core, mixed 80% into the primary |
 
+In the light theme the flame mixes the primary with `--surface` instead: 45% surface for the tip and 90% for the core, so a dark primary does not turn muddy, and the glow is wider.
+
 ## Score bands
 
 | Token | Value | Meaning |

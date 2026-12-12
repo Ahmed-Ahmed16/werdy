@@ -464,11 +464,13 @@ textarea:focus-visible {
   animation: flame-breathe 2.8s ease-in-out infinite;
 }
 
-/* On a light page the same glow fades into the white, so the light theme
-   gives the flame a warmer tip, a fuller core and a wider glow. */
+/* On a light page the warm tip turns a dark primary muddy and the glow
+   fades into the white, so the light theme lightens the primary toward the
+   surface for the tip and core, and widens the glow. */
 [data-theme="light"] .flame-icon {
-  --flame-tip: color-mix(in srgb, var(--primary) 30%, var(--flame-warm));
-  --flame-glow: color-mix(in srgb, var(--primary) 85%, transparent);
+  --flame-tip: color-mix(in srgb, var(--primary) 55%, var(--surface));
+  --flame-core: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  --flame-glow: color-mix(in srgb, var(--primary) 75%, transparent);
   --flame-near: 4px;
   --flame-far: 12px;
 }
@@ -479,8 +481,9 @@ textarea:focus-visible {
 
 @media (prefers-color-scheme: light) {
   [data-theme="system"] .flame-icon {
-    --flame-tip: color-mix(in srgb, var(--primary) 30%, var(--flame-warm));
-    --flame-glow: color-mix(in srgb, var(--primary) 85%, transparent);
+    --flame-tip: color-mix(in srgb, var(--primary) 55%, var(--surface));
+    --flame-core: color-mix(in srgb, var(--primary) 10%, var(--surface));
+    --flame-glow: color-mix(in srgb, var(--primary) 75%, transparent);
     --flame-near: 4px;
     --flame-far: 12px;
   }
