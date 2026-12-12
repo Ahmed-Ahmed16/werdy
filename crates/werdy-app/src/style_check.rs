@@ -415,12 +415,13 @@ fn bottom_nav_stays_above_the_sticky_slot_strip_and_headings() {
 #[test]
 fn type_sizes_follow_the_phone_text_size() {
     for token in [
+        "--size-micro",
+        "--size-caption-small",
         "--size-caption",
         "--size-body",
         "--size-label",
         "--size-title",
         "--size-screen",
-        "--size-score",
         "--size-headline",
     ] {
         let line = TOKENS_CSS
@@ -532,4 +533,135 @@ fn account_profile_keeps_one_column_on_wide_screens() {
         "grid-template-columns",
         "minmax(0, 1fr)"
     ));
+}
+
+/// The CSS without comments.
+fn without_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        rest = rest[start + 2..]
+            .split_once("*/")
+            .map_or("", |(_, after)| after);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The selector of every rule outside any at rule, in source order, with
+/// spaces made single.
+fn top_level_selectors(css: &str) -> Vec<String> {
+    let css = without_comments(css);
+    let mut selectors = Vec::new();
+    let mut depth = 0_usize;
+    let mut start = 0;
+    for (index, ch) in css.char_indices() {
+        match ch {
+            '{' => {
+                if depth == 0 {
+                    let head = css[start..index].trim();
+                    if !head.starts_with('@') {
+                        selectors.push(head.split_whitespace().collect::<Vec<_>>().join(" "));
+                    }
+                }
+                depth += 1;
+            }
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    start = index + 1;
+                }
+            }
+            ';' if depth == 0 => start = index + 1,
+            _ => {}
+        }
+    }
+    selectors
+}
+
+#[test]
+fn no_top_level_selector_has_two_rules() {
+    // #442: one rule per selector, so a later block cannot quietly undo an
+    // earlier one. Shared groups like ".a, .b" may still sit next to a
+    // rule of their own for one member.
+    let mut seen = std::collections::BTreeSet::new();
+    let repeated: Vec<_> = top_level_selectors(APP_CSS)
+        .into_iter()
+        .filter(|selector| !seen.insert(selector.clone()))
+        .collect();
+    assert!(repeated.is_empty(), "declared twice: {repeated:?}");
+}
+
+#[test]
+fn the_selector_list_finds_repeats_and_skips_at_rules() {
+    let css =
+        "/* a { */ .a { x: 1; }\n@media (x) { .a { y: 2; } }\n.b,\n.c { z: 3; }\n.a { y: 4; }";
+    assert_eq!(top_level_selectors(css), [".a", ".b, .c", ".a"]);
+}
+
+/// Every source file of the app that can put a class on an element.
+fn app_source() -> String {
+    fn walk(dir: &std::path::Path, out: &mut String) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == "rs" || extension == "js")
+            {
+                out.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
+                out.push('\n');
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut source = include_str!("../index.html").to_owned();
+    walk(&root.join("src"), &mut source);
+    source
+}
+
+#[test]
+fn every_class_in_app_css_is_named_by_the_app() {
+    // A class no Rust, JS or HTML file names is a dead rule (#442). Class
+    // names built with format! still have their parts in the source as
+    // words, so this also accepts any whole word of the source.
+    let source = app_source();
+    let words: std::collections::BTreeSet<&str> = source
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
+        .collect();
+    let mut dead = std::collections::BTreeSet::new();
+    for selector in top_level_selectors(APP_CSS) {
+        for (index, _) in selector.match_indices('.') {
+            let class: String = selector[index + 1..]
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect();
+            if class.starts_with(|ch: char| ch.is_ascii_alphabetic()) && !words.contains(&*class) {
+                dead.insert(class);
+            }
+        }
+    }
+    assert!(dead.is_empty(), "no app file names: {dead:?}");
+}
+
+#[test]
+fn every_size_token_is_used_and_small_text_uses_one() {
+    for line in TOKENS_CSS.lines() {
+        let Some(token) = line.trim_start().strip_prefix("--size-") else {
+            continue;
+        };
+        let name = token.split(':').next().unwrap_or_default();
+        assert!(
+            APP_CSS.contains(&format!("var(--size-{name})")),
+            "--size-{name} is not used"
+        );
+    }
+    for raw in ["font-size: 0.6875rem", "font-size: 0.625rem"] {
+        assert!(!APP_CSS.contains(raw), "{raw} should use its size token");
+    }
 }

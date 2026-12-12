@@ -81,10 +81,6 @@ textarea:focus-visible {
     "sheet";
 }
 
-.day-header {
-  grid-area: header;
-}
-
 .demo-banner {
   grid-area: demo;
   min-width: 0;
@@ -117,10 +113,6 @@ textarea:focus-visible {
   background: var(--surface);
   color: var(--text);
   text-decoration: none;
-}
-
-.status-banner {
-  grid-area: status;
 }
 
 /* Warning banner: the amber of a partial mark, so it reads as "needs a look",
@@ -199,10 +191,6 @@ textarea:focus-visible {
   gap: var(--gap-l);
 }
 
-.sheet {
-  grid-area: sheet;
-}
-
 .rail {
   display: none;
 }
@@ -276,6 +264,7 @@ textarea:focus-visible {
   font: inherit;
   font-size: var(--size-caption);
   font-weight: var(--weight-semibold);
+  position: relative;
 }
 
 .nav-pill {
@@ -307,6 +296,7 @@ textarea:focus-visible {
 /* Header */
 
 .day-header {
+  grid-area: header;
   display: flex;
   flex-direction: column;
   gap: var(--gap-xs);
@@ -514,7 +504,6 @@ textarea:focus-visible {
   }
 }
 
-
 .streak-settings-title {
   display: flex;
   align-items: center;
@@ -631,7 +620,7 @@ textarea:focus-visible {
 .streak-hero-unit {
   margin-top: 2px;
   color: var(--text-muted);
-  font-size: 0.6875rem;
+  font-size: var(--size-caption-small);
 }
 
 .streak-line,
@@ -683,7 +672,7 @@ textarea:focus-visible {
 }
 
 .streak-day-name {
-  font-size: 0.6875rem;
+  font-size: var(--size-caption-small);
 }
 
 .streak-day-dot,
@@ -1629,12 +1618,6 @@ main[tabindex="-1"]:focus {
   flex: 1 1 0;
 }
 
-.note-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-s);
-}
-
 .note-card > .primary-button {
   width: 100%;
 }
@@ -1860,6 +1843,7 @@ main[tabindex="-1"]:focus {
 }
 
 .status-banner {
+  grid-area: status;
   margin: 0;
   padding: var(--gap-m) var(--gap-l);
   border: 1px solid var(--danger);
@@ -1895,15 +1879,16 @@ main[tabindex="-1"]:focus {
   font-weight: var(--weight-semibold);
 }
 
-.today-counts,
-.today-score {
+.today-counts {
   margin: 0;
   font-size: var(--size-caption);
   color: var(--text-muted);
 }
 
 .today-score {
+  margin: 0;
   margin-inline-start: auto;
+  font-size: var(--size-caption);
   color: var(--text);
   font-weight: var(--weight-semibold);
 }
@@ -1999,7 +1984,7 @@ main[tabindex="-1"]:focus {
 }
 
 .week-ribbon-weekday {
-  font-size: 0.6875rem;
+  font-size: var(--size-caption-small);
   line-height: 1.1;
   color: var(--text-muted);
 }
@@ -2064,6 +2049,7 @@ main[tabindex="-1"]:focus {
 /* Sheet: one surface, sticky slot chips and thin sticky slot headings (#73). */
 
 .sheet {
+  grid-area: sheet;
   display: flex;
   flex-direction: column;
   gap: var(--gap-s);
@@ -3850,7 +3836,6 @@ button.report-dot-button:focus-visible {
   background: var(--primary-soft);
   color: var(--primary);
 }
-.location-warning { color: var(--danger); }
 .set-grid { display: grid; gap: var(--gap-s); }
 .set-card {
   display: flex;
@@ -4204,11 +4189,6 @@ button.report-dot-button:focus-visible {
   font-size: var(--size-caption);
   font-weight: var(--weight-bold);
   line-height: 1;
-}
-
-.rail-item,
-.bottom-item {
-  position: relative;
 }
 
 .nav-badge {
@@ -4883,14 +4863,14 @@ button.report-dot-button:focus-visible {
 .cohort-summary li {
   display: grid;
   align-content: start;
-  gap: var(--gap-xs);
+  gap: var(--gap-s);
   min-width: 0;
   padding: var(--gap-m);
   background: var(--surface);
   border: var(--stroke-thin) solid var(--border);
   border-radius: var(--radius-card);
+  min-height: 6rem;
 }
-.cohort-summary li { gap: var(--gap-s); min-height: 6rem; }
 .cohort-summary strong {
   justify-self: start;
   font-size: var(--size-screen);
@@ -4938,7 +4918,6 @@ button.report-dot-button:focus-visible {
 .cohort-student-name { font-size: var(--size-title); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .cohort-student-prayers { display: flex; gap: var(--gap-s); }
 .cohort-student-prayer-scores { display: flex; flex-wrap: wrap; gap: var(--gap-xs) var(--gap-m); }
-.cohort-flag { color: var(--danger); }
 .cohort-student-score {
   display: grid;
   gap: var(--gap-xs);
@@ -4982,7 +4961,7 @@ button.report-dot-button:focus-visible {
   background: var(--track);
   color: var(--text);
 }
-.cohort-day small { font-size: 0.625rem; }
+.cohort-day small { font-size: var(--size-micro); }
 .cohort-day[data-tone="good"] { background: var(--mark-done); color: var(--on-mark-done); }
 .cohort-day[data-tone="mid"] { background: var(--mark-partial); color: var(--on-mark-partial); }
 .cohort-day[data-tone="low"] { background: var(--mark-missed); color: var(--on-mark-missed); }

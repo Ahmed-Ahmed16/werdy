@@ -126,12 +126,15 @@
   /* Type. Sizes in rem follow the text size the person set on the phone. */
   --font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
   --line-height-body: 1.5;
+  /* Small print under a number or a day, such as a weekday letter. */
+  --size-caption-small: 0.6875rem;
+  /* The smallest text: a count inside a tiny day cell. */
+  --size-micro: 0.625rem;
   --size-caption: 0.8125rem;
   --size-body: 1rem;
   --size-label: 0.9375rem;
   --size-title: 1.0625rem;
   --size-screen: 1.5rem;
-  --size-score: 3rem;
   /* The reports headline, a little smaller than the score (#112). */
   --size-headline: 2.25rem;
   --weight-regular: 400;

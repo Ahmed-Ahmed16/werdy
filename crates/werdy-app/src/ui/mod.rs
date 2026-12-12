@@ -894,6 +894,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     back::use_back_button();
     #[cfg(target_arch = "wasm32")]
     update::use_update_provider();
+    marks::use_count_input_helper();
 
     let records_generation = state.read().records_generation;
     let settings = &state.read().data.settings;
