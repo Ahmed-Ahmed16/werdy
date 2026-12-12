@@ -151,17 +151,7 @@ pub fn ReminderSettings() -> Element {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     });
-    let needs_location = {
-        let app = state.read();
-        app.data.settings.location.is_none()
-            && app
-                .data
-                .settings
-                .reminders
-                .slots
-                .values()
-                .any(|rule| matches!(rule, SlotReminder::Prayer { .. }))
-    };
+    let needs_location = state.read().reminders_need_location();
     rsx! {
         section { class: "settings-card",
             h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-device")} }
@@ -455,7 +445,7 @@ fn StreakReminderRow() -> Element {
         div { class: "notification-row streak-reminder-row",
             span { class: "streak-reminder-icon", aria_hidden: "true", super::streak::FlameIcon { size: 18 } }
             label { class: "notification-name", r#for: "reminder-switch-streak", "{name}" }
-            span { id: "streak-reminder-state", class: "settings-help", "{state_word}" }
+            span { id: "streak-reminder-state", class: "settings-help", role: "status", "{state_word}" }
             label { class: switch_class,
                 input { id: "reminder-switch-streak", aria_label: "{name}", aria_describedby: "streak-reminder-state streak-reminder-help", r#type: "checkbox", role: "switch", checked: chosen,
                     onchange: move |event| actions.change(|app| app.set_streak_reminder(event.checked()))

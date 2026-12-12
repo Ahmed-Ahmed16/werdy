@@ -2100,6 +2100,20 @@ impl AppState {
         self.pending_settings.streak_reminder = Some(on);
     }
 
+    /// Whether a reminder the owner turned on waits for a saved location:
+    /// prayer reminders and the streak reminder (#431) need prayer times.
+    #[cfg(any(test, target_os = "android"))]
+    pub fn reminders_need_location(&self) -> bool {
+        let settings = &self.data.settings;
+        settings.location.is_none()
+            && (settings
+                .reminders
+                .slots
+                .values()
+                .any(|rule| matches!(rule, SlotReminder::Prayer { .. }))
+                || (settings.reminders.streak && self.streak_shown()))
+    }
+
     /// What the streak reminder waits for, if anything (#431). The switch
     /// row is hidden while the streak is off, so that check stays out.
     #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
@@ -6922,6 +6936,14 @@ mod reminder_tests {
         app.data.settings.location = None;
         app.set_slot_reminder(SlotKey::new("isha"), None);
         assert_eq!(app.streak_reminder_wait(), Some(Wait::Location));
+        app.data.settings.show_streak = true;
+        assert!(
+            app.reminders_need_location(),
+            "the streak reminder alone asks for one"
+        );
+        app.set_streak_reminder(false);
+        assert!(!app.reminders_need_location());
+        app.set_streak_reminder(true);
         app.data.settings.location = werdy_store::Location::new(
             Some("cairo".to_owned()),
             Some("EG".to_owned()),
