@@ -54,6 +54,12 @@ const APP_CSS: Asset = asset!(
     "/assets/app.css",
     AssetOptions::css().with_static_head(true)
 );
+/// The Android start page, linking the bundled stylesheets.
+#[cfg(feature = "mobile")]
+pub fn native_start_page() -> String {
+    crate::native_index::page(&TOKENS_CSS.to_string(), &APP_CSS.to_string())
+}
+
 // Keep local font files in the asset bundle for offline web and Android builds.
 #[used]
 static FONT_FILES: Asset = asset!("/assets/fonts", AssetOptions::folder());
@@ -854,11 +860,24 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     let palette = settings.palette.code();
     // The browser paints the document behind the app during overscroll and
     // reads theme-color for Safari chrome and the Home Screen status bar.
-    use_effect(use_reactive((&theme, &palette), |(theme, palette)| {
-        let _ = document::eval(&sync_document_theme_script(theme, palette));
-        #[cfg(target_arch = "wasm32")]
-        let _ = document::eval(&worker_look_script(palette));
-    }));
+    let language_code = language.code();
+    use_effect(use_reactive(
+        (&theme, &palette, &language_code),
+        |(theme, palette, language)| {
+            let _ = document::eval(&sync_document_theme_script(theme, palette));
+            // The Android start page reads this to open in the same look.
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = document::eval(&crate::native_index::remember_look_script(
+                theme, palette, language,
+            ));
+            // The service worker reads the palette to draw prayer reminders.
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = language;
+                let _ = document::eval(&worker_look_script(palette));
+            }
+        },
+    ));
     if sharing.read().selected.is_some() {
         return rsx! { sharing::WatchedScreen {} };
     }
