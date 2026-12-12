@@ -55,10 +55,10 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | --- | --- |
 | `state.rs` | `AppState` and its derived numbers; the methods live in `state/` by job: `marks`, `navigation`, `reports`, `editor`, `notes`, `streak`, `first_run`, `sets`, `settings`, `location`, `starter_rules`, `persistence`. Calls core for numbers |
 | `i18n.rs` | Fluent loading, `Texts`, `Language`, `format_digits`, `cohort_label` |
-| `platform.rs` and `platform/` | Web vs Android differences: `DataMode` (`:120`), `open_store` (`:183`), today, reminders, `tab_lock.rs` (cross tab save lock, `TabLock` trait `:18`), `web_reminders.rs` (web push), `android*.rs` (JNI), `push.js` |
+| `platform.rs` and `platform/` | Web vs Android differences: `DataMode`, `open_store`, reminders, `clock.rs` (which werdy day it is, Fajr, day boundaries), `dom.rs` (scrolling, dialogs, focus, layout, change watching), `tab_lock.rs` (cross tab save lock, `TabLock` trait), `web_reminders.rs` (web push), `android*.rs` (JNI), `push.js` |
 | `account/` | Sign in, sync loop, sharing and cohort requests (section 4) |
 | `cohort.rs`, `cohort/live.rs`, `cohort/fake.rs` | `CohortSource` trait and pure Support numbers; the Supabase backed source; the demo source |
-| `starter.rs` | Catalog conversion and set selection (`five_prayers`, `slot_order`) |
+| `starter.rs` and `starter/` | Catalog conversion and set selection (`five_prayers`, `slot_order`); `starter/migrations.rs` holds the data migrations for saved sheets (old prayer deeds, level deeds into groups, the Friday rules) |
 | `sheet_view.rs` | Section counts, chips and folds for the sheet |
 | `demo.rs` | Repeatable demo history |
 | `location.rs`, `editor_data.rs`, `consistency_data.rs` | Bundled data readers |
