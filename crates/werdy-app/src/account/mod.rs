@@ -71,11 +71,11 @@ pub(crate) mod records_field {
     pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
         let raw = <Box<RawValue>>::deserialize(input)?;
         let text = raw.get();
-        if text.starts_with('"') {
+        match text.as_bytes().first() {
             // Saved as a string: the records' JSON, escaped.
-            serde_json::from_str(text).map_err(D::Error::custom)
-        } else {
-            Ok(text.to_owned())
+            Some(b'"') => serde_json::from_str(text).map_err(D::Error::custom),
+            Some(b'{') => Ok(text.to_owned()),
+            _ => Err(D::Error::custom("records must be an object or a string")),
         }
     }
 }
@@ -238,8 +238,13 @@ impl Seen {
         }
     }
 
+    /// Whether `json` is the text seen last. A different length answers
+    /// at once; only the same length pays for a hash. Two different texts of
+    /// the same length match by chance about once in 2^64 compares, the
+    /// same odds the plain store's `TextWatch` accepts.
     fn is(&self, json: &str) -> bool {
-        self.json == Some(werdy_store::fingerprint(json))
+        self.json.is_some_and(|(_, len)| len == json.len())
+            && self.json == Some(werdy_store::fingerprint(json))
     }
 }
 

@@ -2022,6 +2022,16 @@ fn a_checkpoint_reads_its_records_saved_as_a_string_or_nested() {
 }
 
 #[test]
+fn a_checkpoint_with_records_that_are_neither_object_nor_string_is_refused() {
+    let checkpoint = sample_checkpoint();
+    for bad in ["null", "1", "true", "[]"] {
+        let mut value = serde_json::to_value(&checkpoint).unwrap();
+        value["records"] = serde_json::from_str(bad).unwrap();
+        assert!(parse_checkpoint(&value.to_string()).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn the_nested_writer_saves_json_that_reads_back_the_same() {
     let checkpoint = sample_checkpoint();
     let mut out = Vec::new();
