@@ -330,7 +330,10 @@ fn watch_timing(backend: &mut werdy_sync::FakeBackend, runs: u32) -> Result<Timi
         .map_err(fail)?;
     let mut result = Ok(());
     let timing = time("watch: read the stream in pages of 1000", runs, || {
-        let (mut view, pages) = inputs.pop()?;
+        let Some((mut view, pages)) = inputs.pop() else {
+            result = Err(werdy_sync::SyncError::Exhausted);
+            return None;
+        };
         result = pages.into_iter().try_for_each(|page| view.apply(page));
         Some(view)
     });
