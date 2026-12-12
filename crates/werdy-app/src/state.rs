@@ -34,12 +34,12 @@ pub fn current_slot(hour: u8, minute: u8) -> &'static str {
     // TODO(#11): replace fixed bounds with computed prayer times.
     let time = u16::from(hour) * 60 + u16::from(minute);
     match time {
-        240..360 => "fajr",
+        240..360 => werdy_core::Prayer::Fajr.key(),
         360..720 => "morning",
-        720..930 => "dhuhr",
-        930..1080 => "asr",
-        1080..1170 => "maghrib",
-        1170..1320 => "isha",
+        720..930 => werdy_core::Prayer::Dhuhr.key(),
+        930..1080 => werdy_core::Prayer::Asr.key(),
+        1080..1170 => werdy_core::Prayer::Maghrib.key(),
+        1170..1320 => werdy_core::Prayer::Isha.key(),
         _ => "night",
     }
 }

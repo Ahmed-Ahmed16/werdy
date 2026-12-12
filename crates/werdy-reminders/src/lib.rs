@@ -3,7 +3,7 @@
 
 use werdy_calendar::{AsrSchool, Date, LocalTime, Method, Place};
 use werdy_core::{DeedId, DeedRule, Mark, SlotKey, WerdyDay};
-use werdy_store::{OwnerData, PrayerMethod, Settings, SlotReminder};
+use werdy_store::{OwnerData, Settings, SlotReminder};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LocalMoment {
@@ -92,7 +92,11 @@ pub enum StreakReminderWait {
 /// The Isha reminder comes first: once it is on, the page already offers
 /// to save a location for it, so the owner is never sent two ways at once.
 pub fn streak_reminder_wait(settings: &Settings) -> Option<StreakReminderWait> {
-    match settings.reminders.slots.get(&SlotKey::new("isha")) {
+    match settings
+        .reminders
+        .slots
+        .get(&werdy_core::Prayer::Isha.slot())
+    {
         Some(SlotReminder::Prayer { .. }) => {}
         _ => return Some(StreakReminderWait::IshaReminder),
     }
@@ -160,10 +164,7 @@ pub fn schedule(
 /// (decision 0045), follows a clock time the owner picks.
 fn validate_slots(settings: &Settings) -> Result<(), Error> {
     for (slot, rule) in &settings.reminders.slots {
-        let prayer = matches!(
-            slot.0.as_str(),
-            "fajr" | "dhuhr" | "asr" | "maghrib" | "isha"
-        );
+        let prayer = werdy_core::Prayer::from_slot(slot).is_some();
         let valid = match rule {
             SlotReminder::Prayer { .. } => prayer,
             SlotReminder::Clock(_) => !prayer,
@@ -211,12 +212,14 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
         {
             return Ok(None);
         }
-        let Some(SlotReminder::Prayer { offset_minutes }) =
-            settings.reminders.slots.get(&SlotKey::new("isha"))
+        let Some(SlotReminder::Prayer { offset_minutes }) = settings
+            .reminders
+            .slots
+            .get(&werdy_core::Prayer::Isha.slot())
         else {
             return Ok(None);
         };
-        let isha = match self.calendar.prayer(source, "isha") {
+        let isha = match self.calendar.prayer(source, werdy_core::Prayer::Isha) {
             Ok(minute) => minute,
             Err(Error::Calendar(werdy_calendar::Error::IshaDoesNotOccur)) => return Ok(None),
             Err(error) => return Err(error),
@@ -281,7 +284,9 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
                 {
                     return Ok(None);
                 }
-                match self.calendar.prayer(source, &slot.0) {
+                let prayer = werdy_core::Prayer::from_slot(slot)
+                    .ok_or_else(|| Error::InvalidSlotRule(slot.clone()))?;
+                match self.calendar.prayer(source, prayer) {
                     Ok(minute) => Ok(Some(minute + delay)),
                     Err(Error::Calendar(
                         werdy_calendar::Error::FajrDoesNotOccur
@@ -391,46 +396,47 @@ struct Calendar<'a, F> {
 
 impl<F: Fn(WerdyDay, u16) -> i32> Calendar<'_, F> {
     fn method(&self) -> Method {
-        match self.settings.prayer_method {
-            PrayerMethod::EgyptianGeneralAuthority => Method::EgyptianGeneralAuthority,
-            PrayerMethod::MuslimWorldLeague => Method::MuslimWorldLeague,
-            PrayerMethod::UmmAlQura => Method::UmmAlQura,
-        }
+        self.settings.prayer_method.into()
     }
 
-    fn prayer(&self, day: WerdyDay, slot: &str) -> Result<u16, Error> {
+    fn prayer(&self, day: WerdyDay, prayer: werdy_core::Prayer) -> Result<u16, Error> {
         let midnight_offset = (self.offset_at)(day, 0);
-        let first = self.prayer_at_offset(day, slot, midnight_offset)?;
+        let first = self.prayer_at_offset(day, prayer, midnight_offset)?;
         let actual_offset = (self.offset_at)(day, first);
         if actual_offset == midnight_offset {
             return Ok(first);
         }
-        self.prayer_at_offset(day, slot, actual_offset)
+        self.prayer_at_offset(day, prayer, actual_offset)
     }
 
-    fn prayer_at_offset(&self, day: WerdyDay, slot: &str, offset: i32) -> Result<u16, Error> {
+    fn prayer_at_offset(
+        &self,
+        day: WerdyDay,
+        prayer: werdy_core::Prayer,
+        offset: i32,
+    ) -> Result<u16, Error> {
+        use werdy_core::Prayer;
         let location = self
             .settings
             .location
             .as_ref()
-            .ok_or_else(|| Error::InvalidSlotRule(SlotKey::new(slot)))?;
+            .ok_or_else(|| Error::InvalidSlotRule(prayer.slot()))?;
         let (latitude, longitude) = location.coordinates();
         let place = Place::new(latitude, longitude, offset)?;
         let date = calendar_date(day)?;
-        let time = match slot {
-            "fajr" => werdy_calendar::fajr(date, place, self.method()),
-            "dhuhr" => werdy_calendar::dhuhr(date, place),
-            "asr" => werdy_calendar::asr(date, place, AsrSchool::default()),
-            "maghrib" => werdy_calendar::maghrib(date, place),
-            "isha" => {
+        let time = match prayer {
+            Prayer::Fajr => werdy_calendar::fajr(date, place, self.method()),
+            Prayer::Dhuhr => werdy_calendar::dhuhr(date, place),
+            Prayer::Asr => werdy_calendar::asr(date, place, AsrSchool::default()),
+            Prayer::Maghrib => werdy_calendar::maghrib(date, place),
+            Prayer::Isha => {
                 let hijri = day.hijri(self.settings.calendar.offset_on(day))?;
-                if hijri.month == 9 {
+                if hijri.is_ramadan() {
                     werdy_calendar::isha_in_ramadan(date, place, self.method())
                 } else {
                     werdy_calendar::isha(date, place, self.method())
                 }
             }
-            _ => return Err(Error::InvalidSlotRule(SlotKey::new(slot))),
         }?;
         Ok(time.minutes_since_midnight())
     }
@@ -439,7 +445,7 @@ impl<F: Fn(WerdyDay, u16) -> i32> Calendar<'_, F> {
         if self.settings.location.is_none() {
             return Ok(date);
         }
-        let fajr = match self.prayer(date, "fajr") {
+        let fajr = match self.prayer(date, werdy_core::Prayer::Fajr) {
             Ok(fajr) => fajr,
             Err(Error::Calendar(werdy_calendar::Error::FajrDoesNotOccur)) => return Ok(date),
             Err(error) => return Err(error),

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use werdy_calendar::{Date, LocalTime, Method, Place, fajr};
 use werdy_core::{Error, WerdyDay};
 use werdy_store::Store;
-use werdy_store::{Location, PrayerMethod, Settings};
+use werdy_store::{Location, Settings};
 
 pub(super) mod local_time;
 pub mod tab_lock;
@@ -414,14 +414,6 @@ pub fn today() -> Result<WerdyDay, Error> {
     }
 }
 
-fn method(method: PrayerMethod) -> Method {
-    match method {
-        PrayerMethod::EgyptianGeneralAuthority => Method::EgyptianGeneralAuthority,
-        PrayerMethod::MuslimWorldLeague => Method::MuslimWorldLeague,
-        PrayerMethod::UmmAlQura => Method::UmmAlQura,
-    }
-}
-
 fn calendar_parts(
     day: WerdyDay,
     offset: i32,
@@ -465,7 +457,7 @@ fn fajr_with_offset_lookup(
     let Some((date, place)) = calendar_parts(day, midnight_offset, settings)? else {
         return Ok(None);
     };
-    let first = match fajr(date, place, method(settings.prayer_method)) {
+    let first = match fajr(date, place, Method::from(settings.prayer_method)) {
         Ok(time) => time.minutes_since_midnight(),
         Err(werdy_calendar::Error::FajrDoesNotOccur) => return Ok(None),
         Err(_) => return Err(Error::InvalidDate),
@@ -476,7 +468,7 @@ fn fajr_with_offset_lookup(
     }
     let place = Place::new(place.latitude(), place.longitude(), actual_offset)
         .map_err(|_| Error::InvalidDate)?;
-    fajr(date, place, method(settings.prayer_method))
+    fajr(date, place, Method::from(settings.prayer_method))
         .map(|time| Some(time.minutes_since_midnight()))
         .map_err(|_| Error::InvalidDate)
 }
@@ -1365,7 +1357,7 @@ mod tests {
         let (calendar_date, place) =
             super::calendar_parts(date, 0, &settings)?.ok_or("no place")?;
         let utc_fajr =
-            werdy_calendar::fajr(calendar_date, place, super::method(settings.prayer_method))
+            werdy_calendar::fajr(calendar_date, place, Method::from(settings.prayer_method))
                 .map_err(|error| format!("{error:?}"))?;
         let actual =
             super::boundary_start(

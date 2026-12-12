@@ -90,6 +90,17 @@ pub enum PrayerMethod {
     UmmAlQura,
 }
 
+/// The one mapping from the saved method to the calculation method.
+impl From<PrayerMethod> for werdy_calendar::Method {
+    fn from(method: PrayerMethod) -> Self {
+        match method {
+            PrayerMethod::EgyptianGeneralAuthority => Self::EgyptianGeneralAuthority,
+            PrayerMethod::MuslimWorldLeague => Self::MuslimWorldLeague,
+            PrayerMethod::UmmAlQura => Self::UmmAlQura,
+        }
+    }
+}
+
 /// Error from loading or saving records. Bad data never panics.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StoreError {

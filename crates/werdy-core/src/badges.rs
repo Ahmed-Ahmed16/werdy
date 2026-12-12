@@ -3,11 +3,9 @@
 //! change to old marks can change them.
 
 use crate::{
-    DayFill, ExcuseCredit, FinishedStreak, HijriDate, Mark, OwnerRecords, PrayerSource, WerdyDay,
+    DayFill, ExcuseCredit, FinishedStreak, HijriDate, Mark, OwnerRecords, Prayer, PrayerSource,
+    WerdyDay,
 };
-
-/// The Hijri month of Ramadan.
-const RAMADAN: u8 = 9;
 
 /// Days in the longest Hijri month, used for progress outside Ramadan.
 const LONGEST_MONTH: usize = 30;
@@ -15,9 +13,6 @@ const LONGEST_MONTH: usize = 30;
 /// The most days a walk to either end of a Ramadan takes before it stops,
 /// so a calendar that never leaves Ramadan cannot loop.
 const WALK_LIMIT: usize = 40;
-
-/// The prayers that must all be in congregation for the all five badge.
-const FIVE_PRAYERS: [&str; 5] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
 
 /// What earns a badge.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -511,17 +506,17 @@ fn ramadan_days(
 fn ramadan_date(records: &OwnerRecords<'_>, day: WerdyDay) -> Option<HijriDate> {
     day.hijri(records.calendar.offset_on(day))
         .ok()
-        .filter(|date| date.month == RAMADAN)
+        .filter(|date| date.is_ramadan())
 }
 
 fn all_five(records: &OwnerRecords<'_>, prayers: &[PrayerSource], day: WerdyDay) -> bool {
-    FIVE_PRAYERS
-        .iter()
-        .all(|slot| prayed_in_congregation(records, prayers, slot, day))
+    Prayer::ALL
+        .into_iter()
+        .all(|prayer| prayed_in_congregation(records, prayers, prayer, day))
 }
 
 fn fajr(records: &OwnerRecords<'_>, prayers: &[PrayerSource], day: WerdyDay) -> bool {
-    prayed_in_congregation(records, prayers, "fajr", day)
+    prayed_in_congregation(records, prayers, Prayer::Fajr, day)
 }
 
 /// The first congregation deed due that day (decision 0049) is Done or
@@ -533,10 +528,10 @@ fn fajr(records: &OwnerRecords<'_>, prayers: &[PrayerSource], day: WerdyDay) -> 
 fn prayed_in_congregation(
     records: &OwnerRecords<'_>,
     prayers: &[PrayerSource],
-    slot: &str,
+    prayer: Prayer,
     day: WerdyDay,
 ) -> bool {
-    let Some(source) = prayers.iter().find(|source| source.prayer.0 == slot) else {
+    let Some(source) = prayers.iter().find(|source| prayer.is_slot(&source.prayer)) else {
         return false;
     };
     let due = source.congregation.iter().find(|deed_id| {

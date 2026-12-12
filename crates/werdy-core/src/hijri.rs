@@ -12,6 +12,9 @@ const YEARS_IN_CYCLE: i64 = 30;
 const MONTHS: u8 = 12;
 const LONGEST_MONTH: u8 = 30;
 
+/// The Hijri month of Ramadan.
+pub const RAMADAN: u8 = 9;
+
 /// Date in the tabular Islamic calendar.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -25,6 +28,11 @@ pub struct HijriDate {
 }
 
 impl HijriDate {
+    /// True when the date falls in Ramadan.
+    pub fn is_ramadan(self) -> bool {
+        self.month == RAMADAN
+    }
+
     /// Returns the number of days in a month: 29 or 30.
     /// Month 12 has 30 days only in a leap year.
     pub fn month_length(year: i32, month: u8) -> Result<u8, Error> {

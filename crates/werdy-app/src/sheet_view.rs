@@ -129,7 +129,7 @@ pub fn prayers_first(sheet: &mut DailySheet, on_time: &[DeedId], congregation: &
 }
 
 /// The Dhuhr slot. On a Friday it holds the Jumuah prayer deeds (0059).
-const DHUHR: &str = "dhuhr";
+const DHUHR: &str = werdy_core::Prayer::Dhuhr.key();
 /// The Friday group: ghusl, perfume, Al Kahf and the rest (0059).
 const JUMUAH: &str = "jumuah";
 
