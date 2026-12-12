@@ -344,6 +344,71 @@ mod tests {
             );
         }
     }
+    #[allow(clippy::unwrap_used)]
+    fn streak_reminder_row_texts(isha_on: bool) -> Vec<String> {
+        use dioxus::prelude::*;
+        use werdy_core::SlotKey;
+        use werdy_store::{PrayerDelay, SlotReminder};
+
+        fn rows(isha_on: bool) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| Rc::new(demo_store()));
+            let state = use_signal(|| {
+                let mut app = start_app_state(DataMode::Normal, &store).unwrap();
+                app.data.settings.language = "en".into();
+                app.data.settings.show_streak = true;
+                app.data.settings.reminders.slots.clear();
+                if isha_on {
+                    app.set_slot_reminder(
+                        SlotKey::new("isha"),
+                        Some(SlotReminder::Prayer {
+                            offset_minutes: PrayerDelay::try_from(10).unwrap(),
+                        }),
+                    );
+                }
+                app.data.settings.location = werdy_store::Location::new(
+                    Some("cairo".to_owned()),
+                    Some("EG".to_owned()),
+                    30.04,
+                    31.24,
+                );
+                app
+            });
+            let store = use_signal(|| store as Rc<dyn werdy_store::Store>);
+            use_context_provider(|| state);
+            use_context_provider(|| super::context::Actions::new(state, store));
+            rsx! { super::reminders::PrayerReminderRows {} }
+        }
+        fn with_isha() -> Element {
+            rows(true)
+        }
+        fn without_isha() -> Element {
+            rows(false)
+        }
+
+        let mut dom = VirtualDom::new(if isha_on { with_isha } else { without_isha });
+        let edits = dom.rebuild_to_vec();
+        edits
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_streak_reminder_row_says_it_waits_while_the_isha_reminder_is_off() {
+        let texts = crate::i18n::Texts::load();
+        let word = |key| texts.get(crate::i18n::Language::English, key, &[]);
+        let off = streak_reminder_row_texts(false);
+        assert!(off.contains(&word("reminders-waiting-isha")), "{off:?}");
+        let on = streak_reminder_row_texts(true);
+        assert!(on.contains(&word("reminders-on")), "{on:?}");
+        assert!(!on.contains(&word("reminders-waiting-isha")));
+    }
+
     #[test]
     #[allow(clippy::unwrap_used)]
     fn notifications_page_mounts_with_real_and_demo_contexts() {

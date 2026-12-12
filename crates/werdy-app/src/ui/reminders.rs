@@ -434,23 +434,29 @@ fn StreakReminderRow() -> Element {
         return rsx! {};
     }
     let name = i18n.t("streak-reminder-switch");
-    // Without the Isha reminder nothing is sent, so the switch shows off and
-    // waits, keeping the owner's choice for when Isha comes back on.
-    let on = chosen && can_run;
-    let state_word = i18n.t(if on { "reminders-on" } else { "reminders-off" });
+    // Without a location and the Isha reminder nothing is sent, so the
+    // switch is grayed out and keeps showing the owner's saved choice, with
+    // a word that says it waits for the Isha reminder.
+    let state_word = i18n.t(if !can_run {
+        "reminders-waiting-isha"
+    } else if chosen {
+        "reminders-on"
+    } else {
+        "reminders-off"
+    });
     rsx! {
         div { class: "notification-row streak-reminder-row",
             span { class: "streak-reminder-icon", aria_hidden: "true", super::streak::FlameIcon { size: 18 } }
             label { class: "notification-name", r#for: "reminder-switch-streak", "{name}" }
             span { class: "settings-help", "{state_word}" }
-            label { class: "reminder-switch notification-toggle",
-                input { id: "reminder-switch-streak", aria_label: "{name}", r#type: "checkbox", role: "switch", checked: on, disabled: !can_run,
+            label { class: if can_run { "reminder-switch notification-toggle" } else { "reminder-switch notification-toggle reminder-switch-waiting" },
+                input { id: "reminder-switch-streak", aria_label: "{name}", aria_describedby: "streak-reminder-help", r#type: "checkbox", role: "switch", checked: chosen, disabled: !can_run,
                     onchange: move |event| actions.change(|app| app.set_streak_reminder(event.checked()))
                 }
                 span { aria_hidden: "true" }
             }
         }
-        p { class: "settings-help streak-reminder-help", {i18n.t_with("streak-reminder-help", &[
+        p { id: "streak-reminder-help", class: "settings-help streak-reminder-help", {i18n.t_with("streak-reminder-help", &[
             ("minutes", FluentValue::from(werdy_reminders::STREAK_REMINDER_DELAY_MINUTES)),
             ("line", FluentValue::from(werdy_core::STREAK_LINE_PERCENT)),
         ])} }

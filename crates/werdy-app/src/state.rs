@@ -2101,7 +2101,8 @@ impl AppState {
     }
 
     /// The streak reminder can come only with a saved location and the Isha
-    /// reminder on, the same rule the planner keeps (#431).
+    /// reminder on (#431). The planner also needs the streak shown; the
+    /// switch row is hidden without it, so this leaves that check out.
     #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
     pub fn streak_reminder_can_run(&self) -> bool {
         let settings = &self.data.settings;

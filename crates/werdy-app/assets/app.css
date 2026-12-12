@@ -4249,7 +4249,7 @@ button.report-dot-button:focus-visible {
 
 /* A switch that cannot act yet, like the streak reminder without the Isha
    reminder: grayed out and not pressable. */
-.reminder-switch:has(input:disabled) {
+.reminder-switch-waiting {
   cursor: not-allowed;
   opacity: 0.45;
 }
