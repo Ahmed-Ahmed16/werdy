@@ -15,6 +15,8 @@ mod pr;
 mod process;
 mod release;
 mod site;
+#[cfg(test)]
+mod workflows;
 
 use std::process::ExitCode;
 
