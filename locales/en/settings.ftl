@@ -85,3 +85,5 @@ update-installing = An update is still downloading. Try again in a minute. Your 
 update-offline = Connect to the internet first. Your cached app was kept.
 update-error = Could not refresh the app cache. Your cached app and records were kept.
 update-dismiss = Dismiss update notice
+settings-glass = Glass look
+settings-glass-help = The bars and sheets look like frosted glass. Turn it off if the app feels slow on this device. This choice stays on this device only.
