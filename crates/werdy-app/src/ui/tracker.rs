@@ -15,6 +15,10 @@ use super::reports::model::{deed_name, range_text};
 use super::summary::short_weekday_key;
 use crate::state::AppState;
 
+/// Whether this build can open a print dialog: the browser can, and the
+/// tests render as the browser does.
+const PRINT_AVAILABLE: bool = cfg!(any(test, target_arch = "wasm32"));
+
 /// The tracker for the days the report shows, `first` to `last`.
 #[component]
 pub fn PrintTracker(
@@ -28,9 +32,14 @@ pub fn PrintTracker(
     let state = use_context::<Signal<AppState>>();
     let mut open = use_signal(|| start_open);
     // A year or six months is too wide for a page: the button is not offered.
+    // Android's webview has no print dialog, so the Android app does not
+    // offer it either (a follow up issue asks for its print service).
     let Ok(days) = tracker_days(first, last) else {
         return rsx! {};
     };
+    if !PRINT_AVAILABLE {
+        return rsx! {};
+    }
     if !open() {
         return rsx! {
             section { class: "report-surface print-tracker-entry",
@@ -44,11 +53,10 @@ pub fn PrintTracker(
     }
     let app = state.read();
     let grid = tracker_grid(
-        &app.data.deeds,
-        &app.data.marks,
+        &app.data.records(),
         &days,
         &crate::starter::slot_order(),
-        &app.data.settings.calendar,
+        app.today,
     );
     let range = range_text(&i18n, first, last);
     let rows: Vec<(String, Vec<TrackerCell>)> = grid
@@ -127,6 +135,7 @@ fn cell_class(cell: TrackerCell) -> &'static str {
         TrackerCell::Done => "tracker-done",
         TrackerCell::Partial => "tracker-partial",
         TrackerCell::Missed => "tracker-missed",
+        TrackerCell::Excused => "tracker-excused",
     }
 }
 
@@ -137,6 +146,7 @@ fn cell_label(cell: TrackerCell) -> &'static str {
         TrackerCell::Done => "tracker-cell-done",
         TrackerCell::Partial => "tracker-cell-partial",
         TrackerCell::Missed => "tracker-cell-missed",
+        TrackerCell::Excused => "tracker-cell-excused",
     }
 }
 
@@ -147,6 +157,7 @@ fn cell_glyph(cell: TrackerCell) -> &'static str {
         TrackerCell::Done => "\u{2713}",
         TrackerCell::Partial => "\u{00BD}",
         TrackerCell::Missed => "\u{2717}",
+        TrackerCell::Excused => "\u{25CB}",
     }
 }
 
@@ -219,6 +230,7 @@ mod tests {
             TrackerCell::Done,
             TrackerCell::Partial,
             TrackerCell::Missed,
+            TrackerCell::Excused,
         ] {
             assert!(cell_class(cell).starts_with("tracker-"));
             assert!(cell_label(cell).starts_with("tracker-cell-"));
@@ -238,8 +250,12 @@ mod tests {
         // Seven days across: 6 December 2026 is a Sunday.
         assert_eq!(html.matches("print-tracker-weekday").count(), 7);
         assert!(html.contains(">Sun<"));
-        // The marked day shows its glyph and a spoken label.
+        // The marked day shows its glyph and a spoken label. Today is 12
+        // December, so the other prayers that day are still open.
         assert_eq!(html.matches("class=\"tracker-done\"").count(), 1);
+        assert!(html.contains("class=\"tracker-open\""));
+        // The deeds were added today, so earlier days are not counted.
+        assert!(html.contains("class=\"tracker-off\""));
         assert!(html.contains("\u{2713}"));
         assert!(html.contains("aria-label=\"Done\""));
         // A deed name from the five prayers set is a row heading.
@@ -255,5 +271,6 @@ mod tests {
         assert!(html.contains("<table"));
         assert!(!html.contains("tracker-title<"), "a missing Arabic text");
         assert!(!html.contains(">tracker-"), "a missing Arabic text");
+        assert!(!html.contains("\"tracker-cell-"), "a missing Arabic label");
     }
 }

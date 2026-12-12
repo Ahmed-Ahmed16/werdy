@@ -5606,9 +5606,14 @@ button.report-dot-button:focus-visible {
 }
 
 @media print {
-  @page {
+  /* Only the tracker turns sideways: other prints keep the default page. */
+  @page tracker {
     size: landscape;
     margin: 10mm;
+  }
+
+  .print-tracker {
+    page: tracker;
   }
 
   .werdy-root:has(.print-tracker) :not(:has(.print-tracker)):not(.print-tracker):not(.print-tracker *) {
