@@ -43,6 +43,56 @@ struct PullRequest {
     after_cursor: u64,
 }
 
+/// Rows asked for in each page of the owner's own stream. The server allows
+/// up to 1000 (`werdy_sync_pull_page`, issue #449).
+const PULL_PAGE: u16 = 1_000;
+
+#[derive(Serialize)]
+struct PullPageRequest {
+    after_cursor: u64,
+    page_limit: u16,
+}
+
+/// One page of the owner's own stream.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PullPage {
+    changes: Vec<crate::BatchRow>,
+    cursor: u64,
+    has_more: bool,
+}
+
+/// Joins the pages of the stream after `cursor` into one batch, the shape
+/// the engine reads. `fetch` reads the page after a cursor. A page must stay
+/// within `limit`, never move the cursor back, and, when more follow, hold
+/// rows and move the cursor on, so the loop always ends. The engine still
+/// checks the joined stream is complete and in order.
+async fn join_pages<F, Fut>(cursor: u64, limit: u16, mut fetch: F) -> Result<Batch, SyncError>
+where
+    F: FnMut(u64) -> Fut,
+    Fut: std::future::Future<Output = Result<PullPage, SyncError>>,
+{
+    let mut batch = Batch {
+        changes: Vec::new(),
+        cursor,
+    };
+    loop {
+        let page = fetch(batch.cursor).await?;
+        let stalled = page.changes.is_empty() || page.cursor <= batch.cursor;
+        if page.changes.len() > usize::from(limit)
+            || page.cursor < batch.cursor
+            || (page.has_more && stalled)
+        {
+            return Err(invalid(ReplyError::SyncPage));
+        }
+        batch.changes.extend(page.changes);
+        batch.cursor = page.cursor;
+        if !page.has_more {
+            return Ok(batch);
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct TimeRequest {}
 
@@ -279,13 +329,30 @@ impl Backend for SupabaseBackend {
     }
 
     async fn pull(&mut self, cursor: u64) -> Result<Batch, SyncError> {
-        self.rpc(
-            "werdy_sync_pull",
-            &PullRequest {
-                after_cursor: cursor,
-            },
-        )
-        .await
+        let this = &*self;
+        let paged = join_pages(cursor, PULL_PAGE, |after_cursor| async move {
+            let request = PullPageRequest {
+                after_cursor,
+                page_limit: PULL_PAGE,
+            };
+            this.rpc("werdy_sync_pull_page", &request).await
+        })
+        .await;
+        match paged {
+            // The database may not have the paged pull yet: migrations and
+            // the app deploy apart. PostgREST answers 404 for a function it
+            // does not know, so read the whole stream the old way.
+            Err(SyncError::Http(404)) => {
+                self.rpc(
+                    "werdy_sync_pull",
+                    &PullRequest {
+                        after_cursor: cursor,
+                    },
+                )
+                .await
+            }
+            other => other,
+        }
     }
 
     async fn server_time(&mut self) -> Result<u64, SyncError> {

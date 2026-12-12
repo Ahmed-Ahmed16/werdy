@@ -27,11 +27,15 @@ previous accepted time. Equal times use sequence order. Retries keep their
 original stamps and return in request order.
 
 The RPCs are `werdy_sync_push(batch jsonb)`,
+`werdy_sync_pull_page(after_cursor numeric, page_limit integer)`,
 `werdy_sync_pull(after_cursor numeric)` and `werdy_sync_server_time()`.
 Push and pull return one JSON object with `changes` and `cursor`. Pull reads
 through a captured head and aggregates the complete stream into that one value.
-PostgREST's row limit cannot trim individual changes from it. It is not paged;
-very long histories may need a later protocol change to bound response memory.
+PostgREST's row limit cannot trim individual changes from it.
+`werdy_sync_pull_page` (issue #449, `20261212400000_sync_pull_page.sql`) returns
+at most `page_limit` changes (1 to 1000) and `has_more`. The app reads pages of
+1000 and joins them into one batch for the engine, and falls back to
+`werdy_sync_pull` when the server does not have the paged call yet.
 
 Both tables enable RLS. Authenticated owners can select only their own rows.
 Clients have no insert, update, delete or truncate grants. There are no write

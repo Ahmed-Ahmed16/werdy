@@ -501,3 +501,140 @@ fn support_refusals_are_specific_to_function_status_code_and_message() {
         ));
     }
 }
+
+/// Runs a future that never waits, as the fake page reader here.
+fn now<F: std::future::Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    match future
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(output) => output,
+        std::task::Poll::Pending => panic!("the fake page reader waited"),
+    }
+}
+
+fn page_rows(sequences: std::ops::RangeInclusive<u64>) -> Vec<crate::BatchRow> {
+    sequences
+        .map(|sequence| {
+            serde_json::from_value(serde_json::json!({
+                "pending": {"install": "pages", "operation": sequence,
+                    "change": {"Setting": {"Language": "ar"}}},
+                "stamp": {"received_at": 1000, "sequence": sequence}
+            }))
+            .unwrap()
+        })
+        .collect()
+}
+
+fn page(sequences: std::ops::RangeInclusive<u64>, cursor: u64, has_more: bool) -> PullPage {
+    PullPage {
+        changes: page_rows(sequences),
+        cursor,
+        has_more,
+    }
+}
+
+#[test]
+fn pull_pages_join_into_one_batch_through_the_last_cursor() {
+    let mut asked = Vec::new();
+    let pages = [
+        page(1..=3, 3, true),
+        page(4..=6, 6, true),
+        page(7..=7, 7, false),
+    ];
+    let mut pages = pages.into_iter();
+    let batch = now(join_pages(0, 3, |after| {
+        asked.push(after);
+        let next = pages.next().unwrap();
+        async move { Ok(next) }
+    }))
+    .unwrap();
+    assert_eq!(asked, vec![0, 3, 6]);
+    assert_eq!(batch.cursor, 7);
+    let sequences: Vec<u64> = batch
+        .changes
+        .iter()
+        .map(|row| row.stamp().sequence)
+        .collect();
+    assert_eq!(sequences, (1..=7).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_empty_stream_is_one_empty_page() {
+    let batch = now(join_pages(5, 3, |_| async {
+        Ok(PullPage {
+            changes: Vec::new(),
+            cursor: 5,
+            has_more: false,
+        })
+    }))
+    .unwrap();
+    assert!(batch.changes.is_empty());
+    assert_eq!(batch.cursor, 5);
+}
+
+#[test]
+fn a_page_that_breaks_the_rules_is_refused_not_looped() {
+    let bad = [
+        // More rows than asked for.
+        page(1..=4, 4, false),
+        // The cursor moves back.
+        PullPage {
+            changes: Vec::new(),
+            cursor: 1,
+            has_more: false,
+        },
+        // More follow, but the page is empty or the cursor did not move.
+        PullPage {
+            changes: Vec::new(),
+            cursor: 3,
+            has_more: true,
+        },
+        page(1..=2, 2, true),
+    ];
+    for (at, bad) in bad.into_iter().enumerate() {
+        let mut once = Some(bad);
+        let result = now(join_pages(2, 3, |_| {
+            let next = once.take().expect("asked twice for a refused page");
+            async move { Ok(next) }
+        }));
+        assert_eq!(
+            result.err(),
+            Some(SyncError::Invalid(ReplyError::SyncPage.into())),
+            "case {at}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_page_read_returns_its_error_so_pull_can_fall_back() {
+    let result = now(join_pages(0, 3, |_| async { Err(SyncError::Http(404)) }));
+    assert_eq!(result.err(), Some(SyncError::Http(404)));
+}
+
+#[test]
+fn the_paged_pull_asks_for_a_cursor_and_a_limit() {
+    let request = backend()
+        .request(
+            "werdy_sync_pull_page",
+            &PullPageRequest {
+                after_cursor: 5,
+                page_limit: PULL_PAGE,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        request.url().as_str(),
+        "https://example.invalid/rest/v1/rpc/werdy_sync_pull_page"
+    );
+    let body: serde_json::Value =
+        serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({"after_cursor": 5, "page_limit": 1000})
+    );
+    assert!(
+        parse_response::<PullPage>(br#"{"changes":[],"cursor":0,"has_more":false,"x":1}"#).is_err()
+    );
+}
