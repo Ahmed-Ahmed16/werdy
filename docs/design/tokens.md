@@ -96,12 +96,13 @@ Type sizes are in rem, so they follow the text size the person sets on the phone
 | --- | --- |
 | `font-family` | IBM Plex Sans Arabic (covers Arabic and Latin); Noto Sans Arabic to compare, `___` |
 | `line-height-body` | 1.5 |
+| `size-micro` | 0.625 rem (10 px): a count inside a tiny day cell |
+| `size-caption-small` | 0.6875 rem (11 px): small print under a number or a day, such as a weekday letter |
 | `size-caption` | 0.8125 rem (13 px at the default text size) |
 | `size-body` | 1 rem, 16 px at the default text size (never below for body text) |
 | `size-label` | 0.9375 rem (15 px) |
 | `size-title` | 1.0625 rem (17 px) |
 | `size-screen` | 1.5 rem (phone), 1.625 rem (tablet) |
-| `size-score` | 3 rem (48 px) |
 | `size-headline` | 2.25 rem (36 px): the period percent at the top of the reports page |
 | `weight-regular`, `weight-medium`, `weight-semibold`, `weight-bold` | 400, 500, 600, 700 |
 
