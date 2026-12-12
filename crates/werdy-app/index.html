@@ -67,7 +67,8 @@
   </head>
   <body>
     <div id="main"></div>
-    <!-- Start splash (#440). Colours and motion live in assets/app.css. -->
+    <!-- Start splash (#440). Colours and motion live in assets/app.css. The Android
+         app shows this same block, see src/native_index.rs. -->
     <div class="werdy-splash" id="werdy-splash" aria-hidden="true">
       <div class="werdy-splash-mark">
         <svg class="werdy-splash-logo" viewBox="0 0 108 108">
@@ -126,6 +127,7 @@
         else watcher.observe(main, { childList: true, subtree: true });
       })();
     </script>
+    <!-- End splash. The Android app copies everything from Start splash to here. -->
     <script>
       // Chrome can offer the install prompt before the app loads; Settings uses it later.
       window.addEventListener("beforeinstallprompt", (event) => {

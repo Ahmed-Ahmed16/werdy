@@ -10,6 +10,8 @@ mod editor_data;
 mod i18n;
 mod links;
 mod location;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_index;
 #[cfg(any(test, target_os = "android"))]
 mod phone_warnings;
 mod platform;
@@ -29,5 +31,12 @@ mod whats_new;
 mod style_check;
 
 fn main() {
+    // The Android webview opens a start page of our own, with the same splash
+    // as the web (issue 440).
+    #[cfg(feature = "mobile")]
+    dioxus::LaunchBuilder::new()
+        .with_cfg(dioxus::mobile::Config::new().with_custom_index(ui::native_start_page()))
+        .launch(ui::App);
+    #[cfg(not(feature = "mobile"))]
     dioxus::launch(ui::App);
 }
