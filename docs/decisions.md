@@ -2,6 +2,12 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0070 (2026-12-12): Prayer reminders show the sky at that hour
+A prayer reminder's picture is a tile in the sky's colour at that prayer (blue dawn, bright noon, gold afternoon, red sunset, night blue), mixed in Oklab into the palette's tile colour, with a white line drawing of the prayer: dawn, high sun, low sun and minaret, sunset, crescent and star. Each drawing sits in the middle of its tile. The notification bar shows the one colour bead ring instead of the full app icon, since Android draws only its shape. `cargo xtask icons` draws a picture for every palette and prayer. On the web, the app saves the chosen palette in a small cache (`werdy.look`) that the service worker reads when a push arrives; on Android, each reminder names its palette and prayer. A palette without pictures falls back to golden horizon's, and a reminder that is not for a prayer keeps the app icon. Why: the owner found the app icon shown twice and picked this look from three options. Limits: iOS shows only the app icon for web push, and some Android launchers crop the picture. Revisit: if a prayer drawing reads poorly on a light palette.
+
+## 0069 (2026-12-12): The app icon follows the default palette
+The default app icon (web, PWA, favicon, Apple touch icon, Android launcher) is the werdy mark on the default palette's dark primary, golden horizon today: a #DFBD72 tile with #171308 beads and check. The README banner, the privacy and delete account pages and the link preview cards use the same golden look. `cargo xtask icons` draws every icon from `tokens.css`, so a later change of default palette is one rerun, and a test fails when the committed icons do not match the tokens. Why: the owner made golden horizon the default and asked for it everywhere, with the golden icon he saw in the theme preview. It replaces the Windows only `scripts/make-icons.ps1`. Revisit: if the default palette changes, or when a light tile reads better on home screens.
+
 ## 0068 (2026-12-11): Streaks and badges, private and switchable (revises 0026)
 werdy gets one overall streak and a small set of badges (#216). This revises 0026, which ruled both out, and leaves its quiet consistency counts and welcome back line in place.
 

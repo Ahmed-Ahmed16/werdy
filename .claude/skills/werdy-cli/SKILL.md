@@ -22,6 +22,7 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 | Check a tested Pages build under the deployment lock | `cargo xtask pages can-publish <candidate> <main> <live>` | 1 when Git cannot compare the commits |
 | Build and check the landing site in `landing/` | `cargo xtask site check` | 1 when npm fails or the built site has a problem |
 | Check an APK before sharing it | `cargo xtask apk inspect <file.apk>` | 1 when there is a problem |
+| Redraw every app icon after a palette or default palette change | `cargo xtask icons` | 1 when tokens.css lacks a palette colour |
 | Read unresolved review threads on a PR | `cargo xtask pr comments <n>` | 1 when gh fails |
 | Same, with resolved threads and whole bodies | `cargo xtask pr comments <n> --all --full` | same |
 | Wait for CodeRabbit on the PR's newest commit | `cargo xtask pr wait-review <n> [--timeout-mins N]` | 1 on timeout |

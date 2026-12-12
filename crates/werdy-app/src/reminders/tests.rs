@@ -594,6 +594,10 @@ fn the_streak_reminder_reaches_the_web_and_android_in_both_languages() -> TestRe
 
         let alarms = payload(&owner, &plan, &texts, at)?;
         let alarm = &alarms.notifications[1];
+        assert_eq!(
+            alarm.picture, None,
+            "the streak reminder has no prayer picture"
+        );
         assert_eq!(alarm.id, format!("{day:?}:streak"));
         assert_eq!(clean(&alarm.title), title);
         assert_eq!(clean(&alarm.body), body);
@@ -630,4 +634,32 @@ fn an_unchanged_batch_for_the_same_subscription_is_not_sent_again() {
     sent.forget();
     assert!(!sent.is_sent(key));
     assert!(!sent.is_sent(None));
+}
+
+#[test]
+fn a_prayer_reminder_on_android_names_its_sky_picture_in_the_owner_palette() -> TestResult {
+    let day = WerdyDay::new(2026, 12, 12)?;
+    let texts = Texts::load();
+    let at = |date, minute| epoch_millis(date, minute, 120).map(Some);
+    let mut owner = dhuhr_owner("dhuhr_congregation")?;
+    for code in ["gold", "sky"] {
+        let palette = werdy_store::Palette::from_code(code).ok_or("unknown palette")?;
+        owner.settings.palette = palette;
+        let alarms = payload(&owner, &isha_and_streak_plan(day), &texts, at)?;
+        assert_eq!(
+            alarms.notifications[0].picture,
+            Some(Picture {
+                palette: palette.code(),
+                prayer: "isha".into()
+            })
+        );
+        let json = serde_json::to_value(&alarms)?;
+        assert_eq!(
+            json["notifications"][0]["picture"]["palette"],
+            palette.code()
+        );
+        assert_eq!(json["notifications"][0]["picture"]["prayer"], "isha");
+        assert!(json["notifications"][1].get("picture").is_none());
+    }
+    Ok(())
 }
