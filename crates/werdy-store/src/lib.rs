@@ -284,6 +284,10 @@ pub struct OwnerData {
     /// until the badges first run here; then every badge already earned is
     /// added without a moment.
     pub celebrated_badges: Option<BTreeSet<String>>,
+    /// The newest finished day whose grace day or fresh start moment this
+    /// device has shown or dismissed (decision 0068). Moments on or before
+    /// it never show again.
+    pub streak_moment_seen: Option<WerdyDay>,
     /// Last werdy day when a welcome was shown.
     pub last_welcome_day: Option<WerdyDay>,
     /// Latest app version whose release notes have been seen.
@@ -740,6 +744,7 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
         (first, second) => first.clone().or_else(|| second.clone()),
     };
     merged.last_welcome_day = merged.last_welcome_day.max(local.last_welcome_day);
+    merged.streak_moment_seen = merged.streak_moment_seen.max(local.streak_moment_seen);
     merged.streak_intro_seen |= local.streak_intro_seen;
     merged.last_seen_version = greater_app_version(
         stored.last_seen_version.as_deref(),
@@ -954,6 +959,8 @@ struct DataFile<S = Settings> {
     dismissed_milestones: Vec<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     celebrated_badges: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    streak_moment_seen: Option<WerdyDay>,
     #[serde(default)]
     last_welcome_day: Option<WerdyDay>,
     #[serde(default)]
@@ -1035,6 +1042,7 @@ impl<S> DataFile<S> {
             cleared_deed_notes: self.cleared_deed_notes,
             dismissed_milestones: self.dismissed_milestones,
             celebrated_badges: self.celebrated_badges,
+            streak_moment_seen: self.streak_moment_seen,
             last_welcome_day: self.last_welcome_day,
             last_seen_version: self.last_seen_version,
             streak_intro_seen: self.streak_intro_seen,
@@ -1187,6 +1195,7 @@ pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
             .celebrated_badges
             .as_ref()
             .map(|ids| ids.iter().cloned().collect()),
+        streak_moment_seen: data.streak_moment_seen,
         last_welcome_day: data.last_welcome_day,
         last_seen_version: data.last_seen_version.clone(),
         streak_intro_seen: data.streak_intro_seen,
@@ -1376,6 +1385,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         cleared_deed_notes: file.cleared_deed_notes,
         dismissed_milestones,
         celebrated_badges: file.celebrated_badges.map(|ids| ids.into_iter().collect()),
+        streak_moment_seen: file.streak_moment_seen,
         last_welcome_day: file.last_welcome_day,
         last_seen_version: file.last_seen_version,
         streak_intro_seen: file.streak_intro_seen,

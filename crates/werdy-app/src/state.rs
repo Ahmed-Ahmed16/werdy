@@ -535,6 +535,31 @@ impl PendingSettings {
     }
 }
 
+/// How many days a grace day or fresh start stays news (0068).
+const STREAK_MOMENT_DAYS: i64 = 7;
+
+/// A line on Today about the newest turn the streak took (0068, #432).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StreakMoment {
+    /// The grace day on `day` kept the streak, now `current` days.
+    Grace { day: WerdyDay, current: usize },
+    /// The streak of `length` days ended on `day`; the best is `best`.
+    FreshStart {
+        day: WerdyDay,
+        length: usize,
+        best: usize,
+    },
+}
+
+impl StreakMoment {
+    /// The finished day the moment is about.
+    pub fn day(self) -> WerdyDay {
+        match self {
+            Self::Grace { day, .. } | Self::FreshStart { day, .. } => day,
+        }
+    }
+}
+
 /// Everything the screen shows, in one place.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppState {
@@ -934,6 +959,52 @@ impl AppState {
             .filter(|id| !waiting.contains(id))
             .collect();
         self.quiet_badges.extend(arrived);
+    }
+
+    /// The grace day or fresh start line to show once on Today (0068). The
+    /// newest turn of the finished days wins, and one already shown or
+    /// dismissed on this device never comes back. It waits while a badge
+    /// moment shows, and a turn older than a week arrived with history and
+    /// is not news.
+    pub fn streak_moment(&self) -> Option<StreakMoment> {
+        if !self.streak_shown() || self.badge_moment().is_some() {
+            return None;
+        }
+        let finished = self.finished_streak();
+        let event = finished.last_event()?;
+        let day = event.day();
+        if self.data.streak_moment_seen.is_some_and(|seen| day <= seen) {
+            return None;
+        }
+        let age = self
+            .today
+            .days_since_unix_epoch()
+            .saturating_sub(day.days_since_unix_epoch());
+        if age > STREAK_MOMENT_DAYS {
+            return None;
+        }
+        match event {
+            werdy_core::StreakEvent::Grace { day } => {
+                (finished.run() > 0).then_some(StreakMoment::Grace {
+                    day,
+                    current: finished.run(),
+                })
+            }
+            // Once a new streak is under way, the fresh start is old news.
+            werdy_core::StreakEvent::Ended { day, length } => {
+                (finished.run() == 0).then_some(StreakMoment::FreshStart {
+                    day,
+                    length,
+                    best: finished.best(),
+                })
+            }
+        }
+    }
+
+    /// Remembers on this device that the moment of `day` was seen, so it
+    /// and every older one stay away for good.
+    pub fn dismiss_streak_moment(&mut self, day: WerdyDay) {
+        self.data.streak_moment_seen = self.data.streak_moment_seen.max(Some(day));
     }
 
     /// Remembers on this device that a badge's moment was shown.
@@ -3555,6 +3626,112 @@ mod tests {
         let mut reopened = started(&store)?;
         reopened.settle_badges_on_open(&store);
         assert_eq!(reopened.badge_moment(), None);
+        Ok(())
+    }
+
+    /// Days back from today, as a werdy day.
+    fn days_back(n: i64) -> Result<WerdyDay, Error> {
+        let mut on = today()?;
+        for _ in 0..n {
+            on = on.previous()?;
+        }
+        Ok(on)
+    }
+
+    /// Five prayers from `days` days ago, Done on every past day except the
+    /// `gaps` (each counted back from today).
+    fn prayers_with_gaps(days: i64, gaps: &[i64]) -> Result<OwnerData, Box<dyn std::error::Error>> {
+        let mut data = prayers_marked_back(days, days)?;
+        for gap in gaps {
+            let on = days_back(*gap)?;
+            data.marks.retain(|(_, day), _| *day != on);
+        }
+        Ok(data)
+    }
+
+    fn opened_with(
+        data: &OwnerData,
+        store: &MemoryStore,
+    ) -> Result<AppState, Box<dyn std::error::Error>> {
+        store.save(data)?;
+        let mut app = started(store)?;
+        app.settle_badges_on_open(store);
+        Ok(app)
+    }
+
+    #[test]
+    fn a_grace_day_shows_once_and_stays_dismissed() -> TestResult {
+        let store = MemoryStore::default();
+        let mut app = opened_with(&prayers_with_gaps(10, &[2])?, &store)?;
+        let day = days_back(2)?;
+        assert_eq!(
+            app.streak_moment(),
+            Some(super::StreakMoment::Grace { day, current: 9 })
+        );
+
+        app.dismiss_streak_moment(day);
+        assert_eq!(app.streak_moment(), None);
+        app.save_to(&store);
+        let reopened = started(&store)?;
+        assert_eq!(
+            reopened.streak_moment(),
+            None,
+            "dismissed survives a reload"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_fresh_start_shows_the_length_and_the_best() -> TestResult {
+        let store = MemoryStore::default();
+        let app = opened_with(&prayers_with_gaps(8, &[2, 1])?, &store)?;
+        assert_eq!(
+            app.streak_moment(),
+            Some(super::StreakMoment::FreshStart {
+                day: days_back(1)?,
+                length: 6,
+                best: 6,
+            })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_fresh_start_hides_once_a_new_streak_is_under_way() -> TestResult {
+        let store = MemoryStore::default();
+        let app = opened_with(&prayers_with_gaps(9, &[3, 2])?, &store)?;
+        assert_eq!(app.streak_moment(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn the_newest_turn_wins_and_its_dismissal_covers_older_ones() -> TestResult {
+        let store = MemoryStore::default();
+        let mut app = opened_with(&prayers_with_gaps(12, &[6, 2, 1])?, &store)?;
+        let moment = app.streak_moment();
+        let Some(super::StreakMoment::FreshStart { day, .. }) = moment else {
+            return Err(format!("expected a fresh start, got {moment:?}").into());
+        };
+        assert_eq!(day, days_back(2)?, "the end after the grace day wins");
+        app.dismiss_streak_moment(day);
+        assert_eq!(app.streak_moment(), None, "the older grace day stays away");
+        Ok(())
+    }
+
+    #[test]
+    fn no_streak_moment_while_the_streak_is_off_or_for_old_news() -> TestResult {
+        let store = MemoryStore::default();
+        let mut app = opened_with(&prayers_with_gaps(10, &[2])?, &store)?;
+        app.set_show_streak(false);
+        assert_eq!(app.streak_moment(), None);
+
+        let old = MemoryStore::default();
+        let app = opened_with(&prayers_with_gaps(20, &[10])?, &old)?;
+        assert_eq!(
+            app.streak_moment(),
+            None,
+            "a turn older than a week is history"
+        );
         Ok(())
     }
 
