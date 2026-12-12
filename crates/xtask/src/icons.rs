@@ -30,6 +30,9 @@ pub const BEADS: [(u32, u32); 10] = [
 const BEAD_RADIUS: u32 = 4;
 const CHECK: &str = "45,54 52,61 64,47";
 const CHECK_WIDTH: u32 = 4;
+/// Pixels of a prayer reminder picture: Android shows it at 64dp, 192 px on
+/// the densest screens.
+const NOTIFY_SIZE: u32 = 192;
 
 /// An sRGB colour, as `#RRGGBB` in the tokens.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -156,6 +159,146 @@ pub fn android_foreground(look: &IconLook) -> String {
     )
 }
 
+/// One prayer's reminder picture: the sky's colour at that hour, mixed into
+/// the palette, and a line drawing on a 48 unit grid in `currentColor`.
+pub struct Prayer {
+    pub key: &'static str,
+    pub tint: &'static str,
+    pub glyph: &'static str,
+}
+
+pub const PRAYERS: [Prayer; 5] = [
+    Prayer {
+        key: "fajr",
+        tint: "#8FA8E0",
+        glyph: r#"<path d="M8 33h32" stroke-width="2.6"/><path d="M15 33a9 9 0 0 1 18 0" stroke-width="2.6"/><path d="M24 18v-4M14.5 22l-2.8-2.8M33.5 22l2.8-2.8" stroke-width="2.2"/><circle cx="37" cy="10" r="1.6" fill="currentColor" stroke="none"/>"#,
+    },
+    Prayer {
+        key: "dhuhr",
+        tint: "#F2C14E",
+        glyph: r#"<circle cx="24" cy="22" r="7" stroke-width="2.6"/><path d="M24 8v4M24 32v4M10 22h4M34 22h4M14 12l2.8 2.8M34 12l-2.8 2.8M14 32l2.8-2.8M34 32l-2.8-2.8" stroke-width="2.2"/><path d="M10 41h28" stroke-width="2.2" opacity=".55"/>"#,
+    },
+    Prayer {
+        key: "asr",
+        tint: "#E39B3A",
+        glyph: r#"<circle cx="31" cy="20" r="6.5" stroke-width="2.6"/><path d="M31 8.5v3M42.5 20h-3M39 12l-2 2" stroke-width="2.2"/><path d="M6 37h36" stroke-width="2.6"/><path d="M14 37V24l3-4 3 4v13" stroke-width="2.2"/><path d="M20 37l10 0" stroke-width="2.2" opacity=".55"/>"#,
+    },
+    Prayer {
+        key: "maghrib",
+        tint: "#DD6B4A",
+        glyph: r#"<path d="M6 30h36" stroke-width="2.6"/><path d="M14 30a10 10 0 0 1 20 0" stroke-width="2.6"/><path d="M12 36h24M17 41h14" stroke-width="2.2" opacity=".6"/>"#,
+    },
+    Prayer {
+        key: "isha",
+        tint: "#2C3A6B",
+        // Drawn 4 units left and 2 down of the first sketch, so the crescent,
+        // star and dot sit in the middle of the tile like the other drawings.
+        glyph: r#"<path d="M26 11a13 13 0 1 0 9.5 21A11 11 0 0 1 26 11z" stroke-width="2.6"/><path d="M32 14l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1z" fill="currentColor" stroke="none"/><circle cx="36" cy="27" r="1.4" fill="currentColor" stroke="none"/>"#,
+    },
+];
+
+/// Mixes two colours in Oklab, as CSS `color-mix(in oklab, a share, b)` does.
+pub fn mix_oklab(a: Rgb, share: f32, b: Rgb) -> Rgb {
+    let (la, lb) = (to_oklab(a), to_oklab(b));
+    let mixed = [0, 1, 2].map(|i| la[i] * share + lb[i] * (1.0 - share));
+    from_oklab(mixed)
+}
+
+fn to_linear(channel: u8) -> f32 {
+    let c = f32::from(channel) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(linear: f32) -> u8 {
+    let c = linear.clamp(0.0, 1.0);
+    let encoded = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (encoded * 255.0).round() as u8
+}
+
+fn to_oklab(colour: Rgb) -> [f32; 3] {
+    let [r, g, b] = [colour.0, colour.1, colour.2].map(to_linear);
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+fn from_oklab([l, a, b]: [f32; 3]) -> Rgb {
+    let l_ = (l + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
+    let m_ = (l - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
+    let s_ = (l - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
+    Rgb(
+        to_srgb(4.076_741_7 * l_ - 3.307_711_6 * m_ + 0.230_969_94 * s_),
+        to_srgb(-1.268_438 * l_ + 2.609_757_4 * m_ - 0.341_319_38 * s_),
+        to_srgb(-0.004_196_086_3 * l_ - 0.703_418_6 * m_ + 1.707_614_7 * s_),
+    )
+}
+
+/// A prayer reminder's picture: the sky at that hour over the palette's tile
+/// colour, with the prayer's drawing in white.
+pub fn prayer_tile_svg(look: &IconLook, prayer: &Prayer) -> String {
+    let tint = Rgb::parse(prayer.tint).unwrap_or(look.tile);
+    let top = mix_oklab(tint, 0.7, look.tile).hex();
+    let bottom = mix_oklab(tint, 0.25, look.tile).hex();
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\"><defs><linearGradient id=\"sky\" \
+         x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"{top}\"/><stop offset=\"1\" \
+         stop-color=\"{bottom}\"/></linearGradient></defs><rect width=\"48\" height=\"48\" fill=\"url(#sky)\"/>\
+         <g color=\"#FFFFFF\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" \
+         stroke-linejoin=\"round\">{}</g></svg>\n",
+        prayer.glyph
+    )
+}
+
+/// The one colour mark for the notification bar: Android shows only its
+/// shape, so beads and check are bolder than in the app icon.
+pub fn badge_svg() -> String {
+    let beads: String = BEADS
+        .iter()
+        .map(|(x, y)| format!("<circle cx=\"{x}\" cy=\"{y}\" r=\"7\"/>"))
+        .collect();
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 108 108\"><g fill=\"#FFFFFF\">{beads}</g>\
+         <polyline points=\"{BADGE_CHECK}\" fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"8\" \
+         stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>\n"
+    )
+}
+
+const BADGE_CHECK: &str = "43,54 52,63 66,46";
+
+/// The Android notification bar icon, the same shape as [`badge_svg`].
+pub fn android_small_icon() -> String {
+    let beads: String = BEADS
+        .iter()
+        .map(|(x, y)| {
+            format!(
+                "    <path android:fillColor=\"#FFFFFFFF\" android:pathData=\"M{},{y} a7,7 0,1 0 14,0 a7,7 0,1 0 -14,0\"/>\n",
+                x - 7
+            )
+        })
+        .collect();
+    let check = format!("M{}", BADGE_CHECK.replace(' ', " L"));
+    format!(
+        "<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"24dp\" \
+         android:height=\"24dp\" android:viewportWidth=\"108\" android:viewportHeight=\"108\">\n{beads}    \
+         <path android:fillColor=\"@android:color/transparent\" android:strokeColor=\"#FFFFFFFF\" \
+         android:strokeWidth=\"8\" android:strokeLineCap=\"round\" android:strokeLineJoin=\"round\" \
+         android:pathData=\"{check}\"/>\n</vector>\n"
+    )
+}
+
 /// Draws an SVG into a square PNG of `size` pixels.
 pub fn render_png(svg: &str, size: u32) -> Result<Vec<u8>, String> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
@@ -218,6 +361,30 @@ pub fn outputs(tokens: &str) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
             .into_bytes(),
         ),
     ];
+    files.push((
+        PathBuf::from("public/icons/badge-96.png"),
+        render_png(&badge_svg(), 96)?,
+    ));
+    files.push((
+        res.join("drawable/ic_reminder.xml"),
+        android_small_icon().into_bytes(),
+    ));
+    for look in &looks {
+        for prayer in &PRAYERS {
+            let png = render_png(&prayer_tile_svg(look, prayer), NOTIFY_SIZE)?;
+            files.push((
+                PathBuf::from(format!("public/notify/{}-{}.png", look.palette, prayer.key)),
+                png.clone(),
+            ));
+            files.push((
+                res.join(format!(
+                    "drawable-nodpi/notify_{}_{}.png",
+                    look.palette, prayer.key
+                )),
+                png,
+            ));
+        }
+    }
     for (density, size) in [
         ("mdpi", 48),
         ("hdpi", 72),
@@ -313,22 +480,35 @@ mod tests {
     #[test]
     fn committed_icons_match_the_tokens() {
         let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../werdy-app");
-        let tile = palettes(TOKENS).unwrap()[0].tile;
         for (path, bytes) in outputs(TOKENS).unwrap() {
-            let committed = fs::read(app.join(&path)).unwrap();
+            let committed = fs::read(app.join(&path))
+                .unwrap_or_else(|_| panic!("{} is missing: run cargo xtask icons", path.display()));
             if path.extension().is_some_and(|ext| ext == "png") {
                 // Pixels can differ by a rounding step between systems, so a
-                // PNG is checked by size and by the tile colour in a corner.
-                let size = |png: &[u8]| u32::from_be_bytes(png[16..20].try_into().unwrap());
-                assert_eq!(size(&committed), size(&bytes), "{}", path.display());
-                let pixmap = tiny_skia::Pixmap::decode_png(&committed).unwrap();
-                let corner = pixmap.pixel(1, 1).unwrap();
-                assert_eq!(
-                    (corner.red(), corner.green(), corner.blue()),
-                    (tile.0, tile.1, tile.2),
-                    "{} is not the default tile colour: run cargo xtask icons",
-                    path.display()
+                // PNG is checked by size and by a few pixels, within 2 steps.
+                let (old, new) = (
+                    tiny_skia::Pixmap::decode_png(&committed).unwrap(),
+                    tiny_skia::Pixmap::decode_png(&bytes).unwrap(),
                 );
+                assert_eq!(old.width(), new.width(), "{}", path.display());
+                let size = new.width();
+                for (x, y) in [
+                    (1, 1),
+                    (size / 2, size / 2),
+                    (1, size - 2),
+                    (size / 3, size / 4),
+                ] {
+                    let (a, b) = (old.pixel(x, y).unwrap(), new.pixel(x, y).unwrap());
+                    let near = |p: u8, q: u8| p.abs_diff(q) <= 2;
+                    assert!(
+                        near(a.red(), b.red())
+                            && near(a.green(), b.green())
+                            && near(a.blue(), b.blue())
+                            && near(a.alpha(), b.alpha()),
+                        "{} is out of date: run cargo xtask icons",
+                        path.display()
+                    );
+                }
             } else {
                 assert_eq!(
                     String::from_utf8_lossy(&committed).replace("\r\n", "\n"),
@@ -336,6 +516,78 @@ mod tests {
                     "{} is out of date: run cargo xtask icons",
                     path.display()
                 );
+            }
+        }
+    }
+
+    /// Where a prayer drawing's ink sits on its 48 unit grid: the middle of
+    /// its left and right edges, and of its top and bottom edges.
+    fn ink_centre(prayer: &Prayer) -> (f32, f32) {
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\"><g color=\"#FFFFFF\" \
+             fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\">{}</g></svg>",
+            prayer.glyph
+        );
+        let pixmap = tiny_skia::Pixmap::decode_png(&render_png(&svg, 480).unwrap()).unwrap();
+        let (mut left, mut top, mut right, mut bottom) = (480, 480, 0, 0);
+        for y in 0..480 {
+            for x in 0..480 {
+                if pixmap.pixel(x, y).unwrap().alpha() > 40 {
+                    (left, top) = (left.min(x), top.min(y));
+                    (right, bottom) = (right.max(x), bottom.max(y));
+                }
+            }
+        }
+        ((left + right) as f32 / 20.0, (top + bottom) as f32 / 20.0)
+    }
+
+    #[test]
+    fn every_prayer_drawing_is_centred_across_the_tile() {
+        for prayer in &PRAYERS {
+            let (x, _) = ink_centre(prayer);
+            assert!((x - 24.0).abs() < 0.6, "{} sits at x {x}", prayer.key);
+        }
+    }
+
+    #[test]
+    fn the_isha_moon_sits_in_the_middle() {
+        let isha = PRAYERS.iter().find(|prayer| prayer.key == "isha").unwrap();
+        let (x, y) = ink_centre(isha);
+        assert!(
+            (x - 24.0).abs() < 0.6 && (y - 24.0).abs() < 0.6,
+            "isha at ({x}, {y})"
+        );
+    }
+
+    #[test]
+    fn oklab_mix_matches_css() {
+        // color-mix(in oklab, white 50%, black) is a mid grey, not #808080.
+        assert_eq!(
+            mix_oklab(Rgb(255, 255, 255), 0.5, Rgb(0, 0, 0)),
+            Rgb(99, 99, 99)
+        );
+        assert_eq!(
+            mix_oklab(Rgb(18, 52, 86), 1.0, Rgb(0, 0, 0)),
+            Rgb(18, 52, 86)
+        );
+    }
+
+    #[test]
+    fn every_palette_has_a_picture_for_every_prayer() {
+        let files = outputs(TOKENS).unwrap();
+        for look in palettes(TOKENS).unwrap() {
+            for prayer in &PRAYERS {
+                let web = format!("public/notify/{}-{}.png", look.palette, prayer.key);
+                let android = format!(
+                    "src/android/src/main/res/drawable-nodpi/notify_{}_{}.png",
+                    look.palette, prayer.key
+                );
+                for path in [web, android] {
+                    assert!(
+                        files.iter().any(|(file, _)| file == Path::new(&path)),
+                        "{path}"
+                    );
+                }
             }
         }
     }

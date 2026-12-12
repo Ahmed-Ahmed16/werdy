@@ -16,7 +16,10 @@ default palette's dark theme colours: the tile is its `--primary` and the
 mark is its `--on-primary`, golden horizon today. It writes
 `assets/icon/icon.svg`, the web favicon, the web and Apple touch PNGs, the
 Android launcher PNGs at 48, 72, 96, 144 and 192 px, the Android vector
-foreground and the solid background colour. So when the default palette or
+foreground and the solid background colour. It also draws the prayer reminder
+pictures (`public/notify/` and `drawable-nodpi/notify_*`), one per palette and
+prayer, and the one colour bead ring for the notification bar
+(`public/icons/badge-96.png` and `drawable/ic_reminder.xml`). So when the default palette or
 its colours change, rerun it and nothing is edited by hand. Keep the artwork
 within the central circle of radius 33 in the 108 unit canvas so Android
 launcher masks cannot cut it off. This artwork fits within radius 27.

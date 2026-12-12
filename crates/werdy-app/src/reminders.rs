@@ -18,6 +18,32 @@ pub struct Alarm {
     pub epoch_millis: i64,
     pub title: String,
     pub body: String,
+    /// A prayer reminder's picture: the sky at that hour in the owner's
+    /// palette, drawn by `cargo xtask icons` as `notify_<palette>_<prayer>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Picture>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg(any(test, target_os = "android"))]
+pub struct Picture {
+    pub palette: &'static str,
+    pub prayer: String,
+}
+
+/// The five prayers whose reminders carry a sky picture.
+#[cfg(any(test, target_arch = "wasm32", target_os = "android"))]
+const PRAYERS: [&str; 5] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
+
+#[cfg(any(test, target_os = "android"))]
+fn picture(owner: &OwnerData, target: &Target) -> Option<Picture> {
+    match target {
+        Target::Slot(slot) if PRAYERS.contains(&slot.0.as_str()) => Some(Picture {
+            palette: owner.settings.palette.code(),
+            prayer: slot.0.clone(),
+        }),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -65,10 +91,7 @@ pub fn web_batch(
         let Target::Slot(slot) = &notice.target else {
             continue;
         };
-        if !matches!(
-            slot.0.as_str(),
-            "fajr" | "dhuhr" | "asr" | "maghrib" | "isha"
-        ) {
+        if !PRAYERS.contains(&slot.0.as_str()) {
             continue;
         }
         let Some(send_at_ms) = epoch_at(notice.date, notice.minute)? else {
@@ -174,6 +197,7 @@ pub fn payload(
             epoch_millis,
             title,
             body,
+            picture: picture(owner, &notice.target),
         });
     }
     Ok(Payload {
