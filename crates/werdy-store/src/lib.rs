@@ -280,10 +280,9 @@ pub struct OwnerData {
     pub cleared_deed_notes: BTreeMap<NoteId, u64>,
     /// Private milestone notices the owner has dismissed.
     pub dismissed_milestones: BTreeSet<usize>,
-    /// Badges whose earn moment was shown (decision 0068). Kept with the
-    /// owner's data and synced, so a moment shows once across devices. None
-    /// until the badges first run; then every badge already earned is added
-    /// without a moment.
+    /// Badges whose earn moment this device has shown (decision 0068). None
+    /// until the badges first run here; then every badge already earned is
+    /// added without a moment.
     pub celebrated_badges: Option<BTreeSet<String>>,
     /// Last werdy day when a welcome was shown.
     pub last_welcome_day: Option<WerdyDay>,

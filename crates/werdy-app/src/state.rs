@@ -881,7 +881,7 @@ impl AppState {
         finished.with_today(&streak, &records, self.today, &prayers)
     }
 
-    /// The earned badge whose moment has not been shown yet, if any.
+    /// The earned badge whose moment this device has not shown yet, if any.
     /// None while the streak is off, and before the badges first ran here.
     /// Only a badge earned today or yesterday (a day stays open until Fajr)
     /// gets a moment: an older one arrived with history, for example after
@@ -902,7 +902,7 @@ impl AppState {
             .map(|badge| badge.kind)
     }
 
-    /// Remembers that a badge's moment was shown.
+    /// Remembers on this device that a badge's moment was shown.
     pub fn celebrate_badge(&mut self, id: &str) {
         self.data
             .celebrated_badges
@@ -910,7 +910,7 @@ impl AppState {
             .insert(id.to_owned());
     }
 
-    /// The first time the badges run for this data, marks every badge
+    /// The first time the badges run on this device, marks every badge
     /// already earned as shown, so a long record opens calmly (0068).
     pub fn settle_badges_on_open(&mut self, store: &dyn Store) {
         if self.data.celebrated_badges.is_some() {
@@ -2181,6 +2181,8 @@ impl AppState {
             .calendar
             .change_offset(self.today, offset)?;
         self.pending_settings.offsets.insert(self.today, offset);
+        // The Hijri date decides the Ramadan badge, so its cache is stale.
+        self.invalidate_kept_days();
         Ok(())
     }
 
@@ -3229,6 +3231,20 @@ mod tests {
         assert_eq!(app.badge_moment().map(|kind| kind.id), Some("record-7"));
         app.celebrate_badge("record-7");
         assert_eq!(app.badge_moment(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_hijri_offset_drops_the_cached_badges() -> TestResult {
+        let store = MemoryStore::default();
+        let mut app = started(&store)?;
+        let _ = app.badges();
+        assert!(app.badges_cache.borrow().is_some());
+        app.set_hijri_offset(werdy_core::HijriOffset::new(-1)?)?;
+        assert!(
+            app.badges_cache.borrow().is_none(),
+            "the Ramadan badge is read again"
+        );
         Ok(())
     }
 
