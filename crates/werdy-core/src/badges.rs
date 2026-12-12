@@ -2,7 +2,9 @@
 //! congregation. Nothing is stored; every badge follows from the record, so a
 //! change to old marks can change them.
 
-use crate::{DayFill, FinishedStreak, HijriDate, Mark, OwnerRecords, PrayerSource, WerdyDay};
+use crate::{
+    DayFill, ExcuseCredit, FinishedStreak, HijriDate, Mark, OwnerRecords, PrayerSource, WerdyDay,
+};
 
 /// The Hijri month of Ramadan.
 const RAMADAN: u8 = 9;
@@ -287,10 +289,12 @@ pub struct FinishedBadges {
 }
 
 impl FinishedBadges {
-    /// Walks every finished day from the owner's first mark to yesterday.
+    /// Walks every finished day from the owner's first record to yesterday.
+    /// A note with credit counts as a record, so a first Ramadan day kept by
+    /// a note alone still starts the month.
     pub fn through(records: &OwnerRecords<'_>, today: WerdyDay, prayers: &[PrayerSource]) -> Self {
         let mut finished = Self::default();
-        let Some(first) = records.marks.keys().map(|(_, day)| *day).min() else {
+        let Some(first) = first_record(records) else {
             return finished;
         };
         let mut day = first;
@@ -374,6 +378,22 @@ fn need(rule: Rule) -> usize {
             _ => None,
         })
         .unwrap_or(usize::MAX)
+}
+
+/// The first day with a mark or a note with credit.
+fn first_record(records: &OwnerRecords<'_>) -> Option<WerdyDay> {
+    let marks = records.marks.keys().map(|(_, day)| *day);
+    let day_notes = records
+        .day_notes
+        .iter()
+        .filter(|(_, note)| note.credit() != ExcuseCredit::None)
+        .map(|(day, _)| *day);
+    let deed_notes = records
+        .deed_notes
+        .iter()
+        .filter(|note| note.credit() != ExcuseCredit::None)
+        .map(crate::DeedNote::day);
+    marks.chain(day_notes).chain(deed_notes).min()
 }
 
 /// The day's Hijri date, read only when it falls in Ramadan.

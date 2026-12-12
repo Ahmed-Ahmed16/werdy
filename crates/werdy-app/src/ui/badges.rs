@@ -51,6 +51,11 @@ fn kind_by_id(id: &str) -> Option<&'static BadgeKind> {
     BADGES.iter().find(|kind| kind.id == id)
 }
 
+/// Id of an earned medal's button in the vault, so focus can come back to it.
+fn tile_button_id(id: &str) -> String {
+    format!("badge-open-{id}")
+}
+
 /// Fluent key for a badge's name.
 pub(crate) fn name_key(kind: &BadgeKind) -> String {
     format!("badge-{}-name", kind.id)
@@ -200,7 +205,15 @@ pub fn BadgeVault() -> Element {
             }
         }
         if let Some(id) = replay() {
-            BadgeMoment { id, fresh: false, on_close: move |_| replay.set(None) }
+            BadgeMoment {
+                id,
+                fresh: false,
+                on_close: move |_| {
+                    replay.set(None);
+                    // Back to the medal that opened it, for keyboard users.
+                    crate::platform::focus_element(&tile_button_id(id));
+                },
+            }
         }
     }
 }
@@ -233,6 +246,7 @@ fn BadgeTile(badge: Badge, on_open: EventHandler<&'static str>) -> Element {
             if badge.earned() {
                 button {
                     r#type: "button",
+                    id: tile_button_id(kind.id),
                     class: "badge-tile-body",
                     aria_label: "{label}",
                     onclick: move |_| on_open.call(kind.id),
@@ -303,6 +317,10 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
                 onkeydown: move |event| {
                     if event.key() == Key::Escape {
                         on_close.call(());
+                    } else if event.key() == Key::Tab {
+                        // The close button is the only control, so Tab
+                        // keeps focus on it rather than the page behind.
+                        event.prevent_default();
                     }
                 },
                 div { class: "badge-burst",

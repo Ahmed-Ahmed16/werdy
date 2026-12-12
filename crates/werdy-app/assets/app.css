@@ -1033,7 +1033,8 @@ button.badge-tile-body {
 
 .badge-moment {
   width: min(100%, 22rem);
-  max-height: 100dvh;
+  /* The shade's padding holds the safe areas, so the panel fits inside it. */
+  max-height: 100%;
   overflow-y: auto;
   display: grid;
   justify-items: center;

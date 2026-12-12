@@ -883,14 +883,18 @@ impl AppState {
 
     /// The earned badge whose moment this device has not shown yet, if any.
     /// None while the streak is off, and before the badges first ran here.
+    /// Only a badge earned today or yesterday (a day stays open until Fajr)
+    /// gets a moment: an older one arrived with history, for example after
+    /// signing in on a new device, and is not news.
     pub fn badge_moment(&self) -> Option<&'static werdy_core::BadgeKind> {
         if !self.streak_shown() {
             return None;
         }
         let celebrated = self.data.celebrated_badges.as_ref()?;
+        let yesterday = self.today.previous().unwrap_or(self.today);
         self.badges()
             .into_iter()
-            .filter(werdy_core::Badge::earned)
+            .filter(|badge| badge.earned_on.is_some_and(|day| day >= yesterday))
             .find(|badge| !celebrated.contains(badge.kind.id))
             .map(|badge| badge.kind)
     }
@@ -3153,6 +3157,28 @@ mod tests {
         assert_eq!(app.badge_moment(), None);
         let reopened = started(&store)?;
         assert_eq!(reopened.data.celebrated_badges, app.data.celebrated_badges);
+        Ok(())
+    }
+
+    #[test]
+    fn badges_from_history_that_arrives_later_open_calmly() -> TestResult {
+        let store = MemoryStore::default();
+        let mut app = started(&store)?;
+        app.settle_badges_on_open(&store);
+        assert_eq!(app.data.celebrated_badges, Some(BTreeSet::new()));
+
+        // The account's history lands after the first settle, as after a
+        // sign in on a new device: record-3 was earned three days ago.
+        let celebrated = app.data.celebrated_badges.clone();
+        app.data = prayers_marked_back(5, 5)?;
+        app.data.celebrated_badges = celebrated;
+        app.invalidate_kept_days();
+        assert!(
+            app.badges()
+                .iter()
+                .any(|badge| badge.kind.id == "record-3" && badge.earned())
+        );
+        assert_eq!(app.badge_moment(), None);
         Ok(())
     }
 

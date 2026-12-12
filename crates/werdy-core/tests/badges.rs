@@ -247,6 +247,32 @@ fn a_ramadan_cut_to_29_days_by_the_offset_still_earns_it() -> Result<(), Box<dyn
     Ok(())
 }
 
+/// The first day of Ramadan is kept by a note with credit and its marks were
+/// cleared, so the first mark is on day 2. The month still counts in full.
+#[test]
+fn a_first_ramadan_day_kept_by_a_note_alone_still_earns_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (start, length) = ramadan_1448()?;
+    let mut book = Book::new(start);
+    let month = days_from(start, length)?;
+    book.count_days(month.get(1..).ok_or("short month")?);
+    let mut day_notes = BTreeMap::new();
+    day_notes.insert(
+        start,
+        werdy_core::DayNote::new("", werdy_core::ExcuseCredit::Full, start)?,
+    );
+    let records = OwnerRecords {
+        day_notes: &day_notes,
+        ..book.records()
+    };
+    let last = *month.last().ok_or("empty month")?;
+    let list = badges(&records, last.next()?.next()?, &sources());
+
+    let ramadan = find(&list, "ramadan")?;
+    assert_eq!(ramadan.earned_on, Some(last));
+    Ok(())
+}
+
 #[test]
 fn a_grace_day_inside_ramadan_does_not_earn_it() -> Result<(), Box<dyn std::error::Error>> {
     let (start, length) = ramadan_1448()?;
