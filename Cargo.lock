@@ -6065,6 +6065,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
+ "werdy-bench",
  "werdy-calendar",
  "werdy-core",
  "werdy-data",

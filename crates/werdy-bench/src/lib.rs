@@ -10,8 +10,8 @@ use werdy_core::{
     Period, Schedule, ScoreBands, SlotKey, Target, Weekday, WerdyDay, build_report, streak,
 };
 use werdy_store::{
-    ClockTime, DeedName, Location, OwnerData, PrayerDelay, SlotReminder, from_json, merge_records,
-    to_json,
+    ClockTime, DeedName, Location, OwnerData, PrayerDelay, SlotReminder, TextWatch, from_json,
+    merge_records, to_json,
 };
 
 /// The size of a made up history.
@@ -239,6 +239,11 @@ pub fn run(scale: Scale, runs: u32) -> Result<Vec<Timing>, BenchError> {
         result = from_json(&json).map(drop);
     }));
     result.map_err(fail)?;
+    // What a tap does in place of from_json while the store still holds what
+    // the screen saved last (#447): read the text and hash it.
+    timings.push(time("load skipped: check the saved text", runs, || {
+        TextWatch::default().read(Some(&json))
+    }));
     let mut tapped = records.clone();
     tapped.set_mark(
         DeedId(1),

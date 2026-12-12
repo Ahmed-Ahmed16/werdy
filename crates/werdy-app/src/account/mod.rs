@@ -10,7 +10,11 @@ pub mod storage;
 
 use crate::platform::tab_lock::{self, TabLock};
 use serde::{Deserialize, Serialize};
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
+    rc::Rc,
+};
 use storage::{File, Vault};
 use werdy_core::DeedId;
 use werdy_store::{OwnerData, Store, StoreError, from_json, to_json};
@@ -149,6 +153,12 @@ pub struct AccountStore {
     /// The checkpoint JSON this copy last read or wrote, so an unchanged
     /// checkpoint is not parsed again.
     seen: RefCell<String>,
+    /// Moves each time the checkpoint in memory is replaced, by a write here
+    /// or a read of another copy's write (#447).
+    checkpoint_token: Cell<u64>,
+    /// The records token of the most recent save, while the store holds
+    /// exactly the records that save was given.
+    saved_token: Cell<Option<u64>>,
     /// Lets one copy of the app at a time read and rewrite the lease.
     lock: Rc<dyn TabLock>,
 }
@@ -193,6 +203,8 @@ impl AccountStore {
             active_task: RefCell::new(None),
             tab: signin::random_hex::<16>().unwrap_or_else(|()| runtime::elapsed_ms().to_string()),
             seen: RefCell::new(String::new()),
+            checkpoint_token: Cell::new(0),
+            saved_token: Cell::new(None),
             lock: tab_lock::open(),
         }
     }
@@ -328,7 +340,7 @@ impl AccountStore {
         let saved: Checkpoint = serde_json::from_str(&json).map_err(|_| storage_error())?;
         if saved.owner_id == current.owner_id {
             account.checkpoint = Some(saved);
-            *self.seen.borrow_mut() = json;
+            self.saw_checkpoint(json);
         }
         Ok(())
     }
@@ -366,7 +378,7 @@ impl AccountStore {
                 account.checkpoint = Some(checkpoint);
                 account.error = None;
                 account.schedule.immediate();
-                *self.seen.borrow_mut() = json;
+                self.saw_checkpoint(json);
             }
         }
         Ok(())
@@ -394,7 +406,7 @@ impl AccountStore {
         let sign_in_id = Some(checkpoint.install_id.clone());
         self.write_checkpoint(&checkpoint)?;
         self.persist_session(&session, &sign_in_id)?;
-        if self.inner.save(&records).is_err() {
+        if self.inner.save_json(&records, &checkpoint.records).is_err() {
             dioxus::prelude::warn!("Records mirror save failed; sync checkpoint keeps the records");
         }
         let mut account = self.account.borrow_mut();
@@ -510,8 +522,16 @@ impl AccountStore {
     fn write_checkpoint(&self, checkpoint: &Checkpoint) -> Result<(), StoreError> {
         let json = serde_json::to_string(checkpoint).map_err(|_| storage_error())?;
         self.vault.write(File::Sync, &json)?;
-        *self.seen.borrow_mut() = json;
+        self.saw_checkpoint(json);
         Ok(())
+    }
+
+    /// Notes the checkpoint JSON now in memory, so an unchanged checkpoint
+    /// is not parsed again and a screen can tell its save still stands.
+    fn saw_checkpoint(&self, json: String) {
+        *self.seen.borrow_mut() = json;
+        self.checkpoint_token
+            .set(self.checkpoint_token.get().wrapping_add(1));
     }
 
     pub fn complete(
@@ -578,8 +598,9 @@ impl AccountStore {
         }
         current.records = to_json(&records)?;
         self.write_checkpoint(&current)?;
+        let mirrored = self.inner.save_json(&records, &current.records);
         account.checkpoint = Some(current);
-        if self.inner.save(&records).is_err() {
+        if mirrored.is_err() {
             dioxus::prelude::warn!("Records mirror save failed; sync checkpoint keeps the records");
         }
         Ok(Some(records))
@@ -618,34 +639,83 @@ impl Store for AccountStore {
     fn save_for_owner(&self, records: &OwnerData, generation: u64) -> Result<(), StoreError> {
         self.save_records(records, Some(generation))
     }
+
+    /// Odd tokens name a checkpoint and even ones the records of a signed
+    /// out device, so the two never match each other.
+    fn records_token(&self) -> Option<u64> {
+        let mut account = self.account.borrow_mut();
+        self.reread_checkpoint(&mut account).ok()?;
+        if account.checkpoint.is_some() {
+            return Some(checkpoint_token(self.checkpoint_token.get()));
+        }
+        drop(account);
+        self.inner.records_token().map(inner_token)
+    }
+
+    fn saved_token(&self) -> Option<u64> {
+        self.saved_token.get()
+    }
+}
+
+fn checkpoint_token(token: u64) -> u64 {
+    token.wrapping_mul(2).wrapping_add(1)
+}
+
+fn inner_token(token: u64) -> u64 {
+    token.wrapping_mul(2)
 }
 
 impl AccountStore {
     fn save_records(&self, records: &OwnerData, expected: Option<u64>) -> Result<(), StoreError> {
-        let mut records = records.clone();
+        self.saved_token.set(None);
         let mut account = self.account.borrow_mut();
         self.reread_checkpoint(&mut account)?;
         if expected.is_some_and(|generation| generation != account.generation) {
             return Err(StoreError::Backend("account changed".into()));
         }
-        if let Some(mut checkpoint) = account.checkpoint.clone() {
-            checkpoint
-                .engine
-                .capture(&records)
-                .map_err(|_| storage_error())?;
-            checkpoint.engine.remember_deed_keys(&mut records);
-            checkpoint.records = to_json(&records)?;
-            self.write_checkpoint(&checkpoint)?;
-            account.checkpoint = Some(checkpoint);
-            account.schedule.saved(runtime::elapsed_ms());
-            if self.inner.save(&records).is_err() {
-                dioxus::prelude::warn!(
-                    "Records mirror save failed; sync checkpoint keeps the records"
-                );
-            }
+        let Some(current) = account.checkpoint.as_ref() else {
+            drop(account);
+            self.inner.save(records)?;
+            self.saved_token
+                .set(self.inner.saved_token().map(inner_token));
             return Ok(());
+        };
+        // The checkpoint in memory changes only once the new one is written.
+        let mut engine = current.engine.clone();
+        engine.capture(records).map_err(|_| storage_error())?;
+        // Most saves keep the deed keys as they are, so the records are
+        // copied only when sync adds or drops one.
+        let deed_keys = engine.remembered_deed_keys(records);
+        let saved_as_given = deed_keys == records.deed_keys;
+        let with_keys;
+        let records = if saved_as_given {
+            records
+        } else {
+            with_keys = OwnerData {
+                deed_keys,
+                ..records.clone()
+            };
+            &with_keys
+        };
+        let checkpoint = Checkpoint {
+            owner_id: current.owner_id.clone(),
+            install_id: current.install_id.clone(),
+            engine,
+            records: to_json(records)?,
+            last_sync: current.last_sync,
+        };
+        self.write_checkpoint(&checkpoint)?;
+        let mirrored = self.inner.save_json(records, &checkpoint.records);
+        account.checkpoint = Some(checkpoint);
+        account.schedule.saved(runtime::elapsed_ms());
+        if saved_as_given {
+            self.saved_token
+                .set(Some(checkpoint_token(self.checkpoint_token.get())));
         }
-        self.inner.save(&records)
+        if mirrored.is_err() {
+            dioxus::prelude::warn!("Records mirror save failed; sync checkpoint keeps the records");
+        }
+        Ok(())
     }
 }
 

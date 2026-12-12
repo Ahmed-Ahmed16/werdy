@@ -109,6 +109,37 @@ pub fn web_batch(
     Ok(batch)
 }
 
+/// The last reminder batch sent for this tab's push subscription, so a save
+/// that leaves every web reminder as it was sends nothing (#447).
+#[cfg(any(test, target_arch = "wasm32"))]
+#[derive(Debug, Default)]
+pub struct SentBatch(Option<u64>);
+
+#[cfg(any(test, target_arch = "wasm32"))]
+impl SentBatch {
+    /// Names one upload: the account, the subscription and every reminder.
+    pub fn key(generation: u64, endpoint: &str, batch: &[PushReminder]) -> Option<u64> {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        let text = serde_json::to_string(&(generation, endpoint, batch)).ok()?;
+        Some(BuildHasherDefault::<DefaultHasher>::default().hash_one(text))
+    }
+
+    /// Whether this upload is the one the server got last from this tab.
+    pub fn is_sent(&self, key: Option<u64>) -> bool {
+        key.is_some() && self.0 == key
+    }
+
+    /// Notes an upload the server accepted.
+    pub fn sent(&mut self, key: Option<u64>) {
+        self.0 = key;
+    }
+
+    /// The server's copy changed another way, so the next upload goes out.
+    pub fn forget(&mut self) {
+        self.0 = None;
+    }
+}
+
 /// The name of a reminder's slot, as the sheet names that section on the
 /// day: on a Friday whose Dhuhr section is the Jumuah section, the Dhuhr
 /// reminder says Jumuah (decision 0066).
