@@ -1,10 +1,9 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::score::{due_value, score_from_totals};
+use crate::score::{NotesByDay, due_value_with_notes, score_from_totals};
 use crate::{
-    CategoryKey, Deed, DeedId, DeedRule, Error, Fraction, OwnerRecords, Score, ScoreValue, SlotKey,
-    WerdyDay, day_has_any_note, day_has_late_note, score,
+    CategoryKey, Deed, DeedId, Error, Fraction, OwnerRecords, Score, ScoreValue, SlotKey, WerdyDay,
 };
 
 const THREE_DAYS: i64 = 3;
@@ -227,6 +226,11 @@ pub struct Report {
 
 /// Builds scores for a rolling period ending yesterday.
 /// Returns `ScoreOverflow` if any exact total or due count cannot fit.
+///
+/// Each due cell (one deed on one day) is worked out once, and every total
+/// is folded from it in the same pass (#448). Every total adds its cells in
+/// the order the separate passes did: day by day, and deed by deed in record
+/// order within a day.
 pub fn build_report(
     records: &OwnerRecords<'_>,
     period: Period,
@@ -235,34 +239,119 @@ pub fn build_report(
     bands: ScoreBands,
 ) -> Result<Report, Error> {
     let days = period.days(today, steps_back);
-    let overall = score(records, &days, today)?;
-    let series = match period {
-        Period::ThreeDays | Period::Week | Period::Month => {
-            build_day_series(records, &days, today, bands)?
+    let notes = NotesByDay::for_days(records.deed_notes, &days);
+    let monthly = matches!(period, Period::SixMonths | Period::Year);
+    let mut overall = ScoreTotals::default();
+    let mut day_totals: Vec<ScoreTotals> = Vec::with_capacity(days.len());
+    let mut month_totals: BTreeMap<(i32, u8), ScoreTotals> = BTreeMap::new();
+    let mut category_totals: BTreeMap<&CategoryKey, ScoreTotals> = BTreeMap::new();
+    let mut slot_totals: BTreeMap<&SlotKey, SlotTotals> = BTreeMap::new();
+    let mut deed_totals: Vec<DeedTotals> = records
+        .deeds
+        .iter()
+        .map(|_| DeedTotals::default())
+        .collect();
+    let mut noted_days = BTreeSet::new();
+    let mut late_noted_days = BTreeSet::new();
+    for day in &days {
+        let day = *day;
+        let day_notes = notes.on(day);
+        let legacy_note = records.day_notes.get(&day);
+        if legacy_note.is_some() || !day_notes.is_empty() {
+            noted_days.insert(day);
         }
-        Period::SixMonths | Period::Year => build_month_series(records, &days, today, bands)?,
+        if legacy_note.is_some_and(|note| note.is_late_for(day))
+            || day_notes.iter().any(|note| note.is_late_for(day))
+        {
+            late_noted_days.insert(day);
+        }
+        // Scores that come from `score` leave out today and later days.
+        let finished = day < today;
+        let mut this_day = ScoreTotals::default();
+        for (deed, totals) in records.deeds.iter().zip(deed_totals.iter_mut()) {
+            let Some(rule) = deed.due_rule_on(day, &records.calendar, records.marks) else {
+                continue;
+            };
+            let contribution = DueScore {
+                earned: due_value_with_notes(records, day_notes, deed, day, rule),
+                due: 1,
+            };
+            if finished {
+                overall.add(contribution)?;
+                if monthly {
+                    month_totals
+                        .entry(day.year_month())
+                        .or_default()
+                        .add(contribution)?;
+                } else {
+                    this_day.add(contribution)?;
+                }
+                totals.score.add(contribution)?;
+            }
+            category_totals
+                .entry(&rule.category)
+                .or_default()
+                .add(contribution)?;
+            let slot = slot_totals.entry(&rule.slot).or_default();
+            slot.score.add(contribution)?;
+            slot.deeds.entry(deed.id).or_default().add(contribution)?;
+            let mark = records.marks.get(&(deed.id, day));
+            totals.days.push(DeedDay {
+                day,
+                value: contribution.earned,
+                marked: mark.is_some(),
+                added_later: mark.is_some_and(|entry| entry.is_late_for(day))
+                    || legacy_note.is_some_and(|note| note.is_late_for(day)),
+            });
+        }
+        if !monthly {
+            day_totals.push(this_day);
+        }
+    }
+    let series = if monthly {
+        // A month with no finished day still gets an empty entry.
+        for day in &days {
+            month_totals.entry(day.year_month()).or_default();
+        }
+        month_totals
+            .into_iter()
+            .map(|((year, month), totals)| {
+                let score = totals.into_score();
+                SeriesEntry::Month {
+                    year,
+                    month,
+                    score,
+                    band: score.percent.map(|percent| bands.band(percent)),
+                }
+            })
+            .collect()
+    } else {
+        days.iter()
+            .zip(day_totals)
+            .map(|(day, totals)| {
+                let score = totals.into_score();
+                SeriesEntry::Day {
+                    day: *day,
+                    score,
+                    band: score.percent.map(|percent| bands.band(percent)),
+                }
+            })
+            .collect()
     };
-    let by_category = category_scores(records, &days)?;
-    let by_slot = slot_scores(records, &days)?;
-    let (missed, per_deed) = deed_summaries(records, &days, today)?;
-    let (per_deed_days, not_due) = deed_day_history(records, &days);
-    let noted_days = days
-        .iter()
-        .filter(|day| day_has_any_note(records, **day))
-        .copied()
-        .collect();
-    let late_noted_days = days
-        .iter()
-        .filter(|day| day_has_late_note(records, **day))
-        .copied()
-        .collect();
+    let (missed, per_deed, per_deed_days, not_due) = deed_results(records.deeds, deed_totals)?;
     Ok(Report {
         bands,
         days,
-        overall,
+        overall: overall.into_score(),
         series,
-        by_category,
-        by_slot,
+        by_category: category_totals
+            .into_iter()
+            .map(|(key, totals)| (key.clone(), totals.into_score()))
+            .collect(),
+        by_slot: slot_totals
+            .into_iter()
+            .map(|(key, totals)| (key.clone(), totals.into_score()))
+            .collect(),
         missed,
         per_deed,
         per_deed_days,
@@ -272,81 +361,58 @@ pub fn build_report(
     })
 }
 
-fn deed_day_history(
-    records: &OwnerRecords<'_>,
-    days: &[WerdyDay],
-) -> (BTreeMap<DeedId, Vec<DeedDay>>, Vec<DeedId>) {
-    let mut history = BTreeMap::new();
+/// One deed's cells in a report.
+#[derive(Default)]
+struct DeedTotals {
+    /// Score over finished due days.
+    score: ScoreTotals,
+    /// Every due day in the period, oldest first.
+    days: Vec<DeedDay>,
+}
+
+type DeedResults = (
+    Vec<MissedDeed>,
+    BTreeMap<DeedId, Score>,
+    BTreeMap<DeedId, Vec<DeedDay>>,
+    Vec<DeedId>,
+);
+
+/// Turns each deed's cells into the missed list, the per deed scores, the
+/// per deed history and the deeds never due, in deed record order.
+fn deed_results(deeds: &[Deed], totals: Vec<DeedTotals>) -> Result<DeedResults, Error> {
+    let mut missed = Vec::new();
+    let mut per_deed = BTreeMap::new();
+    let mut per_deed_days = BTreeMap::new();
     let mut not_due = Vec::new();
-    for deed in records.deeds {
-        let due_days: Vec<_> = days
-            .iter()
-            .filter_map(|day| {
-                deed.due_rule_on(*day, &records.calendar, records.marks)
-                    .map(|rule| {
-                        let mark = records.marks.get(&(deed.id, *day));
-                        DeedDay {
-                            day: *day,
-                            value: crate::score::due_value(records, deed, *day, rule),
-                            marked: mark.is_some(),
-                            added_later: mark.is_some_and(|entry| entry.is_late_for(*day))
-                                || records
-                                    .day_notes
-                                    .get(day)
-                                    .is_some_and(|note| note.is_late_for(*day)),
-                        }
-                    })
-            })
-            .collect();
-        if due_days.is_empty() {
+    for (deed, totals) in deeds.iter().zip(totals) {
+        let deed_score = totals.score.into_score();
+        if deed_score.due > 0 {
+            per_deed.insert(deed.id, deed_score);
+            let mut lost = MissedTotals::default();
+            for cell in &totals.days {
+                lost.add(cell.value)?;
+            }
+            if lost.days_not_done > 0 {
+                missed.push(MissedDeed {
+                    deed_id: deed.id,
+                    days_not_done: lost.days_not_done,
+                    lost: lost.lost,
+                });
+            }
+        }
+        if totals.days.is_empty() {
             not_due.push(deed.id);
         } else {
-            history.insert(deed.id, due_days);
+            per_deed_days.insert(deed.id, totals.days);
         }
     }
-    (history, not_due)
-}
-
-fn build_day_series(
-    records: &OwnerRecords<'_>,
-    days: &[WerdyDay],
-    today: WerdyDay,
-    bands: ScoreBands,
-) -> Result<Vec<SeriesEntry>, Error> {
-    days.iter()
-        .map(|day| {
-            let day_score = score(records, &[*day], today)?;
-            Ok(SeriesEntry::Day {
-                day: *day,
-                score: day_score,
-                band: day_score.percent.map(|percent| bands.band(percent)),
-            })
-        })
-        .collect()
-}
-
-fn build_month_series(
-    records: &OwnerRecords<'_>,
-    days: &[WerdyDay],
-    today: WerdyDay,
-    bands: ScoreBands,
-) -> Result<Vec<SeriesEntry>, Error> {
-    let mut buckets: BTreeMap<(i32, u8), Vec<WerdyDay>> = BTreeMap::new();
-    for day in days {
-        buckets.entry(day.year_month()).or_default().push(*day);
-    }
-    buckets
-        .into_iter()
-        .map(|((year, month), bucket_days)| {
-            let month_score = score(records, &bucket_days, today)?;
-            Ok(SeriesEntry::Month {
-                year,
-                month,
-                score: month_score,
-                band: month_score.percent.map(|percent| bands.band(percent)),
-            })
-        })
-        .collect()
+    missed.sort_by(|left, right| {
+        right
+            .lost
+            .cmp(&left.lost)
+            .then_with(|| left.deed_id.cmp(&right.deed_id))
+    });
+    Ok((missed, per_deed, per_deed_days, not_due))
 }
 
 #[derive(Default)]
@@ -359,15 +425,6 @@ struct ScoreTotals {
 struct DueScore {
     earned: Fraction,
     due: usize,
-}
-
-impl DueScore {
-    fn new(records: &OwnerRecords<'_>, deed: &Deed, day: WerdyDay, rule: &DeedRule) -> Self {
-        Self {
-            earned: due_value(records, deed, day, rule),
-            due: 1,
-        }
-    }
 }
 
 impl ScoreTotals {
@@ -383,27 +440,6 @@ impl ScoreTotals {
     fn into_score(self) -> Score {
         score_from_totals(self.earned, self.due)
     }
-}
-
-fn category_scores(
-    records: &OwnerRecords<'_>,
-    days: &[WerdyDay],
-) -> Result<BTreeMap<CategoryKey, Score>, Error> {
-    let mut totals: BTreeMap<CategoryKey, ScoreTotals> = BTreeMap::new();
-    for day in days {
-        for deed in records.deeds {
-            if let Some(rule) = deed.due_rule_on(*day, &records.calendar, records.marks) {
-                totals
-                    .entry(rule.category.clone())
-                    .or_default()
-                    .add(DueScore::new(records, deed, *day, rule))?;
-            }
-        }
-    }
-    Ok(totals
-        .into_iter()
-        .map(|(key, totals)| (key, totals.into_score()))
-        .collect())
 }
 
 #[derive(Default)]
@@ -470,13 +506,18 @@ pub fn slot_scores(
     records: &OwnerRecords<'_>,
     days: &[WerdyDay],
 ) -> Result<BTreeMap<SlotKey, SlotScore>, Error> {
+    let notes = NotesByDay::for_days(records.deed_notes, days);
     let mut totals: BTreeMap<&SlotKey, SlotTotals> = BTreeMap::new();
     for day in days {
+        let day_notes = notes.on(*day);
         for deed in records.deeds {
             let Some(rule) = deed.due_rule_on(*day, &records.calendar, records.marks) else {
                 continue;
             };
-            let contribution = DueScore::new(records, deed, *day, rule);
+            let contribution = DueScore {
+                earned: due_value_with_notes(records, day_notes, deed, *day, rule),
+                due: 1,
+            };
             let slot = totals.entry(&rule.slot).or_default();
             slot.score.add(contribution)?;
             slot.deeds.entry(deed.id).or_default().add(contribution)?;
@@ -486,60 +527,6 @@ pub fn slot_scores(
         .into_iter()
         .map(|(key, totals)| (key.clone(), totals.into_score()))
         .collect())
-}
-
-fn deed_summaries(
-    records: &OwnerRecords<'_>,
-    days: &[WerdyDay],
-    today: WerdyDay,
-) -> Result<(Vec<MissedDeed>, BTreeMap<DeedId, Score>), Error> {
-    let mut missed = Vec::new();
-    let mut per_deed = BTreeMap::new();
-    for deed in records.deeds {
-        let deed_score = score(
-            &OwnerRecords {
-                deeds: std::slice::from_ref(deed),
-                marks: records.marks,
-                day_notes: records.day_notes,
-                deed_notes: records.deed_notes,
-                calendar: records.calendar.clone(),
-            },
-            days,
-            today,
-        )?;
-        if deed_score.due == 0 {
-            continue;
-        }
-        per_deed.insert(deed.id, deed_score);
-        if let Some(missed_deed) = missed_deed(records, deed, days)? {
-            missed.push(missed_deed);
-        }
-    }
-    missed.sort_by(|left, right| {
-        right
-            .lost
-            .cmp(&left.lost)
-            .then_with(|| left.deed_id.cmp(&right.deed_id))
-    });
-    Ok((missed, per_deed))
-}
-
-fn missed_deed(
-    records: &OwnerRecords<'_>,
-    deed: &Deed,
-    days: &[WerdyDay],
-) -> Result<Option<MissedDeed>, Error> {
-    let mut missed = MissedTotals::default();
-    for day in days {
-        if let Some(rule) = deed.due_rule_on(*day, &records.calendar, records.marks) {
-            missed.add(due_value(records, deed, *day, rule))?;
-        }
-    }
-    Ok((missed.days_not_done > 0).then_some(MissedDeed {
-        deed_id: deed.id,
-        days_not_done: missed.days_not_done,
-        lost: missed.lost,
-    }))
 }
 
 /// A deed and its score for the period, in a ranked list.

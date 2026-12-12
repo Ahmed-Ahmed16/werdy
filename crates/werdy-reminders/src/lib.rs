@@ -1,8 +1,10 @@
 //! Pure reminder planning. Delivery and translated text belong to the app.
 #![forbid(unsafe_code)]
 
+use std::cell::RefCell;
 use werdy_calendar::{AsrSchool, Date, LocalTime, Method, Place};
-use werdy_core::{DeedId, DeedRule, Mark, SlotKey, WerdyDay};
+
+use werdy_core::{DeedId, DeedRule, FinishedStreak, Mark, OwnerRecords, SlotKey, WerdyDay};
 use werdy_store::{OwnerData, PrayerMethod, Settings, SlotReminder};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -128,6 +130,8 @@ pub fn schedule(
     calendar_date(last)?;
     let planner = Planner {
         owner,
+        records: owner.records(),
+        finished_streak: RefCell::new(None),
         now,
         last,
         calendar: Calendar {
@@ -177,6 +181,10 @@ fn validate_slots(settings: &Settings) -> Result<(), Error> {
 
 struct Planner<'a, F> {
     owner: &'a OwnerData,
+    records: OwnerRecords<'a>,
+    /// The finished streak of the last werdy day the streak reminder asked
+    /// about, so one plan walks the history once, not once per date (#448).
+    finished_streak: RefCell<Option<(WerdyDay, FinishedStreak)>>,
     calendar: Calendar<'a, F>,
     now: LocalMoment,
     last: WerdyDay,
@@ -242,8 +250,8 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
         if self.calendar.werdy_day(date, minute)? != werdy_day {
             return Ok(None);
         }
-        let records = self.owner.records();
-        let streak = werdy_core::streak(&records, werdy_day);
+        let records = &self.records;
+        let streak = self.streak_on(werdy_day);
         // Before today counts, the current streak is the run through the
         // day before. A day that already counts needs no nudge.
         if streak.today_counts || streak.current == 0 {
@@ -251,7 +259,7 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
         }
         // The same deeds the streak counts: due, with no mark and no note
         // with credit. A day with nothing left to fill needs no nudge.
-        let mut deeds = werdy_core::DayFill::unfilled(&records, werdy_day);
+        let mut deeds = werdy_core::DayFill::unfilled(records, werdy_day);
         deeds.sort_unstable();
         deeds.dedup();
         if deeds.is_empty() {
@@ -265,6 +273,23 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
             target: Target::Streak,
             deeds,
         }))
+    }
+
+    /// The same streak as `werdy_core::streak` on `today`. The finished part
+    /// walks on from the last day asked about, so dates in order cost one
+    /// walk in all. It walks again from the start only for an earlier day.
+    fn streak_on(&self, today: WerdyDay) -> werdy_core::Streak {
+        let mut cached = self.finished_streak.borrow_mut();
+        let finished = match cached.take() {
+            Some((walked_to, mut finished)) if walked_to <= today => {
+                finished.advance(&self.records, today);
+                finished
+            }
+            _ => FinishedStreak::through(&self.records, today),
+        };
+        let streak = finished.with_today(today, werdy_core::DayFill::on(&self.records, today));
+        *cached = Some((today, finished));
+        streak
     }
 
     fn slot_minute(
@@ -333,29 +358,26 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
             .deeds
             .iter()
             .filter(|deed| {
-                if self.owner.deleted_deeds.contains(&deed.id)
-                    || !deed
-                        .status_on(day, &self.owner.settings.calendar, &self.owner.marks)
-                        .is_expected()
-                {
-                    return false;
-                }
                 let rule = deed.rule_on(day);
-                if self
-                    .owner
-                    .marks
-                    .get(&(deed.id, day))
-                    .is_some_and(|entry| is_completed(entry.mark, rule))
-                {
-                    return false;
-                }
-                match target {
+                // The cheap target check comes first, so a deed reminder
+                // does not work out the status of every other deed (#448).
+                let targeted = match target {
                     Target::Deed(id) => deed.id == *id,
                     Target::Slot(slot) => rule.is_some_and(|rule| rule.slot == *slot),
                     // The streak reminder builds its own list in
                     // `streak_reminder`, as the streak counts deeds.
                     Target::Streak => false,
-                }
+                };
+                targeted
+                    && !self.owner.deleted_deeds.contains(&deed.id)
+                    && deed
+                        .status_on(day, &self.owner.settings.calendar, &self.owner.marks)
+                        .is_expected()
+                    && !self
+                        .owner
+                        .marks
+                        .get(&(deed.id, day))
+                        .is_some_and(|entry| is_completed(entry.mark, rule))
             })
             .map(|deed| deed.id)
             .collect();
