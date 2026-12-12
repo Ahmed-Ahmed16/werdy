@@ -2625,10 +2625,11 @@ impl AppState {
                     if let Some(existing) =
                         merged.deeds.iter_mut().find(|existing| existing.id == *id)
                     {
-                        *existing = apply_friday_selection_edit(existing, before, after)
-                            .ok_or_else(|| {
-                                werdy_store::StoreError::Corrupt("Friday deed rules".into())
-                            })?;
+                        *existing = apply_friday_selection_edit(existing, before, after).ok_or(
+                            werdy_store::StoreError::Corrupt(
+                                werdy_store::Corruption::FridayDeedRules,
+                            ),
+                        )?;
                     }
                 }
                 DeedChange::Delete => {
@@ -3102,7 +3103,9 @@ mod tests {
 
     impl Store for BrokenStore {
         fn load(&self) -> Result<Option<OwnerData>, StoreError> {
-            Err(StoreError::Corrupt("test".to_owned()))
+            Err(StoreError::Corrupt(werdy_store::Corruption::Json(
+                "test".to_owned(),
+            )))
         }
 
         fn save(&self, _data: &OwnerData) -> Result<(), StoreError> {
