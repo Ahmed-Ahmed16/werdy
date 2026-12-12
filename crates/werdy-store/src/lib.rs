@@ -156,6 +156,16 @@ pub enum Palette {
 }
 
 impl Palette {
+    /// Every palette, in the order Settings lists them.
+    pub const ALL: [Self; 6] = [
+        Self::Gold,
+        Self::Fajr,
+        Self::Green,
+        Self::Cream,
+        Self::Sky,
+        Self::Gray,
+    ];
+
     pub fn code(self) -> &'static str {
         match self {
             Self::Gold => "gold",

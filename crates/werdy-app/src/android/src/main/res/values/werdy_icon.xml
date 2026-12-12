@@ -1,1 +1,9 @@
-<resources><color name="werdy_icon_background">#DFBD72</color></resources>
+<resources>
+    <color name="werdy_icon_background">#DFBD72</color>
+    <color name="werdy_icon_background_gold">#DFBD72</color>
+    <color name="werdy_icon_background_fajr">#DFBE76</color>
+    <color name="werdy_icon_background_green">#7FD3A8</color>
+    <color name="werdy_icon_background_cream">#E7BE91</color>
+    <color name="werdy_icon_background_sky">#95CFF8</color>
+    <color name="werdy_icon_background_gray">#E0E0E0</color>
+</resources>

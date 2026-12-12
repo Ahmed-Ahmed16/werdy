@@ -29,8 +29,19 @@ within the central circle of radius 33 in the 108 unit canvas so Android
 launcher masks cannot cut it off. This artwork fits within radius 27.
 
 `assets/icon/AndroidManifest.xml` gives the app one label, the same as
-`[application].name` in `Dioxus.toml`; the launcher activity inherits it.
+`[application].name` in `Dioxus.toml`; the launcher entries inherit it.
 Change both together when the name changes.
+
+On Android the home screen icon follows the palette. For every palette the
+job also draws `werdy_launcher_<palette>` (adaptive icon, vector foreground
+and PNG fallbacks) and writes one `activity-alias` per palette into the
+manifest, between the two `launcher icons` comments. Each alias opens the
+same activity; only the default palette's starts on, and the activity itself
+has no launcher entry. When the person picks a palette, `LauncherIcon.kt`
+turns on that alias and turns off the rest once werdy leaves the screen,
+because Android may close an app whose launcher entry changes. A test checks
+that every palette in `werdy_store::Palette::ALL` has an alias. iOS and the
+web keep the default icon.
 The `app-name` Fluent message is werdy in English and وِردي in Arabic.
 
 In dx 0.7.10, `bundled_app_name()` uses the Cargo binary name in PascalCase,
@@ -47,7 +58,7 @@ copies custom manifests verbatim.
 `[bundle].icon` names the PNG for bundlers that use it. Android in dx 0.7.10
 writes stock `ic_launcher` resources without reading that list. Our manifest
 instead selects `werdy_launcher` from the existing Android library: an adaptive
-icon on API 26 and above, with vector foreground and token green background,
+icon on API 26 and above, with vector foreground and token background colour,
 and PNG fallbacks on API 24 and 25. Unique resource names avoid collisions
 with dx's stock resources. Check the merged manifest, launcher label and
 masked icon when building Android. Recheck this workaround after upgrading dx.

@@ -857,6 +857,11 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         Theme::Dark => "dark",
     };
 
+    // The home screen icon follows the palette on Android.
+    #[cfg(target_os = "android")]
+    use_effect(use_reactive((&settings.palette,), |(palette,)| {
+        crate::platform::use_launcher_palette(palette)
+    }));
     let palette = settings.palette.code();
     // The browser paints the document behind the app during overscroll and
     // reads theme-color for Safari chrome and the Home Screen status bar.
