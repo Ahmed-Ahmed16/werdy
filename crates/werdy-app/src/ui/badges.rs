@@ -315,6 +315,8 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
                 style: "{colour}",
                 onclick: move |event| event.stop_propagation(),
                 onkeydown: move |event| {
+                    // The moment handles its keys, not the screen behind it.
+                    event.stop_propagation();
                     if event.key() == Key::Escape {
                         on_close.call(());
                     } else if event.key() == Key::Tab {
@@ -338,7 +340,10 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
                 button {
                     r#type: "button",
                     class: "primary-button",
-                    autofocus: true,
+                    // autofocus does nothing on an element added after load.
+                    onmounted: move |event| async move {
+                        let _ = event.set_focus(true).await;
+                    },
                     onclick: move |_| on_close.call(()),
                     {i18n.t(if fresh { "badge-moment-close" } else { "badge-moment-done" })}
                 }

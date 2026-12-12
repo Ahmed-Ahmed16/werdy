@@ -297,6 +297,7 @@ pub fn StreakScreen() -> Element {
                     p { class: "streak-grace", "{grace}" }
                 }
             }
+            super::badges::BadgeVault {}
             {intro}
         }
     }
@@ -368,7 +369,6 @@ fn StreakIntro(on_close: EventHandler<()>) -> Element {
                 onclick: move |_| on_close.call(()),
                 {i18n.t("streak-intro-done")}
             }
-            super::badges::BadgeVault {}
         }
     }
 }
@@ -688,6 +688,19 @@ mod tests {
         let html = render("en", true);
         assert!(!html.contains("How your streak works"), "{html}");
         assert!(html.contains("streak-intro-open"), "{html}");
+    }
+
+    /// The badge vault sits on the page under the card, whether or not the
+    /// explainer is open, and never inside the explainer.
+    #[test]
+    fn the_badge_vault_sits_on_the_page_not_in_the_explainer() {
+        for intro_seen in [true, false] {
+            let html = render("en", intro_seen);
+            assert_eq!(html.matches("class=\"badge-grid\"").count(), 1, "{html}");
+            let intro = html.find("streak-intro\"").unwrap_or(html.len());
+            let vault = html.find("class=\"badge-grid\"").unwrap_or(html.len());
+            assert!(vault < intro, "{html}");
+        }
     }
 
     /// One card: ring, week of seven dots and legend; the 80% line uses the

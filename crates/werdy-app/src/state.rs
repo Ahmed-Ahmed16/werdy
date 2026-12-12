@@ -890,12 +890,15 @@ impl AppState {
         if !self.streak_shown() {
             return None;
         }
-        let celebrated = self.data.celebrated_badges.as_ref()?;
+        // Data that never settled its badges (another account signed in
+        // during this session) counts nothing as shown. Only badges from
+        // yesterday or today can show, so an old record still opens calmly.
+        let celebrated = self.data.celebrated_badges.as_ref();
         let yesterday = self.today.previous().unwrap_or(self.today);
         self.badges()
             .into_iter()
             .filter(|badge| badge.earned_on.is_some_and(|day| day >= yesterday))
-            .find(|badge| !celebrated.contains(badge.kind.id))
+            .find(|badge| celebrated.is_none_or(|shown| !shown.contains(badge.kind.id)))
             .map(|badge| badge.kind)
     }
 
@@ -3147,7 +3150,7 @@ mod tests {
         assert_eq!(
             app.badge_moment(),
             None,
-            "nothing shows before the first settle"
+            "an old badge stays quiet before the first settle"
         );
         app.settle_badges_on_open(&store);
         assert_eq!(
@@ -3178,6 +3181,53 @@ mod tests {
                 .iter()
                 .any(|badge| badge.kind.id == "record-3" && badge.earned())
         );
+        assert_eq!(app.badge_moment(), None);
+        Ok(())
+    }
+
+    /// A store whose signed in account can change while the app is open.
+    #[derive(Default)]
+    struct SwitchingStore {
+        inner: MemoryStore,
+        generation: Cell<u64>,
+    }
+
+    impl Store for SwitchingStore {
+        fn owner_generation(&self) -> u64 {
+            self.generation.get()
+        }
+
+        fn load(&self) -> Result<Option<OwnerData>, StoreError> {
+            self.inner.load()
+        }
+
+        fn save(&self, data: &OwnerData) -> Result<(), StoreError> {
+            self.inner.save(data)
+        }
+    }
+
+    #[test]
+    fn another_account_mid_session_still_gets_its_new_badges() -> TestResult {
+        let store = SwitchingStore::default();
+        let mut app = started(&store)?;
+        app.settle_badges_on_open(&store);
+
+        // Another account signs in on this device. Its data never ran the
+        // badges, and record-3 was earned days ago.
+        store.inner.save(&prayers_marked_back(6, 6)?)?;
+        store.generation.set(1);
+        app.reload_from(&store);
+        assert_eq!(
+            app.data.celebrated_badges, None,
+            "the switch writes nothing"
+        );
+        assert_eq!(app.badge_moment(), None, "the old badge stays quiet");
+
+        // record-7, earned today later in the same session, gets its moment.
+        mark_today_done(&mut app);
+        app.invalidate_kept_days();
+        assert_eq!(app.badge_moment().map(|kind| kind.id), Some("record-7"));
+        app.celebrate_badge("record-7");
         assert_eq!(app.badge_moment(), None);
         Ok(())
     }
