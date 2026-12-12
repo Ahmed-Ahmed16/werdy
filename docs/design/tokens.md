@@ -53,6 +53,17 @@ Golden horizon is the default. The other palettes change the canvas, surfaces, t
 | `primary-soft` | `#F7EFE0` / `#2B261C` | `#EAF4EE` / `#15281D` | `#F3E7D6` / `#31261B` | `#E5F2FC` / `#172F42` | `#EFEFEF` / `#252525` |
 | `on-primary` | `#FFFFFF` / `#16120A` | `#FFFFFF` / `#08140D` | `#FFFFFF` / `#27190D` | `#FFFFFF` / `#102637` | `#FFFFFF` / `#151515` |
 
+## Flame colours
+
+The streak flame (decision 0068) blends the palette's primary with these two, so it follows the theme in light and dark.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--flame-warm` | `#FFE9A8` | Warm tip, mixed 55% into the primary |
+| `--flame-light` | `#FFF6D8` | Light core, mixed 80% into the primary |
+
+In the light theme the flame mixes the primary with `--surface` instead: 45% surface for the tip and 90% for the core, so a dark primary does not turn muddy, and the glow is wider.
+
 ## Score bands
 
 | Token | Value | Meaning |

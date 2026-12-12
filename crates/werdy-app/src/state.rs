@@ -776,6 +776,17 @@ impl AppState {
         self.data.settings.show_streak
     }
 
+    /// The owner has the streak on and has not yet seen how it
+    /// works.
+    pub fn streak_intro_due(&self) -> bool {
+        self.streak_shown() && !self.data.streak_intro_seen
+    }
+
+    /// Remembers that the owner has seen how the streak works.
+    pub fn mark_streak_intro_seen(&mut self) {
+        self.data.streak_intro_seen = true;
+    }
+
     /// Turns the streak and badges on or off. The switch syncs, so it also
     /// reaches the owner's other phones and their watchers.
     pub fn set_show_streak(&mut self, shown: bool) {

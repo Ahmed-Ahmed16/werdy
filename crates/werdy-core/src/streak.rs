@@ -6,6 +6,11 @@ use crate::{ExcuseCredit, OwnerRecords, WerdyDay};
 /// Days in the span that may hold at most one grace day.
 pub const GRACE_SPAN_DAYS: i64 = 7;
 
+/// The share of due deeds, in percent, that makes a day count. The page
+/// draws its mark on the ring here; [`DayFill::counts`] checks it in whole
+/// numbers.
+pub const STREAK_LINE_PERCENT: u8 = 80;
+
 /// Finished days the Streak and badges page shows, newest last.
 pub const LAST_DAYS_SHOWN: usize = 7;
 

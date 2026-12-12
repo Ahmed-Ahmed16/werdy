@@ -137,6 +137,9 @@
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
+  /* The warm tip and the light core the flame mixes with the primary. */
+  --flame-warm: #FFE9A8;
+  --flame-light: #FFF6D8;
 
   /* Size and space */
   --touch-min: 48px;
