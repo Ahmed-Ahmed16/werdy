@@ -548,50 +548,103 @@ fn retain_removals(snapshot: &mut Vec<Change>, previous: &[Change]) -> Result<()
 }
 
 pub(crate) fn project(engine: &mut Sync, records: &mut OwnerData) -> Result<(), SyncError> {
-    let mut changes: Vec<_> = engine
-        .accepted
-        .iter()
-        .map(|row| (row.pending.change.clone(), row.stamp.received_at))
-        .collect();
-    overlay(&mut changes, engine, records);
-    project_changes(engine, records, &changes)
+    let mut changes = Overlay::new(accepted_rows(engine));
+    for change in &engine.local_only {
+        changes.put(change, local_change_time(change, engine, records));
+    }
+    project_changes(engine, records, &changes.finish())
 }
 
 pub(crate) fn project_with_outbox(
     engine: &mut Sync,
     records: &mut OwnerData,
 ) -> Result<(), SyncError> {
-    let mut changes: Vec<_> = engine
+    let mut changes = Overlay::new(accepted_rows(engine));
+    for change in engine
+        .local_only
+        .iter()
+        .chain(engine.outbox.iter().map(|pending| &pending.change))
+    {
+        changes.put(change, local_change_time(change, engine, records));
+    }
+    project_changes(engine, records, &changes.finish())
+}
+
+/// Accepted rows with local rows laid over them, in projection order.
+///
+/// Laying a row over another removes the first row with its key and adds the
+/// new row at the end. Removed rows leave a gap, and a map holds where each
+/// key's rows are, so each local row costs one lookup, not a scan.
+struct Overlay {
+    rows: Vec<Option<(Change, u64)>>,
+    /// Where the next row with the same key is, if any.
+    next: Vec<Option<usize>>,
+    /// The first and last place of each key's rows.
+    places: BTreeMap<RowKey, (usize, usize)>,
+}
+
+fn accepted_rows(engine: &Sync) -> impl Iterator<Item = (Change, u64)> + '_ {
+    engine
         .accepted
         .iter()
         .map(|row| (row.pending.change.clone(), row.stamp.received_at))
-        .collect();
-    overlay(&mut changes, engine, records);
-    for pending in &engine.outbox {
-        let change = &pending.change;
-        overlay_change(
-            &mut changes,
-            change,
-            local_change_time(change, engine, records),
-        );
-    }
-    project_changes(engine, records, &changes)
 }
 
-fn overlay(changes: &mut Vec<(Change, u64)>, engine: &Sync, records: &OwnerData) {
-    for change in &engine.local_only {
-        overlay_change(changes, change, local_change_time(change, engine, records));
+impl Overlay {
+    fn new(rows: impl Iterator<Item = (Change, u64)>) -> Self {
+        let mut overlay = Self {
+            rows: Vec::new(),
+            next: Vec::new(),
+            places: BTreeMap::new(),
+        };
+        for (change, time) in rows {
+            overlay.push(change, time);
+        }
+        overlay
     }
-}
 
-fn overlay_change(changes: &mut Vec<(Change, u64)>, change: &Change, time: u64) {
-    let key = change.key();
-    let mut change = change.clone();
-    if let Some(index) = changes.iter().position(|(row, _)| row.key() == key) {
-        let (previous, _) = changes.remove(index);
-        change.inherit_deed_metadata(&previous);
+    fn push(&mut self, change: Change, time: u64) {
+        let at = self.rows.len();
+        match self.places.entry(change.key()) {
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                slot.insert((at, at));
+            }
+            std::collections::btree_map::Entry::Occupied(mut slot) => {
+                let (_, last) = slot.get_mut();
+                if let Some(link) = self.next.get_mut(*last) {
+                    *link = Some(at);
+                }
+                *last = at;
+            }
+        }
+        self.rows.push(Some((change, time)));
+        self.next.push(None);
     }
-    changes.push((change, time));
+
+    fn put(&mut self, change: &Change, time: u64) {
+        let key = change.key();
+        let mut change = change.clone();
+        if let Some((first, _)) = self.places.get(&key).copied() {
+            match self.next.get(first).copied().flatten() {
+                Some(after) => {
+                    if let Some(place) = self.places.get_mut(&key) {
+                        place.0 = after;
+                    }
+                }
+                None => {
+                    self.places.remove(&key);
+                }
+            }
+            if let Some((previous, _)) = self.rows.get_mut(first).and_then(Option::take) {
+                change.inherit_deed_metadata(&previous);
+            }
+        }
+        self.push(change, time);
+    }
+
+    fn finish(self) -> Vec<(Change, u64)> {
+        self.rows.into_iter().flatten().collect()
+    }
 }
 
 fn local_change_time(change: &Change, engine: &Sync, records: &OwnerData) -> u64 {
@@ -604,17 +657,13 @@ fn local_change_time(change: &Change, engine: &Sync, records: &OwnerData) -> u64
             .deed_note_revisions
             .get(id)
             .or_else(|| records.cleared_deed_notes.get(id)),
-        Change::Mark { id, day, .. } => engine
-            .bindings
-            .iter()
-            .find(|binding| &binding.remote == id)
-            .and_then(|binding| {
-                let key = (binding.local, *day);
-                records
-                    .mark_revisions
-                    .get(&key)
-                    .or_else(|| records.cleared_marks.get(&key))
-            }),
+        Change::Mark { id, day, .. } => engine.bindings.local_of(id).and_then(|local| {
+            let key = (local, *day);
+            records
+                .mark_revisions
+                .get(&key)
+                .or_else(|| records.cleared_marks.get(&key))
+        }),
         _ => None,
     };
     time.copied().unwrap_or(0)
@@ -639,10 +688,19 @@ fn project_changes(
             Some(DeedDependency::Mark { .. }) | None => {}
         }
     }
+    // Each deed's rules, found once. A later row for the same day wins.
+    let mut rules: BTreeMap<&DeedKey, BTreeMap<WerdyDay, &DeedRule>> = BTreeMap::new();
+    for (change, _) in changes {
+        if let Change::Rule { id, from_day, rule } = change {
+            rules.entry(id).or_default().insert(*from_day, rule);
+        }
+    }
+    let no_rules = BTreeMap::new();
     for (change, _) in changes {
         if let Change::Deed { id, row } = change {
+            let deed_rules = rules.get(id).unwrap_or(&no_rules);
             if let Some(header) = row
-                && rules_deferred(changes, id, header.created_on, &held_rules)
+                && rules_deferred(deed_rules, id, header.created_on, &held_rules)
             {
                 deferred.insert(id.clone());
                 continue;
@@ -653,7 +711,7 @@ fn project_changes(
             ids.insert(id.clone(), (local, row.is_some()));
             let replacement = row
                 .as_ref()
-                .map(|header| build_deed(local, id, header, changes).map(|deed| (deed, header)))
+                .map(|header| build_deed(local, header, deed_rules).map(|deed| (deed, header)))
                 .transpose()?;
             replace_deed(records, local, replacement);
         }
@@ -712,22 +770,12 @@ fn apply_deed_note(
 }
 
 fn rules_deferred(
-    changes: &[(Change, u64)],
+    rules: &BTreeMap<WerdyDay, &DeedRule>,
     id: &DeedKey,
     created_on: WerdyDay,
     held_rules: &BTreeSet<(DeedKey, WerdyDay)>,
 ) -> bool {
-    let first = changes
-        .iter()
-        .filter_map(|(row, _)| match row {
-            Change::Rule {
-                id: rule_id,
-                from_day,
-                ..
-            } if rule_id == id => Some(*from_day),
-            _ => None,
-        })
-        .min();
+    let first = rules.keys().next().copied();
     // A readable rule before creation is invalid, so it is never deferred.
     first.is_none() || (first > Some(created_on) && held_rules.contains(&(id.clone(), created_on)))
 }
@@ -771,18 +819,10 @@ fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Dee
 
 fn build_deed(
     local: DeedId,
-    remote: &DeedKey,
     header: &DeedRow,
-    changes: &[(Change, u64)],
+    rules: &BTreeMap<WerdyDay, &DeedRule>,
 ) -> Result<Deed, SyncError> {
-    let rules: BTreeMap<_, _> = changes
-        .iter()
-        .filter_map(|(row, _)| match row {
-            Change::Rule { id, from_day, rule } if id == remote => Some((*from_day, rule.clone())),
-            _ => None,
-        })
-        .collect();
-    let mut versions = rules.into_iter();
+    let mut versions = rules.iter().map(|(day, rule)| (*day, (*rule).clone()));
     let (created_on, rule) = versions
         .next()
         .ok_or_else(|| invalid("deed has no initial rule"))?;
@@ -869,5 +909,94 @@ fn apply_setting(records: &mut OwnerData, setting: &Setting) {
         Setting::Digits(digits) => records.settings.digits = *digits,
         Setting::Calendar(calendar) => records.settings.calendar = calendar.clone(),
         Setting::ShowStreak(shown) => records.settings.show_streak = *shown,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// The scan this index replaced, kept here as the reference.
+    fn overlay_by_scan(changes: &mut Vec<(Change, u64)>, change: &Change, time: u64) {
+        let key = change.key();
+        let mut change = change.clone();
+        if let Some(index) = changes.iter().position(|(row, _)| row.key() == key) {
+            let (previous, _) = changes.remove(index);
+            change.inherit_deed_metadata(&previous);
+        }
+        changes.push((change, time));
+    }
+
+    fn chosen(key: &str, chosen: bool) -> Change {
+        Change::ChosenSet {
+            key: key.to_owned(),
+            chosen,
+        }
+    }
+
+    fn header(added_by: Option<&str>) -> Change {
+        Change::Deed {
+            id: DeedKey {
+                install: "a".to_owned(),
+                sequence: 1,
+            },
+            row: Some(DeedRow {
+                added_by: added_by.map(str::to_owned),
+                cohort_locked: added_by.map(|_| true),
+                created_on: WerdyDay::new(2026, 1, 1).unwrap(),
+                archived_from: None,
+                past_archives: Vec::new(),
+                name: None,
+                starter_key: None,
+                friday_upgraded: false,
+                starter_edit: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn overlay_matches_the_scan_it_replaced() {
+        // Duplicate keys in the base rows cannot come from the engine, but the
+        // index still handles them as the scan did.
+        let base = vec![
+            (chosen("a", true), 1),
+            (header(Some("teacher")), 2),
+            (chosen("b", true), 3),
+            (chosen("a", false), 4),
+            (chosen("c", true), 5),
+        ];
+        let local = [
+            (chosen("a", true), 10),
+            (header(None), 11),
+            (chosen("d", true), 12),
+            (chosen("a", true), 13),
+            (chosen("a", false), 14),
+            (chosen("d", false), 15),
+            (chosen("b", false), 16),
+        ];
+        let mut expected = base.clone();
+        let mut overlay = Overlay::new(base.into_iter());
+        for (change, time) in &local {
+            overlay_by_scan(&mut expected, change, *time);
+            overlay.put(change, *time);
+        }
+        let finished = overlay.finish();
+        assert_eq!(finished, expected);
+        // The local header kept the watcher fields of the row it replaced.
+        assert!(finished.contains(&(header(Some("teacher")), 11)));
+    }
+
+    #[test]
+    fn empty_overlay_takes_local_rows_in_order() {
+        let mut overlay = Overlay::new(std::iter::empty());
+        overlay.put(&chosen("a", true), 1);
+        overlay.put(&chosen("b", true), 2);
+        overlay.put(&chosen("a", false), 3);
+        assert_eq!(
+            overlay.finish(),
+            vec![(chosen("b", true), 2), (chosen("a", false), 3)]
+        );
     }
 }
