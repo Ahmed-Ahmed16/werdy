@@ -48,6 +48,19 @@ pub fn web_batch(
     let language = Language::from_code(&owner.settings.language);
     let mut batch = Vec::new();
     for notice in &plan.notifications {
+        if notice.target == Target::Streak {
+            let Some(send_at_ms) = epoch_at(notice.date, notice.minute)? else {
+                continue;
+            };
+            batch.push(PushReminder {
+                id: notice.id.clone(),
+                send_at_ms,
+                title: texts.get(language, "streak-reminder-title", &[]),
+                body: texts.get(language, "streak-reminder-body", &[]),
+                topic: push_topic("streak", &notice.id),
+            });
+            continue;
+        }
         let Target::Slot(slot) = &notice.target else {
             continue;
         };
@@ -74,22 +87,23 @@ pub fn web_batch(
         });
     }
     if let Some(last) = batch.last_mut() {
-        let prayer = plan
+        let notice = plan
             .notifications
             .iter()
             .find(|notice| notice.id == last.id)
-            .and_then(|notice| match &notice.target {
-                Target::Slot(slot) => {
-                    Some(slot_name(owner, notice.werdy_day, slot, texts, language))
-                }
-                Target::Deed(_) => None,
-            })
-            .ok_or_else(|| "missing final prayer".to_owned())?;
-        last.body = texts.get(
-            language,
-            "reminders-push-last",
-            &[("prayer", FluentValue::from(prayer))],
-        );
+            .ok_or_else(|| "missing final reminder".to_owned())?;
+        last.body = match &notice.target {
+            Target::Slot(slot) => {
+                let prayer = slot_name(owner, notice.werdy_day, slot, texts, language);
+                texts.get(
+                    language,
+                    "reminders-push-last",
+                    &[("prayer", FluentValue::from(prayer))],
+                )
+            }
+            Target::Streak => texts.get(language, "streak-reminder-push-last", &[]),
+            Target::Deed(_) => return Err("missing final prayer".to_owned()),
+        };
     }
     Ok(batch)
 }
@@ -173,6 +187,12 @@ fn notification_text(owner: &OwnerData, notice: &Notification, texts: &Texts) ->
     let name = match &notice.target {
         Target::Slot(slot) => slot_name(owner, notice.werdy_day, slot, texts, language),
         Target::Deed(id) => deed_name(owner, *id, texts),
+        Target::Streak => {
+            return (
+                texts.get(language, "streak-reminder-title", &[]),
+                texts.get(language, "streak-reminder-body", &[]),
+            );
+        }
     };
     let mut names: Vec<_> = notice
         .deeds

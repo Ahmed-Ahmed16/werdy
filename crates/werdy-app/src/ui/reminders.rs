@@ -410,7 +410,38 @@ pub(super) fn PrayerReminderRows() -> Element {
             for slot in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
                 SlotReminderRow { key: "{slot}", slot: slot.to_owned() }
             }
+            StreakReminderRow {}
         }
+    }
+}
+
+/// The after Isha "keep your streak" switch (#431). It shows only while the
+/// streak is on, since the reminder never comes without it.
+#[component]
+fn StreakReminderRow() -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let actions = use_actions();
+    let (shown, on) = {
+        let app = state.read();
+        (app.streak_shown(), app.data.settings.reminders.streak)
+    };
+    if !shown {
+        return rsx! {};
+    }
+    let name = i18n.t("streak-reminder-switch");
+    rsx! {
+        div { class: "notification-row streak-reminder-row",
+            span { class: "streak-reminder-icon", aria_hidden: "true", super::streak::FlameIcon { size: 18 } }
+            label { class: "notification-name", r#for: "reminder-switch-streak", "{name}" }
+            label { class: "reminder-switch notification-toggle",
+                input { id: "reminder-switch-streak", aria_label: "{name}", r#type: "checkbox", role: "switch", checked: on,
+                    onchange: move |event| actions.change(|app| app.set_streak_reminder(event.checked()))
+                }
+                span { aria_hidden: "true" }
+            }
+        }
+        p { class: "settings-help streak-reminder-help", {i18n.t("streak-reminder-help")} }
     }
 }
 

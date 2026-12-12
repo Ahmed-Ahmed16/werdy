@@ -483,6 +483,7 @@ struct PendingSettings {
     offsets: BTreeMap<WerdyDay, HijriOffset>,
     slot_reminders: BTreeMap<SlotKey, Option<SlotReminder>>,
     deed_reminders: BTreeMap<DeedId, Option<ClockTime>>,
+    streak_reminder: Option<bool>,
 }
 
 impl PendingSettings {
@@ -531,6 +532,9 @@ impl PendingSettings {
                     settings.reminders.deeds.remove(id);
                 }
             }
+        }
+        if let Some(on) = self.streak_reminder {
+            settings.reminders.streak = on;
         }
     }
 }
@@ -2087,6 +2091,13 @@ impl AppState {
             }
         }
         self.pending_settings.slot_reminders.insert(slot, reminder);
+    }
+
+    /// Turns the after Isha "keep your streak" reminder on or off (#431).
+    #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
+    pub fn set_streak_reminder(&mut self, on: bool) {
+        self.data.settings.reminders.streak = on;
+        self.pending_settings.streak_reminder = Some(on);
     }
 
     fn set_deed_reminder(&mut self, id: DeedId, reminder: Option<ClockTime>) {
@@ -6863,6 +6874,36 @@ mod reminder_tests {
         let saved = start(&store)?;
         assert!(saved.data.settings.reminders.slots.is_empty());
         assert!(!saved.data.settings.reminders.deeds.contains_key(&id));
+        Ok(())
+    }
+
+    #[test]
+    fn the_streak_reminder_switch_survives_a_reload_and_a_stale_save() -> TestResult {
+        let store = MemoryStore::default();
+        let mut first = start(&store)?;
+        let mut stale = start(&store)?;
+        assert!(first.data.settings.reminders.streak);
+        first.set_streak_reminder(false);
+        first.save_to(&store);
+        assert!(!start(&store)?.data.settings.reminders.streak);
+        // Another tab that never touched the switch keeps it off.
+        stale.set_slot_reminder(
+            SlotKey::new("asr"),
+            Some(SlotReminder::Prayer {
+                offset_minutes: PrayerDelay::try_from(10)?,
+            }),
+        );
+        stale.save_to(&store);
+        let loaded = start(&store)?;
+        assert!(!loaded.data.settings.reminders.streak);
+        assert!(
+            loaded
+                .data
+                .settings
+                .reminders
+                .slots
+                .contains_key(&SlotKey::new("asr"))
+        );
         Ok(())
     }
 

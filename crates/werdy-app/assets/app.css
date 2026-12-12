@@ -4947,3 +4947,15 @@ button.report-dot-button:focus-visible {
   }
 }
 /* Safe areas: end. */
+
+/* The after Isha streak reminder row (issue 431): the flame sits where the
+   prayer icons sit in the rows above it. */
+.streak-reminder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.streak-reminder-help {
+  margin-block-start: 0;
+}

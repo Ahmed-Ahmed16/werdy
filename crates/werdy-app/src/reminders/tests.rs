@@ -531,3 +531,65 @@ fn the_friday_dhuhr_reminder_says_jumuah_when_the_sheet_shows_jumuah() -> TestRe
     }
     Ok(())
 }
+
+/// A plan with the Isha reminder and the after Isha streak reminder (#431).
+fn isha_and_streak_plan(day: WerdyDay) -> Plan {
+    let notice = |id: &str, minute, target| Notification {
+        id: format!("{day:?}:{id}"),
+        date: day,
+        minute,
+        werdy_day: day,
+        target,
+        deeds: vec![DeedId(1)],
+    };
+    Plan {
+        notifications: vec![
+            notice("slot:isha", 1200, Target::Slot(SlotKey::new("isha"))),
+            notice("streak", 1260, Target::Streak),
+        ],
+        ..Plan::default()
+    }
+}
+
+#[test]
+fn the_streak_reminder_reaches_the_web_and_android_in_both_languages() -> TestResult {
+    let day = WerdyDay::new(2026, 12, 12)?;
+    let texts = Texts::load();
+    let at = |date, minute| epoch_millis(date, minute, 120).map(Some);
+    let clean = |text: &str| text.replace(['\u{2068}', '\u{2069}'], "");
+    let mut owner = dhuhr_owner("dhuhr_congregation")?;
+    let plan = isha_and_streak_plan(day);
+    for (language, title, body) in [
+        (
+            "en",
+            "Keep your streak",
+            "Your streak is waiting. A few deeds are left today.",
+        ),
+        (
+            "ar",
+            "حافظ على الستريك",
+            "الستريك ينتظرك. بقيت أعمال قليلة اليوم.",
+        ),
+    ] {
+        owner.settings.language = language.into();
+        let batch = web_batch(&owner, &plan, &texts, at)?;
+        assert_eq!(batch.len(), 2, "{language}");
+        let streak = &batch[1];
+        assert_eq!(streak.id, format!("{day:?}:streak"));
+        assert_eq!(clean(&streak.title), title);
+        // The day's last push asks to open werdy, and holds no count (0042).
+        assert!(clean(&streak.body).starts_with(body), "{language}");
+        assert_ne!(clean(&streak.body), body, "{language}");
+        assert!(!streak.body.chars().any(|c| c.is_ascii_digit()));
+        assert!(streak.topic.starts_with("streak-"));
+        // Before it, the Isha push keeps its plain text.
+        assert!(!clean(&batch[0].body).contains("werdy"), "{language}");
+
+        let alarms = payload(&owner, &plan, &texts, at)?;
+        let alarm = &alarms.notifications[1];
+        assert_eq!(alarm.id, format!("{day:?}:streak"));
+        assert_eq!(clean(&alarm.title), title);
+        assert_eq!(clean(&alarm.body), body);
+    }
+    Ok(())
+}

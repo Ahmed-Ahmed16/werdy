@@ -23,7 +23,13 @@ impl LocalMoment {
 pub enum Target {
     Slot(SlotKey),
     Deed(DeedId),
+    /// The "keep your streak" reminder after Isha (0068).
+    Streak,
 }
+
+/// Minutes after the Isha reminder when the streak reminder comes. The spec
+/// proposes 60 and leaves the final number to the owner (#426).
+pub const STREAK_REMINDER_DELAY_MINUTES: u16 = 60;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Notification {
@@ -35,7 +41,8 @@ pub struct Notification {
     pub minute: u16,
     pub werdy_day: WerdyDay,
     pub target: Target,
-    /// Only deeds still due and not completed, in id order.
+    /// Only deeds still due and not completed, in id order. For the streak
+    /// reminder, the due deeds that carry no mark yet.
     pub deeds: Vec<DeedId>,
 }
 
@@ -162,7 +169,64 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
                 notifications.extend(self.candidate(source, time.minutes(), Target::Deed(*id))?);
             }
         }
+        notifications.extend(self.streak_reminder(source)?);
         Ok(notifications)
+    }
+
+    /// One "keep your streak" reminder an hour after the Isha reminder, on
+    /// a day that does not count yet, when the streak through the day
+    /// before is at least one day (0068). It needs the Isha reminder, so an
+    /// owner who turned prayer reminders off gets no streak reminder either.
+    fn streak_reminder(&self, source: WerdyDay) -> Result<Option<Notification>, Error> {
+        let settings = &self.owner.settings;
+        if !settings.reminders.streak || !settings.show_streak || settings.location.is_none() {
+            return Ok(None);
+        }
+        let Some(SlotReminder::Prayer { offset_minutes }) =
+            settings.reminders.slots.get(&SlotKey::new("isha"))
+        else {
+            return Ok(None);
+        };
+        let isha = match self.calendar.prayer(source, "isha") {
+            Ok(minute) => minute,
+            Err(Error::Calendar(werdy_calendar::Error::IshaDoesNotOccur)) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let minute = isha + u16::from(u8::from(*offset_minutes)) + STREAK_REMINDER_DELAY_MINUTES;
+        let date = if minute >= 1440 {
+            source.next()?
+        } else {
+            source
+        };
+        let minute = minute % 1440;
+        if (date, minute) < (self.now.date, self.now.minute) || date > self.last {
+            return Ok(None);
+        }
+        let werdy_day = self.calendar.werdy_day(date, minute)?;
+        let records = self.owner.records();
+        let streak = werdy_core::streak(&records, werdy_day);
+        // Before today counts, the current streak is the run through the
+        // day before. A day that already counts needs no nudge.
+        if streak.today_counts || streak.current == 0 {
+            return Ok(None);
+        }
+        let deeds = self
+            .owner
+            .deeds
+            .iter()
+            .filter(|deed| !self.owner.deleted_deeds.contains(&deed.id))
+            .filter(|deed| deed.is_due_on(werdy_day, &records.calendar, &self.owner.marks))
+            .filter(|deed| !self.owner.marks.contains_key(&(deed.id, werdy_day)))
+            .map(|deed| deed.id)
+            .collect();
+        Ok(Some(Notification {
+            id: notification_id(source, &Target::Streak),
+            date,
+            minute,
+            werdy_day,
+            target: Target::Streak,
+            deeds,
+        }))
     }
 
     fn slot_minute(
@@ -250,6 +314,7 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
                 match target {
                     Target::Deed(id) => deed.id == *id,
                     Target::Slot(slot) => rule.is_some_and(|rule| rule.slot == *slot),
+                    Target::Streak => true,
                 }
             })
             .map(|deed| deed.id)
@@ -275,6 +340,7 @@ fn notification_id(source: WerdyDay, target: &Target) -> String {
     let key = match target {
         Target::Slot(slot) => format!("slot:{}", slot.0),
         Target::Deed(id) => format!("deed:{}", id.0),
+        Target::Streak => "streak".to_owned(),
     };
     format!("{year:04}-{month:02}-{day:02}:{key}")
 }

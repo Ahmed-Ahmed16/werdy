@@ -90,3 +90,10 @@ streak-intro-grace = لك يوم سماح كل أسبوع. لو لم يُحسب 
 streak-intro-badges = تأتي الأوسمة مع أطول ستريكس، ورمضان كاملًا، والصلاة في جماعة. تراها أنت ومن قبلتهم فقط.
 streak-intro-off = يمكنك إطفاء الستريك والأوسمة متى شئت من الإعدادات، في «اللغة والمظهر».
 streak-intro-done = فهمت
+
+## The after Isha "keep your streak" reminder (issue 431).
+streak-reminder-switch = تذكير الحفاظ على الستريك
+streak-reminder-help = بعد تذكير العشاء بساعة، إن لم يمتلئ يومك ٨٠٪ وكان لك ستريك قائم.
+streak-reminder-title = حافظ على الستريك
+streak-reminder-body = الستريك ينتظرك. بقيت أعمال قليلة اليوم.
+streak-reminder-push-last = { streak-reminder-body } افتح وِردي لتستمر التذكيرات.
