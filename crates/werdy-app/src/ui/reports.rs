@@ -20,7 +20,7 @@ use super::prayer_icon::PrayerIcon;
 use crate::starter::{fard_prayer_sources, habit_sources, sunnah_other_sources, sunnah_sources};
 use crate::state::{AppState, Screen};
 
-mod model;
+pub(super) mod model;
 
 use model::{
     InlineDayStripContent, SelectedPrayerCell, ShareCell, band_name, change_line, day_bar_strip,
@@ -99,8 +99,11 @@ pub fn ReportsScreen() -> Element {
                                 if !fresh { SlotBlock { key: "{period:?}-{steps_back}", report: Rc::clone(&report) } }
                                 if !fresh { HabitBlock { key: "habit-{period:?}-{steps_back}", report: Rc::clone(&report) } }
                                 CategorySplit { report: Rc::clone(&report) }
-                                NotDue { report }
+                                NotDue { report: Rc::clone(&report) }
                             }
+                        }
+                        if let (Some(&first), Some(&last)) = (report.days.first(), report.days.last()) {
+                            super::tracker::PrintTracker { key: "{first:?}-{last:?}", first, last }
                         }
                     }
                 },
