@@ -146,12 +146,27 @@ fn theme_colors(theme: Theme, palette: Palette) -> (&'static str, &'static str) 
 
 fn sync_document_theme_script(theme: Theme, palette: Palette) -> String {
     let (light, dark) = theme_colors(theme, palette);
-    let (theme, palette) = (theme.code(), palette.code());
+    theme_script(theme.code(), palette.code(), light, dark)
+}
+
+/// Quotes a value as a JavaScript string literal, so no value can end the
+/// string early and run as code.
+pub(crate) fn js_string(value: &str) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "\"\"".into())
+}
+
+fn theme_script(theme: &str, palette: &str, light: &str, dark: &str) -> String {
+    let (theme, palette, light, dark) = (
+        js_string(theme),
+        js_string(palette),
+        js_string(light),
+        js_string(dark),
+    );
     format!(
-        "Object.assign(document.documentElement.dataset, {{ theme: '{theme}', palette: '{palette}' }});\
-         if (window.werdySyncThemeColor) {{ window.werdySyncThemeColor('{theme}', '{palette}'); }} else {{\
-         document.querySelector('meta[name=\"theme-color\"][media=\"(prefers-color-scheme: light)\"]')?.setAttribute('content', '{light}');\
-         document.querySelector('meta[name=\"theme-color\"][media=\"(prefers-color-scheme: dark)\"]')?.setAttribute('content', '{dark}');\
+        "Object.assign(document.documentElement.dataset, {{ theme: {theme}, palette: {palette} }});\
+         if (window.werdySyncThemeColor) {{ window.werdySyncThemeColor({theme}, {palette}); }} else {{\
+         document.querySelector('meta[name=\"theme-color\"][media=\"(prefers-color-scheme: light)\"]')?.setAttribute('content', {light});\
+         document.querySelector('meta[name=\"theme-color\"][media=\"(prefers-color-scheme: dark)\"]')?.setAttribute('content', {dark});\
          }}"
     )
 }
@@ -161,10 +176,11 @@ fn sync_document_theme_script(theme: Theme, palette: Palette) -> String {
 /// names match `LOOK_CACHE` and `lookUrl` in scripts/service-worker.template.js.
 #[cfg(any(test, target_arch = "wasm32"))]
 fn worker_look_script(palette: &str) -> String {
+    let look = js_string(&serde_json::json!({ "palette": palette }).to_string());
     format!(
         "if (navigator.serviceWorker && self.caches) {{\
          navigator.serviceWorker.ready.then((registration) => caches.open('werdy.look').then((cache) =>\
-         cache.put(new URL('look.json', registration.scope).href, new Response(JSON.stringify({{ palette: '{palette}' }}),\
+         cache.put(new URL('look.json', registration.scope).href, new Response({look},\
          {{ headers: {{ 'content-type': 'application/json' }} }})))).catch(() => {{}});\
          }}"
     )
@@ -178,7 +194,7 @@ mod tests {
 
     use super::{
         reset_demo, start_app_state, sync_document_theme_script, theme_color_pair, theme_colors,
-        worker_look_script,
+        theme_script, worker_look_script,
     };
     use crate::account::{AccountStore, storage::MemoryVault};
     use crate::platform::DataMode;
@@ -802,9 +818,69 @@ mod tests {
             assert_eq!(theme_colors(Theme::Light, palette), (light, light));
             assert_eq!(theme_colors(Theme::Dark, palette), (dark, dark));
             let script = sync_document_theme_script(Theme::Dark, palette);
-            assert!(script.contains(&format!("window.werdySyncThemeColor('dark', '{code}')")));
+            assert!(script.contains(&format!("window.werdySyncThemeColor(\"dark\", \"{code}\")")));
             assert!(script.contains(dark));
         }
+    }
+
+    /// Runs a script in node and returns what it printed, or None when node
+    /// is missing.
+    fn run_node(script: &str) -> Option<String> {
+        let output = std::process::Command::new("node")
+            .arg("-e")
+            .arg(script)
+            .output()
+            .ok()?;
+        assert!(
+            output.status.success(),
+            "node failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    const HOSTILE: &str = "x'); globalThis.ran = true; ('\"\\\n</script>";
+
+    #[test]
+    fn theme_script_keeps_every_value_inside_its_string() {
+        let script = theme_script(HOSTILE, HOSTILE, HOSTILE, HOSTILE);
+        let harness = format!(
+            "const seen = [];\
+             globalThis.document = {{ documentElement: {{ dataset: {{}} }}, querySelector: () => ({{ setAttribute: (_, v) => seen.push(v) }}) }};\
+             globalThis.window = {{}};\
+             {script}\n\
+             seen.push(document.documentElement.dataset.theme, document.documentElement.dataset.palette);\
+             console.log(JSON.stringify({{ ran: globalThis.ran === true, seen }}));"
+        );
+        let Some(out) = run_node(&harness) else {
+            return;
+        };
+        let out: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(out["ran"], false, "a value ran as code");
+        assert_eq!(
+            out["seen"],
+            serde_json::json!([HOSTILE, HOSTILE, HOSTILE, HOSTILE])
+        );
+    }
+
+    #[test]
+    fn worker_look_keeps_the_palette_inside_its_string() {
+        let script = worker_look_script(HOSTILE);
+        let harness = format!(
+            "let body;\
+             globalThis.self = {{ caches: true }};\
+             Object.defineProperty(globalThis, 'navigator', {{ value: {{ serviceWorker: {{ ready: {{ then: (f) => f({{ scope: 'https://x/' }}) }} }} }} }});\
+             globalThis.caches = {{ open: () => ({{ then: (f) => {{ f({{ put: (_, r) => {{ body = r; }} }}); return {{ catch() {{}} }}; }} }}) }};\
+             globalThis.Response = class {{ constructor(b) {{ this.b = b; }} }};\
+             {script}\n\
+             console.log(JSON.stringify({{ ran: globalThis.ran === true, palette: JSON.parse(body.b).palette }}));"
+        );
+        let Some(out) = run_node(&harness) else {
+            return;
+        };
+        let out: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(out["ran"], false, "the palette ran as code");
+        assert_eq!(out["palette"], HOSTILE);
     }
 
     #[test]
@@ -816,7 +892,7 @@ mod tests {
             let script = worker_look_script(palette);
             assert!(script.contains("caches.open('werdy.look')"));
             assert!(script.contains("new URL('look.json', registration.scope)"));
-            assert!(script.contains(&format!("palette: '{palette}'")));
+            assert!(script.contains(&format!(r#"new Response("{{\"palette\":\"{palette}\"}}""#)));
         }
     }
 }

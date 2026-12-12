@@ -96,8 +96,9 @@ fn set_push_enabled(key: &str, value: bool) -> Result<(), String> {
 
 fn browser(operation: &str) -> Eval {
     document::eval(&format!(
-        "const operation={operation:?}; const key={:?};\n{}",
-        config::VAPID_PUBLIC_KEY,
+        "const operation={}; const key={};\n{}",
+        crate::ui::js_string(operation),
+        crate::ui::js_string(config::VAPID_PUBLIC_KEY),
         include_str!("push.js")
     ))
 }

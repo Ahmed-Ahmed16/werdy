@@ -175,7 +175,8 @@ impl Step {
 
 fn write_entry(method: &str, entry: &Entry) {
     if let Ok(entry) = serde_json::to_string(entry) {
-        let _ = document::eval(&format!("window.werdyWriteRoute?.('{method}', {entry})"));
+        let method = super::js_string(method);
+        let _ = document::eval(&format!("window.werdyWriteRoute?.({method}, {entry})"));
     }
 }
 
