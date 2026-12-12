@@ -344,13 +344,20 @@ mod tests {
             );
         }
     }
+    thread_local! {
+        /// Location saved, Isha reminder on, streak reminder chosen.
+        static STREAK_ROW_CASE: std::cell::Cell<(bool, bool, bool)> =
+            const { std::cell::Cell::new((true, true, true)) };
+    }
+
     #[allow(clippy::unwrap_used)]
-    fn streak_reminder_row_texts(isha_on: bool) -> Vec<String> {
+    fn streak_reminder_row_texts(location: bool, isha: bool, chosen: bool) -> Vec<String> {
         use dioxus::prelude::*;
         use werdy_core::SlotKey;
         use werdy_store::{PrayerDelay, SlotReminder};
 
-        fn rows(isha_on: bool) -> Element {
+        fn rows() -> Element {
+            let (location, isha, chosen) = STREAK_ROW_CASE.with(std::cell::Cell::get);
             use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
             let store = use_hook(|| Rc::new(demo_store()));
             let state = use_signal(|| {
@@ -358,7 +365,17 @@ mod tests {
                 app.data.settings.language = "en".into();
                 app.data.settings.show_streak = true;
                 app.data.settings.reminders.slots.clear();
-                if isha_on {
+                app.data.settings.location = if location {
+                    werdy_store::Location::new(
+                        Some("cairo".to_owned()),
+                        Some("EG".to_owned()),
+                        30.04,
+                        31.24,
+                    )
+                } else {
+                    None
+                };
+                if isha {
                     app.set_slot_reminder(
                         SlotKey::new("isha"),
                         Some(SlotReminder::Prayer {
@@ -366,12 +383,7 @@ mod tests {
                         }),
                     );
                 }
-                app.data.settings.location = werdy_store::Location::new(
-                    Some("cairo".to_owned()),
-                    Some("EG".to_owned()),
-                    30.04,
-                    31.24,
-                );
+                app.set_streak_reminder(chosen);
                 app
             });
             let store = use_signal(|| store as Rc<dyn werdy_store::Store>);
@@ -379,14 +391,9 @@ mod tests {
             use_context_provider(|| super::context::Actions::new(state, store));
             rsx! { super::reminders::PrayerReminderRows {} }
         }
-        fn with_isha() -> Element {
-            rows(true)
-        }
-        fn without_isha() -> Element {
-            rows(false)
-        }
 
-        let mut dom = VirtualDom::new(if isha_on { with_isha } else { without_isha });
+        STREAK_ROW_CASE.with(|case| case.set((location, isha, chosen)));
+        let mut dom = VirtualDom::new(rows);
         let edits = dom.rebuild_to_vec();
         edits
             .edits
@@ -399,14 +406,27 @@ mod tests {
     }
 
     #[test]
-    fn the_streak_reminder_row_says_it_waits_while_the_isha_reminder_is_off() {
+    fn the_streak_reminder_row_says_what_it_waits_for() {
         let texts = crate::i18n::Texts::load();
         let word = |key| texts.get(crate::i18n::Language::English, key, &[]);
-        let off = streak_reminder_row_texts(false);
-        assert!(off.contains(&word("reminders-waiting-isha")), "{off:?}");
-        let on = streak_reminder_row_texts(true);
-        assert!(on.contains(&word("reminders-on")), "{on:?}");
-        assert!(!on.contains(&word("reminders-waiting-isha")));
+        let cases = [
+            ((false, true, true), "reminders-waiting-location"),
+            ((true, false, true), "reminders-waiting-isha"),
+            ((true, true, true), "reminders-on"),
+            ((true, true, false), "reminders-off"),
+        ];
+        let all = [
+            "reminders-waiting-location",
+            "reminders-waiting-isha",
+            "reminders-on",
+        ];
+        for ((location, isha, chosen), expected) in cases {
+            let shown = streak_reminder_row_texts(location, isha, chosen);
+            assert!(shown.contains(&word(expected)), "{expected}: {shown:?}");
+            for other in all.iter().filter(|key| **key != expected) {
+                assert!(!shown.contains(&word(other)), "{other} with {expected}");
+            }
+        }
     }
 
     #[test]

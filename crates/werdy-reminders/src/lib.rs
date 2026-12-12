@@ -76,6 +76,28 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
+/// What keeps the after Isha streak reminder (#431) from coming, apart from
+/// its own switch and the streak switch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StreakReminderWait {
+    /// No saved location, so there are no prayer times.
+    Location,
+    /// The Isha reminder is off.
+    IshaReminder,
+}
+
+/// Why the streak reminder cannot come yet, or None when it can. The planner
+/// and the settings row both use this, so they never disagree.
+pub fn streak_reminder_wait(settings: &Settings) -> Option<StreakReminderWait> {
+    if settings.location.is_none() {
+        return Some(StreakReminderWait::Location);
+    }
+    match settings.reminders.slots.get(&SlotKey::new("isha")) {
+        Some(SlotReminder::Prayer { .. }) => None,
+        _ => Some(StreakReminderWait::IshaReminder),
+    }
+}
+
 /// Plans `days` local dates including today. Zero returns an empty plan.
 /// Keeps the current minute; omits earlier minutes. Unknown or deleted deeds are ignored.
 /// `offset_at` takes a date and elapsed minutes from that date's local midnight,
@@ -179,7 +201,10 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
     /// owner who turned prayer reminders off gets no streak reminder either.
     fn streak_reminder(&self, source: WerdyDay) -> Result<Option<Notification>, Error> {
         let settings = &self.owner.settings;
-        if !settings.reminders.streak || !settings.show_streak || settings.location.is_none() {
+        if !settings.reminders.streak
+            || !settings.show_streak
+            || streak_reminder_wait(settings).is_some()
+        {
             return Ok(None);
         }
         let Some(SlotReminder::Prayer { offset_minutes }) =

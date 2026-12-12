@@ -422,35 +422,39 @@ fn StreakReminderRow() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let actions = use_actions();
-    let (shown, chosen, can_run) = {
+    let (shown, chosen, wait) = {
         let app = state.read();
         (
             app.streak_shown(),
             app.data.settings.reminders.streak,
-            app.streak_reminder_can_run(),
+            app.streak_reminder_wait(),
         )
     };
     if !shown {
         return rsx! {};
     }
     let name = i18n.t("streak-reminder-switch");
-    // Without a location and the Isha reminder nothing is sent, so the
-    // switch is grayed out and keeps showing the owner's saved choice, with
-    // a word that says it waits for the Isha reminder.
-    let state_word = i18n.t(if !can_run {
-        "reminders-waiting-isha"
-    } else if chosen {
-        "reminders-on"
-    } else {
-        "reminders-off"
+    // While a location or the Isha reminder is missing nothing is sent, so
+    // the switch is grayed out and the row says what it waits for. It stays
+    // pressable, so the owner can turn it off before turning Isha on.
+    let state_word = i18n.t(match (wait, chosen) {
+        (Some(werdy_reminders::StreakReminderWait::Location), _) => "reminders-waiting-location",
+        (Some(werdy_reminders::StreakReminderWait::IshaReminder), _) => "reminders-waiting-isha",
+        (None, true) => "reminders-on",
+        (None, false) => "reminders-off",
     });
+    let switch_class = if wait.is_some() {
+        "reminder-switch notification-toggle reminder-switch-waiting"
+    } else {
+        "reminder-switch notification-toggle"
+    };
     rsx! {
         div { class: "notification-row streak-reminder-row",
             span { class: "streak-reminder-icon", aria_hidden: "true", super::streak::FlameIcon { size: 18 } }
             label { class: "notification-name", r#for: "reminder-switch-streak", "{name}" }
-            span { class: "settings-help", "{state_word}" }
-            label { class: if can_run { "reminder-switch notification-toggle" } else { "reminder-switch notification-toggle reminder-switch-waiting" },
-                input { id: "reminder-switch-streak", aria_label: "{name}", aria_describedby: "streak-reminder-help", r#type: "checkbox", role: "switch", checked: chosen, disabled: !can_run,
+            span { id: "streak-reminder-state", class: "settings-help", "{state_word}" }
+            label { class: switch_class,
+                input { id: "reminder-switch-streak", aria_label: "{name}", aria_describedby: "streak-reminder-state streak-reminder-help", r#type: "checkbox", role: "switch", checked: chosen,
                     onchange: move |event| actions.change(|app| app.set_streak_reminder(event.checked()))
                 }
                 span { aria_hidden: "true" }

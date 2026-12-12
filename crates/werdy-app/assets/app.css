@@ -4247,15 +4247,11 @@ button.report-dot-button:focus-visible {
   background: var(--on-primary);
 }
 
-/* A switch that cannot act yet, like the streak reminder without the Isha
-   reminder: grayed out and not pressable. */
+/* A switch whose reminder cannot come yet, like the streak reminder
+   without the Isha reminder: grayed out, still pressable to change the
+   saved choice. */
 .reminder-switch-waiting {
-  cursor: not-allowed;
   opacity: 0.45;
-}
-
-.reminder-switch input:disabled {
-  cursor: not-allowed;
 }
 
 .reminder-switch input:focus-visible + span::before {
