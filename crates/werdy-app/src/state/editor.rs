@@ -1,0 +1,356 @@
+//! The deed editor: drafts, saving, archiving and deleting deeds.
+
+use std::collections::BTreeSet;
+
+use werdy_core::{
+    CategoryKey, Deed, DeedId, DeedRule, MarkEntry, Schedule, SlotKey, Target, Weekday,
+    convert_mark_for_target, delete_deed,
+};
+use werdy_store::{ClockTime, DeedName};
+
+use super::AppState;
+
+/// Editable fields. A new deed starts daily, at any time, with no target.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EditorDraft {
+    pub name: String,
+    /// Name shown when editing began, including its translation.
+    pub original_name: Option<String>,
+    pub category: CategoryKey,
+    pub slot: SlotKey,
+    pub schedule: Schedule,
+    pub target_enabled: bool,
+    pub target_amount: u32,
+    pub target_unit: String,
+    pub reminder: Option<ClockTime>,
+}
+
+impl Default for EditorDraft {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            original_name: None,
+            category: CategoryKey::new("other"),
+            slot: SlotKey::new("any_time"),
+            schedule: Schedule::EveryDay,
+            target_enabled: false,
+            target_amount: 1,
+            target_unit: "times".to_owned(),
+            reminder: None,
+        }
+    }
+}
+
+impl EditorDraft {
+    pub fn weekdays(&mut self) {
+        self.schedule = Schedule::Weekdays(BTreeSet::new());
+    }
+
+    pub fn toggle_weekday(&mut self, weekday: Weekday) {
+        if let Schedule::Weekdays(days) = &mut self.schedule
+            && !days.insert(weekday)
+        {
+            days.remove(&weekday);
+        }
+    }
+
+    pub(super) fn rule(&self) -> Result<DeedRule, EditorError> {
+        if matches!(&self.schedule, Schedule::Weekdays(days) if days.is_empty()) {
+            return Err(EditorError::NoWeekday);
+        }
+        let target = self
+            .target_enabled
+            .then(|| Target::new(self.target_amount, &self.target_unit))
+            .transpose()
+            .map_err(|_| EditorError::InvalidTarget)?;
+        Ok(DeedRule {
+            schedule: self.schedule.clone(),
+            target,
+            category: self.category.clone(),
+            slot: self.slot.clone(),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EditorError {
+    EmptyName,
+    NameTooLong,
+    NoWeekday,
+    InvalidTarget,
+    MissingDeed,
+    LockedDeed,
+    StarterAlreadyTracked,
+    RuleChange,
+    DeleteNotConfirmed,
+}
+
+impl std::fmt::Display for EditorError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{self:?}")
+    }
+}
+
+impl std::error::Error for EditorError {}
+
+/// One pending change to a deed until storage accepts it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum DeedChange {
+    Upsert {
+        deed: Box<Deed>,
+        name: DeedName,
+        created: bool,
+    },
+    FridaySelectionEdit {
+        before: Box<Deed>,
+        after: Box<Deed>,
+    },
+    Delete,
+}
+
+impl AppState {
+    /// Returns the stored name of a deed.
+    pub fn deed_name(&self, deed_id: DeedId) -> Option<&DeedName> {
+        self.data.names.get(&deed_id)
+    }
+
+    pub fn draft_for(&self, id: DeedId) -> Option<EditorDraft> {
+        let deed = self.data.deeds.iter().find(|deed| deed.id == id)?;
+        let rule = deed.rule_on(self.today)?;
+        let name = match self.data.names.get(&id)? {
+            DeedName::Text(text) | DeedName::Key(text) => text.clone(),
+        };
+        Some(EditorDraft {
+            name,
+            original_name: None,
+            reminder: self.data.settings.reminders.deeds.get(&id).copied(),
+            category: rule.category.clone(),
+            slot: rule.slot.clone(),
+            schedule: rule.schedule.clone(),
+            target_enabled: rule.target.is_some(),
+            target_amount: rule.target.as_ref().map_or(1, Target::amount),
+            target_unit: rule
+                .target
+                .as_ref()
+                .map_or_else(|| "times".to_owned(), |target| target.unit().to_owned()),
+        })
+    }
+
+    pub(super) fn check_deed_editable(&self, id: DeedId) -> Result<(), EditorError> {
+        if self.data.cohort_locked_deeds.contains(&id) {
+            return Err(EditorError::LockedDeed);
+        }
+        Ok(())
+    }
+
+    pub fn save_deed(
+        &mut self,
+        id: Option<DeedId>,
+        draft: &EditorDraft,
+    ) -> Result<DeedId, EditorError> {
+        if let Some(id) = id {
+            self.check_deed_editable(id)?;
+        }
+        let name = draft.name.trim();
+        if name.is_empty() {
+            return Err(EditorError::EmptyName);
+        }
+        if name.len() > werdy_sync::MAX_NAME_BYTES {
+            return Err(EditorError::NameTooLong);
+        }
+        let rule = draft.rule()?;
+        let created = id.is_none();
+        let mut rule_changed = false;
+        let id = if let Some(id) = id {
+            let deed = self
+                .data
+                .deeds
+                .iter_mut()
+                .find(|deed| deed.id == id)
+                .ok_or(EditorError::MissingDeed)?;
+            let old_rule = deed.rule_on(self.today);
+            if old_rule != Some(&rule) {
+                let old_target = old_rule.and_then(|rule| rule.target.clone());
+                let new_target = rule.target.clone();
+                deed.change_rule(self.today, rule)
+                    .map_err(|_| EditorError::RuleChange)?;
+                rule_changed = true;
+                if old_target.is_some() != new_target.is_some()
+                    && let Some(entry) = self.data.marks.get(&(id, self.today)).copied()
+                {
+                    let mark = convert_mark_for_target(
+                        entry.mark,
+                        old_target.as_ref(),
+                        new_target.as_ref(),
+                    );
+                    self.data.set_mark(
+                        id,
+                        self.today,
+                        Some(MarkEntry::new(mark, self.today)),
+                        crate::platform::change_time(),
+                    );
+                }
+            }
+            id
+        } else {
+            let id = self.data.next_deed_id();
+            if id.0 <= self.data.last_deed_id
+                || self.data.deleted_deeds.contains(&id)
+                || self.data.deeds.iter().any(|deed| deed.id == id)
+            {
+                return Err(EditorError::RuleChange);
+            }
+            self.data.last_deed_id = id.0;
+            self.data.deeds.push(Deed::new(id, self.today, rule));
+            id
+        };
+        let name = match self.data.names.get(&id) {
+            Some(DeedName::Key(key))
+                if draft.original_name.as_deref() == Some(name) || key == name =>
+            {
+                DeedName::Key(key.clone())
+            }
+            _ => DeedName::Text(name.to_owned()),
+        };
+        let created = created
+            || matches!(
+                self.deed_changes.get(&id),
+                Some(DeedChange::Upsert { created: true, .. })
+            );
+        if self.data.names.get(&id) != Some(&name) {
+            self.data.names.insert(id, name.clone());
+            if !created {
+                self.renamed_deeds.insert(id, name.clone());
+            }
+        }
+        if self.data.settings.reminders.deeds.get(&id).copied() != draft.reminder {
+            self.set_deed_reminder(id, draft.reminder);
+        }
+        if (created || rule_changed)
+            && let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
+        {
+            self.deed_changes.insert(
+                id,
+                DeedChange::Upsert {
+                    deed: Box::new(deed.clone()),
+                    name,
+                    created,
+                },
+            );
+        }
+        Ok(id)
+    }
+
+    pub fn archive_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
+        self.check_deed_editable(id)?;
+        let deed = self
+            .data
+            .deeds
+            .iter_mut()
+            .find(|deed| deed.id == id)
+            .ok_or(EditorError::MissingDeed)?;
+        deed.archive(self.today)
+            .map_err(|_| EditorError::RuleChange)?;
+        self.record_upsert(id);
+        Ok(())
+    }
+
+    pub fn restore_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
+        self.check_deed_editable(id)?;
+        if self.starter_restore_conflicts(id) {
+            return Err(EditorError::StarterAlreadyTracked);
+        }
+        let deed = self
+            .data
+            .deeds
+            .iter_mut()
+            .find(|deed| deed.id == id)
+            .ok_or(EditorError::MissingDeed)?;
+        deed.restore(self.today)
+            .map_err(|_| EditorError::RuleChange)?;
+        self.record_upsert(id);
+        Ok(())
+    }
+
+    pub(super) fn is_support_deed(&self, id: DeedId) -> bool {
+        self.data
+            .deed_keys
+            .get(&id)
+            .is_some_and(|key| key.install.starts_with(werdy_store::WATCHER_INSTALL_PREFIX))
+    }
+
+    /// A restored starter would count beside another active copy of the same
+    /// starter until the next sync. The server gives personal copies the
+    /// shared days, but a local edit to a Support header would be sent as
+    /// the owner's intent, so both directions are refused on the device.
+    /// A copy that starts on a later day, or whose past archive ends on a
+    /// later day, counts too, since the day can change before the next sync.
+    pub(super) fn starter_restore_conflicts(&self, id: DeedId) -> bool {
+        let Some(key) = self.data.starter_keys.get(&id) else {
+            return false;
+        };
+        self.data.deeds.iter().any(|deed| {
+            deed.id != id
+                && self.data.starter_keys.get(&deed.id) == Some(key)
+                && deed.is_active_on_or_after(self.today)
+        })
+    }
+
+    pub fn delete_deed_confirmed(
+        &mut self,
+        id: DeedId,
+        confirmed: bool,
+    ) -> Result<(), EditorError> {
+        if !confirmed {
+            return Err(EditorError::DeleteNotConfirmed);
+        }
+        self.check_deed_editable(id)?;
+        if !self.data.deeds.iter().any(|deed| deed.id == id) {
+            return Err(EditorError::MissingDeed);
+        }
+        let unsaved = matches!(
+            self.deed_changes.get(&id),
+            Some(DeedChange::Upsert { created: true, .. })
+        );
+        let data = &mut *self.data;
+        delete_deed(&mut data.deeds, &mut data.marks, id);
+        self.set_deed_reminder(id, None);
+        self.invalidate_kept_days();
+        self.data.names.remove(&id);
+        self.renamed_deeds.remove(&id);
+        self.data.starter_keys.remove(&id);
+        self.data.friday_upgrade_handled.remove(&id);
+        self.data
+            .mark_revisions
+            .retain(|(deed_id, _), _| *deed_id != id);
+        self.data
+            .cleared_marks
+            .retain(|(deed_id, _), _| *deed_id != id);
+        if unsaved {
+            self.deed_changes.remove(&id);
+        } else {
+            self.data.deleted_deeds.insert(id);
+            self.deed_changes.insert(id, DeedChange::Delete);
+        }
+        Ok(())
+    }
+
+    pub(super) fn record_upsert(&mut self, id: DeedId) {
+        let created = matches!(
+            self.deed_changes.get(&id),
+            Some(DeedChange::Upsert { created: true, .. })
+        );
+        if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
+            && let Some(name) = self.data.names.get(&id)
+        {
+            self.deed_changes.insert(
+                id,
+                DeedChange::Upsert {
+                    deed: Box::new(deed.clone()),
+                    name: name.clone(),
+                    created,
+                },
+            );
+        }
+    }
+}
