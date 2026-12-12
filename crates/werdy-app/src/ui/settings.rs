@@ -7,6 +7,7 @@ use werdy_store::{Digits, Palette, PrayerMethod, Theme};
 
 use super::context::{use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward, GitHubMark, LineIcon, WerdyLogo, line};
+use super::surface::Surface;
 use crate::i18n::Language;
 use crate::links::{ProjectLinkKind, project_links_now};
 use crate::state::{AppState, EditorError, Screen, SettingsPage};
@@ -301,6 +302,7 @@ fn AppearanceSettings() -> Element {
     let theme = settings.theme;
     let palette = settings.palette;
     let show_streak = settings.show_streak;
+    let glass = super::surface::current_surface() == Surface::Glass;
 
     rsx! {
             div { class: "settings-card",
@@ -362,6 +364,15 @@ fn AppearanceSettings() -> Element {
                         }
                     }
                 }
+            }
+            section { class: "settings-card glass-setting",
+                label { class: "reminder-switch",
+                    input { id: "settings-glass", r#type: "checkbox", role: "switch", checked: glass,
+                        onchange: move |event| super::surface::set_surface(if event.checked() { Surface::Glass } else { Surface::Solid })
+                    }
+                    span { {i18n.t("settings-glass")} }
+                }
+                p { class: "settings-help", {i18n.t("settings-glass-help")} }
             }
             section { class: "settings-card",
                 h2 { class: "card-title streak-settings-title",

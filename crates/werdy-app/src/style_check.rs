@@ -661,3 +661,61 @@ fn every_size_token_is_used_and_small_text_uses_one() {
         assert!(!APP_CSS.contains(raw), "{raw} should use its size token");
     }
 }
+
+/// The glass chrome block (#383), from its start comment to its end comment.
+fn glass_block() -> &'static str {
+    let start = APP_CSS
+        .find("/* Glass chrome (issue 383): start.")
+        .expect("glass start");
+    let end = APP_CSS.find("/* Glass chrome: end. */").expect("glass end");
+    &APP_CSS[start..end]
+}
+
+#[test]
+fn glass_chrome_is_only_drawn_where_supported_and_can_be_turned_off() {
+    let block = glass_block();
+    let supports = block.find("@supports").expect("an @supports guard");
+    assert!(block[supports..].contains("-webkit-backdrop-filter: blur(1px)"));
+    // Every glass rule sits under the guard and skips the solid choice.
+    for line in block.lines().filter(|line| line.trim_end().ends_with('{')) {
+        let line = line.trim();
+        if line.starts_with("@supports")
+            || line.starts_with("and ")
+            || line.starts_with(".glass-setting")
+        {
+            continue;
+        }
+        assert!(
+            line.starts_with(r#".werdy-root:not([data-surface="solid"])"#),
+            "glass rule outside the switch: {line}"
+        );
+    }
+    // The switch hides where glass can not draw.
+    assert!(block.contains("@supports not ("));
+    assert!(block.contains(".glass-setting { display: none; }"));
+    // iOS Safari needs the prefixed property next to every blur.
+    assert_eq!(
+        block
+            .matches("  backdrop-filter: var(--glass-filter)")
+            .count(),
+        block
+            .matches("-webkit-backdrop-filter: var(--glass-filter)")
+            .count()
+    );
+}
+
+#[test]
+fn glass_keeps_most_of_the_surface_colour_for_contrast() {
+    let block = glass_block();
+    assert!(block.contains("--glass-opacity: 90%;"));
+    // Lists and cards stay solid: glass is for the chrome only.
+    for selector in [
+        ".slot ",
+        ".slot-strip",
+        ".deed-row",
+        ".settings-card",
+        ".report-surface",
+    ] {
+        assert!(!block.contains(selector), "{selector} must stay solid");
+    }
+}
