@@ -24,9 +24,13 @@ pub use cohort::{
     WatcherOps, check_cohort_batch, check_watcher_batch,
 };
 pub use email::normalize_email;
+mod reasons;
 mod rows;
 mod undo;
 mod watch;
+pub use reasons::{
+    InvalidReason, LocalError, Refusal, ReplyError, RowError, StreamError, WatcherError,
+};
 pub use watch::{CheckpointError, WatchView};
 #[cfg(feature = "supabase")]
 mod supabase;
@@ -66,7 +70,8 @@ use lookup::Lookup;
 pub enum SyncError {
     Http(u16),
     Backend(String),
-    Invalid(String),
+    /// Sync data was refused; the reason says why.
+    Invalid(InvalidReason),
     /// A saved watch view could not be written or read back.
     CorruptCheckpoint(CheckpointError),
     Exhausted,
@@ -102,8 +107,8 @@ impl std::fmt::Display for SyncError {
 
 impl std::error::Error for SyncError {}
 
-fn invalid(reason: &str) -> SyncError {
-    SyncError::Invalid(reason.to_owned())
+fn invalid(reason: impl Into<InvalidReason>) -> SyncError {
+    SyncError::Invalid(reason.into())
 }
 
 /// A lasting operation identity makes an ambiguous network failure safe to retry.
@@ -267,7 +272,7 @@ impl Sync {
     pub fn move_install(&mut self, new_install: &str) -> Result<(), SyncError> {
         rows::validate_install(new_install)?;
         if new_install == self.install {
-            return Err(invalid("new install matches current install"));
+            return Err(invalid(StreamError::SameInstall));
         }
         let next = u64::try_from(self.outbox.len())
             .ok()
@@ -291,7 +296,7 @@ impl Sync {
         records: &mut OwnerData,
     ) -> Result<(), SyncError> {
         if self.install != collision.install || self.cursor != collision.from_cursor {
-            return Err(invalid("collision belongs to another state"));
+            return Err(invalid(StreamError::ForeignCollision));
         }
         let mut staged = self.clone();
         staged.retry_held()?;
@@ -496,7 +501,7 @@ impl Sync {
             || self.cursor > completed.cursor
             || !completed.outbox.is_empty()
         {
-            return Err(invalid("background sync belongs to another state"));
+            return Err(invalid(StreamError::ForeignBackground));
         }
         let mut staged = self.clone();
         for row in &completed.accepted {
@@ -548,7 +553,7 @@ impl Sync {
                         || (binding.remote == *remote && binding.local != *local)
                 })
             {
-                return Err(invalid("conflicting deed identity"));
+                return Err(invalid(StreamError::DeedIdentity));
             }
             if !staged.bindings.has_local(*local) {
                 staged.bindings.push(*local, remote.clone());
@@ -677,7 +682,7 @@ impl Sync {
         let after = phone_time();
         let round_trip_ms = after
             .checked_sub(before)
-            .ok_or_else(|| invalid("phone clock moved backwards during sample"))?;
+            .ok_or_else(|| invalid(StreamError::ClockBackwards))?;
         let milliseconds = i128::from(server_time) - (i128::from(before) + i128::from(after)) / 2;
         let mut pushed = Batch {
             changes: Vec::new(),
@@ -723,7 +728,7 @@ impl Sync {
                     .any(|(row, pending)| row.accepted().map(|row| &row.pending) != Some(pending))
                 || receipt.cursor < pushed.cursor
             {
-                return Err(invalid("incomplete push acknowledgement"));
+                return Err(invalid(StreamError::IncompleteAck));
             }
             pushed.cursor = receipt.cursor;
             pushed.changes.extend(receipt.changes);
@@ -739,7 +744,7 @@ impl Sync {
         let streamed = Lookup::new(&pulled.changes, BatchRow::stamp);
         for receipt in &pushed.changes {
             if !streamed.contains(&receipt.stamp(), receipt) {
-                return Err(invalid("push receipt differs from pull stream"));
+                return Err(invalid(StreamError::ReceiptDiffers));
             }
         }
         if collision {
@@ -803,7 +808,7 @@ impl Sync {
 
     fn validate_push(&self, pushed: &Batch) -> Result<(), SyncError> {
         if pushed.changes.len() != self.outbox.len() || pushed.cursor < self.cursor {
-            return Err(invalid("incomplete push acknowledgement"));
+            return Err(invalid(StreamError::IncompleteAck));
         }
         let pending: Vec<_> = Self::push_batches(&self.outbox, 32)
             .into_iter()
@@ -812,10 +817,10 @@ impl Sync {
         for (row, pending) in pushed.changes.iter().zip(&pending) {
             let accepted = row
                 .accepted()
-                .ok_or_else(|| invalid("push acknowledged an unreadable operation"))?;
+                .ok_or_else(|| invalid(StreamError::AckUnreadable))?;
             validate_accepted(accepted, pushed.cursor)?;
             if &accepted.pending != pending {
-                return Err(invalid("push acknowledged a different operation"));
+                return Err(invalid(StreamError::AckOtherOperation));
             }
         }
         Ok(())
@@ -823,7 +828,7 @@ impl Sync {
 
     fn validate_pull(&self, pulled: &Batch, pushed_cursor: u64) -> Result<(), SyncError> {
         if pulled.cursor < pushed_cursor {
-            return Err(invalid("pull cursor moved backwards"));
+            return Err(invalid(StreamError::CursorBackwards));
         }
         let mut previous = self.cursor;
         let mut previous_time = self
@@ -845,13 +850,13 @@ impl Sync {
             if stamp.sequence != previous.checked_add(1).ok_or(SyncError::Exhausted)?
                 || stamp.received_at < previous_time
             {
-                return Err(invalid("pull stream is incomplete or out of order"));
+                return Err(invalid(StreamError::OutOfOrder));
             }
             previous = stamp.sequence;
             previous_time = stamp.received_at;
         }
         if previous != pulled.cursor {
-            return Err(invalid("pull cursor skipped changes"));
+            return Err(invalid(StreamError::CursorSkipped));
         }
         Ok(())
     }
@@ -913,7 +918,7 @@ impl Sync {
             let current = self
                 .accepted
                 .get_mut(at)
-                .ok_or_else(|| invalid("accepted row index out of range"))?;
+                .ok_or_else(|| invalid(StreamError::AcceptedIndex))?;
             self.undo.keep(at, current);
             if incoming.stamp < current.stamp {
                 // A held header can become readable after a newer plain header.
@@ -928,7 +933,7 @@ impl Sync {
                 .change
                 .inherit_deed_metadata(&current.pending.change);
             if incoming.stamp == current.stamp && incoming != *current {
-                return Err(invalid("server stamp has two values"));
+                return Err(invalid(StreamError::StampTwoValues));
             }
             if incoming.stamp > current.stamp {
                 *current = incoming;
@@ -978,7 +983,7 @@ fn validate_accepted(accepted: &Accepted, cursor: u64) -> Result<(), SyncError> 
 
 fn validate_stamp(stamp: Stamp, cursor: u64) -> Result<(), SyncError> {
     if stamp.sequence == 0 || stamp.sequence > cursor {
-        return Err(invalid("server stamp outside cursor"));
+        return Err(invalid(StreamError::StampOutsideCursor));
     }
     Ok(())
 }

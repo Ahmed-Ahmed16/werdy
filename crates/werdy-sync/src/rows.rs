@@ -7,6 +7,7 @@ use werdy_core::{
 };
 use werdy_store::{DeedName, Digits, OwnerData, Palette, Settings, Theme};
 
+use crate::reasons::RowError;
 use crate::{Pending, Sync, SyncError, incoming::DeedDependency, invalid};
 
 pub use werdy_core::MAX_NOTE_BYTES;
@@ -240,9 +241,7 @@ pub(crate) fn validate_install(install: &str) -> Result<(), SyncError> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     {
-        return Err(invalid(
-            "install id must be 1 to 128 ASCII letters, digits or underscores",
-        ));
+        return Err(invalid(RowError::InstallId));
     }
     Ok(())
 }
@@ -262,7 +261,7 @@ pub(crate) fn validate_pending(pending: &Pending) -> Result<(), SyncError> {
 fn validate_deed_key(id: &DeedKey) -> Result<(), SyncError> {
     validate_install(&id.install)?;
     if id.sequence == 0 {
-        return Err(invalid("deed sequence is zero"));
+        return Err(invalid(RowError::DeedSequenceZero));
     }
     Ok(())
 }
@@ -270,12 +269,12 @@ fn validate_deed_key(id: &DeedKey) -> Result<(), SyncError> {
 pub(crate) fn validate_operation(install: &str, operation: u64) -> Result<(), SyncError> {
     validate_install(install)?;
     if operation == 0 {
-        return Err(invalid("operation id is zero"));
+        return Err(invalid(RowError::OperationIdZero));
     }
     Ok(())
 }
 
-fn validate_key(key: &str, reason: &str) -> Result<(), SyncError> {
+fn validate_key(key: &str, reason: RowError) -> Result<(), SyncError> {
     if key.is_empty() || key.len() > 128 {
         return Err(invalid(reason));
     }
@@ -287,20 +286,20 @@ pub(crate) fn validate_limits(change: &Change) -> Result<(), SyncError> {
         Change::Note {
             note: Some(note), ..
         } if note.text().len() > MAX_NOTE_BYTES => {
-            return Err(invalid("note text exceeds 8192 bytes"));
+            return Err(invalid(RowError::NoteTextTooLong));
         }
         Change::DeedNote { id, note } => {
             if id.0 == 0 {
-                return Err(invalid("note id is zero"));
+                return Err(invalid(RowError::NoteIdZero));
             }
             if let Some(note) = note {
                 if note.text.len() > MAX_NOTE_BYTES {
-                    return Err(invalid("note text exceeds 8192 bytes"));
+                    return Err(invalid(RowError::NoteTextTooLong));
                 }
                 if note.deeds.is_empty()
                     || (note.text.is_empty() && note.credit == ExcuseCredit::None)
                 {
-                    return Err(invalid("invalid deed note"));
+                    return Err(invalid(RowError::DeedNote));
                 }
                 for deed in &note.deeds {
                     validate_deed_key(deed)?;
@@ -311,33 +310,29 @@ pub(crate) fn validate_limits(change: &Change) -> Result<(), SyncError> {
             validate_deed_key(from)?;
             validate_deed_key(into)?;
             if from == into {
-                return Err(invalid("starter deed aliases need distinct ids"));
+                return Err(invalid(RowError::StarterAliasSameIds));
             }
         }
         Change::Deed { row: Some(row), .. } => {
             match &row.name {
                 Some(DeedName::Text(name)) if name.len() > MAX_NAME_BYTES => {
-                    return Err(invalid("deed name exceeds 1024 bytes"));
+                    return Err(invalid(RowError::DeedNameTooLong));
                 }
-                Some(DeedName::Key(key)) => {
-                    validate_key(key, "deed name key must be 1 to 128 bytes")?
-                }
+                Some(DeedName::Key(key)) => validate_key(key, RowError::DeedNameKey)?,
                 _ => {}
             }
             if let Some(key) = &row.starter_key {
-                validate_key(key, "starter key must be 1 to 128 bytes")?;
+                validate_key(key, RowError::StarterKey)?;
             }
         }
         Change::Rule { rule, .. } => {
-            validate_key(&rule.category.0, "category key must be 1 to 128 bytes")?;
-            validate_key(&rule.slot.0, "slot key must be 1 to 128 bytes")?;
+            validate_key(&rule.category.0, RowError::CategoryKey)?;
+            validate_key(&rule.slot.0, RowError::SlotKey)?;
             if let Some(target) = &rule.target {
-                validate_key(target.unit(), "target unit key must be 1 to 128 bytes")?;
+                validate_key(target.unit(), RowError::TargetUnitKey)?;
             }
         }
-        Change::ChosenSet { key, .. } => {
-            validate_key(key, "chosen set key must be 1 to 128 bytes")?
-        }
+        Change::ChosenSet { key, .. } => validate_key(key, RowError::ChosenSetKey)?,
         _ => {}
     }
     Ok(())
@@ -350,14 +345,13 @@ pub(crate) fn validate_capture_limits(change: &Change) -> Result<(), SyncError> 
     } = change
     {
         if note.text.contains('\0') {
-            return Err(invalid("note text contains a zero character"));
+            return Err(invalid(RowError::NoteTextZeroCharacter));
         }
-        let bytes =
-            serde_json::to_vec(change).map_err(|_| invalid("could not encode deed note"))?;
+        let bytes = serde_json::to_vec(change).map_err(|_| invalid(RowError::DeedNoteEncoding))?;
         // Allow for the longest operation envelope and Postgres JSONB's spaces.
         let overhead = 256usize.saturating_add(note.deeds.len().saturating_mul(4));
         if bytes.len().saturating_add(overhead) > 16_384 {
-            return Err(invalid("deed note exceeds sync row size"));
+            return Err(invalid(RowError::DeedNoteTooLarge));
         }
     }
     Ok(())
@@ -479,7 +473,7 @@ fn validate_records(records: &OwnerData) -> Result<(), SyncError> {
     let mut ids = BTreeSet::new();
     for deed in &records.deeds {
         if !ids.insert(deed.id) || records.deleted_deeds.contains(&deed.id) {
-            return Err(invalid("duplicate or deleted local deed"));
+            return Err(invalid(RowError::DuplicateLocalDeed));
         }
     }
     if records
@@ -491,7 +485,7 @@ fn validate_records(records: &OwnerData) -> Result<(), SyncError> {
             .keys()
             .any(|day| records.cleared_notes.contains_key(day))
     {
-        return Err(invalid("orphan mark or conflicting tombstone"));
+        return Err(invalid(RowError::OrphanMark));
     }
     Ok(())
 }
@@ -539,8 +533,8 @@ fn retain_removals(snapshot: &mut Vec<Change>, previous: &[Change]) -> Result<()
             {
                 continue;
             }
-            Change::Rule { .. } => return Err(invalid("dated rule removal is not supported")),
-            Change::Setting(_) => return Err(invalid("setting missing from snapshot")),
+            Change::Rule { .. } => return Err(invalid(RowError::DatedRuleRemoval)),
+            Change::Setting(_) => return Err(invalid(RowError::SettingMissing)),
         };
         snapshot.push(tombstone);
     }
@@ -759,14 +753,14 @@ fn apply_deed_note(
         }
         Some(
             DeedNote::new(id, row.day, &row.text, row.credit, deeds, row.entered_on)
-                .map_err(|error| invalid(&error.to_string()))?,
+                .map_err(invalid)?,
         )
     } else {
         None
     };
     records
         .replace_deed_note(id, replacement, time)
-        .map_err(|error| invalid(&error.to_string()))
+        .map_err(invalid)
 }
 
 fn rules_deferred(
@@ -825,27 +819,23 @@ fn build_deed(
     let mut versions = rules.iter().map(|(day, rule)| (*day, (*rule).clone()));
     let (created_on, rule) = versions
         .next()
-        .ok_or_else(|| invalid("deed has no initial rule"))?;
+        .ok_or_else(|| invalid(RowError::NoInitialRule))?;
     if created_on != header.created_on {
-        return Err(invalid("initial rule differs from creation day"));
+        return Err(invalid(RowError::InitialRuleDay));
     }
     let mut deed = Deed::new(local, created_on, rule);
     for (day, rule) in versions {
-        deed.change_rule(day, rule)
-            .map_err(|error| invalid(&error.to_string()))?;
+        deed.change_rule(day, rule).map_err(invalid)?;
     }
     for (start, end) in &header.past_archives {
         if end <= start {
-            return Err(invalid("archive period is empty or reversed"));
+            return Err(invalid(RowError::ArchivePeriodReversed));
         }
-        deed.archive(*start)
-            .map_err(|error| invalid(&error.to_string()))?;
-        deed.restore(*end)
-            .map_err(|error| invalid(&error.to_string()))?;
+        deed.archive(*start).map_err(invalid)?;
+        deed.restore(*end).map_err(invalid)?;
     }
     if let Some(start) = header.archived_from {
-        deed.archive(start)
-            .map_err(|error| invalid(&error.to_string()))?;
+        deed.archive(start).map_err(invalid)?;
     }
     Ok(deed)
 }
@@ -860,7 +850,7 @@ fn apply_row(
         Change::Mark { id, day, entry } => {
             let (local, live) = ids
                 .get(id)
-                .ok_or_else(|| invalid("mark references unknown deed"))?;
+                .ok_or_else(|| invalid(RowError::MarkUnknownDeed))?;
             if *live {
                 let key = (*local, *day);
                 records.marks.remove(&key);
@@ -875,7 +865,7 @@ fn apply_row(
             }
         }
         Change::Rule { id, .. } if !ids.contains_key(id) => {
-            return Err(invalid("rule references unknown deed"));
+            return Err(invalid(RowError::RuleUnknownDeed));
         }
         Change::Note { day, note } => {
             records.day_notes.remove(day);

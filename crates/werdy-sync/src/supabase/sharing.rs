@@ -1,3 +1,4 @@
+use crate::reasons::{Refusal, ReplyError};
 use crate::{Batch, BatchRow, SupabaseBackend, SyncError, invalid, normalize_email};
 use serde::{Deserialize, Serialize};
 
@@ -131,7 +132,7 @@ fn checked_code(reply: PersonalCode) -> Result<PersonalCode, SyncError> {
             .bytes()
             .all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(&b))
     {
-        return Err(invalid("invalid personal code reply"));
+        return Err(invalid(ReplyError::PersonalCodeReply));
     }
     Ok(reply)
 }
@@ -194,7 +195,7 @@ fn outcome(result: Outcome) -> Result<(), SyncError> {
     if result.ok {
         Ok(())
     } else {
-        Err(invalid("share request refused"))
+        Err(invalid(Refusal::ShareRequest))
     }
 }
 
@@ -305,9 +306,11 @@ impl SupabaseBackend {
         cohort: Option<&str>,
     ) -> Result<(), SyncError> {
         if code.len() > 32 {
-            return Err(invalid("share request refused"));
+            return Err(invalid(Refusal::ShareRequest));
         }
-        let role = role.wire().ok_or_else(|| invalid("unknown role"))?;
+        let role = role
+            .wire()
+            .ok_or_else(|| invalid(ReplyError::UnknownRole))?;
         outcome(
             self.rpc("werdy_code_request", &CodeRequest { code, role, cohort })
                 .await?,
@@ -327,7 +330,10 @@ impl SupabaseBackend {
                 &Answer {
                     request_id: id,
                     role: match role {
-                        Some(role) => Some(role.wire().ok_or_else(|| invalid("unknown role"))?),
+                        Some(role) => Some(
+                            role.wire()
+                                .ok_or_else(|| invalid(ReplyError::UnknownRole))?,
+                        ),
                         None => None,
                     },
                     cohort,
@@ -347,7 +353,7 @@ impl SupabaseBackend {
                 .bytes()
                 .all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(&b))
         {
-            return Err(invalid("invalid share reply"));
+            return Err(invalid(ReplyError::ShareReply));
         }
         Ok(reply)
     }
@@ -385,7 +391,7 @@ impl SupabaseBackend {
         page_limit: u16,
     ) -> Result<WatchPage, SyncError> {
         if !(1..=500).contains(&page_limit) {
-            return Err(invalid("invalid watch limit"));
+            return Err(invalid(ReplyError::WatchLimit));
         }
         let page: WatchPage = self
             .rpc(
@@ -399,7 +405,7 @@ impl SupabaseBackend {
             .await?;
         if page.changes.len() > usize::from(page_limit) || page.has_more && page.changes.is_empty()
         {
-            return Err(invalid("invalid watch page"));
+            return Err(invalid(ReplyError::WatchPage));
         }
         Ok(page)
     }

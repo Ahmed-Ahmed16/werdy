@@ -8,6 +8,7 @@ use reqwest::{Client, Request, StatusCode, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use werdy_core::DayBoundary;
 
+use crate::reasons::{Refusal, ReplyError};
 use crate::{Accepted, Backend, Batch, Pending, SyncError, invalid, rows};
 
 pub(crate) mod auth;
@@ -88,7 +89,7 @@ fn deleted(reply: Deleted) -> Result<(), SyncError> {
     if reply.ok {
         Ok(())
     } else {
-        Err(invalid("account delete refused"))
+        Err(invalid(Refusal::AccountDelete))
     }
 }
 
@@ -100,7 +101,7 @@ impl SupabaseBackend {
         publishable_key: &str,
         access_token: &str,
     ) -> Result<Self, SyncError> {
-        let mut rpc_url = Url::parse(base_url).map_err(|_| invalid("invalid Supabase URL"))?;
+        let mut rpc_url = Url::parse(base_url).map_err(|_| invalid(ReplyError::SupabaseUrl))?;
         let loopback = matches!(
             rpc_url.host_str(),
             Some("localhost" | "127.0.0.1" | "[::1]")
@@ -113,10 +114,10 @@ impl SupabaseBackend {
             || rpc_url.query().is_some()
             || rpc_url.fragment().is_some()
         {
-            return Err(invalid("Supabase URL must be a secure project origin"));
+            return Err(invalid(ReplyError::InsecureUrl));
         }
         if !publishable_key.starts_with("sb_publishable_") || publishable_key.len() > 1_024 {
-            return Err(invalid("Supabase requires a public publishable key"));
+            return Err(invalid(ReplyError::SecretKey));
         }
         rpc_url.set_path("/rest/v1/rpc/");
         let builder = Client::builder();
@@ -150,7 +151,7 @@ impl SupabaseBackend {
         let url = self
             .rpc_url
             .join("../werdy_sync_heads")
-            .map_err(|_| invalid("invalid sync URL"))?;
+            .map_err(|_| invalid(ReplyError::SyncUrl))?;
         let request = self
             .client
             .get(url)
@@ -221,7 +222,7 @@ impl SupabaseBackend {
         let url = self
             .rpc_url
             .join(function)
-            .map_err(|_| invalid("invalid RPC path"))?;
+            .map_err(|_| invalid(ReplyError::RpcPath))?;
         let builder = self
             .client
             .post(url)
@@ -266,7 +267,7 @@ impl SupabaseBackend {
 impl Backend for SupabaseBackend {
     async fn push(&mut self, changes: &[Pending]) -> Result<Batch, SyncError> {
         if changes.len() > 1_024 {
-            return Err(invalid("sync batch exceeds 1024 operations"));
+            return Err(invalid(ReplyError::BatchTooLarge));
         }
         for pending in changes {
             rows::validate_pending(pending)?;
@@ -294,7 +295,7 @@ impl Backend for SupabaseBackend {
 
 fn secret_header(secret: &str) -> Result<HeaderValue, SyncError> {
     let mut header =
-        HeaderValue::from_str(secret).map_err(|_| invalid("invalid credential header"))?;
+        HeaderValue::from_str(secret).map_err(|_| invalid(ReplyError::CredentialHeader))?;
     header.set_sensitive(true);
     Ok(header)
 }
@@ -304,7 +305,7 @@ fn authorization(token: &str) -> Result<HeaderValue, SyncError> {
         || token.len() > 16_384
         || token.bytes().any(|byte| byte.is_ascii_whitespace())
     {
-        return Err(invalid("invalid access token"));
+        return Err(invalid(ReplyError::AccessToken));
     }
     secret_header(&format!("Bearer {token}"))
 }
@@ -369,7 +370,7 @@ fn check_rpc_status(function: &str, status: StatusCode, body: &[u8]) -> Result<(
 }
 
 fn parse_response<T: DeserializeOwned>(body: &[u8]) -> Result<T, SyncError> {
-    serde_json::from_slice(body).map_err(|_| invalid("invalid Supabase RPC response"))
+    serde_json::from_slice(body).map_err(|_| invalid(ReplyError::RpcResponse))
 }
 
 #[cfg(test)]
