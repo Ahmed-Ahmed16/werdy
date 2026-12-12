@@ -33,6 +33,13 @@ impl Scale {
         notes: 1000,
     };
 
+    /// A medium history for checks in tests that walk many days.
+    pub const MEDIUM: Self = Self {
+        deeds: 20,
+        days: 400,
+        notes: 300,
+    };
+
     /// A small history for quick checks in tests.
     pub const SMALL: Self = Self {
         deeds: 6,

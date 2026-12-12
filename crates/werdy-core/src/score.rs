@@ -222,18 +222,50 @@ pub fn score(
 ) -> Result<Score, Error> {
     let mut earned = ScoreValue::ZERO;
     let mut due = 0usize;
+    let notes = NotesByDay::for_days(records.deed_notes, days);
     for day in days {
         if *day >= today {
             continue;
         }
+        let day_notes = notes.on(*day);
         for deed in records.deeds {
             if let Some(rule) = deed.due_rule_on(*day, &records.calendar, records.marks) {
                 due = due.checked_add(1).ok_or(Error::ScoreOverflow)?;
-                earned.add_fraction(due_value(records, deed, *day, rule))?;
+                earned.add_fraction(due_value_with_notes(records, day_notes, deed, *day, rule))?;
             }
         }
     }
     Ok(score_from_totals(earned, due))
+}
+
+/// Deed notes grouped by their day, so the work for one cell looks only at
+/// the notes of its own day instead of every note in the record (#448).
+/// Notes keep their record order within a day.
+pub(crate) struct NotesByDay<'a> {
+    by_day: BTreeMap<WerdyDay, Vec<&'a DeedNote>>,
+}
+
+impl<'a> NotesByDay<'a> {
+    /// Groups the notes whose day is between the first and last of `days`.
+    /// Notes outside that span are left out, since no cell asks for them.
+    pub(crate) fn for_days(notes: &'a [DeedNote], days: &[WerdyDay]) -> Self {
+        let first = days.iter().min().copied();
+        let last = days.iter().max().copied();
+        let mut by_day: BTreeMap<WerdyDay, Vec<&'a DeedNote>> = BTreeMap::new();
+        if let (Some(first), Some(last)) = (first, last) {
+            for note in notes {
+                if (first..=last).contains(&note.day()) {
+                    by_day.entry(note.day()).or_default().push(note);
+                }
+            }
+        }
+        Self { by_day }
+    }
+
+    /// The notes on one day, in record order.
+    pub(crate) fn on(&self, day: WerdyDay) -> &[&'a DeedNote] {
+        self.by_day.get(&day).map_or(&[], Vec::as_slice)
+    }
 }
 
 pub(crate) fn due_value(
@@ -242,14 +274,30 @@ pub(crate) fn due_value(
     day: WerdyDay,
     rule: &crate::DeedRule,
 ) -> Fraction {
+    let day_notes: Vec<&DeedNote> = records
+        .deed_notes
+        .iter()
+        .filter(|note| note.day() == day)
+        .collect();
+    due_value_with_notes(records, &day_notes, deed, day, rule)
+}
+
+/// The value of one due cell after any credit. `day_notes` must hold every
+/// deed note on `day` and no note from another day.
+pub(crate) fn due_value_with_notes(
+    records: &OwnerRecords<'_>,
+    day_notes: &[&DeedNote],
+    deed: &Deed,
+    day: WerdyDay,
+    rule: &crate::DeedRule,
+) -> Fraction {
     let legacy = records
         .day_notes
         .get(&day)
         .map_or(Fraction::ZERO, |note| note.credit().exact_value());
-    let covered = records
-        .deed_notes
+    let covered = day_notes
         .iter()
-        .filter(|note| note.day() == day && note.covers(deed.id))
+        .filter(|note| note.covers(deed.id))
         .map(|note| note.credit().exact_value())
         .max()
         .unwrap_or(Fraction::ZERO);
