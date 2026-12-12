@@ -5,7 +5,7 @@ name: APK splash shots
 
 on:
   push:
-    branches: [claude/apk-splash-shots]
+    branches: [claude/apk-splash-shots-rerun]
 
 jobs:
   shots:
