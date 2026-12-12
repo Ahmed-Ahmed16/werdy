@@ -5921,7 +5921,7 @@ mod tests {
             rows,
             vec![
                 ("five_prayers".to_owned(), 6),
-                ("quran".to_owned(), 3),
+                ("quran".to_owned(), 4),
                 ("first-run-own-row".to_owned(), 1),
             ]
         );
@@ -6286,7 +6286,7 @@ mod tests {
         state.toggle_first_run_set("quran")?;
         state.save_to(&store);
         let quran_ids: Vec<_> = state.data.deeds.iter().map(|deed| deed.id).collect();
-        assert_eq!(quran_ids.len(), 3);
+        assert_eq!(quran_ids.len(), 4);
 
         let mut next_day = AppState::start(&store, first_day.next()?, slot_order());
         assert_eq!(next_day.screen, Screen::FirstRunSets);
@@ -6334,7 +6334,7 @@ mod tests {
         state.toggle_first_run_set("quran")?;
         assert_eq!(state.screen, Screen::FirstRunSets);
         assert_eq!(state.data.chosen_sets, BTreeSet::from(["quran".into()]));
-        assert_eq!(state.data.deeds.len(), 3);
+        assert_eq!(state.data.deeds.len(), 4);
         assert_eq!(
             state.data.first_run.setup_deed_ids.len(),
             state.data.deeds.len()
@@ -6373,7 +6373,7 @@ mod tests {
     }
 
     #[test]
-    fn first_run_quran_only_path_has_three_quran_deeds() -> TestResult {
+    fn first_run_quran_only_path_has_four_quran_deeds() -> TestResult {
         let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
         pick_first_run_sets(&mut state, &["quran"])?;
         state.continue_first_run_own_deeds();
@@ -6382,7 +6382,7 @@ mod tests {
         assert_eq!(state.screen, Screen::FirstRunSummary);
         assert_eq!(
             state.first_run_summary_rows()?,
-            vec![("quran".to_owned(), 3)]
+            vec![("quran".to_owned(), 4)]
         );
         state.finish_first_run(Screen::Sheet);
         assert_eq!(state.screen, Screen::Sheet);

@@ -500,6 +500,16 @@ slot = "any_time"
 category = "quran"
 schedule = "every_day"
 
+# Listening counts the times the owner listened to the Quran that day;
+# counts above the target stay allowed (ADR 0040), so 1 is only the start.
+[[deeds]]
+key = "quran_listening"
+name = "deed-quran-listening"
+slot = "any_time"
+category = "quran"
+schedule = "every_day"
+target = { amount = 1, unit = "times" }
+
 # Set 8: everyday adhkar. Adhkar before sleep comes from set 5.
 
 [[deeds]]
@@ -2211,7 +2221,7 @@ deeds = ["qiyam", "witr"]
 [[sets]]
 key = "quran"
 name = "set-quran"
-deeds = ["quran_reading", "quran_memorising", "quran_review"]
+deeds = ["quran_reading", "quran_memorising", "quran_review", "quran_listening"]
 
 [[sets]]
 key = "daily_adhkar"
