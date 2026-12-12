@@ -109,11 +109,16 @@ fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
     let today = demo_today()?;
     let mut records = demo::demo_records(today).map_err(|error| error.to_string())?;
     records.demo_generation = Some(platform::demo_generation());
+    // A fresh demo opens calmly, as a cold start does. The badges are
+    // settled on the seed first, so one write saves the seed and its
+    // baseline together.
+    let scratch = werdy_store::MemoryStore::default();
+    scratch.save(&records).map_err(|error| error.to_string())?;
+    let mut settled = AppState::start(&scratch, today, starter::slot_order());
+    settled.settle_badges_on_open(&scratch);
+    records.celebrated_badges = settled.data.celebrated_badges;
     store.save(&records).map_err(|error| error.to_string())?;
-    let mut state = AppState::start(store, today, starter::slot_order());
-    // A fresh demo opens calmly, as a cold start does.
-    state.settle_badges_on_open(store);
-    Ok(state)
+    Ok(AppState::start(store, today, starter::slot_order()))
 }
 
 fn theme_color_pair(palette: &str) -> (&'static str, &'static str) {
@@ -277,6 +282,60 @@ mod tests {
             fresh.data.celebrated_badges,
             "the settled list is saved"
         );
+        Ok(())
+    }
+
+    /// A store that takes a set number of writes and refuses the rest.
+    struct RefusingStore {
+        inner: AccountStore,
+        writes_left: std::cell::Cell<usize>,
+    }
+
+    impl werdy_store::Store for RefusingStore {
+        fn load(&self) -> Result<Option<werdy_store::OwnerData>, werdy_store::StoreError> {
+            self.inner.load()
+        }
+
+        fn save(&self, data: &werdy_store::OwnerData) -> Result<(), werdy_store::StoreError> {
+            let left = self.writes_left.get();
+            if left == 0 {
+                return Err(werdy_store::StoreError::Backend("full".to_owned()));
+            }
+            self.writes_left.set(left - 1);
+            self.inner.save(data)
+        }
+    }
+
+    #[test]
+    fn a_reset_demo_saves_its_seed_and_badge_baseline_in_one_write()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let store = RefusingStore {
+            inner: demo_store(),
+            writes_left: std::cell::Cell::new(1),
+        };
+        let fresh = reset_demo(&store)?;
+        let saved = store.load()?.ok_or("missing demo records")?;
+        assert!(saved.celebrated_badges.is_some(), "baseline saved");
+        assert_eq!(saved.celebrated_badges, fresh.data.celebrated_badges);
+        assert_eq!(saved.demo_generation, fresh.data.demo_generation);
+        Ok(())
+    }
+
+    #[test]
+    fn a_refused_reset_leaves_the_old_demo_in_storage() -> Result<(), Box<dyn std::error::Error>> {
+        let store = RefusingStore {
+            inner: demo_store(),
+            writes_left: std::cell::Cell::new(usize::MAX),
+        };
+        let mut old = start_app_state(DataMode::Demo, &store.inner)?;
+        let deed = old.data.deeds[0].id;
+        old.tap(deed, Tap::Done);
+        old.save_to(&store);
+        let before = store.load()?;
+
+        store.writes_left.set(0);
+        assert!(reset_demo(&store).is_err());
+        assert!(store.load()? == before, "the old demo stays");
         Ok(())
     }
 
@@ -575,7 +634,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             },
             move || {
                 let saved = store.read().clone();
-                state.write().reload_from(saved.as_ref());
+                state.write().reload_from_another_tab(saved.as_ref());
             },
             move || {
                 let wide = platform::wide_layout();
@@ -605,6 +664,29 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         }
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
+    // One owner for the badge moment: a replay from the vault, or a badge
+    // just earned. A new badge waits while a replay is open.
+    let mut replay = use_signal(|| None::<&'static str>);
+    use_context_provider(|| badges::BadgeReplay(replay));
+    let mut fresh_badge = use_signal(|| None::<&'static str>);
+    use_effect(move || {
+        if replay().is_some() || fresh_badge().is_some() {
+            return;
+        }
+        let waiting = {
+            let app = state.read();
+            app.badge_moment()
+                .filter(|_| app.data.first_run_complete)
+                .map(|kind| kind.id)
+        };
+        if let Some(id) = waiting {
+            fresh_badge.set(Some(id));
+            // Saved as the moment opens, not when it closes, so another
+            // tab never opens the same one. Remember, not change: a clock
+            // problem must never keep this full screen moment open.
+            actions.remember(|app| app.celebrate_badge(id));
+        }
+    });
     let sharing = sharing::use_sharing();
     #[cfg(target_arch = "wasm32")]
     reminder_open::use_reminder_clicks(state, last_screen, note_open, sharing);
@@ -644,7 +726,9 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             "data-theme": theme,
             "data-palette": palette,
             if state.read().data.first_run_complete { rail::Rail {} }
-            main { class: match state.read().screen {
+            // The badge moment hands focus here when the control that had it
+            // is gone.
+            main { id: badges::FOCUS_FALLBACK, tabindex: "-1", class: match state.read().screen {
                 Screen::FirstRunSets | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
@@ -717,14 +801,23 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                         state.write().dismiss_note_prompt();
                     }
                 }
-            } else if let Some(kind) = state.read().badge_moment().filter(|_| state.read().data.first_run_complete) {
+            } else if let Some(id) = replay() {
                 badges::BadgeMoment {
-                    key: "{kind.id}",
-                    id: kind.id,
+                    key: "replay-{id}",
+                    id,
+                    fresh: false,
+                    on_close: move |_| {
+                        replay.set(None);
+                        // Back to the medal that opened it, for keyboard users.
+                        platform::focus_element(&badges::tile_button_id(id));
+                    },
+                }
+            } else if let Some(id) = fresh_badge() {
+                badges::BadgeMoment {
+                    key: "{id}",
+                    id,
                     fresh: true,
-                    // Remember, not change: a clock problem must never keep
-                    // this full screen moment open.
-                    on_close: move |_| actions.remember(|app| app.celebrate_badge(kind.id)),
+                    on_close: move |_| fresh_badge.set(None),
                 }
             } else {
                 {update_toast()}

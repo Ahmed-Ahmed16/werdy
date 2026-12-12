@@ -353,6 +353,65 @@ fn a_ramadan_made_longer_by_the_offset_waits_for_its_last_day()
     Ok(())
 }
 
+/// The owner's offset is one day back when Ramadan starts and one day
+/// forward near its end, so their Ramadan has 28 werdy days. Keeping all 28
+/// earns it, and progress counts to 28.
+#[test]
+fn a_ramadan_of_28_days_after_an_offset_jump_earns_it() -> Result<(), Box<dyn std::error::Error>> {
+    let (plain, length) = ramadan_1448()?;
+    assert_eq!(length, 30, "the plain month has 30 days");
+    let mut calendar = CalendarSettings::default();
+    calendar.change_offset(plain.previous()?.previous()?, HijriOffset::new(-1)?)?;
+    let jump = days_from(plain, 30)?[29];
+    calendar.change_offset(jump, HijriOffset::new(1)?)?;
+    let start = plain.next()?;
+    assert_eq!(start.hijri(calendar.offset_on(start))?.day, 1);
+    assert_eq!(jump.hijri(calendar.offset_on(jump))?.month, 10);
+
+    let month = days_from(start, 28)?;
+    let mut book = Book::new(start);
+    book.count_days(&month);
+    let records = OwnerRecords {
+        calendar,
+        ..book.records()
+    };
+
+    let midway = badges(&records, month[10], &sources());
+    let ramadan = find(&midway, "ramadan")?;
+    assert_eq!((ramadan.have, ramadan.need), (11, 28), "today is kept too");
+
+    let last = *month.last().ok_or("empty month")?;
+    let list = badges(&records, jump.next()?, &sources());
+    let ramadan = find(&list, "ramadan")?;
+    assert_eq!(ramadan.earned_on, Some(last));
+    assert_eq!((ramadan.have, ramadan.need), (28, 28));
+    Ok(())
+}
+
+/// The offset adds a 31st day, and that day is today and not yet kept. The
+/// progress shows 30 of 31, and the badge waits.
+#[test]
+fn a_31_day_ramadan_with_its_last_day_open_shows_30_of_31() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (start, length) = ramadan_1448()?;
+    let month = days_from(start, length + 1)?;
+    let extra = *month.last().ok_or("empty month")?;
+    let mut calendar = CalendarSettings::default();
+    calendar.change_offset(extra, HijriOffset::new(-1)?)?;
+
+    let mut book = Book::new(start);
+    book.count_days(month.get(..length).ok_or("short month")?);
+    let records = OwnerRecords {
+        calendar,
+        ..book.records()
+    };
+    let list = badges(&records, extra, &sources());
+    let ramadan = find(&list, "ramadan")?;
+    assert_eq!(ramadan.earned_on, None);
+    assert_eq!((ramadan.have, ramadan.need), (30, 31));
+    Ok(())
+}
+
 /// The last day of Ramadan has nothing due and is today. The month is
 /// already whole today.
 #[test]

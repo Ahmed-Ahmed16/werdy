@@ -572,6 +572,12 @@ pub struct AppState {
     /// both change only when a past day or a deed changes.
     streak_cache: RefCell<Option<(WerdyDay, werdy_core::FinishedStreak)>>,
     badges_cache: RefCell<Option<(WerdyDay, werdy_core::FinishedBadges)>>,
+    /// Badges another tab earned while this one was open. Their moment
+    /// belongs to that tab, so this one never shows it. Not saved.
+    quiet_badges: BTreeSet<&'static str>,
+    /// The badges first settled here before this device had any history,
+    /// as on a new device before sign in. Not saved.
+    baseline_before_history: bool,
     last_saved_data: OwnerData,
     pub(crate) records_generation: u64,
     pending_settings: PendingSettings,
@@ -665,6 +671,8 @@ impl AppState {
             kept_days_cache: RefCell::new(None),
             streak_cache: RefCell::new(None),
             badges_cache: RefCell::new(None),
+            quiet_badges: BTreeSet::new(),
+            baseline_before_history: false,
             last_saved_data,
             records_generation,
             pending_settings: PendingSettings::default(),
@@ -893,13 +901,36 @@ impl AppState {
         // Data that never settled its badges (another account signed in
         // during this session) counts nothing as shown. Only badges from
         // yesterday or today can show, so an old record still opens calmly.
+        self.waiting_badges().into_iter().next()
+    }
+
+    /// Earned badges whose moment this device has not shown yet, in table
+    /// order, leaving out those another tab earned.
+    fn waiting_badges(&self) -> Vec<&'static werdy_core::BadgeKind> {
         let celebrated = self.data.celebrated_badges.as_ref();
         let yesterday = self.today.previous().unwrap_or(self.today);
         self.badges()
             .into_iter()
             .filter(|badge| badge.earned_on.is_some_and(|day| day >= yesterday))
-            .find(|badge| celebrated.is_none_or(|shown| !shown.contains(badge.kind.id)))
+            .filter(|badge| celebrated.is_none_or(|shown| !shown.contains(badge.kind.id)))
+            .filter(|badge| !self.quiet_badges.contains(badge.kind.id))
             .map(|badge| badge.kind)
+            .collect()
+    }
+
+    /// Reloads a save another tab made. A badge that save earned gets its
+    /// moment in the tab that earned it, not here too: one moment per
+    /// device (0068).
+    pub fn reload_from_another_tab(&mut self, store: &dyn Store) {
+        let waiting: BTreeSet<&str> = self.waiting_badges().iter().map(|kind| kind.id).collect();
+        self.reload_from(store);
+        let arrived: Vec<&'static str> = self
+            .waiting_badges()
+            .iter()
+            .map(|kind| kind.id)
+            .filter(|id| !waiting.contains(id))
+            .collect();
+        self.quiet_badges.extend(arrived);
     }
 
     /// Remembers on this device that a badge's moment was shown.
@@ -916,14 +947,42 @@ impl AppState {
         if self.data.celebrated_badges.is_some() {
             return;
         }
-        let earned = self
-            .badges()
+        self.data.celebrated_badges = Some(self.earned_badge_ids());
+        self.baseline_before_history = self.data.marks.is_empty();
+        self.save_to(store);
+    }
+
+    fn earned_badge_ids(&self) -> BTreeSet<String> {
+        self.badges()
             .into_iter()
             .filter(werdy_core::Badge::earned)
             .map(|badge| badge.kind.id.to_owned())
-            .collect();
-        self.data.celebrated_badges = Some(earned);
-        self.save_to(store);
+            .collect()
+    }
+
+    /// When the badges first settled on a device with no history, the
+    /// first history that arrives from elsewhere, such as an account after
+    /// sign in, counts as there at that settle: its badges open calmly.
+    /// Badges earned after it arrives still get their moment (0068).
+    /// `had_marks` says whether this device had marks of its own before.
+    fn settle_history_that_arrived(&mut self, had_marks: bool) {
+        if !self.baseline_before_history {
+            return;
+        }
+        if had_marks {
+            // The owner began a history here first.
+            self.baseline_before_history = false;
+            return;
+        }
+        if self.data.marks.is_empty() {
+            return;
+        }
+        self.baseline_before_history = false;
+        let earned = self.earned_badge_ids();
+        self.data
+            .celebrated_badges
+            .get_or_insert_with(BTreeSet::new)
+            .extend(earned);
     }
 
     pub fn dismiss_milestone(&mut self, level: usize) {
@@ -2538,6 +2597,8 @@ impl AppState {
         let screen = self.screen;
         let mut location_request = self.location_request;
         location_request.cancel();
+        let had_marks = !self.data.marks.is_empty();
+        let baseline_before_history = self.baseline_before_history;
         *self = Self::from_loaded(
             Ok(stored),
             generation,
@@ -2546,6 +2607,8 @@ impl AppState {
         );
         self.held_deed_ids = held_deed_ids;
         self.location_request = location_request;
+        self.baseline_before_history = baseline_before_history;
+        self.settle_history_that_arrived(had_marks);
         if self.data.first_run_complete
             && matches!(
                 screen,
@@ -2646,7 +2709,8 @@ impl AppState {
                     || merged.day_notes != self.data.day_notes
                     || merged.deed_notes != self.data.deed_notes
                     || merged.deeds != self.data.deeds
-                    || merged.settings.calendar != self.data.settings.calendar;
+                    || merged.settings.calendar != self.data.settings.calendar
+                    || merged.starter_keys != self.data.starter_keys;
                 let saved = if already_saved {
                     Ok(())
                 } else {
@@ -2659,8 +2723,10 @@ impl AppState {
                         if history_changed {
                             self.invalidate_kept_days();
                         }
+                        let had_marks = !self.data.marks.is_empty();
                         self.data = merged;
                         self.last_saved_data.clone_from(&self.data);
+                        self.settle_history_that_arrived(had_marks);
                         self.pending_settings = PendingSettings::default();
                         self.sets_dirty = false;
                         self.first_run_dirty = false;
@@ -2689,6 +2755,7 @@ impl AppState {
                 self.replace_owner(stored, store.owner_generation(), store.held_deed_ids());
             }
             Ok(Some(stored)) => {
+                let had_marks = !self.data.marks.is_empty();
                 self.held_deed_ids = store.held_deed_ids();
                 if !self.data.first_run_complete
                     && (stored.first_run_complete
@@ -2725,6 +2792,7 @@ impl AppState {
                     self.data = stored;
                     self.last_saved_data.clone_from(&self.data);
                     self.invalidate_kept_days();
+                    self.settle_history_that_arrived(had_marks);
                     self.save_status = SaveStatus::Saved;
                     self.deed_changes.clear();
                     self.renamed_deeds.clear();
@@ -2736,6 +2804,7 @@ impl AppState {
                     self.data = merged;
                     self.last_saved_data = stored;
                     self.invalidate_kept_days();
+                    self.settle_history_that_arrived(had_marks);
                     self.save_to(store);
                 }
             }
@@ -3220,7 +3289,8 @@ mod tests {
         store.generation.set(1);
         app.reload_from(&store);
         assert_eq!(
-            app.data.celebrated_badges, None,
+            store.inner.load()?.and_then(|data| data.celebrated_badges),
+            None,
             "the switch writes nothing"
         );
         assert_eq!(app.badge_moment(), None, "the old badge stays quiet");
@@ -3235,6 +3305,76 @@ mod tests {
     }
 
     #[test]
+    fn history_that_arrives_with_sign_in_opens_calmly() -> TestResult {
+        let store = SwitchingStore::default();
+        let mut app = started(&store)?;
+        app.settle_badges_on_open(&store);
+
+        // A new device signs in. The account's history arrives after the
+        // first settle, and record-3 was earned only yesterday.
+        store.inner.save(&prayers_marked_back(3, 3)?)?;
+        store.generation.set(1);
+        app.reload_from(&store);
+        let yesterday = today()?.previous()?;
+        assert!(
+            app.badges()
+                .iter()
+                .any(|badge| badge.kind.id == "record-3" && badge.earned_on == Some(yesterday))
+        );
+        assert_eq!(app.badge_moment(), None, "it was there before this device");
+        Ok(())
+    }
+
+    #[test]
+    fn history_that_a_sync_merges_in_opens_calmly() -> TestResult {
+        let store = MemoryStore::default();
+        let mut app = started(&store)?;
+        app.settle_badges_on_open(&store);
+
+        // The first pull for the signed in account lands in storage, and
+        // the next save merges it in.
+        let mut pulled = prayers_marked_back(3, 3)?;
+        pulled.celebrated_badges = None;
+        store.save(&pulled)?;
+        app.save_to(&store);
+        assert!(!app.data.marks.is_empty());
+        assert!(
+            app.badges()
+                .iter()
+                .any(|badge| badge.kind.id == "record-3" && badge.earned())
+        );
+        assert_eq!(app.badge_moment(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_device_that_starts_its_own_history_keeps_its_moments() -> TestResult {
+        let store = MemoryStore::default();
+        store.save(&prayers_marked_back(2, 0)?)?;
+        let mut app = started(&store)?;
+        app.settle_badges_on_open(&store);
+        assert!(app.data.marks.is_empty());
+
+        // The owner marks days here first; the third earns record-3.
+        let mut on = app.today;
+        for _ in 0..2 {
+            on = on.previous()?;
+            let ids: Vec<_> = app.data.deeds.iter().map(|deed| deed.id).collect();
+            for id in ids {
+                app.data
+                    .marks
+                    .insert((id, on), werdy_core::MarkEntry::new(Mark::Done, on));
+            }
+        }
+        app.save_to(&store);
+        mark_today_done(&mut app);
+        app.invalidate_kept_days();
+        app.save_to(&store);
+        assert_eq!(app.badge_moment().map(|kind| kind.id), Some("record-3"));
+        Ok(())
+    }
+
+    #[test]
     fn a_new_hijri_offset_drops_the_cached_badges() -> TestResult {
         let store = MemoryStore::default();
         let mut app = started(&store)?;
@@ -3245,6 +3385,70 @@ mod tests {
             app.badges_cache.borrow().is_none(),
             "the Ramadan badge is read again"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_starter_key_from_another_tab_drops_the_cached_badges() -> TestResult {
+        let store = MemoryStore::default();
+        store.save(&prayers_marked_back(2, 2)?)?;
+        let mut app = started(&store)?;
+        let _ = app.badges();
+        assert!(app.badges_cache.borrow().is_some());
+
+        // Another tab tags a deed as a fard prayer and saves only that.
+        let mut other = store.load()?.ok_or("saved data")?;
+        let deed = other.deeds.first().ok_or("a deed")?.id;
+        other.starter_keys.insert(deed, "fajr-other-tab".to_owned());
+        store.save(&other)?;
+
+        app.save_to(&store);
+        assert_eq!(
+            app.data.starter_keys.get(&deed).map(String::as_str),
+            Some("fajr-other-tab")
+        );
+        assert!(
+            app.badges_cache.borrow().is_none(),
+            "the prayer badges are read again"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_badge_earned_in_one_tab_shows_only_there() -> TestResult {
+        let store = MemoryStore::default();
+        store.save(&prayers_marked_back(2, 2)?)?;
+        let mut first = started(&store)?;
+        first.settle_badges_on_open(&store);
+        let mut second = started(&store)?;
+
+        mark_today_done(&mut first);
+        first.save_to(&store);
+        assert_eq!(first.badge_moment().map(|kind| kind.id), Some("record-3"));
+
+        second.reload_from_another_tab(&store);
+        assert!(
+            second
+                .badges()
+                .iter()
+                .any(|badge| badge.kind.id == "record-3" && badge.earned())
+        );
+        assert_eq!(second.badge_moment(), None, "the other tab shows it");
+        Ok(())
+    }
+
+    #[test]
+    fn a_badge_waiting_here_still_shows_after_another_tab_saves() -> TestResult {
+        let store = MemoryStore::default();
+        store.save(&prayers_marked_back(2, 2)?)?;
+        let mut app = started(&store)?;
+        app.settle_badges_on_open(&store);
+        mark_today_done(&mut app);
+        app.save_to(&store);
+        assert_eq!(app.badge_moment().map(|kind| kind.id), Some("record-3"));
+
+        app.reload_from_another_tab(&store);
+        assert_eq!(app.badge_moment().map(|kind| kind.id), Some("record-3"));
         Ok(())
     }
 

@@ -12,9 +12,9 @@ const RAMADAN: u8 = 9;
 /// Days in the longest Hijri month, used for progress outside Ramadan.
 const LONGEST_MONTH: usize = 30;
 
-/// Days in the shortest Hijri month: a Ramadan ended by the owner's offset
-/// after this many days is still a whole month.
-const SHORTEST_MONTH: usize = 29;
+/// Days past the longest month a walk to the end of Ramadan may take before
+/// it stops, so a calendar that never leaves Ramadan cannot loop.
+const WALK_LIMIT: usize = 40;
 
 /// The prayers that must all be in congregation for the all five badge.
 const FIVE_PRAYERS: [&str; 5] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
@@ -184,6 +184,8 @@ impl Run {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct RamadanRun {
     year: i32,
+    /// Werdy days in this Ramadan under the owner's offset, which can make
+    /// the month 28 to 31 days long.
     length: usize,
     counted: usize,
     /// Days of the month seen so far, and the latest of them.
@@ -203,18 +205,23 @@ struct RamadanState {
 }
 
 impl RamadanState {
-    /// Steps one day. `last` says the next day leaves Ramadan under the
-    /// owner's Hijri offset, so an offset that lengthens or shortens the
-    /// month still earns it on its real last day.
-    fn step(&mut self, day: WerdyDay, date: Option<HijriDate>, fill: DayFill, last: bool) {
-        let Some(date) = date.filter(|date| date.month == RAMADAN) else {
+    /// Steps one day. `month` is the day's Ramadan date and the length of
+    /// its month under the owner's Hijri offset, and `last` says the next day
+    /// leaves Ramadan, so an offset that lengthens or shortens the month
+    /// still earns it on its real last day.
+    fn step(
+        &mut self,
+        day: WerdyDay,
+        month: Option<(HijriDate, usize)>,
+        fill: DayFill,
+        last: bool,
+    ) {
+        let Some((date, length)) = month else {
             self.finish();
             return;
         };
         let started = self.current.is_some_and(|run| run.year == date.year);
         if !started {
-            let length =
-                HijriDate::month_length(date.year, RAMADAN).map_or(LONGEST_MONTH, usize::from);
             self.current = Some(RamadanRun {
                 year: date.year,
                 length,
@@ -236,19 +243,18 @@ impl RamadanState {
         } else {
             run.whole = false;
         }
-        if run.whole && run.kept && last && run.seen >= SHORTEST_MONTH && self.earned.is_none() {
+        if run.whole && run.kept && last && run.seen >= run.length && self.earned.is_none() {
             self.earned = Some((day, run.seen));
         }
     }
 
-    /// Closes the month when the days leave Ramadan. A month that the owner's
-    /// Hijri offset ends after 29 days never reaches day 30, so a whole month
-    /// is earned here, on its last day.
+    /// Closes the month when the days leave Ramadan. A whole month that was
+    /// not earned on its last day is earned here.
     fn finish(&mut self) {
         if let Some(run) = self.current.take()
             && run.whole
             && run.kept
-            && run.seen >= SHORTEST_MONTH
+            && run.seen >= run.length
             && self.earned.is_none()
         {
             self.earned = Some((run.last, run.seen));
@@ -259,16 +265,24 @@ impl RamadanState {
     fn with_today(
         mut self,
         today: WerdyDay,
-        date: Option<HijriDate>,
+        month: Option<(HijriDate, usize)>,
         fill: DayFill,
         last: bool,
     ) -> Self {
         if keeps_ramadan(fill) {
-            self.step(today, date, fill, last);
-        } else if date.is_none_or(|date| date.month != RAMADAN) {
+            self.step(today, month, fill, last);
+        } else if month.is_none() {
             self.finish();
         }
         self
+    }
+
+    /// The length of the month in progress, when `day` belongs to it, so a
+    /// walk measures each Ramadan once.
+    fn length_for(&self, day: WerdyDay) -> Option<usize> {
+        self.current
+            .filter(|run| run.last.next().is_ok_and(|next| next == day))
+            .map(|run| run.length)
     }
 
     fn badge(self, kind: &'static BadgeKind) -> Badge {
@@ -320,16 +334,16 @@ impl FinishedBadges {
         };
         let mut day = first;
         while day < today {
-            let date = ramadan_date(records, day);
+            let month = ramadan_month(records, day, finished.ramadan.length_for(day));
             // Outside Ramadan the fill is never read, so skip counting it.
-            let fill = if date.is_some() {
+            let fill = if month.is_some() {
                 DayFill::on(records, day)
             } else {
                 DayFill::default()
             };
             finished
                 .ramadan
-                .step(day, date, fill, last_of_ramadan(records, day));
+                .step(day, month, fill, last_of_ramadan(records, day));
             finished
                 .five
                 .step(day, all_five(records, prayers, day), need(Rule::Five));
@@ -362,7 +376,7 @@ impl FinishedBadges {
             .with_today(today, fajr(records, prayers, today), need(Rule::Fajr));
         let ramadan = self.ramadan.with_today(
             today,
-            ramadan_date(records, today),
+            ramadan_month(records, today, self.ramadan.length_for(today)),
             DayFill::on(records, today),
             last_of_ramadan(records, today),
         );
@@ -432,6 +446,35 @@ fn last_of_ramadan(records: &OwnerRecords<'_>, day: WerdyDay) -> bool {
     day.next()
         .ok()
         .is_none_or(|next| ramadan_date(records, next).is_none())
+}
+
+/// The day's Ramadan date and the number of werdy days in that Ramadan under
+/// the owner's offset, or none outside Ramadan. `known` is the length already
+/// measured for the month in progress.
+fn ramadan_month(
+    records: &OwnerRecords<'_>,
+    day: WerdyDay,
+    known: Option<usize>,
+) -> Option<(HijriDate, usize)> {
+    let date = ramadan_date(records, day)?;
+    let length = known.unwrap_or_else(|| ramadan_length(records, day, date));
+    Some((date, length))
+}
+
+/// Werdy days in the Ramadan that holds `day`: the days of the month before
+/// it, then every day from it until the owner's calendar leaves Ramadan.
+fn ramadan_length(records: &OwnerRecords<'_>, day: WerdyDay, date: HijriDate) -> usize {
+    let before = usize::from(date.day.saturating_sub(1));
+    let mut ahead = 0;
+    let mut on = Ok(day);
+    while let Ok(current) = on {
+        if ahead >= WALK_LIMIT || ramadan_date(records, current).is_none() {
+            break;
+        }
+        ahead += 1;
+        on = current.next();
+    }
+    before.saturating_add(ahead)
 }
 
 /// The day's Hijri date, read only when it falls in Ramadan.

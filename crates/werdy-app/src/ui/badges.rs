@@ -52,7 +52,7 @@ fn kind_by_id(id: &str) -> Option<&'static BadgeKind> {
 }
 
 /// Id of an earned medal's button in the vault, so focus can come back to it.
-fn tile_button_id(id: &str) -> String {
+pub fn tile_button_id(id: &str) -> String {
     format!("badge-open-{id}")
 }
 
@@ -156,7 +156,7 @@ pub fn BadgeVault() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let mut only_earned = use_signal(|| false);
-    let mut replay = use_signal(|| None::<&'static str>);
+    let BadgeReplay(mut replay) = use_context::<BadgeReplay>();
     let badges = state.read().badges();
     let earned_count = badges.iter().filter(|badge| badge.earned()).count();
     let shown: Vec<Badge> = badges
@@ -202,17 +202,6 @@ pub fn BadgeVault() -> Element {
                         BadgeTile { key: "{badge.kind.id}", badge, on_open: move |id| replay.set(Some(id)) }
                     }
                 }
-            }
-        }
-        if let Some(id) = replay() {
-            BadgeMoment {
-                id,
-                fresh: false,
-                on_close: move |_| {
-                    replay.set(None);
-                    // Back to the medal that opened it, for keyboard users.
-                    crate::platform::focus_element(&tile_button_id(id));
-                },
             }
         }
     }
@@ -289,12 +278,32 @@ pub fn RecentBadges() -> Element {
     }
 }
 
+/// The badge whose moment is open again from the vault. The shell owns it,
+/// so a replay and a new award never open together.
+#[derive(Clone, Copy)]
+pub struct BadgeReplay(pub Signal<Option<&'static str>>);
+
+/// The id of the moment's modal dialog.
+const MOMENT_ID: &str = "badge-moment-shade";
+
+/// Where focus goes when the control that opened a moment has left the page.
+pub const FOCUS_FALLBACK: &str = "main-content";
+
 /// The earn moment: rays, sparks and a glow, none of it under
 /// `prefers-reduced-motion`. `fresh` is a badge just earned; otherwise the
-/// owner opened an earned badge from the vault.
+/// owner opened an earned badge from the vault. A native modal dialog, so
+/// the page behind takes no clicks or keys while it is open, and focus goes
+/// back where it was when it closes.
 #[component]
 pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
+    use_hook(crate::platform::remember_focus);
+    use_effect(|| crate::platform::show_modal(MOMENT_ID));
+    let close = move || {
+        crate::platform::close_modal(MOMENT_ID);
+        crate::platform::restore_focus(FOCUS_FALLBACK);
+        on_close.call(());
+    };
     let Some(kind) = kind_by_id(id) else {
         return rsx! {};
     };
@@ -303,22 +312,29 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
     let colour = format!("--badge: var(--{})", kind.colour);
     let sparks: Vec<String> = (0..SPARKS).map(spark_style).collect();
     rsx! {
-        div {
+        dialog {
+            id: MOMENT_ID,
             class: "badge-moment-shade",
-            onclick: move |_| on_close.call(()),
+            aria_labelledby: "badge-moment-name",
+            // A tap on the shade around the panel closes it.
+            onclick: move |_| close(),
+            // Escape closes a modal dialog even before a key reaches the
+            // panel; this keeps the app's open state in step.
+            oncancel: move |event| {
+                event.prevent_default();
+                close();
+            },
             div {
                 id: "badge-moment",
                 class: "badge-moment",
-                role: "dialog",
-                aria_modal: "true",
-                aria_labelledby: "badge-moment-name",
                 style: "{colour}",
                 onclick: move |event| event.stop_propagation(),
                 onkeydown: move |event| {
                     // The moment handles its keys, not the screen behind it.
                     event.stop_propagation();
                     if event.key() == Key::Escape {
-                        on_close.call(());
+                        event.prevent_default();
+                        close();
                     } else if event.key() == Key::Tab {
                         // The close button is the only control, so Tab
                         // keeps focus on it rather than the page behind.
@@ -344,7 +360,7 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
                     onmounted: move |event| async move {
                         let _ = event.set_focus(true).await;
                     },
-                    onclick: move |_| on_close.call(()),
+                    onclick: move |_| close(),
                     {i18n.t(if fresh { "badge-moment-close" } else { "badge-moment-done" })}
                 }
             }
@@ -453,6 +469,7 @@ mod tests {
             use_context_provider(|| state);
             let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
             use_context_provider(|| Actions::new(state, store));
+            use_context_provider(|| crate::ui::badges::BadgeReplay(Signal::new(None)));
             rsx! {
                 super::BadgeVault {}
                 super::RecentBadges {}
