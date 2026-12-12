@@ -110,6 +110,7 @@ deed-witr = Witr
 deed-quran-reading = Quran reading
 deed-quran-memorising = New memorisation
 deed-quran-review = Review what I memorised
+deed-quran-listening = Listening to Quran
 
 ## Everyday adhkar.
 
