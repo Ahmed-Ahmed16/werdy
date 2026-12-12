@@ -191,6 +191,9 @@ struct RamadanRun {
     last: WerdyDay,
     /// Every day so far counted, from the first day of the month.
     whole: bool,
+    /// At least one day had a deed due and counted, so a month with nothing
+    /// due never earns the badge.
+    kept: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -203,7 +206,7 @@ impl RamadanState {
     /// Steps one day. `last` says the next day leaves Ramadan under the
     /// owner's Hijri offset, so an offset that lengthens or shortens the
     /// month still earns it on its real last day.
-    fn step(&mut self, day: WerdyDay, date: Option<HijriDate>, counts: bool, last: bool) {
+    fn step(&mut self, day: WerdyDay, date: Option<HijriDate>, fill: DayFill, last: bool) {
         let Some(date) = date.filter(|date| date.month == RAMADAN) else {
             self.finish();
             return;
@@ -219,6 +222,7 @@ impl RamadanState {
                 seen: 0,
                 last: day,
                 whole: date.day == 1,
+                kept: false,
             });
         }
         let Some(run) = self.current.as_mut() else {
@@ -226,12 +230,13 @@ impl RamadanState {
         };
         run.seen = run.seen.saturating_add(1);
         run.last = day;
-        if counts {
+        if keeps_ramadan(fill) {
             run.counted = run.counted.saturating_add(1);
+            run.kept |= fill.counts();
         } else {
             run.whole = false;
         }
-        if run.whole && last && run.seen >= SHORTEST_MONTH && self.earned.is_none() {
+        if run.whole && run.kept && last && run.seen >= SHORTEST_MONTH && self.earned.is_none() {
             self.earned = Some((day, run.seen));
         }
     }
@@ -242,6 +247,7 @@ impl RamadanState {
     fn finish(&mut self) {
         if let Some(run) = self.current.take()
             && run.whole
+            && run.kept
             && run.seen >= SHORTEST_MONTH
             && self.earned.is_none()
         {
@@ -254,11 +260,11 @@ impl RamadanState {
         mut self,
         today: WerdyDay,
         date: Option<HijriDate>,
-        counts: bool,
+        fill: DayFill,
         last: bool,
     ) -> Self {
-        if counts {
-            self.step(today, date, true, last);
+        if keeps_ramadan(fill) {
+            self.step(today, date, fill, last);
         } else if date.is_none_or(|date| date.month != RAMADAN) {
             self.finish();
         }
@@ -315,10 +321,15 @@ impl FinishedBadges {
         let mut day = first;
         while day < today {
             let date = ramadan_date(records, day);
-            let counts = date.is_some() && keeps_ramadan(DayFill::on(records, day));
+            // Outside Ramadan the fill is never read, so skip counting it.
+            let fill = if date.is_some() {
+                DayFill::on(records, day)
+            } else {
+                DayFill::default()
+            };
             finished
                 .ramadan
-                .step(day, date, counts, last_of_ramadan(records, day));
+                .step(day, date, fill, last_of_ramadan(records, day));
             finished
                 .five
                 .step(day, all_five(records, prayers, day), need(Rule::Five));
@@ -352,7 +363,7 @@ impl FinishedBadges {
         let ramadan = self.ramadan.with_today(
             today,
             ramadan_date(records, today),
-            keeps_ramadan(DayFill::on(records, today)),
+            DayFill::on(records, today),
             last_of_ramadan(records, today),
         );
         BADGES
@@ -416,7 +427,6 @@ fn first_record(records: &OwnerRecords<'_>) -> Option<WerdyDay> {
     marks.chain(day_notes).chain(deed_notes).min()
 }
 
-/// The day's Hijri date, read only when it falls in Ramadan.
 /// Whether the day after `day` is no longer Ramadan for the owner.
 fn last_of_ramadan(records: &OwnerRecords<'_>, day: WerdyDay) -> bool {
     day.next()
@@ -424,6 +434,7 @@ fn last_of_ramadan(records: &OwnerRecords<'_>, day: WerdyDay) -> bool {
         .is_none_or(|next| ramadan_date(records, next).is_none())
 }
 
+/// The day's Hijri date, read only when it falls in Ramadan.
 fn ramadan_date(records: &OwnerRecords<'_>, day: WerdyDay) -> Option<HijriDate> {
     day.hijri(records.calendar.offset_on(day))
         .ok()

@@ -373,6 +373,24 @@ fn a_last_ramadan_day_with_nothing_due_earns_it_today() -> Result<(), Box<dyn st
     Ok(())
 }
 
+/// Every deed was ended before Ramadan, so nothing was due all month. A
+/// month with nothing kept earns nothing.
+#[test]
+fn a_ramadan_with_nothing_due_at_all_does_not_earn_it() -> Result<(), Box<dyn std::error::Error>> {
+    let (start, length) = ramadan_1448()?;
+    let before = start.previous()?;
+    let mut book = Book::new(before);
+    book.count_days(&[before]);
+    for filler in &mut book.deeds {
+        filler.archive(start)?;
+    }
+    let after = days_from(start, length + 2)?;
+    let today = *after.last().ok_or("empty")?;
+    let list = badges(&book.records(), today, &sources());
+    assert_eq!(find(&list, "ramadan")?.earned_on, None);
+    Ok(())
+}
+
 #[test]
 fn a_ramadan_joined_halfway_does_not_earn_it() -> Result<(), Box<dyn std::error::Error>> {
     let (start, length) = ramadan_1448()?;
