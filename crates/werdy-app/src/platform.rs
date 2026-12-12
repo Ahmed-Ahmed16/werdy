@@ -871,13 +871,119 @@ pub fn close_note_dialog() {
 
 #[cfg(target_arch = "wasm32")]
 fn note_dialog() -> Option<web_sys::HtmlDialogElement> {
+    dialog_by_id("note-dialog")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn dialog_by_id(id: &str) -> Option<web_sys::HtmlDialogElement> {
     use wasm_bindgen::JsCast;
 
     web_sys::window()?
         .document()?
-        .get_element_by_id("note-dialog")?
+        .get_element_by_id(id)?
         .dyn_into::<web_sys::HtmlDialogElement>()
         .ok()
+}
+
+/// Opens a page `<dialog>` as a modal, so the page behind it takes no
+/// clicks, keys or screen reader focus until it closes.
+pub fn show_modal(id: &str) {
+    #[cfg(target_os = "android")]
+    if let Ok(id) = serde_json::to_string(id) {
+        let _ = dioxus::document::eval(&format!(
+            "const dialog = document.getElementById({id});
+             if (dialog instanceof HTMLDialogElement && !dialog.open) {{
+                 try {{ dialog.showModal(); }} catch (error) {{ console.error(error); }}
+             }}"
+        ));
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(dialog) = dialog_by_id(id)
+        && !dialog.open()
+        && let Err(error) = dialog.show_modal()
+    {
+        web_sys::console::error_1(&error);
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    let _ = id;
+}
+
+/// Closes a modal opened with `show_modal`.
+pub fn close_modal(id: &str) {
+    #[cfg(target_os = "android")]
+    if let Ok(id) = serde_json::to_string(id) {
+        let _ = dioxus::document::eval(&format!(
+            "const dialog = document.getElementById({id});
+             if (dialog instanceof HTMLDialogElement) {{ dialog.close(); }}"
+        ));
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(dialog) = dialog_by_id(id) {
+        dialog.close();
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    let _ = id;
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static FOCUS_RETURN: std::cell::RefCell<Option<web_sys::HtmlElement>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Remembers the control that has focus before a modal takes it.
+pub fn remember_focus() {
+    #[cfg(target_os = "android")]
+    let _ = dioxus::document::eval(
+        "window.werdyFocusReturn = document.activeElement === document.body ? null : document.activeElement;",
+    );
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast;
+
+        let document = web_sys::window().and_then(|window| window.document());
+        let body = document.as_ref().and_then(web_sys::Document::body);
+        let active = document
+            .and_then(|document| document.active_element())
+            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+            .filter(|element| body.as_ref() != Some(element));
+        FOCUS_RETURN.with(|slot| slot.replace(active));
+    }
+}
+
+/// Drops the control remembered by `remember_focus` without focusing it.
+pub fn forget_focus() {
+    #[cfg(target_os = "android")]
+    let _ = dioxus::document::eval("window.werdyFocusReturn = null;");
+    #[cfg(target_arch = "wasm32")]
+    FOCUS_RETURN.with(|slot| slot.replace(None));
+}
+
+/// Gives focus back to the control remembered by `remember_focus`. When
+/// that control has left the page, focus goes to the element with id
+/// `fallback`, so keyboard users never land at the top of the page.
+pub fn restore_focus(fallback: &str) {
+    #[cfg(target_os = "android")]
+    if let Ok(fallback) = serde_json::to_string(fallback) {
+        let _ = dioxus::document::eval(&format!(
+            "const back = window.werdyFocusReturn;
+             window.werdyFocusReturn = null;
+             if (back && back.isConnected) {{ back.focus(); }}
+             else {{ document.getElementById({fallback})?.focus(); }}"
+        ));
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let back = FOCUS_RETURN.with(|slot| slot.take());
+        match back {
+            Some(element) if element.is_connected() => {
+                let _ = element.focus();
+            }
+            _ => focus_element(fallback),
+        }
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    let _ = fallback;
 }
 
 /// Focuses a page control after modal state changes.

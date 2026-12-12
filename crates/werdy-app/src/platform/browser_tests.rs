@@ -9,7 +9,10 @@ use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use werdy_core::WerdyDay;
 use werdy_store::{MemoryStore, OwnerData, PrayerMethod, Settings, Theme};
 
-use super::{DataMode, open_store, request_location_with_timeout};
+use super::{
+    DataMode, close_modal, open_store, remember_focus, request_location_with_timeout,
+    restore_focus, show_modal,
+};
 use crate::state::AppState;
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -174,4 +177,76 @@ fn browser_store_round_trip() {
         assert!(raw.is_some());
         assert_eq!(loaded, Ok(Some(records)));
     }
+}
+
+/// Adds an element with an id to the page body.
+fn add(document: &web_sys::Document, tag: &str, id: &str) -> web_sys::HtmlElement {
+    let element = document
+        .create_element(tag)
+        .expect("create element")
+        .dyn_into::<web_sys::HtmlElement>()
+        .expect("an HTML element");
+    element.set_id(id);
+    document
+        .body()
+        .expect("page body")
+        .append_child(&element)
+        .expect("add element");
+    element
+}
+
+fn focused_id(document: &web_sys::Document) -> String {
+    document
+        .active_element()
+        .map(|element| element.id())
+        .unwrap_or_default()
+}
+
+/// The badge moment is a modal: the page behind takes no focus while it is
+/// open, and focus goes back to the opener, or to the fallback once the
+/// opener has left the page.
+#[wasm_bindgen_test]
+fn a_modal_keeps_keys_inside_and_gives_focus_back() {
+    let document = web_sys::window()
+        .and_then(|window| window.document())
+        .expect("document");
+    let opener = add(&document, "button", "modal-test-opener");
+    let fallback = add(&document, "div", "modal-test-fallback");
+    fallback.set_tab_index(-1);
+    let dialog = add(&document, "dialog", "modal-test-dialog");
+    let close = document
+        .create_element("button")
+        .expect("create close button");
+    close.set_id("modal-test-close");
+    dialog.append_child(&close).expect("add close button");
+    let dialog = dialog
+        .dyn_into::<web_sys::HtmlDialogElement>()
+        .expect("a dialog element");
+
+    opener.focus().expect("focus opener");
+    remember_focus();
+    show_modal("modal-test-dialog");
+    assert!(dialog.open(), "the dialog opened");
+    assert!(dialog.matches(":modal").unwrap_or(false), "as a modal");
+    let _ = opener.focus();
+    assert_ne!(
+        focused_id(&document),
+        "modal-test-opener",
+        "the page behind is inert"
+    );
+
+    close_modal("modal-test-dialog");
+    restore_focus("modal-test-fallback");
+    assert!(!dialog.open(), "the dialog closed");
+    assert_eq!(focused_id(&document), "modal-test-opener");
+
+    remember_focus();
+    show_modal("modal-test-dialog");
+    opener.remove();
+    close_modal("modal-test-dialog");
+    restore_focus("modal-test-fallback");
+    assert_eq!(focused_id(&document), "modal-test-fallback");
+
+    fallback.remove();
+    dialog.remove();
 }
