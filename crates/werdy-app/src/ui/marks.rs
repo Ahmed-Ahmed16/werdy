@@ -458,12 +458,29 @@ fn count_kind(mark: Option<Mark>, target: u32) -> &'static str {
     }
 }
 
+/// Defines `window.werdyCountInput` once, so opening a counter sends one
+/// short call, not the whole script, to be parsed again (#442).
+const COUNT_INPUT_HELPER: &str = concat!(
+    "window.werdyCountInput = (inputId) => {\n",
+    include_str!("counter-input.js"),
+    "\n};"
+);
+
+/// Loads the counter field helper once, when the app starts.
+pub(super) fn use_count_input_helper() {
+    use_hook(|| {
+        let _ = document::eval(COUNT_INPUT_HELPER);
+    });
+}
+
+fn count_input_call(deed_id: DeedId) -> String {
+    let id = serde_json::to_string(&format!("count-input-{}", deed_id.0))
+        .unwrap_or_else(|_| "\"\"".into());
+    format!("window.werdyCountInput?.({id});")
+}
+
 fn select_count_input(deed_id: DeedId) {
-    let _ = document::eval(&format!(
-        "const inputId = 'count-input-{}';\n{}",
-        deed_id.0,
-        include_str!("counter-input.js")
-    ));
+    let _ = document::eval(&count_input_call(deed_id));
 }
 
 #[cfg(test)]
@@ -475,11 +492,26 @@ mod tests {
     use werdy_store::{MemoryStore, Store};
 
     use super::{
-        Closing, CountEntry, CountStepper, apply_stepper_count, closing, count_kind, field_open,
-        half_target, next_stepper_count, step_count, step_draft_signal, stepper_base,
+        COUNT_INPUT_HELPER, Closing, CountEntry, CountStepper, apply_stepper_count, closing,
+        count_input_call, count_kind, field_open, half_target, next_stepper_count, step_count,
+        step_draft_signal, stepper_base,
     };
     use crate::state::{AppState, Tap};
     use crate::ui::context::Actions;
+
+    #[test]
+    fn a_counter_calls_the_helper_loaded_once_with_a_quoted_id() {
+        // tests/counter-input.test.mjs wraps the script the same way.
+        assert!(COUNT_INPUT_HELPER.starts_with("window.werdyCountInput = (inputId) => {\n"));
+        assert!(
+            COUNT_INPUT_HELPER.ends_with(&format!("{}\n}};", include_str!("counter-input.js")))
+        );
+        assert_eq!(
+            count_input_call(DeedId(42)),
+            r#"window.werdyCountInput?.("count-input-42");"#
+        );
+        assert!(!count_input_call(DeedId(42)).contains("getElementById"));
+    }
 
     #[test]
     fn leaving_the_count_field_untouched_closes_it_without_an_error() {

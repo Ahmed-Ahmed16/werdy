@@ -66,8 +66,12 @@ do $$
 begin
     assert not pg_catalog.has_function_privilege('anon', 'werdy_private.sync_valid(jsonb,text)', 'execute');
     assert not pg_catalog.has_function_privilege('authenticated', 'werdy_private.sync_valid(jsonb,text)', 'execute');
-    assert not pg_catalog.has_function_privilege('anon', 'werdy_private.sync_valid_before_friday_upgraded(jsonb,text)', 'execute');
-    assert not pg_catalog.has_function_privilege('authenticated', 'werdy_private.sync_valid_before_friday_upgraded(jsonb,text)', 'execute');
+    -- The flat validator (20261212100100) dropped this wrapper. Either way no
+    -- client may run it.
+    assert pg_catalog.to_regprocedure('werdy_private.sync_valid_before_friday_upgraded(jsonb,text)') is null
+        or not pg_catalog.has_function_privilege('anon', 'werdy_private.sync_valid_before_friday_upgraded(jsonb,text)', 'execute');
+    assert pg_catalog.to_regprocedure('werdy_private.sync_valid_before_friday_upgraded(jsonb,text)') is null
+        or not pg_catalog.has_function_privilege('authenticated', 'werdy_private.sync_valid_before_friday_upgraded(jsonb,text)', 'execute');
 end $$;
 
 rollback;

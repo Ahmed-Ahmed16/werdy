@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, Mark, MarkEntry, OwnerRecords,
-    Schedule, Score, SlotKey, Target, TodaySummary, WerdyDay, score as score_records,
+    CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, Fraction, Mark, MarkEntry,
+    OwnerRecords, Schedule, Score, SlotKey, Target, TodaySummary, WerdyDay, score as score_records,
     today_summary,
 };
 
@@ -333,5 +333,32 @@ fn hours_score_like_any_other_unit_and_saved_units_stay() -> Result<(), Error> {
             .map(Target::unit),
         Some("pages")
     );
+    Ok(())
+}
+
+/// A mark is complete exactly when the score counts it as the whole deed
+/// (#446), so reminders and the sheet agree.
+#[test]
+fn a_mark_is_complete_exactly_when_it_scores_as_full() -> Result<(), Error> {
+    let pages = daily(Some(Target::new(5, "pages")?));
+    let plain = daily(None);
+    let cases = [
+        (Mark::Done, &plain, true),
+        (Mark::Done, &pages, true),
+        (Mark::Missed, &plain, false),
+        (Mark::Partial(Fraction::ONE), &plain, true),
+        (Mark::partial_without_target(), &plain, false),
+        (Mark::Partial(Fraction::from_ratio(9, 10)?), &pages, false),
+        (Mark::Count(0), &plain, false),
+        (Mark::Count(3), &plain, true),
+        (Mark::Count(0), &pages, false),
+        (Mark::Count(4), &pages, false),
+        (Mark::Count(5), &pages, true),
+        (Mark::Count(9), &pages, true),
+    ];
+    for (mark, rule, complete) in cases {
+        assert_eq!(mark.is_complete(rule), complete, "{mark:?}");
+        assert_eq!(mark.is_complete(rule), mark.value(rule) == 1.0, "{mark:?}");
+    }
     Ok(())
 }

@@ -14,10 +14,16 @@ pub use file_store::FileStore;
 mod version;
 pub use version::{AppVersion, greater_app_version};
 
+#[cfg(test)]
+mod json_reference_tests;
+
 mod reminders;
 pub use reminders::{ClockTime, PrayerDelay, ReminderSettings, SlotReminder};
 
-use std::cell::RefCell;
+pub mod palette;
+pub use palette::{Palette, PaletteSpec};
+
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -90,11 +96,22 @@ pub enum PrayerMethod {
     UmmAlQura,
 }
 
+/// The one mapping from the saved method to the calculation method.
+impl From<PrayerMethod> for werdy_calendar::Method {
+    fn from(method: PrayerMethod) -> Self {
+        match method {
+            PrayerMethod::EgyptianGeneralAuthority => Self::EgyptianGeneralAuthority,
+            PrayerMethod::MuslimWorldLeague => Self::MuslimWorldLeague,
+            PrayerMethod::UmmAlQura => Self::UmmAlQura,
+        }
+    }
+}
+
 /// Error from loading or saving records. Bad data never panics.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StoreError {
     /// The text is not valid JSON or holds an invalid value.
-    Corrupt(String),
+    Corrupt(Corruption),
     /// The data was written by a newer werdy with a layout we do not know.
     UnsupportedVersion(u32),
     /// Two deeds with one id, two marks for one day, or two notes for one day.
@@ -117,6 +134,44 @@ impl std::fmt::Display for StoreError {
 }
 
 impl std::error::Error for StoreError {}
+
+/// What is wrong with stored data. The text of each one is the text
+/// `StoreError::Corrupt` held before this type existed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Corruption {
+    /// serde could not read or write the JSON. Holds serde's own message,
+    /// since its error type cannot be cloned or compared.
+    Json(String),
+    /// The saved location is outside the coordinate range.
+    LocationOutOfRange,
+    /// A deed note id is zero.
+    InvalidDeedNoteId,
+    /// A deed note id is zero, cleared, or used twice.
+    InvalidOrDuplicateDeedNoteId,
+    /// A deed has no valid lasting identity.
+    InvalidDeedIdentity,
+    /// Two deeds share one lasting identity.
+    DuplicateDeedIdentity,
+    /// Two copies give one deed different lasting identities.
+    ConflictingDeedIdentity,
+    /// A Friday selection edit does not fit the deed's rules.
+    FridayDeedRules,
+}
+
+impl std::fmt::Display for Corruption {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Json(reason) => reason,
+            Self::LocationOutOfRange => "location is outside coordinate range",
+            Self::InvalidDeedNoteId => "invalid deed note id",
+            Self::InvalidOrDuplicateDeedNoteId => "invalid or duplicate deed note id",
+            Self::InvalidDeedIdentity => "invalid deed identity",
+            Self::DuplicateDeedIdentity => "duplicate deed identity",
+            Self::ConflictingDeedIdentity => "conflicting deed identity",
+            Self::FridayDeedRules => "Friday deed rules",
+        })
+    }
+}
 
 /// The name shown for a deed: a translation key for starter deeds, or the
 /// owner's own text.
@@ -142,28 +197,16 @@ pub enum Theme {
     Dark,
 }
 
-/// Colour family, independent of the light or dark theme.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Palette {
-    #[default]
-    Gold,
-    Fajr,
-    Green,
-    Cream,
-    Sky,
-    Gray,
-}
+impl Theme {
+    /// Every theme, in Settings order.
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 
-impl Palette {
+    /// The saved code, also the `data-theme` value the styles read.
     pub fn code(self) -> &'static str {
         match self {
-            Self::Gold => "gold",
-            Self::Fajr => "fajr",
-            Self::Green => "green",
-            Self::Cream => "cream",
-            Self::Sky => "sky",
-            Self::Gray => "gray",
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
         }
     }
 }
@@ -414,7 +457,7 @@ impl OwnerData {
         changed_at: u64,
     ) -> Result<(), StoreError> {
         if id.0 == 0 || note.as_ref().is_some_and(|note| note.id() != id) {
-            return Err(StoreError::Corrupt("invalid deed note id".into()));
+            return Err(StoreError::Corrupt(Corruption::InvalidDeedNoteId));
         }
         self.deed_notes.retain(|existing| existing.id() != id);
         self.deed_note_revisions.remove(&id);
@@ -668,8 +711,16 @@ impl OwnerData {
                     {
                         *kept_deed = revised;
                     }
-                } else if before.is_some() && kept_deed.rule_on(day) != Some(rule) {
-                    kept_deed.change_rule(day, rule.clone()).ok();
+                } else if before.is_some()
+                    && kept_deed.rule_on(day) != Some(rule)
+                    && let Err(error) = kept_deed.change_rule(day, rule.clone())
+                {
+                    // An edit dated before the kept deed's latest rule leaves
+                    // the kept history in place. The kept deed is the oldest
+                    // copy, so no edit starts before it and no other error is
+                    // expected. A debug build stops on one, so a test finds
+                    // it; a release keeps the history.
+                    debug_assert_eq!(error, werdy_core::Error::RuleBeforeLatest);
                 }
             }
             if let Some(friday) = upgrade_day.and_then(friday_on_or_after) {
@@ -729,7 +780,13 @@ fn fold_friday_edit(kept: &Deed, day: WerdyDay) -> Option<Deed> {
 /// Version one marks have time zero, so any new change wins over them.
 /// Conflicting deed identities return an error without changing either copy.
 pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData, StoreError> {
-    let mut merged = stored.clone();
+    merge_records_into(stored.clone(), local)
+}
+
+/// [`merge_records`] for a caller that no longer needs the stored copy, so it
+/// is not copied first. On an error the stored copy is gone.
+pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerData, StoreError> {
+    let mut merged = stored;
     merged
         .level_group_move_handled
         .extend(&local.level_group_move_handled);
@@ -739,15 +796,17 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
     merged
         .dismissed_milestones
         .extend(&local.dismissed_milestones);
-    merged.celebrated_badges = match (&stored.celebrated_badges, &local.celebrated_badges) {
-        (Some(first), Some(second)) => Some(first.union(second).cloned().collect()),
-        (first, second) => first.clone().or_else(|| second.clone()),
-    };
+    if let Some(local_badges) = &local.celebrated_badges {
+        merged
+            .celebrated_badges
+            .get_or_insert_with(BTreeSet::new)
+            .extend(local_badges.iter().cloned());
+    }
     merged.last_welcome_day = merged.last_welcome_day.max(local.last_welcome_day);
     merged.streak_moment_seen = merged.streak_moment_seen.max(local.streak_moment_seen);
     merged.streak_intro_seen |= local.streak_intro_seen;
     merged.last_seen_version = greater_app_version(
-        stored.last_seen_version.as_deref(),
+        merged.last_seen_version.as_deref(),
         local.last_seen_version.as_deref(),
     );
     merged.last_deed_id = merged.last_deed_id.max(local.last_deed_id);
@@ -813,14 +872,14 @@ impl OwnerData {
         for (id, key) in &local.deed_keys {
             if ids.contains(id) {
                 if keys.get(id).is_some_and(|stored| stored != key) {
-                    return Err(StoreError::Corrupt("conflicting deed identity".into()));
+                    return Err(StoreError::Corrupt(Corruption::ConflictingDeedIdentity));
                 }
                 keys.insert(*id, key.clone());
             }
         }
         let unique: BTreeSet<_> = keys.values().collect();
         if unique.len() != keys.len() {
-            return Err(StoreError::Corrupt("duplicate deed identity".into()));
+            return Err(StoreError::Corrupt(Corruption::DuplicateDeedIdentity));
         }
         self.deed_keys = keys;
         Ok(())
@@ -1099,114 +1158,236 @@ struct VersionProbe {
     schema_version: u32,
 }
 
-/// Turns the records into JSON text.
+/// Turns the records into JSON text. The layout borrows from `data`, so no
+/// collection is copied just to be written (#447).
 pub fn to_json(data: &OwnerData) -> Result<String, StoreError> {
-    let file = DataFile {
-        schema_version: SCHEMA_VERSION,
-        added_by: data.added_by.clone(),
-        cohort_locked_deeds: data.cohort_locked_deeds.clone(),
-        deed_keys: data
-            .deed_keys
-            .iter()
-            .map(|(deed_id, key)| DeedKeyEntry {
-                deed_id: *deed_id,
-                key: key.clone(),
-            })
-            .collect(),
-        starter_deed_aliases: data.starter_deed_aliases.clone(),
-        demo_generation: data.demo_generation.clone(),
-        first_run_complete: data.first_run_complete,
-        first_run: data.first_run.clone(),
-        chosen_sets: data.chosen_sets.iter().cloned().collect(),
-        starter_keys: data
-            .starter_keys
-            .iter()
-            .map(|(deed_id, key)| StarterKeyEntry {
-                deed_id: *deed_id,
-                key: key.clone(),
-            })
-            .collect(),
-        level_group_move_handled: data.level_group_move_handled.clone(),
-        friday_upgrade_handled: data.friday_upgrade_handled.clone(),
-        deeds: data.deeds.clone(),
-        last_deed_id: data
-            .last_deed_id
-            .max(data.deeds.iter().map(|deed| deed.id.0).max().unwrap_or(0)),
-        deleted_deeds: data.deleted_deeds.iter().copied().collect(),
-        names: data
-            .names
-            .iter()
-            .map(|(deed_id, name)| NameEntry {
-                deed_id: *deed_id,
-                name: name.clone(),
-            })
-            .collect(),
-        marks: data
-            .marks
-            .iter()
-            .map(|((deed_id, day), entry)| MarkRecord {
-                deed_id: *deed_id,
-                day: *day,
-                entry: *entry,
-                changed_at: data
-                    .mark_revisions
-                    .get(&(*deed_id, *day))
-                    .copied()
-                    .unwrap_or(0),
-            })
-            .collect(),
-        cleared_marks: data
-            .cleared_marks
-            .iter()
-            .map(|((deed_id, day), changed_at)| ClearRecord {
-                deed_id: *deed_id,
-                day: *day,
-                changed_at: *changed_at,
-            })
-            .collect(),
-        day_notes: data
-            .day_notes
-            .iter()
-            .map(|(day, note)| NoteRecord {
-                day: *day,
-                note: note.clone(),
-                changed_at: data.note_revisions.get(day).copied().unwrap_or(0),
-            })
-            .collect(),
-        cleared_notes: data
-            .cleared_notes
-            .iter()
-            .map(|(day, changed_at)| NoteClearRecord {
-                day: *day,
-                changed_at: *changed_at,
-            })
-            .collect(),
-        deed_notes: data
-            .deed_notes
-            .iter()
-            .map(|note| DeedNoteRecord {
-                note: note.clone(),
-                changed_at: data.deed_note_time(note.id()).unwrap_or(0),
-            })
-            .collect(),
-        cleared_deed_notes: data.cleared_deed_notes.clone(),
-        dismissed_milestones: data.dismissed_milestones.iter().copied().collect(),
-        celebrated_badges: data
-            .celebrated_badges
-            .as_ref()
-            .map(|ids| ids.iter().cloned().collect()),
-        streak_moment_seen: data.streak_moment_seen,
-        last_welcome_day: data.last_welcome_day,
-        last_seen_version: data.last_seen_version.clone(),
-        streak_intro_seen: data.streak_intro_seen,
-        settings: data.settings.clone(),
-    };
-    serde_json::to_string(&file).map_err(|error| StoreError::Corrupt(error.to_string()))
+    serde_json::to_string(&DataFileOut::new(data))
+        .map_err(|error| StoreError::Corrupt(Corruption::Json(error.to_string())))
+}
+
+/// The same JSON layout as [`DataFile`], written from borrowed records.
+/// Lists that `DataFile` builds from maps are written straight from the maps.
+#[derive(Serialize)]
+struct DataFileOut<'a> {
+    schema_version: u32,
+    #[serde(skip_serializing_if = "is_empty_map")]
+    added_by: &'a BTreeMap<DeedId, String>,
+    #[serde(skip_serializing_if = "is_empty_set")]
+    cohort_locked_deeds: &'a BTreeSet<DeedId>,
+    deed_keys: Rows<'a, DeedKeyEntryOut<'a>>,
+    #[serde(skip_serializing_if = "is_empty_map")]
+    starter_deed_aliases: &'a BTreeMap<DeedId, DeedId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    demo_generation: Option<&'a String>,
+    first_run_complete: bool,
+    first_run: &'a FirstRunProgress,
+    chosen_sets: &'a BTreeSet<String>,
+    starter_keys: Rows<'a, StarterKeyEntryOut<'a>>,
+    #[serde(skip_serializing_if = "is_empty_set")]
+    level_group_move_handled: &'a BTreeSet<DeedId>,
+    #[serde(skip_serializing_if = "is_empty_set")]
+    friday_upgrade_handled: &'a BTreeSet<DeedId>,
+    deeds: &'a [Deed],
+    last_deed_id: u64,
+    deleted_deeds: &'a BTreeSet<DeedId>,
+    names: Rows<'a, NameEntryOut<'a>>,
+    marks: Rows<'a, MarkRecord>,
+    cleared_marks: Rows<'a, ClearRecord>,
+    day_notes: Rows<'a, NoteRecordOut<'a>>,
+    cleared_notes: Rows<'a, NoteClearRecord>,
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    deed_notes: Rows<'a, DeedNoteRecordOut<'a>>,
+    #[serde(skip_serializing_if = "is_empty_map")]
+    cleared_deed_notes: &'a BTreeMap<NoteId, u64>,
+    dismissed_milestones: &'a BTreeSet<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    celebrated_badges: Option<&'a BTreeSet<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    streak_moment_seen: Option<WerdyDay>,
+    last_welcome_day: Option<WerdyDay>,
+    last_seen_version: &'a Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    streak_intro_seen: bool,
+    settings: &'a Settings,
+}
+
+impl<'a> DataFileOut<'a> {
+    fn new(data: &'a OwnerData) -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            added_by: &data.added_by,
+            cohort_locked_deeds: &data.cohort_locked_deeds,
+            deed_keys: Rows::new(
+                data.deed_keys.len(),
+                data.deed_keys.iter().map(|(deed_id, key)| DeedKeyEntryOut {
+                    deed_id: *deed_id,
+                    key,
+                }),
+            ),
+            starter_deed_aliases: &data.starter_deed_aliases,
+            demo_generation: data.demo_generation.as_ref(),
+            first_run_complete: data.first_run_complete,
+            first_run: &data.first_run,
+            chosen_sets: &data.chosen_sets,
+            starter_keys: Rows::new(
+                data.starter_keys.len(),
+                data.starter_keys
+                    .iter()
+                    .map(|(deed_id, key)| StarterKeyEntryOut {
+                        deed_id: *deed_id,
+                        key,
+                    }),
+            ),
+            level_group_move_handled: &data.level_group_move_handled,
+            friday_upgrade_handled: &data.friday_upgrade_handled,
+            deeds: &data.deeds,
+            last_deed_id: data
+                .last_deed_id
+                .max(data.deeds.iter().map(|deed| deed.id.0).max().unwrap_or(0)),
+            deleted_deeds: &data.deleted_deeds,
+            names: Rows::new(
+                data.names.len(),
+                data.names.iter().map(|(deed_id, name)| NameEntryOut {
+                    deed_id: *deed_id,
+                    name,
+                }),
+            ),
+            marks: Rows::new(
+                data.marks.len(),
+                data.marks
+                    .iter()
+                    .map(|(&(deed_id, day), entry)| MarkRecord {
+                        deed_id,
+                        day,
+                        entry: *entry,
+                        changed_at: data
+                            .mark_revisions
+                            .get(&(deed_id, day))
+                            .copied()
+                            .unwrap_or(0),
+                    }),
+            ),
+            cleared_marks: Rows::new(
+                data.cleared_marks.len(),
+                data.cleared_marks
+                    .iter()
+                    .map(|(&(deed_id, day), changed_at)| ClearRecord {
+                        deed_id,
+                        day,
+                        changed_at: *changed_at,
+                    }),
+            ),
+            day_notes: Rows::new(
+                data.day_notes.len(),
+                data.day_notes.iter().map(|(day, note)| NoteRecordOut {
+                    day: *day,
+                    note,
+                    changed_at: data.note_revisions.get(day).copied().unwrap_or(0),
+                }),
+            ),
+            cleared_notes: Rows::new(
+                data.cleared_notes.len(),
+                data.cleared_notes
+                    .iter()
+                    .map(|(day, changed_at)| NoteClearRecord {
+                        day: *day,
+                        changed_at: *changed_at,
+                    }),
+            ),
+            deed_notes: Rows::new(
+                data.deed_notes.len(),
+                data.deed_notes.iter().map(|note| DeedNoteRecordOut {
+                    note,
+                    changed_at: data.deed_note_time(note.id()).unwrap_or(0),
+                }),
+            ),
+            cleared_deed_notes: &data.cleared_deed_notes,
+            dismissed_milestones: &data.dismissed_milestones,
+            celebrated_badges: data.celebrated_badges.as_ref(),
+            streak_moment_seen: data.streak_moment_seen,
+            last_welcome_day: data.last_welcome_day,
+            last_seen_version: &data.last_seen_version,
+            streak_intro_seen: data.streak_intro_seen,
+            settings: &data.settings,
+        }
+    }
+}
+
+/// A JSON list written from an iterator, so no list is built first. Serde
+/// writes a value through a shared reference, so the iterator sits in a
+/// cell and is taken on the one write.
+struct Rows<'a, T> {
+    len: usize,
+    rows: RefCell<Option<Box<dyn Iterator<Item = T> + 'a>>>,
+}
+
+impl<'a, T> Rows<'a, T> {
+    fn new(len: usize, rows: impl Iterator<Item = T> + 'a) -> Self {
+        Self {
+            len,
+            rows: RefCell::new(Some(Box::new(rows))),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
+impl<T: Serialize> Serialize for Rows<'_, T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let rows = self
+            .rows
+            .borrow_mut()
+            .take()
+            .ok_or_else(|| serde::ser::Error::custom("rows were already written"))?;
+        serializer.collect_seq(rows)
+    }
+}
+
+fn is_empty_map<K, V>(map: &&BTreeMap<K, V>) -> bool {
+    map.is_empty()
+}
+
+fn is_empty_set<T>(set: &&BTreeSet<T>) -> bool {
+    set.is_empty()
+}
+
+#[derive(Serialize)]
+struct DeedKeyEntryOut<'a> {
+    deed_id: DeedId,
+    key: &'a DeedKey,
+}
+
+#[derive(Serialize)]
+struct StarterKeyEntryOut<'a> {
+    deed_id: DeedId,
+    key: &'a String,
+}
+
+#[derive(Serialize)]
+struct NameEntryOut<'a> {
+    deed_id: DeedId,
+    name: &'a DeedName,
+}
+
+#[derive(Serialize)]
+struct NoteRecordOut<'a> {
+    day: WerdyDay,
+    note: &'a DayNote,
+    changed_at: u64,
+}
+
+#[derive(Serialize)]
+struct DeedNoteRecordOut<'a> {
+    note: &'a DeedNote,
+    changed_at: u64,
 }
 
 /// Reads records from JSON text. Bad JSON or invalid values return an error.
 pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
-    let corrupt = |error: serde_json::Error| StoreError::Corrupt(error.to_string());
+    let corrupt =
+        |error: serde_json::Error| StoreError::Corrupt(Corruption::Json(error.to_string()));
     let probe: VersionProbe = serde_json::from_str(text).map_err(corrupt)?;
     if !(1..=SCHEMA_VERSION).contains(&probe.schema_version) {
         return Err(StoreError::UnsupportedVersion(probe.schema_version));
@@ -1221,9 +1402,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         && (!(-9_000..=9_000).contains(&location.latitude_hundredths)
             || !(-18_000..=18_000).contains(&location.longitude_hundredths))
     {
-        return Err(StoreError::Corrupt(
-            "location is outside coordinate range".to_owned(),
-        ));
+        return Err(StoreError::Corrupt(Corruption::LocationOutOfRange));
     }
 
     let mut deed_ids = BTreeSet::new();
@@ -1320,13 +1499,13 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
             || deed_note_revisions.insert(id, record.changed_at).is_some()
         {
             return Err(StoreError::Corrupt(
-                "invalid or duplicate deed note id".into(),
+                Corruption::InvalidOrDuplicateDeedNoteId,
             ));
         }
         deed_notes.push(record.note);
     }
     if file.cleared_deed_notes.contains_key(&NoteId(0)) {
-        return Err(StoreError::Corrupt("invalid deed note id".into()));
+        return Err(StoreError::Corrupt(Corruption::InvalidDeedNoteId));
     }
     deed_notes.sort_unstable_by_key(DeedNote::id);
     let retained_alias_ids: BTreeSet<_> = file
@@ -1350,7 +1529,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         {
-            return Err(StoreError::Corrupt("invalid deed identity".into()));
+            return Err(StoreError::Corrupt(Corruption::InvalidDeedIdentity));
         }
         if !wire_ids.insert(entry.key.clone())
             || deed_keys.insert(entry.deed_id, entry.key).is_some()
@@ -1418,6 +1597,66 @@ pub trait Store {
     fn save_for_owner(&self, data: &OwnerData, _generation: u64) -> Result<(), StoreError> {
         self.save(data)
     }
+    /// Saves records whose JSON text the caller already made with
+    /// [`to_json`], so a store that keeps the text does not make it again.
+    fn save_json(&self, data: &OwnerData, _json: &str) -> Result<(), StoreError> {
+        self.save(data)
+    }
+    /// Names what the store holds now. It changes whenever the saved records
+    /// change, here or in another copy of the app. A caller that knows what it
+    /// saved under this token can skip a load (#447). `None` means the store
+    /// cannot tell, so the caller loads.
+    fn records_token(&self) -> Option<u64> {
+        None
+    }
+    /// The token of the most recent successful save on this store, when the
+    /// store holds exactly the records that save was given. Reads nothing.
+    fn saved_token(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// Follows the JSON text one store handle last read or wrote, so the handle
+/// can tell when another copy of the app changed it (#447). It keeps a hash
+/// and a length, not the text.
+#[derive(Debug, Default)]
+pub struct TextWatch {
+    seen: Cell<Option<(u64, usize)>>,
+    token: Cell<u64>,
+    saved: Cell<Option<u64>>,
+}
+
+impl TextWatch {
+    /// Notes the text read now and returns its token. The token moves only
+    /// when the text differs from the text read or written before.
+    pub fn read(&self, text: Option<&str>) -> u64 {
+        let seen = text.map(fingerprint);
+        if self.seen.get() != seen {
+            self.seen.set(seen);
+            self.token.set(self.token.get().wrapping_add(1));
+        }
+        self.token.get()
+    }
+
+    /// Notes text this handle just wrote, made from the records it was given.
+    pub fn wrote(&self, text: &str) {
+        self.seen.set(Some(fingerprint(text)));
+        self.token.set(self.token.get().wrapping_add(1));
+        self.saved.set(Some(self.token.get()));
+    }
+
+    /// The token of the most recent write, while no other text was read since.
+    pub fn saved(&self) -> Option<u64> {
+        self.saved.get().filter(|saved| *saved == self.token.get())
+    }
+}
+
+fn fingerprint(text: &str) -> (u64, usize) {
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+    (
+        BuildHasherDefault::<DefaultHasher>::default().hash_one(text),
+        text.len(),
+    )
 }
 
 /// Store that keeps the JSON in memory. Used in tests and as a fallback when
@@ -1425,6 +1664,7 @@ pub trait Store {
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     text: RefCell<Option<String>>,
+    watch: TextWatch,
 }
 
 impl Store for MemoryStore {
@@ -1433,7 +1673,20 @@ impl Store for MemoryStore {
     }
 
     fn save(&self, data: &OwnerData) -> Result<(), StoreError> {
-        *self.text.borrow_mut() = Some(to_json(data)?);
+        self.save_json(data, &to_json(data)?)
+    }
+
+    fn save_json(&self, _data: &OwnerData, json: &str) -> Result<(), StoreError> {
+        self.watch.wrote(json);
+        *self.text.borrow_mut() = Some(json.to_owned());
         Ok(())
+    }
+
+    fn records_token(&self) -> Option<u64> {
+        Some(self.watch.read(self.text.borrow().as_deref()))
+    }
+
+    fn saved_token(&self) -> Option<u64> {
+        self.watch.saved()
     }
 }

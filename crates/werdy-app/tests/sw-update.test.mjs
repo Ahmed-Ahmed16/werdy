@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const script = readFileSync(new URL("../src/platform/sw_update.js", import.meta.url), "utf8");
+const helper = `window.werdySwUpdate = async (operation) => {\n${script}\n};`;
 
 function makeEmitter() {
     const map = new Map();
@@ -99,10 +100,12 @@ function browser({
         clearTimeout,
     });
     return {
-        run: (operation) => vm.runInContext(
-            `(async () => { const operation = ${JSON.stringify(operation)}; ${script}\n})()`,
-            context,
-        ),
+        // The app defines the helper once, with the "init" call, and then
+        // calls it for each operation (SW_UPDATE_HELPER in update.rs, #442).
+        run: (operation) => {
+            if (!windowObj.werdySwUpdate) vm.runInContext(helper, context);
+            return vm.runInContext(`window.werdySwUpdate(${JSON.stringify(operation)})`, context);
+        },
         advance: (ms) => { clock += ms; },
         setOnline: (value) => { navigatorObj.onLine = value; },
         setController: (value) => { navigatorObj.serviceWorker.controller = value; },

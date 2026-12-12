@@ -1,5 +1,6 @@
 import webpush from "npm:web-push@3.6.7";
 import { buildHeaders, buildPayload, classifyReply, planSends, runLimited, shouldClaimMore } from "./core.ts";
+import { callTimeout, errorMessage, requireCronAuth, rpc as callRpc, RUN_BUDGET_MS, type RpcTarget } from "../_shared/cron.ts";
 
 const CLAIM_SIZE = 20;
 const SEND_CONCURRENCY = 10;
@@ -22,34 +23,20 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-async function rpc<T>(name: string, body: object, url: string, key: string): Promise<T> {
-  const response = await fetch(`${url}/rest/v1/rpc/${name}`, {
-    method: "POST",
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(`${name} failed with ${response.status}`);
-  if (response.status === 204) return undefined as T;
-  return await response.json() as T;
-}
-
 Deno.serve(async (request) => {
-  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
-
-  const cronSecret = Deno.env.get("PUSH_CRON_SECRET");
-  if (!cronSecret) return new Response("Push sender failed", { status: 500 });
-  if (request.headers.get("Authorization") !== `Bearer ${cronSecret}`) {
-    return new Response("Unauthorized", { status: 401 });
-  }
+  const denied = await requireCronAuth(request, Deno.env.get("PUSH_CRON_SECRET"), "Push sender failed");
+  if (denied) return denied;
 
   try {
     const startedMs = Date.now();
-    const url = requiredEnv("SUPABASE_URL");
-    const key = requiredEnv("SUPABASE_SERVICE_ROLE_KEY");
+    const deadline = startedMs + RUN_BUDGET_MS;
+    const target: RpcTarget = { url: requiredEnv("SUPABASE_URL"), key: requiredEnv("SUPABASE_SERVICE_ROLE_KEY") };
+    // Every call stops at the run deadline, so the next cron run never overlaps this one.
+    const rpc = async <T>(name: string, body: object): Promise<T> => {
+      const response = await callRpc(target, name, body, callTimeout(deadline, Date.now()));
+      if (response.status === 204) return undefined as T;
+      return await response.json() as T;
+    };
     const vapidDetails = {
       subject: requiredEnv("VAPID_SUBJECT"),
       publicKey: requiredEnv("VAPID_PUBLIC_KEY"),
@@ -60,15 +47,15 @@ Deno.serve(async (request) => {
     let dropped = 0;
     let claimMore = true;
     while (claimMore) {
-      const prayers = await rpc<DueReminder[]>("werdy_push_claim_due", { max_rows: CLAIM_SIZE }, url, key);
+      const prayers = await rpc<DueReminder[]>("werdy_push_claim_due", { max_rows: CLAIM_SIZE });
       if (!Array.isArray(prayers)) throw new Error("Claim returned no array");
-      const warnings = await rpc<DueReminder[]>("werdy_flag_push_claim", { max_rows: CLAIM_SIZE }, url, key)
+      const warnings = await rpc<DueReminder[]>("werdy_flag_push_claim", { max_rows: CLAIM_SIZE })
         .then((rows) => {
           if (!Array.isArray(rows)) throw new Error("Warning claim returned no array");
           return rows;
         })
-        .catch(() => {
-          console.error("Warning push claim failed");
+        .catch((error) => {
+          console.error("Warning push claim failed", errorMessage(error));
           return [];
         });
       const due = [...prayers, ...warnings];
@@ -76,7 +63,7 @@ Deno.serve(async (request) => {
 
       const planned = planSends(due);
       const dropOutcomes = await runLimited(planned.drop, SEND_CONCURRENCY, async (row) => {
-        await rpc<unknown>("werdy_push_drop_subscription", { id: row.subscription }, url, key);
+        await rpc<unknown>("werdy_push_drop_subscription", { id: row.subscription });
         return "dropped";
       });
       const sendOutcomes = await runLimited(planned.send, SEND_CONCURRENCY, async (row) => {
@@ -92,17 +79,17 @@ Deno.serve(async (request) => {
           headers,
           body: details.body,
           redirect: "error",
-          signal: AbortSignal.timeout(10_000),
+          signal: AbortSignal.timeout(callTimeout(deadline, Date.now())),
         });
         const action = classifyReply(response.status);
         if (action === "drop_subscription") {
-          await rpc<unknown>("werdy_push_drop_subscription", { id: row.subscription }, url, key);
+          await rpc<unknown>("werdy_push_drop_subscription", { id: row.subscription });
           return "dropped";
         }
         if (row.notice && row.lease && action !== "retry") {
           await rpc("werdy_flag_push_ack", {
             notice_id: row.notice, subscription_id: row.subscription, lease_id: row.lease,
-          }, url, key);
+          });
         }
         if (action === "sent") return "sent";
         console.error(`Push failed with ${response.status}`);
@@ -110,8 +97,7 @@ Deno.serve(async (request) => {
       });
       for (const outcome of [...dropOutcomes, ...sendOutcomes]) {
         if (outcome.status === "rejected") {
-          const error = outcome.reason;
-          console.error("Push failed", error instanceof Error ? error.message : "unknown error");
+          console.error("Push failed", errorMessage(outcome.reason));
         } else if (outcome.value === "sent") {
           sent++;
         } else if (outcome.value === "dropped") {
@@ -123,7 +109,7 @@ Deno.serve(async (request) => {
 
     return Response.json({ claimed, sent, dropped });
   } catch (error) {
-    console.error("Push sender failed", error instanceof Error ? error.message : "unknown error");
+    console.error("Push sender failed", errorMessage(error));
     return new Response("Push sender failed", { status: 500 });
   }
 });

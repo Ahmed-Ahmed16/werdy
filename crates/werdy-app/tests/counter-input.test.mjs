@@ -4,14 +4,24 @@ import test from "node:test";
 import vm from "node:vm";
 
 const script = readFileSync(new URL("../src/ui/counter-input.js", import.meta.url), "utf8");
+// The app defines the helper once at start (COUNT_INPUT_HELPER in marks.rs)
+// and calls it each time a counter opens (#442). The tests do the same.
+const helper = `window.werdyCountInput = (inputId) => {\n${script}\n};`;
+
+function openCounter(globals, inputId = "count-input-1") {
+    const context = vm.createContext(globals);
+    context.window = context;
+    vm.runInContext(helper, context);
+    vm.runInContext(`window.werdyCountInput(${JSON.stringify(inputId)});`, context);
+    return context;
+}
 
 test("Arabic digits from typing and paste reach the number input as ASCII", () => {
     for (const source of ["beforeinput", "paste"]) {
         const listeners = {};
         const insertions = [];
         const input = { focus() {}, select() {}, addEventListener(kind, listener) { listeners[kind] = listener; } };
-        vm.runInNewContext(script, {
-            inputId: "count-input-1",
+        openCounter({
             document: {
                 getElementById: () => input,
                 execCommand(command, showUi, text) { insertions.push([command, showUi, text]); return true; }
@@ -39,8 +49,7 @@ test("Arabic digits still reach the input when insertText is unavailable", () =>
         addEventListener(kind, listener) { listeners[kind] = listener; },
         dispatchEvent(event) { events.push(event.type); return true; }
     };
-    vm.runInNewContext(script, {
-        inputId: "count-input-1",
+    openCounter({
         Event: class { constructor(type, options) { this.type = type; this.bubbles = options?.bubbles; } },
         document: { getElementById: () => input, execCommand: () => false }
     });
@@ -101,8 +110,7 @@ function createStepperHarness() {
     };
     let nextTimerId = 1;
     const timers = new Map();
-    vm.runInNewContext(script, {
-        inputId: "count-input-1",
+    openCounter({
         Event: class { constructor(type, options) { this.type = type; this.bubbles = options?.bubbles; this.cancelable = options?.cancelable; } },
         setTimeout(fn, delay = 0) {
             const id = nextTimerId++;
@@ -356,4 +364,24 @@ test("a mark button on another row still saves first", () => {
     other.documentListeners.pointerup({ target: other.otherRowButton });
     other.documentListeners.click({ target: other.otherRowButton });
     assert.deepEqual(other.submitted, ["submit"]);
+});
+
+test("one helper serves every counter, each with its own field", () => {
+    const fields = {};
+    const field = (id) => {
+        fields[id] = { listeners: {}, focused: 0 };
+        return {
+            focus() { fields[id].focused += 1; },
+            select() {},
+            addEventListener(kind, listener) { fields[id].listeners[kind] = listener; },
+        };
+    };
+    const inputs = { "count-input-1": field("count-input-1"), "count-input-2": field("count-input-2") };
+    const context = openCounter({ document: { getElementById: (id) => inputs[id] ?? null, execCommand: () => true } });
+    vm.runInContext(`window.werdyCountInput(${JSON.stringify("count-input-2")});`, context);
+    assert.equal(fields["count-input-1"].focused, 1);
+    assert.equal(fields["count-input-2"].focused, 1);
+    assert.ok(fields["count-input-2"].listeners.beforeinput);
+    // A field that is gone by the time the call runs is left alone.
+    assert.doesNotThrow(() => vm.runInContext(`window.werdyCountInput("count-input-9");`, context));
 });

@@ -514,7 +514,7 @@ fn two_phones_converge_and_keep_different_rule_edits() {
     other.deeds[0].change_rule(later, rule("evening")).unwrap();
     account.settings.language = "en".to_owned();
     other.settings.theme = werdy_store::Theme::Dark;
-    account.settings.palette = werdy_store::Palette::Sky;
+    account.settings.palette = palette("sky");
     sync(&mut first, &mut backend, &mut account);
     sync(&mut second, &mut backend, &mut other);
     sync(&mut first, &mut backend, &mut account);
@@ -530,7 +530,7 @@ fn two_phones_converge_and_keep_different_rule_edits() {
     );
     assert_eq!(account.settings.language, "en");
     assert_eq!(account.settings.theme, werdy_store::Theme::Dark);
-    assert_eq!(account.settings.palette, werdy_store::Palette::Sky);
+    assert_eq!(account.settings.palette, palette("sky"));
 }
 
 #[test]
@@ -538,7 +538,7 @@ fn upgrading_an_existing_install_does_not_push_a_default_over_the_account_palett
     let mut backend = FakeBackend::new(1000);
     let mut first = Sync::new("first").unwrap();
     let mut account = OwnerData::default();
-    account.settings.palette = werdy_store::Palette::Cream;
+    account.settings.palette = palette("cream");
     sync(&mut first, &mut backend, &mut account);
 
     let mut saved = serde_json::to_value(Sync::new("older").unwrap()).unwrap();
@@ -548,15 +548,15 @@ fn upgrading_an_existing_install_does_not_push_a_default_over_the_account_palett
         .retain(|row| row["Setting"].get("Palette").is_none());
     let mut older: Sync = serde_json::from_value(saved).unwrap();
     let mut records = OwnerData::default();
-    records.settings.palette = werdy_store::Palette::Green;
+    records.settings.palette = palette("green");
     sync(&mut older, &mut backend, &mut records);
-    assert_eq!(records.settings.palette, werdy_store::Palette::Cream);
+    assert_eq!(records.settings.palette, palette("cream"));
     assert_eq!(run(backend.pull(0)).unwrap().changes.len(), 1);
 
-    records.settings.palette = werdy_store::Palette::Green;
+    records.settings.palette = palette("green");
     sync(&mut older, &mut backend, &mut records);
     sync(&mut first, &mut backend, &mut account);
-    assert_eq!(account.settings.palette, werdy_store::Palette::Green);
+    assert_eq!(account.settings.palette, palette("green"));
 }
 
 #[test]
@@ -2362,6 +2362,112 @@ fn a_saved_watch_view_resumes_to_the_same_records_as_a_full_replay() {
     assert!(again == full);
     assert!(matches!(
         werdy_sync::WatchView::restore("{\"cursor\":1}"),
-        Err(SyncError::Invalid(_))
+        Err(SyncError::CorruptCheckpoint(
+            werdy_sync::CheckpointError::Json(_)
+        ))
     ));
+}
+
+/// Two deeds with a mark on each of 300 days, some days with a note.
+fn long_history() -> OwnerData {
+    let mut records = OwnerData {
+        last_deed_id: 2,
+        ..OwnerData::default()
+    };
+    for id in [1, 2] {
+        records
+            .deeds
+            .push(Deed::new(DeedId(id), day(), rule("fajr")));
+    }
+    let mut current = day();
+    for index in 0..300_u64 {
+        for id in [1, 2] {
+            records.set_mark(
+                DeedId(id),
+                current,
+                Some(MarkEntry::new(Mark::Done, current)),
+                index + 1,
+            );
+        }
+        if index % 7 == 0 {
+            records.set_day_note(
+                current,
+                Some(DayNote::new("ok", ExcuseCredit::None, current).unwrap()),
+                index + 1,
+            );
+        }
+        current = current.next().unwrap();
+    }
+    records
+}
+
+#[test]
+fn a_tap_after_a_long_history_queues_only_that_mark() {
+    let mut records = long_history();
+    let mut engine = Sync::new("phone").unwrap();
+    let mut backend = FakeBackend::new(1_000);
+    sync(&mut engine, &mut backend, &mut records);
+    assert!(engine.outbox().is_empty());
+    // A saved engine still sees the history as already sent.
+    let mut engine: Sync = serde_json::from_str(&serde_json::to_string(&engine).unwrap()).unwrap();
+    engine.capture(&records).unwrap();
+    assert!(engine.outbox().is_empty());
+
+    let tapped = day().next().unwrap();
+    records.set_mark(
+        DeedId(2),
+        tapped,
+        Some(MarkEntry::new(Mark::Missed, tapped)),
+        5_000,
+    );
+    engine.capture(&records).unwrap();
+    let queued: Vec<_> = engine.outbox().iter().map(|row| &row.change).collect();
+    assert_eq!(queued.len(), 1);
+    assert!(matches!(
+        queued[0],
+        Change::Mark { day, entry: Some(entry), .. }
+            if *day == tapped && entry.mark == Mark::Missed
+    ));
+    // Capturing the same records again queues nothing more.
+    engine.capture(&records).unwrap();
+    assert_eq!(engine.outbox().len(), 1);
+    sync(&mut engine, &mut backend, &mut records);
+    assert!(engine.outbox().is_empty());
+    assert_eq!(
+        records.marks[&(DeedId(2), tapped)].mark,
+        Mark::Missed,
+        "the tap survives the round trip"
+    );
+}
+
+#[test]
+fn saved_bindings_keep_their_json_and_their_deed_ids() {
+    let mut records = long_history();
+    let mut engine = Sync::new("phone").unwrap();
+    let mut backend = FakeBackend::new(1_000);
+    sync(&mut engine, &mut backend, &mut records);
+    let saved = serde_json::to_string(&engine).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(
+        value["bindings"],
+        serde_json::json!([
+            {"local": 1, "remote": {"install": "phone", "sequence": 1}},
+            {"local": 2, "remote": {"install": "phone", "sequence": 2}},
+        ])
+    );
+    let loaded: Sync = serde_json::from_str(&saved).unwrap();
+    assert_eq!(serde_json::to_string(&loaded).unwrap(), saved);
+
+    // A second phone that pulls this history binds the same wire ids.
+    let mut first = loaded;
+    sync(&mut first, &mut backend, &mut records);
+    let mut other = OwnerData::default();
+    let mut second = Sync::new("tablet").unwrap();
+    sync(&mut second, &mut backend, &mut other);
+    assert_eq!(other.marks, records.marks);
+    assert_eq!(other.deed_keys, records.deed_keys);
+}
+
+fn palette(code: &str) -> werdy_store::Palette {
+    werdy_store::Palette::from_code(code).unwrap()
 }

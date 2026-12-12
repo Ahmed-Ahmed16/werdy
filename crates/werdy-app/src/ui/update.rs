@@ -67,20 +67,29 @@ pub fn should_show_toast(ready: bool, dismissed: bool) -> bool {
     ready && !dismissed
 }
 
-#[cfg(target_arch = "wasm32")]
-const SW_UPDATE_SCRIPT: &str = include_str!("../platform/sw_update.js");
+/// Defines `window.werdySwUpdate` once, with the first call, so later
+/// operations send one short call, not the whole script (#442).
+const SW_UPDATE_HELPER: &str = concat!(
+    "window.werdySwUpdate = async (operation) => {\n",
+    include_str!("../platform/sw_update.js"),
+    "\n};"
+);
 
-#[cfg(target_arch = "wasm32")]
 fn eval_script(operation: &str) -> String {
     format!(
-        "const operation = {};\n{SW_UPDATE_SCRIPT}",
+        "return await window.werdySwUpdate({});",
         serde_json::to_string(operation).unwrap_or_else(|_| "\"\"".into())
     )
 }
 
+/// The first call: it loads the helper, then asks it to start.
+fn init_script() -> String {
+    format!("{SW_UPDATE_HELPER}\n{}", eval_script("init"))
+}
+
 #[cfg(target_arch = "wasm32")]
 async fn init_controller() -> UpdateSupport {
-    dioxus::document::eval(&eval_script("init"))
+    dioxus::document::eval(&init_script())
         .join::<UpdateSupport>()
         .await
         .unwrap_or_default()
@@ -309,6 +318,26 @@ pub(super) fn UpdateSection() -> Element {
 mod tests {
     use super::*;
     use crate::i18n::{Language, Texts};
+
+    #[test]
+    fn the_first_call_loads_the_helper_and_later_calls_only_name_the_operation() {
+        // tests/sw-update.test.mjs wraps the script the same way.
+        assert!(SW_UPDATE_HELPER.starts_with("window.werdySwUpdate = async (operation) => {\n"));
+        assert!(SW_UPDATE_HELPER.ends_with(&format!(
+            "{}\n}};",
+            include_str!("../platform/sw_update.js")
+        )));
+        assert_eq!(
+            eval_script("check"),
+            r#"return await window.werdySwUpdate("check");"#
+        );
+        assert_eq!(
+            eval_script("a\"b"),
+            r#"return await window.werdySwUpdate("a\"b");"#
+        );
+        assert!(init_script().starts_with(SW_UPDATE_HELPER));
+        assert!(init_script().ends_with(r#"return await window.werdySwUpdate("init");"#));
+    }
 
     #[test]
     fn reply_strings_map_to_expected_feedback() {

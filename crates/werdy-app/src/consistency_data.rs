@@ -1,5 +1,7 @@
 //! Owner notice choices. Text and verified sources are supplied by the owner.
 
+use std::sync::OnceLock;
+
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -26,8 +28,12 @@ impl Saying {
     }
 }
 
-pub fn notices() -> Result<NoticeData, serde_json::Error> {
-    serde_json::from_str(include_str!("../../../data/consistency.json"))
+/// The notice data, read from its JSON once and then reused.
+pub fn notices() -> Result<&'static NoticeData, &'static serde_json::Error> {
+    static NOTICES: OnceLock<Result<NoticeData, serde_json::Error>> = OnceLock::new();
+    NOTICES
+        .get_or_init(|| serde_json::from_str(include_str!("../../../data/consistency.json")))
+        .as_ref()
 }
 
 #[cfg(test)]
@@ -35,9 +41,15 @@ mod tests {
     use super::{Saying, notices};
 
     #[test]
-    fn every_saying_has_text_source_and_verifier() -> Result<(), serde_json::Error> {
+    fn every_saying_has_text_source_and_verifier() -> Result<(), Box<dyn std::error::Error>> {
         let data = notices()?;
         assert!(data.sayings.iter().all(Saying::is_verified));
+        Ok(())
+    }
+
+    #[test]
+    fn notice_data_is_read_once() -> Result<(), Box<dyn std::error::Error>> {
+        assert!(std::ptr::eq(notices()?, notices()?));
         Ok(())
     }
 

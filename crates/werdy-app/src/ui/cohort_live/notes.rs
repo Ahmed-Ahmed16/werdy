@@ -225,7 +225,7 @@ fn SupportDeedNoteEditor(
             let id = {
                 let live = save_live.borrow();
                 save_existing.as_ref().map_or_else(
-                    || live.snapshot.records.get(&save_student).ok_or(NoteError::Unavailable).and_then(new_note_id),
+                    || live.snapshot.records.get(&save_student).ok_or(NoteError::Unavailable).and_then(|records| new_note_id(records)),
                     |note| Ok(note.id()),
                 )
             };

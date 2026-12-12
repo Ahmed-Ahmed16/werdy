@@ -1,0 +1,19 @@
+[package]
+name = "werdy-bench"
+version = "0.1.0"
+description = "A large made up history and timings for the hot paths (#442)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+werdy-core = { path = "../werdy-core", features = ["serde"] }
+werdy-store = { path = "../werdy-store" }
+werdy-sync = { path = "../werdy-sync" }
+werdy-reminders = { path = "../werdy-reminders" }
+
+[lints]
+workspace = true

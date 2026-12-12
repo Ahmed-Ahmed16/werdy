@@ -1,0 +1,38 @@
+name: Set up the Dioxus CLI
+description: >
+  Install the pinned Dioxus CLI (dx) from its release archive after checking
+  the archive's SHA-256. The version and the checksum live only here. Linux
+  x64 runners only.
+outputs:
+  version:
+    description: The dx version this action installs.
+    value: ${{ steps.dx.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - id: dx
+      shell: bash
+      env:
+        # To move to a new dx, change both lines. The checksum is the SHA-256
+        # of dx-x86_64-unknown-linux-gnu.tar.gz in that GitHub release.
+        DX_VERSION: 0.7.10
+        DX_SHA256: 4363e4ed2a3f1eb7f4d38d2d59aed59ce43271c44c16b425e92c89a64761fbe7
+      run: |
+        echo "version=$DX_VERSION" >> "$GITHUB_OUTPUT"
+        if [[ "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
+          echo "::error::setup-dx downloads the Linux x64 build of dx only."
+          exit 1
+        fi
+        # A cache may already hold the right dx.
+        if command -v dx >/dev/null && [[ "$(dx --version)" == "dioxus $DX_VERSION ("* ]]; then
+          echo "dx $DX_VERSION is already installed"
+          exit 0
+        fi
+        archive="$RUNNER_TEMP/dx.tar.gz"
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://github.com/DioxusLabs/dioxus/releases/download/v$DX_VERSION/dx-x86_64-unknown-linux-gnu.tar.gz" -o "$archive"
+        echo "$DX_SHA256  $archive" | sha256sum --check
+        tar -xzf "$archive" -C "$RUNNER_TEMP" dx
+        mkdir -p "$HOME/.cargo/bin"
+        install -m 755 "$RUNNER_TEMP/dx" "$HOME/.cargo/bin/dx"
+        "$HOME/.cargo/bin/dx" --version

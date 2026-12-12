@@ -63,7 +63,6 @@ pub fn ReportsScreen() -> Element {
                 },
                 Ok(report) => {
                     let prayers_first = prayer_ids.iter().any(|id| report.per_deed_days.contains_key(id) || report.not_due.contains(id));
-                    let report = Rc::new(report);
                     let fresh = nothing_logged(&report.days, first_marked);
                     rsx! {
                         nav { class: "report-contents", aria_label: i18n.t("reports-contents"),

@@ -78,6 +78,11 @@ export async function runLimited<T, R>(
   return results;
 }
 
+/// A run claims a new batch only in its first 25 seconds. With each call
+/// capped by the run deadline, the run then ends well inside the 55 seconds
+/// pg_cron waits, before the next run starts.
+export const CLAIM_WINDOW_MS = 25_000;
+
 export function shouldClaimMore(startedMs: number, nowMs: number, lastBatchSize: number): boolean {
-  return lastBatchSize > 0 && nowMs - startedMs < 100_000;
+  return lastBatchSize > 0 && nowMs - startedMs < CLAIM_WINDOW_MS;
 }

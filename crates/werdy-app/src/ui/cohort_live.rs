@@ -608,7 +608,7 @@ mod tests {
                 current
                     .snapshot
                     .records
-                    .insert("student".into(), werdy_store::OwnerData::default());
+                    .insert("student".into(), werdy_store::OwnerData::default().into());
 
                 assert!(current.is_current(Some(7)));
                 assert!(!current.is_current(generation));

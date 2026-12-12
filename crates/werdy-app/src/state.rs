@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use werdy_core::{
     CategoryKey, DailySheet, DayNote, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit,
@@ -13,8 +14,12 @@ use werdy_core::{
 };
 use werdy_store::{
     ClockTime, DeedName, Digits, Location, OwnerData, Palette, PrayerMethod, Settings,
-    SlotReminder, Store, Theme, merge_records,
+    SlotReminder, Store, Theme, merge_records, merge_records_into,
 };
+
+pub mod derived;
+
+use derived::{Memo, Versioned};
 
 /// Keeps the owner's past day in view, or follows today when today moves.
 pub fn viewing_after_today_change(
@@ -34,12 +39,12 @@ pub fn current_slot(hour: u8, minute: u8) -> &'static str {
     // TODO(#11): replace fixed bounds with computed prayer times.
     let time = u16::from(hour) * 60 + u16::from(minute);
     match time {
-        240..360 => "fajr",
+        240..360 => werdy_core::Prayer::Fajr.key(),
         360..720 => "morning",
-        720..930 => "dhuhr",
-        930..1080 => "asr",
-        1080..1170 => "maghrib",
-        1170..1320 => "isha",
+        720..930 => werdy_core::Prayer::Dhuhr.key(),
+        930..1080 => werdy_core::Prayer::Asr.key(),
+        1080..1170 => werdy_core::Prayer::Maghrib.key(),
+        1170..1320 => werdy_core::Prayer::Isha.key(),
         _ => "night",
     }
 }
@@ -567,8 +572,9 @@ impl StreakMoment {
 /// Everything the screen shows, in one place.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppState {
-    /// The owner's records and settings.
-    pub data: OwnerData,
+    /// The owner's records and settings. Every change to them gives them a
+    /// new revision, which drops the numbers in `derived`.
+    pub data: Versioned<OwnerData>,
     /// The current werdy day.
     pub today: WerdyDay,
     /// The day on screen. Never after today.
@@ -608,6 +614,10 @@ pub struct AppState {
     /// new device before sign in. Read again from the data at each start.
     baseline_before_history: bool,
     last_saved_data: OwnerData,
+    /// The store's records token right after this screen saved
+    /// `last_saved_data`. While the store still shows it, a save skips the
+    /// load and uses `last_saved_data` (#447).
+    saved_token: Option<u64>,
     pub(crate) records_generation: u64,
     pending_settings: PendingSettings,
     sets_dirty: bool,
@@ -617,15 +627,37 @@ pub struct AppState {
     held_deed_ids: BTreeSet<DeedId>,
     pending_friday_upgrade: bool,
     checked_starter_rules_after_sync: bool,
+    /// Numbers the screens show, built once per change of their inputs.
+    derived: Derived,
+}
+
+/// The data revision, today, and the report period and steps back.
+type ReportKey = (u64, WerdyDay, Period, usize);
+
+/// Numbers worked out from the data. Each key holds every input of its
+/// number, the data revision included, so a change to any input builds the
+/// number again and nothing else does. Every component on screen reads the
+/// same copy, instead of building its own on each render.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Derived {
+    report: Memo<ReportKey, Result<Rc<Report>, Error>>,
+    recent_week: Memo<(u64, WerdyDay), Result<Rc<Report>, Error>>,
+    previous_score: Memo<ReportKey, Result<Score, Error>>,
+    summary_today: Memo<(u64, WerdyDay), TodaySummary>,
+    summary_past: Memo<(u64, WerdyDay), TodaySummary>,
+    viewing_score: Memo<(u64, WerdyDay, WerdyDay), Result<Option<Score>, Error>>,
+    streak: Memo<(u64, WerdyDay), werdy_core::Streak>,
+    badges: Memo<(u64, WerdyDay), Rc<[werdy_core::Badge]>>,
 }
 
 impl AppState {
     /// The account coordinator already preserved edits made during the request.
     /// Do not merge server revisions against phone times here.
     pub fn accept_sync(&mut self, records: OwnerData, held_deed_ids: &BTreeSet<DeedId>) {
-        self.data = records;
+        *self.data = records;
         self.held_deed_ids.clone_from(held_deed_ids);
         self.last_saved_data.clone_from(&self.data);
+        self.saved_token = None;
         self.pending_settings = PendingSettings::default();
         self.sets_dirty = false;
         self.first_run_dirty = false;
@@ -678,14 +710,17 @@ impl AppState {
         let (mut data, save_status) = match loaded {
             Ok(Some(data)) => (data, SaveStatus::Saved),
             Ok(None) => (OwnerData::default(), SaveStatus::Saved),
-            Err(_) => (OwnerData::default(), SaveStatus::LoadFailed),
+            Err(error) => {
+                crate::platform::log_error("load failed", &error);
+                (OwnerData::default(), SaveStatus::LoadFailed)
+            }
         };
         let last_saved_data = data.clone();
         let baseline_before_history = settled_before_history(&data);
         let migrated = crate::starter::migrate_legacy_prayers(&mut data);
         let screen = Self::first_run_view(&data);
         let mut state = Self {
-            data,
+            data: Versioned::new(data),
             today,
             viewing: today,
             pending_note_prompt: None,
@@ -706,6 +741,7 @@ impl AppState {
             quiet_badges: BTreeSet::new(),
             baseline_before_history,
             last_saved_data,
+            saved_token: None,
             records_generation,
             pending_settings: PendingSettings::default(),
             sets_dirty: migrated,
@@ -715,6 +751,7 @@ impl AppState {
             held_deed_ids: BTreeSet::new(),
             pending_friday_upgrade: false,
             checked_starter_rules_after_sync: false,
+            derived: Derived::default(),
         };
         state.backfill_setup_deed_ids();
         state
@@ -870,7 +907,7 @@ impl AppState {
     /// Puts in records that came from elsewhere, such as a watched sheet, and
     /// drops every count worked out from the old ones.
     pub fn replace_data(&mut self, data: OwnerData) {
-        self.data = data;
+        *self.data = data;
         self.invalidate_kept_days();
     }
 
@@ -882,9 +919,12 @@ impl AppState {
 
     /// The owner's streak as of today, from the whole record (0068).
     pub fn streak(&self) -> werdy_core::Streak {
-        let records = self.data.records();
-        let fill = werdy_core::DayFill::on(&records, self.today);
-        self.finished_streak().with_today(self.today, fill)
+        let key = (self.data.revision(), self.today);
+        self.derived.streak.get(key, || {
+            let records = self.data.records();
+            let fill = werdy_core::DayFill::on(&records, self.today);
+            self.finished_streak().with_today(self.today, fill)
+        })
     }
 
     /// The streak over the finished days, walked once per day and kept until
@@ -902,7 +942,32 @@ impl AppState {
     }
 
     /// Every badge in table order, as of today (0068).
-    pub fn badges(&self) -> Vec<werdy_core::Badge> {
+    pub fn badges(&self) -> Rc<[werdy_core::Badge]> {
+        let key = (self.data.revision(), self.today);
+        self.derived.badges.get(key, || self.build_badges().into())
+    }
+
+    /// How many times each derived number was built, for tests.
+    #[cfg(test)]
+    pub(crate) fn derived_builds(&self) -> BTreeMap<&'static str, usize> {
+        let derived = &self.derived;
+        BTreeMap::from([
+            (
+                "report",
+                derived.report.builds() + derived.recent_week.builds(),
+            ),
+            ("previous score", derived.previous_score.builds()),
+            (
+                "summary",
+                derived.summary_today.builds() + derived.summary_past.builds(),
+            ),
+            ("day score", derived.viewing_score.builds()),
+            ("streak", derived.streak.builds()),
+            ("badges", derived.badges.builds()),
+        ])
+    }
+
+    fn build_badges(&self) -> Vec<werdy_core::Badge> {
         let records = self.data.records();
         let prayers = crate::starter::fard_prayer_sources(&self.data);
         let streak = self.finished_streak();
@@ -942,7 +1007,7 @@ impl AppState {
         let celebrated = self.data.celebrated_badges.as_ref();
         let yesterday = self.today.previous().unwrap_or(self.today);
         self.badges()
-            .into_iter()
+            .iter()
             .filter(|badge| badge.earned_on.is_some_and(|day| day >= yesterday))
             .filter(|badge| celebrated.is_none_or(|shown| !shown.contains(badge.kind.id)))
             .filter(|badge| !self.quiet_badges.contains(badge.kind.id))
@@ -1036,8 +1101,8 @@ impl AppState {
 
     fn earned_badge_ids(&self) -> BTreeSet<String> {
         self.badges()
-            .into_iter()
-            .filter(werdy_core::Badge::earned)
+            .iter()
+            .filter(|badge| badge.earned())
             .map(|badge| badge.kind.id.to_owned())
             .collect()
     }
@@ -1146,27 +1211,31 @@ impl AppState {
 
     /// Returns done, partial and open or missed counts for the day on screen.
     pub fn summary(&self) -> TodaySummary {
-        let summarize = if self.is_today() {
-            today_summary
-        } else {
-            finished_day_summary
-        };
-        summarize(
-            &self.data.deeds,
-            &self.data.marks,
-            self.viewing,
-            &self.data.settings.calendar,
-        )
+        if self.is_today() {
+            return self.summary_today();
+        }
+        let key = (self.data.revision(), self.viewing);
+        self.derived.summary_past.get(key, || {
+            finished_day_summary(
+                &self.data.deeds,
+                &self.data.marks,
+                self.viewing,
+                &self.data.settings.calendar,
+            )
+        })
     }
 
     /// Today's live counts, even when the sheet is viewing a past day.
     pub fn summary_today(&self) -> TodaySummary {
-        today_summary(
-            &self.data.deeds,
-            &self.data.marks,
-            self.today,
-            &self.data.settings.calendar,
-        )
+        let key = (self.data.revision(), self.today);
+        self.derived.summary_today.get(key, || {
+            today_summary(
+                &self.data.deeds,
+                &self.data.marks,
+                self.today,
+                &self.data.settings.calendar,
+            )
+        })
     }
 
     /// Core score for the viewed finished day. Today has no score.
@@ -1174,7 +1243,10 @@ impl AppState {
         if self.is_today() {
             return Ok(None);
         }
-        score(&self.data.records(), &[self.viewing], self.today).map(Some)
+        let key = (self.data.revision(), self.viewing, self.today);
+        self.derived.viewing_score.get(key, || {
+            score(&self.data.records(), &[self.viewing], self.today).map(Some)
+        })
     }
 
     /// Note attached to the viewed day.
@@ -1340,33 +1412,46 @@ impl AppState {
     }
 
     /// Builds the selected report from saved records before it is rendered.
-    pub fn report(&self) -> Result<Report, Error> {
-        build_report(
-            &self.data.records(),
-            self.report_period,
-            self.report_steps_back,
-            self.today,
-            ScoreBands::default(),
-        )
+    /// The latest week is the same report as the week beside the sheet, so
+    /// both share one copy.
+    pub fn report(&self) -> Result<Rc<Report>, Error> {
+        let (period, steps_back) = (self.report_period, self.report_steps_back);
+        if (period, steps_back) == (Period::Week, 0) {
+            return self.recent_week();
+        }
+        let key = (self.data.revision(), self.today, period, steps_back);
+        self.derived
+            .report
+            .get(key, || self.build_report(period, steps_back))
     }
 
     /// Latest finished week for the summary beside the daily sheet.
-    pub fn recent_week(&self) -> Result<Report, Error> {
+    pub fn recent_week(&self) -> Result<Rc<Report>, Error> {
+        let key = (self.data.revision(), self.today);
+        self.derived
+            .recent_week
+            .get(key, || self.build_report(Period::Week, 0))
+    }
+
+    fn build_report(&self, period: Period, steps_back: usize) -> Result<Rc<Report>, Error> {
         build_report(
             &self.data.records(),
-            Period::Week,
-            0,
+            period,
+            steps_back,
             self.today,
             ScoreBands::default(),
         )
+        .map(Rc::new)
     }
 
     /// Overall score for the finished period immediately before the selected one.
     pub fn previous_report_score(&self) -> Result<Score, Error> {
-        let days = self
-            .report_period
-            .days(self.today, self.report_steps_back.saturating_add(1));
-        score(&self.data.records(), &days, self.today)
+        let (period, steps_back) = (self.report_period, self.report_steps_back);
+        let key = (self.data.revision(), self.today, period, steps_back);
+        self.derived.previous_score.get(key, || {
+            let days = period.days(self.today, steps_back.saturating_add(1));
+            score(&self.data.records(), &days, self.today)
+        })
     }
 
     /// Opens one screen.
@@ -1722,18 +1807,16 @@ impl AppState {
             .find(|deed| deed.id == id)
             .ok_or(EditorError::MissingDeed)?;
         let name = self.data.names.get(&id).ok_or(EditorError::MissingDeed)?;
+        let change = DeedChange::Upsert {
+            deed: Box::new(deed.clone()),
+            name: name.clone(),
+            created: true,
+        };
         if !self.data.first_run_complete {
             self.data.first_run.setup_deed_ids.insert(id);
             self.first_run_dirty = true;
         }
-        self.deed_changes.insert(
-            id,
-            DeedChange::Upsert {
-                deed: Box::new(deed.clone()),
-                name: name.clone(),
-                created: true,
-            },
-        );
+        self.deed_changes.insert(id, change);
         Ok(())
     }
 
@@ -2039,7 +2122,8 @@ impl AppState {
             self.deed_changes.get(&id),
             Some(DeedChange::Upsert { created: true, .. })
         );
-        delete_deed(&mut self.data.deeds, &mut self.data.marks, id);
+        let data = &mut *self.data;
+        delete_deed(&mut data.deeds, &mut data.marks, id);
         self.set_deed_reminder(id, None);
         self.invalidate_kept_days();
         self.data.names.remove(&id);
@@ -2154,6 +2238,58 @@ impl AppState {
         self.save_to_with_friday_holds(store, held_deed_ids);
     }
 
+    /// `apply_friday_jumuah` for the first state at start. A sheet that was
+    /// upgraded before, which is every open after the first, needs no second
+    /// load, merge and compare of the whole history (#444): the rules run on
+    /// this state's own copy, and only a change goes on to the full save.
+    pub fn apply_friday_jumuah_on_open(
+        &mut self,
+        store: &dyn Store,
+        held_deed_ids: &BTreeSet<DeedId>,
+    ) {
+        if self.save_status == SaveStatus::LoadFailed {
+            return;
+        }
+        if self.has_unsaved_changes() || self.friday_rules_change_records(store, held_deed_ids) {
+            self.apply_friday_jumuah(store, held_deed_ids);
+            return;
+        }
+        // What the full save does after it finds nothing to write.
+        let had_history = has_history(&self.data);
+        self.settle_history_that_arrived(had_history);
+        self.adopt_first_run_view();
+    }
+
+    /// Runs the Friday rules on this state's records, which match the saved
+    /// records, and says whether they changed anything. A change is undone,
+    /// so the full save can apply it on top of what is saved.
+    fn friday_rules_change_records(
+        &mut self,
+        store: &dyn Store,
+        held_deed_ids: &BTreeSet<DeedId>,
+    ) -> bool {
+        let Ok(catalog) = crate::editor_data::catalog() else {
+            return true;
+        };
+        let mut held = store.held_deed_ids();
+        held.extend(held_deed_ids);
+        let changes =
+            crate::starter::apply_friday_jumuah(&mut self.data, catalog, self.today, &held);
+        crate::starter::copy_hidden_friday_marks(
+            &mut self.data,
+            catalog,
+            &held,
+            crate::platform::change_time(),
+        );
+        let changed = !changes.edited.is_empty()
+            || !changes.created.is_empty()
+            || self.data != self.last_saved_data;
+        if changed {
+            (*self.data).clone_from(&self.last_saved_data);
+        }
+        changed
+    }
+
     fn backfill_setup_deed_ids(&mut self) {
         if self.data.first_run_complete
             || !self.data.first_run.setup_deed_ids.is_empty()
@@ -2162,12 +2298,12 @@ impl AppState {
             return;
         }
         // Older saves tracked own deeds but had no separate setup ids.
-        self.data.first_run.setup_deed_ids = self.data.first_run.own_deed_ids.clone();
+        let data = &mut *self.data;
+        data.first_run.setup_deed_ids = data.first_run.own_deed_ids.clone();
         if let Ok(catalog) = crate::editor_data::catalog() {
-            let selected = crate::starter::selected_deeds(catalog, &self.data.chosen_sets);
-            self.data.first_run.setup_deed_ids.extend(
-                self.data
-                    .starter_keys
+            let selected = crate::starter::selected_deeds(catalog, &data.chosen_sets);
+            data.first_run.setup_deed_ids.extend(
+                data.starter_keys
                     .iter()
                     .filter(|(_, key)| selected.contains(*key))
                     .map(|(id, _)| *id),
@@ -2493,12 +2629,12 @@ impl AppState {
 
     fn keep_saved_friday_source_rules(&mut self, stored: &OwnerData, source_keys: &[String]) {
         // A saved cutover already chose a start day for this pair.
-        for deed in &mut self.data.deeds {
+        let data = &mut *self.data;
+        for deed in &mut data.deeds {
             if matches!(
                 self.deed_changes.get(&deed.id),
                 Some(DeedChange::FridaySelectionEdit { .. })
-            ) && self
-                .data
+            ) && data
                 .starter_keys
                 .get(&deed.id)
                 .is_some_and(|key| source_keys.contains(key))
@@ -2638,10 +2774,11 @@ impl AppState {
                     if let Some(existing) =
                         merged.deeds.iter_mut().find(|existing| existing.id == *id)
                     {
-                        *existing = apply_friday_selection_edit(existing, before, after)
-                            .ok_or_else(|| {
-                                werdy_store::StoreError::Corrupt("Friday deed rules".into())
-                            })?;
+                        *existing = apply_friday_selection_edit(existing, before, after).ok_or(
+                            werdy_store::StoreError::Corrupt(
+                                werdy_store::Corruption::FridayDeedRules,
+                            ),
+                        )?;
                     }
                 }
                 DeedChange::Delete => {
@@ -2686,36 +2823,70 @@ impl AppState {
             || self.pending_friday_upgrade
     }
 
-    fn local_records_for_merge(&self) -> OwnerData {
-        let mut local = self.data.clone();
-        let saved = &self.last_saved_data;
-        let mark_changed = |key: &(DeedId, WerdyDay)| {
-            self.data.marks.get(key) != saved.marks.get(key)
-                || self.data.mark_revisions.get(key) != saved.mark_revisions.get(key)
-                || self.data.cleared_marks.get(key) != saved.cleared_marks.get(key)
-        };
-        local.marks.retain(|key, _| mark_changed(key));
-        local.mark_revisions.retain(|key, _| mark_changed(key));
-        local.cleared_marks.retain(|key, _| mark_changed(key));
-        let note_changed = |day: &WerdyDay| {
-            self.data.day_notes.get(day) != saved.day_notes.get(day)
-                || self.data.note_revisions.get(day) != saved.note_revisions.get(day)
-                || self.data.cleared_notes.get(day) != saved.cleared_notes.get(day)
-        };
-        local.day_notes.retain(|day, _| note_changed(day));
-        local.note_revisions.retain(|day, _| note_changed(day));
-        local.cleared_notes.retain(|day, _| note_changed(day));
-        let deed_note_changed = |id| {
-            self.data.deed_note_revisions.get(&id) != saved.deed_note_revisions.get(&id)
-                || self.data.cleared_deed_notes.get(&id) != saved.cleared_deed_notes.get(&id)
-        };
-        local.deed_notes.retain(|note| deed_note_changed(note.id()));
-        local
-            .deed_note_revisions
-            .retain(|id, _| deed_note_changed(*id));
-        local
-            .cleared_deed_notes
-            .retain(|id, _| deed_note_changed(*id));
+    /// The records with only the marks and notes this screen changed since
+    /// its last save. The history is compared in order, not copied (#447).
+    fn local_records_for_merge(&mut self) -> OwnerData {
+        // One mutable borrow of the versioned data (#461); the history goes
+        // back before this returns, and the save replaces the data anyway.
+        let data = &mut *self.data;
+        // Lift the history out so the copy holds only the small parts.
+        let history = (
+            std::mem::take(&mut data.marks),
+            std::mem::take(&mut data.mark_revisions),
+            std::mem::take(&mut data.cleared_marks),
+            std::mem::take(&mut data.day_notes),
+            std::mem::take(&mut data.note_revisions),
+            std::mem::take(&mut data.cleared_notes),
+            std::mem::take(&mut data.deed_notes),
+            std::mem::take(&mut data.deed_note_revisions),
+            std::mem::take(&mut data.cleared_deed_notes),
+        );
+        let mut local = data.clone();
+        (
+            data.marks,
+            data.mark_revisions,
+            data.cleared_marks,
+            data.day_notes,
+            data.note_revisions,
+            data.cleared_notes,
+            data.deed_notes,
+            data.deed_note_revisions,
+            data.cleared_deed_notes,
+        ) = history;
+        let (data, saved) = (&self.data, &self.last_saved_data);
+        let mut marks = BTreeSet::new();
+        changed_keys(&data.marks, &saved.marks, &mut marks);
+        changed_keys(&data.mark_revisions, &saved.mark_revisions, &mut marks);
+        changed_keys(&data.cleared_marks, &saved.cleared_marks, &mut marks);
+        local.marks = entries(&data.marks, &marks);
+        local.mark_revisions = entries(&data.mark_revisions, &marks);
+        local.cleared_marks = entries(&data.cleared_marks, &marks);
+        let mut days = BTreeSet::new();
+        changed_keys(&data.day_notes, &saved.day_notes, &mut days);
+        changed_keys(&data.note_revisions, &saved.note_revisions, &mut days);
+        changed_keys(&data.cleared_notes, &saved.cleared_notes, &mut days);
+        local.day_notes = entries(&data.day_notes, &days);
+        local.note_revisions = entries(&data.note_revisions, &days);
+        local.cleared_notes = entries(&data.cleared_notes, &days);
+        let mut notes = BTreeSet::new();
+        changed_keys(
+            &data.deed_note_revisions,
+            &saved.deed_note_revisions,
+            &mut notes,
+        );
+        changed_keys(
+            &data.cleared_deed_notes,
+            &saved.cleared_deed_notes,
+            &mut notes,
+        );
+        local.deed_notes = data
+            .deed_notes
+            .iter()
+            .filter(|note| notes.contains(&note.id()))
+            .cloned()
+            .collect();
+        local.deed_note_revisions = entries(&data.deed_note_revisions, &notes);
+        local.cleared_deed_notes = entries(&data.cleared_deed_notes, &notes);
         local
     }
 
@@ -2759,6 +2930,21 @@ impl AppState {
         }
     }
 
+    /// Loads the store, unless it still holds exactly what this screen saved
+    /// last. Then that copy stands in for the load, so one tap does not parse
+    /// the whole history again (#447). The token is read first, so a sign in
+    /// or sign out in another copy still shows as an owner change.
+    fn load_unless_saved(
+        &self,
+        store: &dyn Store,
+    ) -> Result<Option<OwnerData>, werdy_store::StoreError> {
+        let token = store.records_token();
+        if token.is_some() && token == self.saved_token && !self.owner_changed(store) {
+            return Ok(Some(self.last_saved_data.clone()));
+        }
+        store.load()
+    }
+
     /// Saves the data, unless saved data could not be read at start.
     pub fn save_to(&mut self, store: &dyn Store) {
         self.save_to_with_friday_holds(store, &BTreeSet::new());
@@ -2769,7 +2955,7 @@ impl AppState {
             return;
         }
         let mut settled = false;
-        self.save_status = match store.load() {
+        self.save_status = match self.load_unless_saved(store) {
             Ok(stored) => {
                 if self.owner_changed(store) {
                     let had_history = has_history(&self.data);
@@ -2789,10 +2975,16 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
-                let merged = stored.as_ref().map_or_else(
-                    || Ok(self.data.clone()),
-                    |data| merge_records(data, &self.local_records_for_merge()),
-                );
+                let local = stored.as_ref().map(|_| self.local_records_for_merge());
+                // The Friday check below compares with the stored copy, so
+                // only then is it kept; otherwise the merge takes it.
+                let (merged, stored) = match (stored, local) {
+                    (Some(data), Some(local)) if !self.pending_friday_upgrade => {
+                        (merge_records_into(data, &local), None)
+                    }
+                    (Some(data), Some(local)) => (merge_records(&data, &local), Some(data)),
+                    (stored, _) => (Ok(OwnerData::clone(&self.data)), stored),
+                };
                 let Ok(mut merged) = merged else {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
@@ -2862,8 +3054,13 @@ impl AppState {
                             self.invalidate_kept_days();
                         }
                         let had_history = has_history(&self.data);
-                        self.data = merged;
+                        *self.data = merged;
                         self.last_saved_data.clone_from(&self.data);
+                        self.saved_token = if already_saved {
+                            None
+                        } else {
+                            store.saved_token()
+                        };
                         settled = self.settle_history_that_arrived(had_history);
                         self.pending_settings = PendingSettings::default();
                         self.sets_dirty = false;
@@ -2876,10 +3073,16 @@ impl AppState {
                         crate::platform::reschedule_reminders(&self.data);
                         SaveStatus::Saved
                     }
-                    Err(_) => SaveStatus::SaveFailed,
+                    Err(error) => {
+                        crate::platform::log_error("save failed", &error);
+                        SaveStatus::SaveFailed
+                    }
                 }
             }
-            Err(_) => SaveStatus::SaveFailed,
+            Err(error) => {
+                crate::platform::log_error("save failed to read the stored records", &error);
+                SaveStatus::SaveFailed
+            }
         };
         if settled {
             self.save_to(store);
@@ -2915,7 +3118,8 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
-                let Ok(mut merged) = merge_records(&stored, &self.local_records_for_merge()) else {
+                let local = self.local_records_for_merge();
+                let Ok(mut merged) = merge_records(&stored, &local) else {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 };
@@ -2931,8 +3135,9 @@ impl AppState {
                     self.save_status = SaveStatus::SaveFailed;
                     return;
                 }
+                self.saved_token = None;
                 if merged == stored && !self.pending_friday_upgrade {
-                    self.data = stored;
+                    *self.data = stored;
                     self.last_saved_data.clone_from(&self.data);
                     self.invalidate_kept_days();
                     let settled = self.settle_history_that_arrived(had_history);
@@ -2947,7 +3152,7 @@ impl AppState {
                         self.save_to(store);
                     }
                 } else {
-                    self.data = merged;
+                    *self.data = merged;
                     self.last_saved_data = stored;
                     self.invalidate_kept_days();
                     self.settle_history_that_arrived(had_history);
@@ -2955,7 +3160,10 @@ impl AppState {
                 }
             }
             Ok(None) => {}
-            Err(_) => self.save_status = SaveStatus::LoadFailed,
+            Err(error) => {
+                crate::platform::log_error("reload failed", &error);
+                self.save_status = SaveStatus::LoadFailed;
+            }
         }
     }
 
@@ -2963,8 +3171,9 @@ impl AppState {
         if stored.demo_generation.is_none() || stored.demo_generation == self.data.demo_generation {
             return false;
         }
-        self.data = stored.clone();
+        *self.data = stored.clone();
         self.last_saved_data.clone_from(stored);
+        self.saved_token = None;
         self.viewing = self.today;
         self.screen = Screen::Sheet;
         self.report_steps_back = 0;
@@ -2988,6 +3197,56 @@ fn has_history(data: &OwnerData) -> bool {
     !(data.marks.is_empty() && data.day_notes.is_empty() && data.deed_notes.is_empty())
 }
 
+/// Adds each key whose value differs between the two maps, or that only one
+/// of them holds. Both maps are walked once, in key order.
+fn changed_keys<K: Ord + Copy, V: PartialEq>(
+    now: &BTreeMap<K, V>,
+    saved: &BTreeMap<K, V>,
+    changed: &mut BTreeSet<K>,
+) {
+    let mut now = now.iter().peekable();
+    let mut saved = saved.iter().peekable();
+    loop {
+        match (now.peek(), saved.peek()) {
+            (None, None) => return,
+            (Some((key, _)), None) => {
+                changed.insert(**key);
+                now.next();
+            }
+            (None, Some((key, _))) => {
+                changed.insert(**key);
+                saved.next();
+            }
+            (Some((now_key, now_value)), Some((saved_key, saved_value))) => {
+                match now_key.cmp(saved_key) {
+                    std::cmp::Ordering::Less => {
+                        changed.insert(**now_key);
+                        now.next();
+                    }
+                    std::cmp::Ordering::Greater => {
+                        changed.insert(**saved_key);
+                        saved.next();
+                    }
+                    std::cmp::Ordering::Equal => {
+                        if now_value != saved_value {
+                            changed.insert(**now_key);
+                        }
+                        now.next();
+                        saved.next();
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The entries of `map` under the given keys.
+fn entries<K: Ord + Copy, V: Clone>(map: &BTreeMap<K, V>, keys: &BTreeSet<K>) -> BTreeMap<K, V> {
+    keys.iter()
+        .filter_map(|key| map.get(key).map(|value| (*key, value.clone())))
+        .collect()
+}
+
 /// The badges settled on this device before it had any history, so the
 /// first history to arrive opens calmly (0068).
 fn settled_before_history(data: &OwnerData) -> bool {
@@ -2999,6 +3258,15 @@ fn settled_before_history(data: &OwnerData) -> bool {
 
 #[cfg(test)]
 mod friday_tests;
+
+#[cfg(test)]
+mod derived_tests;
+
+#[cfg(test)]
+mod tap_save_tests;
+
+#[cfg(test)]
+mod save_log_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3080,7 +3348,7 @@ mod tests {
         let gps = Location::new(None, None, 30.0, 31.0).ok_or("bad place")?;
         assert!(state.accept_location(id, gps.clone())?);
         state.save_to(&store);
-        let settings = started(&store)?.data.settings;
+        let settings = started(&store)?.data.settings.clone();
         assert_eq!(settings.location, Some(gps));
         assert_eq!(settings.prayer_method, PrayerMethod::UmmAlQura);
         Ok(())
@@ -3115,7 +3383,9 @@ mod tests {
 
     impl Store for BrokenStore {
         fn load(&self) -> Result<Option<OwnerData>, StoreError> {
-            Err(StoreError::Corrupt("test".to_owned()))
+            Err(StoreError::Corrupt(werdy_store::Corruption::Json(
+                "test".to_owned(),
+            )))
         }
 
         fn save(&self, _data: &OwnerData) -> Result<(), StoreError> {
@@ -3405,7 +3675,7 @@ mod tests {
         // The account's history lands after the first settle, as after a
         // sign in on a new device: record-3 was earned three days ago.
         let celebrated = app.data.celebrated_badges.clone();
-        app.data = prayers_marked_back(5, 5)?;
+        *app.data = prayers_marked_back(5, 5)?;
         app.data.celebrated_badges = celebrated;
         app.invalidate_kept_days();
         assert!(
@@ -3996,7 +4266,7 @@ mod tests {
         state.set_language("en");
         state.set_digits(Digits::ArabicIndic);
         state.set_theme(Theme::Dark);
-        state.set_palette(werdy_store::Palette::Cream);
+        state.set_palette(werdy_store::Palette::from_code("cream").ok_or("no cream")?);
         state.set_show_streak(false);
         state.set_location(
             Location::new(
@@ -4014,7 +4284,7 @@ mod tests {
         assert_eq!(again.data.settings.language, "en");
         assert_eq!(again.data.settings.digits, Digits::ArabicIndic);
         assert_eq!(again.data.settings.theme, Theme::Dark);
-        assert_eq!(again.data.settings.palette, werdy_store::Palette::Cream);
+        assert_eq!(again.data.settings.palette.code(), "cream");
         assert!(!again.data.settings.show_streak);
         assert_eq!(again.data.settings.location, state.data.settings.location);
         assert_eq!(
@@ -4176,7 +4446,7 @@ mod tests {
         state.tap(jumuah, Tap::Done);
         state.update_today(saturday);
         let sources = crate::starter::fard_prayer_sources(&state.data);
-        let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;
+        let grid = werdy_core::prayer_grid(&*state.report()?, &sources, &[friday])?;
         let row = grid
             .iter()
             .find(|row| row.prayer.0 == "dhuhr")
@@ -4277,7 +4547,7 @@ mod tests {
         state.tap(jumuah, Tap::Done);
         state.update_today(friday.next()?);
         let sources = crate::starter::fard_prayer_sources(&state.data);
-        let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;
+        let grid = werdy_core::prayer_grid(&*state.report()?, &sources, &[friday])?;
         let row = grid
             .iter()
             .find(|row| row.prayer.0 == "dhuhr")
@@ -4422,13 +4692,54 @@ mod tests {
         assert!(state.sheet_sections().1);
         state.update_today(friday.next()?);
         let sources = crate::starter::fard_prayer_sources(&state.data);
-        let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;
+        let grid = werdy_core::prayer_grid(&*state.report()?, &sources, &[friday])?;
         let row = grid
             .iter()
             .find(|row| row.prayer.0 == "dhuhr")
             .ok_or("missing Dhuhr report row")?;
         assert_eq!(row.days[0].deed_id, Some(jumuah));
         assert_eq!(row.tally().missed, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn friday_upgrade_on_open_ends_like_the_full_upgrade() -> TestResult {
+        let thursday = WerdyDay::new(2026, 12, 10)?;
+        let friday = thursday.next()?;
+        let saturday = friday.next()?;
+        let mut cases = Vec::new();
+        for (start, today) in [
+            (thursday.previous()?, thursday),
+            (thursday, friday),
+            (friday, friday),
+            (friday, saturday),
+        ] {
+            let sheet = old_dhuhr_sheet(start);
+            // The same sheet once more, as a later open finds it.
+            let store = MemoryStore::default();
+            store.save(&sheet)?;
+            AppState::start(&store, today, slot_order())
+                .apply_friday_jumuah(&store, &BTreeSet::new());
+            let upgraded = store.load()?.ok_or("missing upgraded sheet")?;
+            cases.push((sheet, today));
+            cases.push((upgraded, today));
+        }
+        for (sheet, today) in cases {
+            let full_store = MemoryStore::default();
+            full_store.save(&sheet)?;
+            let mut full = AppState::start(&full_store, today, slot_order());
+            full.apply_friday_jumuah(&full_store, &BTreeSet::new());
+            let open_store = MemoryStore::default();
+            open_store.save(&sheet)?;
+            let mut open = AppState::start(&open_store, today, slot_order());
+            open.apply_friday_jumuah_on_open(&open_store, &BTreeSet::new());
+
+            assert_eq!(open.data, full.data, "on {today:?}");
+            assert_eq!(open_store.load()?, full_store.load()?, "on {today:?}");
+            assert_eq!(open.save_status, full.save_status);
+            assert_eq!(open.screen, full.screen);
+            assert!(!open.has_unsaved_changes());
+        }
         Ok(())
     }
 
@@ -4476,7 +4787,7 @@ mod tests {
         state.accept_successful_sync(synced, &store, &BTreeSet::new());
         state.update_today(saturday);
         let sources = crate::starter::fard_prayer_sources(&state.data);
-        let grid = werdy_core::prayer_grid(&state.report()?, &sources, &[friday])?;
+        let grid = werdy_core::prayer_grid(&*state.report()?, &sources, &[friday])?;
         let row = grid
             .iter()
             .find(|row| row.prayer.0 == "dhuhr")
@@ -6043,7 +6354,7 @@ mod tests {
         let mut later_rule = first_rule.clone();
         later_rule.target = Some(Target::new(5, "page")?);
         imported.change_rule(changed, later_rule.clone())?;
-        let mut synced = state.data.clone();
+        let mut synced = OwnerData::clone(&state.data);
         synced.deeds.push(imported);
         synced
             .names
@@ -7449,7 +7760,7 @@ mod tests {
         let mut state = started(&MemoryStore::default())?;
         state.show_screen(Screen::Reports);
         assert_eq!(state.screen, Screen::Reports);
-        let latest = state.report()?.days;
+        let latest = state.report()?.days.clone();
         state.show_next_period();
         assert_eq!(state.report()?.days, latest);
         state.show_previous_period();
@@ -7526,7 +7837,7 @@ mod tests {
     #[test]
     fn daily_week_strip_stays_on_latest_week_when_report_period_changes() -> TestResult {
         let mut state = started(&MemoryStore::default())?;
-        let latest = state.recent_week()?.days;
+        let latest = state.recent_week()?.days.clone();
         assert_eq!(latest.len(), 7);
         state.select_report_period(Period::Month);
         state.show_previous_period();
@@ -7664,7 +7975,7 @@ mod tests {
         stale.set_theme(Theme::Dark);
         stale.save_to(&store);
 
-        let saved = started(&store)?.data.settings;
+        let saved = started(&store)?.data.settings.clone();
         assert_eq!(saved.theme, Theme::Dark);
         assert_eq!(saved.calendar.offset_on(yesterday), original);
         assert_eq!(saved.calendar.offset_on(today()?).days(), -1);
@@ -7684,7 +7995,7 @@ mod tests {
         stale.set_hijri_offset(HijriOffset::new(0)?)?;
         stale.save_to(&store);
 
-        let saved = started(&store)?.data.settings;
+        let saved = started(&store)?.data.settings.clone();
         assert_eq!(saved.calendar.offset_on(today()?).days(), -1);
         assert_eq!(saved.calendar.offset_on(next_day).days(), 0);
         Ok(())
