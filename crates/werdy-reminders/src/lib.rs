@@ -192,17 +192,27 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
             Err(Error::Calendar(werdy_calendar::Error::IshaDoesNotOccur)) => return Ok(None),
             Err(error) => return Err(error),
         };
-        let minute = isha + u16::from(u8::from(*offset_minutes)) + STREAK_REMINDER_DELAY_MINUTES;
-        let date = if minute >= 1440 {
-            source.next()?
-        } else {
-            source
+        // The day being judged is the werdy day of the Isha reminder. A
+        // streak reminder that would land past the end of that day (late
+        // Isha, a long delay, an early Fajr) is dropped, so it never speaks
+        // about a day that has just begun.
+        let at = |minute: u16| -> Result<(WerdyDay, u16), Error> {
+            Ok(if minute >= 1440 {
+                (source.next()?, minute % 1440)
+            } else {
+                (source, minute)
+            })
         };
-        let minute = minute % 1440;
+        let reminder = isha + u16::from(u8::from(*offset_minutes));
+        let (isha_date, isha_minute) = at(reminder)?;
+        let werdy_day = self.calendar.werdy_day(isha_date, isha_minute)?;
+        let (date, minute) = at(reminder + STREAK_REMINDER_DELAY_MINUTES)?;
         if (date, minute) < (self.now.date, self.now.minute) || date > self.last {
             return Ok(None);
         }
-        let werdy_day = self.calendar.werdy_day(date, minute)?;
+        if self.calendar.werdy_day(date, minute)? != werdy_day {
+            return Ok(None);
+        }
         let records = self.owner.records();
         let streak = werdy_core::streak(&records, werdy_day);
         // Before today counts, the current streak is the run through the
@@ -212,7 +222,9 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
         }
         // The same deeds the streak counts: due, with no mark and no note
         // with credit. A day with nothing left to fill needs no nudge.
-        let deeds = werdy_core::DayFill::unfilled(&records, werdy_day);
+        let mut deeds = werdy_core::DayFill::unfilled(&records, werdy_day);
+        deeds.sort_unstable();
+        deeds.dedup();
         if deeds.is_empty() {
             return Ok(None);
         }

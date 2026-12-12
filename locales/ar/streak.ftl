@@ -93,7 +93,7 @@ streak-intro-done = فهمت
 
 ## The after Isha "keep your streak" reminder (issue 431).
 streak-reminder-switch = تذكير الحفاظ على الستريك
-streak-reminder-help = يصل بعد تذكير العشاء بـ{ $minutes } دقيقة، ما دام لك ستريك قائم ويومك دون { $line }٪. يحتاج تذكير العشاء مفعّلًا.
+streak-reminder-help = يصل بعد موعد تذكير العشاء بـ{ $minutes } دقيقة، ما دام لك ستريك قائم ويومك دون { $line }٪. يحتاج موقعًا محفوظًا وتذكير العشاء مفعّلًا.
 streak-reminder-title = حافظ على الستريك
 streak-reminder-body = الستريك ينتظرك. بقيت أعمال قليلة اليوم.
 streak-reminder-push-last = { streak-reminder-body } افتح وِردي لتستمر التذكيرات.
