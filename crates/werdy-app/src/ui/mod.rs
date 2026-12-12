@@ -30,6 +30,8 @@ mod reports;
 mod settings;
 mod sharing;
 mod sheet;
+#[cfg(test)]
+mod start_timing;
 mod streak;
 mod summary;
 mod support;
