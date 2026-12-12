@@ -26,8 +26,58 @@ pub struct Checkpoint {
     pub install_id: String,
     pub engine: Sync,
     /// Write ahead copy: engine and records commit in one file or storage key.
+    /// Holds the records' JSON text; see [`records_field`] for how it is saved.
+    #[serde(with = "records_field")]
     pub records: String,
     pub last_sync: Option<u64>,
+}
+
+/// Turns on saving the records as nested JSON inside the checkpoint, instead
+/// of as one escaped JSON string (#447). Nested JSON skips escaping and
+/// unescaping the whole history on every write and read.
+///
+/// Every build from this one on reads both forms, but builds before it read
+/// only the string. So this stays off until no build older than this one is
+/// in use, including one a release could be rolled back to. Then the owner
+/// turns it on.
+pub(crate) const SAVE_NESTED_RECORDS: bool = false;
+
+/// How the checkpoint saves its records: as nested JSON when
+/// [`SAVE_NESTED_RECORDS`] is on, else as a JSON string. Reading takes either.
+pub(crate) mod records_field {
+    use serde::{
+        Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::Error as _,
+    };
+    use serde_json::value::RawValue;
+
+    pub fn serialize<S: Serializer>(records: &str, output: S) -> Result<S::Ok, S::Error> {
+        write(records, super::SAVE_NESTED_RECORDS, output)
+    }
+
+    pub(crate) fn write<S: Serializer>(
+        records: &str,
+        nested: bool,
+        output: S,
+    ) -> Result<S::Ok, S::Error> {
+        if nested {
+            RawValue::from_string(records.to_owned())
+                .map_err(S::Error::custom)?
+                .serialize(output)
+        } else {
+            records.serialize(output)
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+        let raw = <Box<RawValue>>::deserialize(input)?;
+        let text = raw.get();
+        if text.starts_with('"') {
+            // Saved as a string: the records' JSON, escaped.
+            serde_json::from_str(text).map_err(D::Error::custom)
+        } else {
+            Ok(text.to_owned())
+        }
+    }
 }
 
 /// Times use monotonic elapsed milliseconds, so a wrong wall clock cannot
@@ -170,21 +220,26 @@ pub struct AccountStore {
     lock: Rc<dyn TabLock>,
 }
 
-/// The checkpoint JSON this copy last read or wrote. When reading it
-/// already parsed the records inside, they wait here for the next `load`,
-/// so a cold start parses the saved history once, not twice (#444).
+/// The checkpoint JSON this copy last read or wrote, as a fingerprint (a
+/// hash and a length), not the text (#447). When reading it already parsed
+/// the records inside, they wait here for the next `load`, so a cold start
+/// parses the saved history once, not twice (#444).
 #[derive(Default)]
 struct Seen {
-    json: String,
+    json: Option<(u64, usize)>,
     records: Option<OwnerData>,
 }
 
 impl Seen {
-    fn new(json: String) -> Self {
+    fn new(json: &str) -> Self {
         Self {
-            json,
+            json: Some(werdy_store::fingerprint(json)),
             records: None,
         }
+    }
+
+    fn is(&self, json: &str) -> bool {
+        self.json == Some(werdy_store::fingerprint(json))
     }
 }
 
@@ -215,8 +270,8 @@ impl AccountStore {
                     }
                     account.checkpoint = checkpoint.map(|(checkpoint, json, records)| {
                         seen = Seen {
-                            json,
                             records: Some(records),
+                            ..Seen::new(&json)
                         };
                         checkpoint
                     });
@@ -366,13 +421,13 @@ impl AccountStore {
         let Some(json) = self.vault.read(File::Sync)? else {
             return Ok(());
         };
-        if self.seen.borrow().json == json {
+        if self.seen.borrow().is(&json) {
             return Ok(());
         }
         let saved = parse_checkpoint(&json)?;
         if saved.owner_id == current.owner_id {
             account.checkpoint = Some(saved);
-            self.saw_checkpoint(Seen::new(json));
+            self.saw_checkpoint(Seen::new(&json));
         }
         Ok(())
     }
@@ -411,8 +466,8 @@ impl AccountStore {
                 account.error = None;
                 account.schedule.immediate();
                 self.saw_checkpoint(Seen {
-                    json,
                     records: Some(records),
+                    ..Seen::new(&json)
                 });
             }
         }
@@ -559,7 +614,7 @@ impl AccountStore {
     fn write_checkpoint(&self, checkpoint: &Checkpoint) -> Result<(), StoreError> {
         let json = serde_json::to_string(checkpoint).map_err(|_| storage_error())?;
         self.vault.write(File::Sync, &json)?;
-        self.saw_checkpoint(Seen::new(json));
+        self.saw_checkpoint(Seen::new(&json));
         Ok(())
     }
 

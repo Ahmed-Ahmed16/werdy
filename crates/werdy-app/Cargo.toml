@@ -23,7 +23,7 @@ fluent-bundle = "0.16.0"
 unic-langid = "0.9.6"
 serde = { version = "1.0.228", features = ["derive"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-serde_json = "1.0.145"
+serde_json = { version = "1.0.145", features = ["raw_value"] }
 
 [dev-dependencies]
 dioxus-ssr = "0.7.10"
