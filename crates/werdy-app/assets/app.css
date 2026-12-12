@@ -5631,7 +5631,29 @@ button.report-dot-button:focus-visible {
     border: 0;
   }
 
+  /* Paper is white whatever the theme: dark ink from the light system
+     colours, never the dark theme's pale text. */
+  .print-tracker {
+    color-scheme: light;
+    color: CanvasText;
+    background: Canvas;
+  }
+
+  .print-tracker .report-block-title,
+  .print-tracker .print-tracker-range,
+  .print-tracker .print-tracker-legend,
+  .print-tracker .print-tracker-weekday {
+    color: CanvasText;
+  }
+
+  .print-tracker-grid th,
+  .print-tracker-grid td {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
   .print-tracker-grid .tracker-off {
+    background: color-mix(in srgb, CanvasText 15%, Canvas);
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
