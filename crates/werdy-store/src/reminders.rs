@@ -89,10 +89,52 @@ pub enum SlotReminder {
 }
 
 /// Empty maps disable reminders. Unknown deed ids are ignored by the scheduler.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ReminderSettings {
     #[serde(default)]
     pub slots: BTreeMap<SlotKey, SlotReminder>,
     #[serde(default)]
     pub deeds: BTreeMap<DeedId, ClockTime>,
+    /// The "keep your streak" reminder after the Isha reminder (0068). On
+    /// by default; a record saved before the switch existed reads as on.
+    #[serde(default = "streak_reminder_default")]
+    pub streak: bool,
+}
+
+impl Default for ReminderSettings {
+    fn default() -> Self {
+        Self {
+            slots: BTreeMap::new(),
+            deeds: BTreeMap::new(),
+            streak: streak_reminder_default(),
+        }
+    }
+}
+
+fn streak_reminder_default() -> bool {
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ReminderSettings;
+
+    #[test]
+    fn a_record_from_before_the_streak_switch_reads_as_on() -> Result<(), serde_json::Error> {
+        let old: ReminderSettings = serde_json::from_str(r#"{"slots":{},"deeds":{}}"#)?;
+        assert!(old.streak);
+        assert!(ReminderSettings::default().streak);
+        Ok(())
+    }
+
+    #[test]
+    fn the_streak_switch_keeps_its_off_position() -> Result<(), serde_json::Error> {
+        let off = ReminderSettings {
+            streak: false,
+            ..ReminderSettings::default()
+        };
+        let read: ReminderSettings = serde_json::from_str(&serde_json::to_string(&off)?)?;
+        assert_eq!(read, off);
+        Ok(())
+    }
 }
