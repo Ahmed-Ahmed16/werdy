@@ -116,3 +116,14 @@ whats-new-0-8-5-jumuah-title = Jumuah as one section
 whats-new-0-8-5-jumuah = On Friday, Dhuhr and the Friday deeds show together as one Jumuah section, and the Friday Dhuhr reminder says Jumuah.
 whats-new-0-8-5-counts-title = Counts keep your mark
 whats-new-0-8-5-counts = Typing a count and then tapping Done or Missed on the same row now keeps the mark you tapped.
+
+whats-new-0-8-6-listening-title = Listening in the Quran set
+whats-new-0-8-6-listening = A new deed in the Quran set: Listening to Quran, counted in the times you listened that day.
+whats-new-0-8-6-faster-title = Faster everywhere
+whats-new-0-8-6-faster = Marking a deed, syncing, reports and opening the app are faster, most of all with a long history.
+whats-new-0-8-6-new-deed-title = Clearer new deed steps
+whats-new-0-8-6-new-deed = The deed's own unit now shows in the target unit list, and a deed you typed in the first run stays when you press Next.
+whats-new-0-8-6-golden-title = Golden horizon everywhere
+whats-new-0-8-6-golden = Golden horizon is now the default look, and the app icon is golden. On Android the home screen icon follows the palette you pick, and the app opens with the same start screen as the browser.
+whats-new-0-8-6-reminders-title = Prayer reminders in the sky's colour
+whats-new-0-8-6-reminders = Each prayer reminder's picture has the sky's colour at that hour, from blue dawn to night at Isha, with a small drawing of the prayer.

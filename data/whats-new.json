@@ -1,6 +1,26 @@
 {
   "releases": [
     {
+      "version": "0.8.6",
+      "groups": [
+        {
+          "section": "sheet",
+          "notes": [
+            "whats-new-0-8-6-listening",
+            "whats-new-0-8-6-faster",
+            "whats-new-0-8-6-new-deed"
+          ]
+        },
+        {
+          "section": "settings",
+          "notes": [
+            "whats-new-0-8-6-golden",
+            "whats-new-0-8-6-reminders"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.8.5",
       "groups": [
         {
