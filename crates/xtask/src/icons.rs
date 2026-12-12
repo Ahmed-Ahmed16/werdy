@@ -310,6 +310,10 @@ mod tests {
 
     /// The committed icons are what `cargo xtask icons` draws today, so a
     /// palette change without a rerun fails here.
+    /// How far a committed PNG channel may drift from a fresh drawing, for
+    /// rounding that differs between systems.
+    const PIXEL_TOLERANCE: u8 = 3;
+
     #[test]
     fn committed_icons_match_the_tokens() {
         let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../werdy-app");
@@ -329,6 +333,20 @@ mod tests {
                     "{} is not the default tile colour: run cargo xtask icons",
                     path.display()
                 );
+                // The tile alone would pass with a stale mark, so every pixel,
+                // beads and check included, must match a fresh drawing.
+                let fresh = tiny_skia::Pixmap::decode_png(&bytes).unwrap();
+                let close = |a: u8, b: u8| a.abs_diff(b) <= PIXEL_TOLERANCE;
+                for (index, (old, new)) in pixmap.pixels().iter().zip(fresh.pixels()).enumerate() {
+                    assert!(
+                        close(old.red(), new.red())
+                            && close(old.green(), new.green())
+                            && close(old.blue(), new.blue())
+                            && close(old.alpha(), new.alpha()),
+                        "{} differs from a fresh drawing at pixel {index}: run cargo xtask icons",
+                        path.display()
+                    );
+                }
             } else {
                 assert_eq!(
                     String::from_utf8_lossy(&committed).replace("\r\n", "\n"),

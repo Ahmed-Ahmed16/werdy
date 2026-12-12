@@ -17,7 +17,11 @@ mark is its `--on-primary`, golden horizon today. It writes
 `assets/icon/icon.svg`, the web favicon, the web and Apple touch PNGs, the
 Android launcher PNGs at 48, 72, 96, 144 and 192 px, the Android vector
 foreground and the solid background colour. So when the default palette or
-its colours change, rerun it and nothing is edited by hand. Keep the artwork
+its colours change, rerun it and nothing is edited by hand. Changing
+which palette is the default touches three places together: `DEFAULT_PALETTE`
+in `crates/xtask/src/icons.rs`, the `[data-theme="dark"]` block in
+`assets/tokens.css`, and the two expected colours (`#DFBD72` and `#171308`)
+in the tests of `icons.rs`. Keep the artwork
 within the central circle of radius 33 in the 108 unit canvas so Android
 launcher masks cannot cut it off. This artwork fits within radius 27.
 
