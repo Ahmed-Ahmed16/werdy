@@ -649,3 +649,38 @@ fn typed_errors_keep_the_text_the_worker_saw() -> Result<(), Box<dyn std::error:
     }
     Ok(())
 }
+
+#[test]
+fn a_page_that_fails_after_judging_days_leaves_the_scan_as_it_was()
+-> Result<(), Box<dyn std::error::Error>> {
+    let saved = settled_after_day_two()?;
+    let mut scan = FlagScan::resume(&saved, &input_on(6))?;
+    let (cursor, checkpoint, progress, finish) = (
+        scan.cursor(),
+        scan.checkpoint()?,
+        scan.progress()?,
+        scan.finish(&input_on(6))?,
+    );
+    // The note is read and days 3 to 5 are judged before the last row
+    // arrives. That row fails while projecting: its rule starts before the
+    // deed was created.
+    let deed = serde_json::json!({"install": "phone", "sequence": 1});
+    let early_rule = serde_json::json!({"Rule": {"id": deed, "from_day": 0, "rule": {
+        "schedule": "every_day", "target": null, "category": "other", "slot": "any_time"
+    }}});
+    let bad = page(&[
+        note_on_day_two(3 * DAY + 40_000_000),
+        (early_rule, 4, 6 * DAY + 500),
+    ]);
+    assert!(scan.apply_page(&bad).is_err());
+    assert_eq!(scan.cursor(), cursor);
+    assert_eq!(scan.checkpoint()?, checkpoint);
+    assert_eq!(scan.progress()?, progress);
+    assert_eq!(scan.finish(&input_on(6))?, finish);
+    assert!(!scan.checkpoint_changed());
+
+    // The same scan still reads a good page afterwards.
+    scan.apply_page(&page(&[note_on_day_two(6 * DAY + 500)]))?;
+    assert_eq!(scan.cursor(), "3");
+    Ok(())
+}

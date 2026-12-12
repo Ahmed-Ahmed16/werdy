@@ -45,6 +45,20 @@ impl Bindings {
         }
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    /// Drops every binding added after the first `len`.
+    pub(crate) fn truncate(&mut self, len: usize) {
+        if len >= self.list.len() {
+            return;
+        }
+        self.list.truncate(len);
+        self.by_local.retain(|_, at| *at < len);
+        self.by_remote.retain(|_, at| *at < len);
+    }
+
     pub(crate) fn iter(&self) -> std::slice::Iter<'_, Binding> {
         self.list.iter()
     }
@@ -155,6 +169,30 @@ mod tests {
         pushed.push(DeedId(1), key("a", 2));
         assert_eq!(pushed.remote_of(DeedId(1)), Some(&key("a", 1)));
         assert_eq!(pushed.local_of(&key("a", 2)), Some(DeedId(1)));
+    }
+
+    #[test]
+    fn truncate_forgets_later_bindings_and_keeps_earlier_ones() {
+        let mut bindings = sample();
+        let kept = bindings.len() - 1;
+        let last = bindings.iter().last().cloned().unwrap();
+        bindings.truncate(kept);
+        assert_eq!(bindings.len(), kept);
+        assert_eq!(
+            bindings.remote_of(last.local).is_some(),
+            bindings.iter().any(|b| b.local == last.local)
+        );
+        assert_eq!(
+            bindings.local_of(&last.remote).is_some(),
+            bindings.iter().any(|b| b.remote == last.remote)
+        );
+        for binding in bindings.iter() {
+            assert!(bindings.remote_of(binding.local).is_some());
+            assert!(bindings.local_of(&binding.remote).is_some());
+        }
+        let before = bindings.clone();
+        bindings.truncate(kept + 5);
+        assert_eq!(bindings.len(), before.len());
     }
 
     #[test]

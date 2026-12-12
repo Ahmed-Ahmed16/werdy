@@ -68,29 +68,63 @@ impl WatchView {
             return Err(SyncError::CorruptCheckpoint(CheckpointError::LocalRows));
         }
         engine.retry_held()?;
-        // Local ids already handed out stay taken, as in a view that never stopped.
-        let mut records = OwnerData {
-            last_deed_id: engine
-                .bindings
-                .iter()
-                .map(|binding| binding.local.0)
-                .max()
-                .unwrap_or(0),
-            ..OwnerData::default()
-        };
-        rows::project(&mut engine, &mut records)?;
+        let records = projected(&mut engine)?;
         Ok(Self { engine, records })
     }
 
     /// Pages must be complete through their cursor, including deferred headers.
     /// Bad input leaves both records and cursor untouched.
     pub fn apply(&mut self, page: Batch) -> Result<(), SyncError> {
-        let mut staged = self.clone();
-        staged.engine.retry_held()?;
         self.engine.validate_pull(&page, self.cursor())?;
-        staged.engine.accept_pull(page)?;
-        rows::project(&mut staged.engine, &mut staged.records)?;
-        *self = staged;
-        Ok(())
+        self.atomically(|view| {
+            view.engine.retry_held()?;
+            view.engine.accept_pull(page)?;
+            rows::project(&mut view.engine, &mut view.records)
+        })
     }
+
+    /// Runs `step` on the view. When it fails, the view goes back to how it
+    /// was before, as if `step` never ran.
+    ///
+    /// Nothing is copied up front: the engine keeps a log of the rows a page
+    /// overwrites, and on failure the records are projected again from the
+    /// restored engine, the same way [`Self::restore`] builds them. Steps may
+    /// nest.
+    pub fn atomically<T, E: From<SyncError>>(
+        &mut self,
+        step: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let savepoint = self.engine.savepoint();
+        match step(self) {
+            Ok(value) => {
+                self.engine.commit(savepoint);
+                Ok(value)
+            }
+            Err(error) => {
+                self.engine.rollback(savepoint);
+                // The same engine state projected before this step, so it
+                // projects again; the step's own error is the one to report.
+                if let Ok(records) = projected(&mut self.engine) {
+                    self.records = records;
+                }
+                Err(error)
+            }
+        }
+    }
+}
+
+/// The records a view of `engine` shows, built from nothing. Local ids
+/// already handed out stay taken, as in a view that never stopped.
+fn projected(engine: &mut Sync) -> Result<OwnerData, SyncError> {
+    let mut records = OwnerData {
+        last_deed_id: engine
+            .bindings
+            .iter()
+            .map(|binding| binding.local.0)
+            .max()
+            .unwrap_or(0),
+        ..OwnerData::default()
+    };
+    rows::project(engine, &mut records)?;
+    Ok(records)
 }

@@ -25,6 +25,7 @@ pub use cohort::{
 };
 pub use email::normalize_email;
 mod rows;
+mod undo;
 mod watch;
 pub use watch::{CheckpointError, WatchView};
 #[cfg(feature = "supabase")]
@@ -207,6 +208,9 @@ pub struct Sync {
     #[serde(default)]
     held: Vec<HeldRow>,
     cursor: u64,
+    /// Rows a page overwrote while a savepoint is open. Never saved.
+    #[serde(skip)]
+    undo: undo::UndoLog,
 }
 
 // Older engines built before palette support existed implicitly observed
@@ -249,6 +253,7 @@ impl Sync {
             accepted: Vec::new(),
             held: Vec::new(),
             cursor: 0,
+            undo: undo::UndoLog::default(),
         })
     }
 
@@ -909,6 +914,7 @@ impl Sync {
                 .accepted
                 .get_mut(at)
                 .ok_or_else(|| invalid("accepted row index out of range"))?;
+            self.undo.keep(at, current);
             if incoming.stamp < current.stamp {
                 // A held header can become readable after a newer plain header.
                 current

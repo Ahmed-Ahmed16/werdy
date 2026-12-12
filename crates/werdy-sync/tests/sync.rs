@@ -2471,3 +2471,73 @@ fn saved_bindings_keep_their_json_and_their_deed_ids() {
 fn palette(code: &str) -> werdy_store::Palette {
     werdy_store::Palette::from_code(code).unwrap()
 }
+
+/// The first mark of the history, sent again with `mark` as its value.
+fn overwritten_mark(rows: &[serde_json::Value], mark: &str) -> serde_json::Value {
+    let mut change = rows
+        .iter()
+        .find(|row| row["pending"]["change"].get("Mark").is_some())
+        .unwrap()["pending"]["change"]
+        .clone();
+    change["Mark"]["entry"]["mark"] = mark.into();
+    change
+}
+
+#[test]
+fn a_page_that_fails_part_way_leaves_the_view_as_it_was() {
+    let rows = wire_history();
+    let mut view = werdy_sync::WatchView::new().unwrap();
+    view.apply(serde_json::from_value(wire_page(rows.len() as u64, rows.clone())).unwrap())
+        .unwrap();
+    let before = view.clone();
+    let saved = view.save().unwrap();
+
+    // The page first overwrites a mark the view holds, then fails while
+    // projecting: its rule starts before the deed was created.
+    let mut early = wire_rule(&rows);
+    early["from_day"] = serde_json::to_value(day().previous().unwrap()).unwrap();
+    let next = rows.len() as u64 + 1;
+    let page = wire_page(
+        next + 1,
+        vec![
+            wire_row(next, overwritten_mark(&rows, "missed")),
+            wire_row(next + 1, serde_json::json!({"Rule": early})),
+        ],
+    );
+    assert!(view.apply(serde_json::from_value(page).unwrap()).is_err());
+    assert!(view == before);
+    assert_eq!(view.save().unwrap(), saved, "the engine changed");
+
+    // The view still reads the next good page.
+    let good = wire_page(
+        next,
+        vec![wire_row(next, overwritten_mark(&rows, "missed"))],
+    );
+    view.apply(serde_json::from_value(good).unwrap()).unwrap();
+    assert!(view != before);
+}
+
+#[test]
+fn nested_steps_roll_back_to_the_outer_start() {
+    let rows = wire_history();
+    let mut view = werdy_sync::WatchView::new().unwrap();
+    view.apply(serde_json::from_value(wire_page(rows.len() as u64, rows.clone())).unwrap())
+        .unwrap();
+    let before = view.clone();
+    let next = rows.len() as u64 + 1;
+    // The inner page overwrites a mark and succeeds; then the outer step fails.
+    let result: Result<(), SyncError> = view.atomically(|view| {
+        view.apply(
+            serde_json::from_value(wire_page(
+                next,
+                vec![wire_row(next, overwritten_mark(&rows, "missed"))],
+            ))
+            .unwrap(),
+        )?;
+        assert_eq!(view.cursor(), next);
+        Err(SyncError::Exhausted)
+    });
+    assert!(result.is_err());
+    assert!(view == before);
+    assert_eq!(view.save().unwrap(), before.save().unwrap());
+}
