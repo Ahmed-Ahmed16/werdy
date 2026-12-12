@@ -5377,3 +5377,131 @@ button.report-dot-button:focus-visible {
 .streak-reminder-help {
   margin-block-start: 0;
 }
+
+/* Start splash (issue 440): drawn by index.html before the app loads, so it
+ * covers the wait for the bundle and never adds to it. Every colour comes
+ * from the theme tokens on the html element, which the start script in
+ * index.html sets from the saved theme and palette, so a new palette in
+ * tokens.css reaches the splash with no change here. The beads light up in
+ * turn like a tasbih, the check draws, then a band of light crosses the tile.
+ * The splash fades as soon as the app root is on screen, even mid animation. */
+.werdy-splash {
+  --splash-beat: 50ms;
+  --splash-leave: 180ms;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--primary);
+  transition: opacity var(--splash-leave) ease-out;
+}
+
+.werdy-splash.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.werdy-splash-mark {
+  display: grid;
+  justify-items: center;
+  gap: var(--gap-m);
+}
+
+.werdy-splash-logo {
+  width: 7rem;
+  height: 7rem;
+  overflow: visible;
+}
+
+.werdy-splash-tile {
+  fill: var(--primary);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: werdy-splash-pop 320ms cubic-bezier(0.2, 0.8, 0.2, 1.15) both;
+}
+
+.werdy-splash-bead {
+  fill: var(--on-primary);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: werdy-splash-bead 240ms ease-out both;
+  animation-delay: calc(180ms + var(--bead) * var(--splash-beat));
+}
+
+.werdy-splash-check {
+  fill: none;
+  stroke: var(--on-primary);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 31;
+  animation: werdy-splash-draw 300ms ease-out 700ms both;
+}
+
+/* Light, not a palette colour: the sheen is white on every theme. */
+.werdy-splash-sheen-stop {
+  stop-color: white;
+}
+
+.werdy-splash-sheen {
+  transform: translateX(-70px) skewX(-18deg);
+  animation: werdy-splash-sweep 650ms ease-in-out 950ms both;
+}
+
+.werdy-splash-name {
+  font-family: var(--font-family);
+  font-size: var(--size-screen);
+  font-weight: var(--weight-bold);
+  line-height: 1.2;
+  animation: werdy-splash-rise 360ms ease-out 820ms both;
+}
+
+.werdy-splash-name:lang(en),
+:root[data-start-lang="en"] .werdy-splash-name:lang(ar) {
+  display: none;
+}
+
+:root[data-start-lang="en"] .werdy-splash-name:lang(en) {
+  display: block;
+}
+
+@keyframes werdy-splash-pop {
+  from { opacity: 0; transform: scale(0.88); }
+}
+
+@keyframes werdy-splash-bead {
+  from { opacity: 0.25; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.25); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes werdy-splash-draw {
+  from { stroke-dashoffset: 31; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes werdy-splash-sweep {
+  from { transform: translateX(-70px) skewX(-18deg); }
+  to { transform: translateX(150px) skewX(-18deg); }
+}
+
+@keyframes werdy-splash-rise {
+  from { opacity: 0; transform: translateY(0.5rem); }
+}
+
+/* Reduced motion: the finished logo, still, with only the plain fade out. */
+@media (prefers-reduced-motion: reduce) {
+  .werdy-splash * {
+    animation: none;
+  }
+
+  .werdy-splash-check {
+    stroke-dashoffset: 0;
+  }
+
+  .werdy-splash-sheen {
+    display: none;
+  }
+}
