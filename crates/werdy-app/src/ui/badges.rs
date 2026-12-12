@@ -335,18 +335,29 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
     let i18n = use_i18n();
     use_hook(crate::platform::remember_focus);
     use_effect(|| crate::platform::show_modal(MOMENT_ID));
-    // Gone without a close, as when the records change under it: drop the
-    // remembered control so a later moment never focuses a stale one.
-    use_drop(crate::platform::forget_focus);
     // Escape can reach both the key handler and the dialog's cancel event,
-    // so the moment closes once.
-    let closed = use_signal(|| false);
+    // so the moment closes once. A plain cell, so the drop below can still
+    // read it.
+    let closed = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    // Gone without a close, as when the streak is turned off in another tab
+    // or the records change under it: close the dialog and give focus back,
+    // so keyboard users never land on the page body.
+    use_drop({
+        let closed = closed.clone();
+        move || {
+            if closed.replace(true) {
+                crate::platform::forget_focus();
+            } else {
+                crate::platform::close_modal(MOMENT_ID);
+                crate::platform::restore_focus(FOCUS_FALLBACK);
+            }
+        }
+    });
+    let closed = use_hook(move || CopyValue::new(closed));
     let close = move || {
-        let mut closed = closed;
-        if *closed.peek() {
+        if closed.read().replace(true) {
             return;
         }
-        closed.set(true);
         crate::platform::close_modal(MOMENT_ID);
         crate::platform::restore_focus(FOCUS_FALLBACK);
         on_close.call(());

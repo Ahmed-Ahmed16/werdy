@@ -822,7 +822,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                         state.write().dismiss_note_prompt();
                     }
                 }
-            } else if replay().is_some() {
+            } else if replay().is_some() && state.read().streak_shown() {
                 badges::ReplayMoment {}
             } else if let Some((_, id)) = fresh_badge()
                 .filter(|(owner, _)| *owner == records_generation)
