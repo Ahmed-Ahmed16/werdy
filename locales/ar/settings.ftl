@@ -114,3 +114,6 @@ import-error-large = حجم الملف أكبر من 2 ميغابايت. اخت�
 import-error-unreadable = لا يستطيع وِردي قراءة هذا الملف. احفظه بصيغة Excel (.xlsx) أو CSV وحاول مرة أخرى.
 import-error-empty = لا أيام في هذا الملف. ضع التواريخ في العمود الأول تحت صف العناوين.
 import-error-no-deeds = لا يطابق أي عمود أحد أعمالك. سمِّ كل عمود باسم العمل كما هو في وِردي، أو ابدأ من القالب.
+import-repeated-columns = أعمدة لعمل له عمود قبلها، فتُترك: { $names }
+import-list-separator = {"، "}
+import-error-not-saved = لم يُضف شيء: لا يمكن تغيير سجلاتك من هذه الشاشة.

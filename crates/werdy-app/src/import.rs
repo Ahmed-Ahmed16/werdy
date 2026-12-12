@@ -65,6 +65,8 @@ pub enum ImportError {
     NoData,
     /// No header names a deed of this person.
     NoKnownDeeds,
+    /// The confirm wrote nothing: this view can not change the records.
+    NotSaved,
 }
 
 /// A cell the plan skipped, by its place in the sheet: row and column count
@@ -98,6 +100,8 @@ pub struct ImportPlan {
     pub not_on_sheet: usize,
     /// Headers that name no deed, or more than one.
     pub unknown_columns: Vec<String>,
+    /// Headers for a deed an earlier column already names.
+    pub repeated_columns: Vec<String>,
     /// How many cells were skipped as problems.
     pub problem_count: usize,
     /// The first few problems, for the preview.
@@ -126,12 +130,7 @@ pub fn read_table(bytes: &[u8]) -> Result<Table, ImportError> {
 /// which Excel writes, is dropped. Rows keep their number in the file.
 pub fn parse_csv(text: &str) -> Table {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
-    let header = text.lines().next().unwrap_or_default();
-    let separator = if header.matches(';').count() > header.matches(',').count() {
-        ';'
-    } else {
-        ','
-    };
+    let separator = guess_separator(text);
     let mut records = Vec::new();
     let mut row = Vec::new();
     let mut field = String::new();
@@ -173,6 +172,23 @@ pub fn parse_csv(text: &str) -> Table {
         ),
         first_column: 1,
     }
+}
+
+/// Semicolon when the first record has more semicolons than commas outside
+/// quotes (Excel writes semicolons where the comma is the decimal mark),
+/// otherwise comma.
+fn guess_separator(text: &str) -> char {
+    let (mut commas, mut semicolons, mut quoted) = (0_usize, 0_usize, false);
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ',' if !quoted => commas += 1,
+            ';' if !quoted => semicolons += 1,
+            '\n' | '\r' if !quoted => break,
+            _ => {}
+        }
+    }
+    if semicolons > commas { ';' } else { ',' }
 }
 
 /// Keeps the rows that hold anything, with their numbers.
@@ -303,6 +319,20 @@ pub fn parse_mark(cell: &Cell, binary: bool, target: Option<u32>) -> Option<Mark
     whole.then_some(Mark::Count(number as u32))
 }
 
+/// Fits a planned mark to the deed's rule on its day, as `parse_mark` would
+/// have read it: done becomes the target count on a counted deed, and a
+/// mark that no longer fits (a count without a target, a partial on a
+/// counted or congregation deed) is `None`.
+pub fn fit_mark(mark: Mark, binary: bool, target: Option<u32>) -> Option<Mark> {
+    match (mark, target) {
+        (Mark::Done, Some(amount)) => Some(Mark::Count(amount)),
+        (Mark::Count(_), None) => None,
+        (Mark::Partial(_), Some(_)) => None,
+        (Mark::Partial(_), None) if binary => None,
+        (mark, _) => Some(mark),
+    }
+}
+
 /// Folds a header or a deed name so that case and spacing do not matter.
 pub fn fold_name(name: &str) -> String {
     name.split_whitespace()
@@ -336,7 +366,7 @@ pub fn plan_import(
         return Err(ImportError::NoData);
     }
     let mut plan = ImportPlan::default();
-    let columns = match_columns(&header.cells, deeds, &mut plan.unknown_columns);
+    let columns = match_columns(&header.cells, deeds, &mut plan);
     if columns.is_empty() {
         return Err(ImportError::NoKnownDeeds);
     }
@@ -385,11 +415,12 @@ pub fn plan_import(
 }
 
 /// Matches each header after the first to one deed. A header that names no
-/// deed, more than one, or a deed already matched goes to `unknown`.
+/// deed or more than one is unknown; one for a deed already matched is
+/// repeated.
 fn match_columns<'a>(
     header: &[Cell],
     deeds: &'a [DeedNames],
-    unknown: &mut Vec<String>,
+    plan: &mut ImportPlan,
 ) -> Vec<(usize, &'a DeedNames)> {
     let mut by_name: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     for (index, deed) in deeds.iter().enumerate() {
@@ -411,7 +442,8 @@ fn match_columns<'a>(
             .and_then(|found| found.first().copied());
         match only {
             Some(index) if seen.insert(index) => columns.push((column, &deeds[index])),
-            _ => unknown.push(title),
+            Some(_) => plan.repeated_columns.push(title),
+            None => plan.unknown_columns.push(title),
         }
     }
     columns
@@ -589,6 +621,10 @@ mod tests {
         // The blank line keeps its place: the last row is row 4.
         let numbers: Vec<usize> = table.rows.iter().map(|row| row.number).collect();
         assert_eq!(numbers, [1, 2, 4]);
+        // Separators inside quotes do not count toward the guess.
+        let quoted = parse_csv("date,\"Adhkar; morning; evening\"\n2026-12-01,done");
+        assert_eq!(quoted.rows[0].cells[1], text("Adhkar; morning; evening"));
+        assert_eq!(quoted.rows[1].cells[1], text("done"));
         let semicolons = parse_csv("date;a\n2026-12-01;done");
         assert_eq!(
             semicolons.rows[1].cells,
@@ -735,7 +771,8 @@ mod tests {
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
         assert_eq!(plan.marks, vec![(DeedId(1), day(5), Mark::Done)]);
         // Tahajjud is no deed; the Arabic header repeats a deed already read.
-        assert_eq!(plan.unknown_columns, ["Tahajjud", "الفجر في وقتها"]);
+        assert_eq!(plan.unknown_columns, ["Tahajjud"]);
+        assert_eq!(plan.repeated_columns, ["الفجر في وقتها"]);
         // Before the deed existed.
         assert_eq!(plan.not_on_sheet, 1);
         // The same square twice in the file keeps the first.
@@ -895,6 +932,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_mark_is_fitted_to_a_rule_changed_since_the_preview() {
+        assert_eq!(fit_mark(Mark::Done, false, Some(5)), Some(Mark::Count(5)));
+        assert_eq!(fit_mark(Mark::Count(3), false, None), None);
+        assert_eq!(
+            fit_mark(Mark::Partial(Fraction::HALF), false, Some(5)),
+            None
+        );
+        assert_eq!(fit_mark(Mark::Partial(Fraction::HALF), true, None), None);
+        assert_eq!(fit_mark(Mark::Missed, true, Some(5)), Some(Mark::Missed));
+        assert_eq!(
+            fit_mark(Mark::Count(3), false, Some(5)),
+            Some(Mark::Count(3))
+        );
+        assert_eq!(fit_mark(Mark::Done, false, None), Some(Mark::Done));
     }
 
     #[test]

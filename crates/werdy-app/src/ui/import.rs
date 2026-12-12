@@ -13,8 +13,8 @@ use werdy_store::DeedName;
 use super::context::{I18n, use_actions, use_i18n};
 use crate::i18n::{Language, Texts};
 use crate::import::{
-    DeedNames, ImportError, ImportPlan, ProblemKind, column_letter, plan_import, read_table,
-    template_csv,
+    DeedNames, ImportError, ImportPlan, MAX_IMPORT_BYTES, ProblemKind, column_letter, plan_import,
+    read_table, template_csv,
 };
 use crate::state::AppState;
 
@@ -65,11 +65,22 @@ pub fn ImportSection() -> Element {
                     return;
                 };
                 picks += 1;
+                // Only the newest pick may change the page.
+                let pick = picks();
+                if usize::try_from(file.size()).map_or(true, |size| size > MAX_IMPORT_BYTES) {
+                    step.set(Step::Failed(ImportError::TooLarge));
+                    return;
+                }
                 step.set(Step::Reading);
                 let Ok(bytes) = file.read_bytes().await else {
-                    step.set(Step::Failed(ImportError::Unreadable));
+                    if picks() == pick {
+                        step.set(Step::Failed(ImportError::Unreadable));
+                    }
                     return;
                 };
+                if picks() != pick {
+                    return;
+                }
                 let next = {
                     let app = state.read();
                     read_table(&bytes).and_then(|table| {
@@ -123,9 +134,10 @@ pub fn ImportSection() -> Element {
                     plan: plan.clone(),
                     on_confirm: move |_| {
                         let marks = plan.marks.clone();
-                        let mut added = 0;
-                        actions.change(|state| added = state.import_marks(&marks));
-                        step.set(Step::Done(added));
+                        let mut added = None;
+                        actions.change(|state| added = Some(state.import_marks(&marks)));
+                        // No change ran: this view can not write (read only).
+                        step.set(added.map_or(Step::Failed(ImportError::NotSaved), Step::Done));
                     },
                     on_cancel: move |_| step.set(Step::Ready),
                 }
@@ -150,7 +162,10 @@ fn Preview(plan: ImportPlan, on_confirm: EventHandler, on_cancel: EventHandler) 
                     li { {i18n.t_with("import-not-on-sheet", &[("count", plan.not_on_sheet.into())])} }
                 }
                 if !plan.unknown_columns.is_empty() {
-                    li { {i18n.t_with("import-unknown-columns", &[("names", plan.unknown_columns.join("، ").into())])} }
+                    li { {i18n.t_with("import-unknown-columns", &[("names", plan.unknown_columns.join(&i18n.t("import-list-separator")).into())])} }
+                }
+                if !plan.repeated_columns.is_empty() {
+                    li { {i18n.t_with("import-repeated-columns", &[("names", plan.repeated_columns.join(&i18n.t("import-list-separator")).into())])} }
                 }
                 if plan.problem_count > 0 {
                     li { {i18n.t_with("import-problems", &[("count", plan.problem_count.into())])}
@@ -199,6 +214,7 @@ fn error_key(error: &ImportError) -> &'static str {
         ImportError::Unreadable => "import-error-unreadable",
         ImportError::NoData => "import-error-empty",
         ImportError::NoKnownDeeds => "import-error-no-deeds",
+        ImportError::NotSaved => "import-error-not-saved",
     }
 }
 
@@ -230,27 +246,6 @@ fn deed_names(app: &AppState, texts: &Texts) -> Vec<DeedNames> {
 fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
     let today = app.today;
     let calendar = &app.data.settings.calendar;
-    let sheet = werdy_core::daily_sheet(
-        &app.data.deeds,
-        &app.data.marks,
-        today,
-        &app.slot_order,
-        calendar.clone(),
-    );
-    let deeds: Vec<(DeedId, String)> = sheet
-        .slots
-        .iter()
-        .flat_map(|slot| &slot.rows)
-        .map(|row| {
-            let name = match app.data.names.get(&row.deed_id) {
-                Some(DeedName::Key(key)) => texts.get(i18n.language, key, &[]),
-                Some(DeedName::Text(text)) => text.clone(),
-                None => String::new(),
-            };
-            (row.deed_id, name)
-        })
-        .filter(|(_, name)| !name.is_empty())
-        .collect();
     let mut days: Vec<WerdyDay> = Vec::with_capacity(TEMPLATE_DAYS);
     let mut day = today;
     for _ in 0..TEMPLATE_DAYS {
@@ -261,6 +256,32 @@ fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
         }
     }
     days.reverse();
+    // Every deed on the sheet on any of the days, in sheet order of the day
+    // it first shows, so a Monday fast gets its column on a Tuesday too.
+    let mut seen = std::collections::BTreeSet::new();
+    let mut deeds: Vec<(DeedId, String)> = Vec::new();
+    for &day in days.iter().rev() {
+        let sheet = werdy_core::daily_sheet(
+            &app.data.deeds,
+            &app.data.marks,
+            day,
+            &app.slot_order,
+            calendar.clone(),
+        );
+        for row in sheet.slots.iter().flat_map(|slot| &slot.rows) {
+            if !seen.insert(row.deed_id) {
+                continue;
+            }
+            let name = match app.data.names.get(&row.deed_id) {
+                Some(DeedName::Key(key)) => texts.get(i18n.language, key, &[]),
+                Some(DeedName::Text(text)) => text.clone(),
+                None => continue,
+            };
+            if !name.is_empty() {
+                deeds.push((row.deed_id, name));
+            }
+        }
+    }
     template_csv(
         &app.data,
         &deeds,
@@ -404,6 +425,7 @@ mod tests {
             ImportError::Unreadable,
             ImportError::NoData,
             ImportError::NoKnownDeeds,
+            ImportError::NotSaved,
         ]
         .iter()
         .map(error_key)
@@ -422,6 +444,8 @@ mod tests {
             "import-done",
             "import-reading",
             "import-date-column",
+            "import-repeated-columns",
+            "import-list-separator",
         ]);
         for key in keys {
             for language in [Language::Arabic, Language::English] {

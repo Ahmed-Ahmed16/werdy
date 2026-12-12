@@ -178,25 +178,32 @@ impl AppState {
     /// a past day shows the added later sign (decision 0021). The plan is
     /// checked again, since the records may have changed since the preview:
     /// a square marked since keeps its mark, and a mark for a deed that is
-    /// gone or off the sheet that day is dropped.
+    /// gone or off the sheet that day is dropped. A mark is fitted to the
+    /// deed's rule on that day, which may have changed too.
     pub fn import_marks(&mut self, marks: &[(DeedId, WerdyDay, Mark)]) -> usize {
         let mut added = 0;
         for &(deed_id, day, mark) in marks {
             if day > self.today || self.data.marks.contains_key(&(deed_id, day)) {
                 continue;
             }
-            let on_sheet = self
-                .data
-                .deeds
-                .iter()
-                .find(|deed| deed.id == deed_id)
-                .is_some_and(|deed| {
-                    deed.status_on(day, &self.data.settings.calendar, &self.data.marks)
-                        .is_on_sheet()
-                });
-            if !on_sheet {
+            let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == deed_id) else {
+                continue;
+            };
+            if !deed
+                .status_on(day, &self.data.settings.calendar, &self.data.marks)
+                .is_on_sheet()
+            {
                 continue;
             }
+            // The rule may have changed since the preview: fit the mark to it.
+            let target = deed
+                .rule_on(day)
+                .and_then(|rule| rule.target.as_ref())
+                .map(werdy_core::Target::amount);
+            let binary = self.is_binary_congregation(deed_id);
+            let Some(mark) = crate::import::fit_mark(mark, binary, target) else {
+                continue;
+            };
             self.data.set_mark(
                 deed_id,
                 day,

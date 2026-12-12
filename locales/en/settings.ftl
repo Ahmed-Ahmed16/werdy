@@ -132,3 +132,6 @@ import-error-large = This file is larger than 2 MB. Pick a smaller one.
 import-error-unreadable = werdy can not read this file. Save it as Excel (.xlsx) or CSV and try again.
 import-error-empty = This file has no days to import. Put the dates in the first column, under a header row.
 import-error-no-deeds = No column matches one of your deeds. Name each column exactly as the deed is named in werdy, or start from the template.
+import-repeated-columns = Columns for a deed an earlier column already has, skipped: { $names }
+import-list-separator = {", "}
+import-error-not-saved = Nothing was added: this view can not change your records.
