@@ -1570,6 +1570,19 @@ impl AppState {
     pub fn continue_first_run_own_deeds(&mut self) {
         self.show_screen(Screen::FirstRunLocation);
     }
+
+    /// Next on the own deeds step. A name still in the box when Next is
+    /// pressed is added first, so a deed typed without pressing Add is not
+    /// lost. If it cannot be added, the step stays open with the error.
+    pub fn finish_first_run_own_deeds(
+        &mut self,
+        typed_name: &str,
+        slot: &str,
+    ) -> Result<(), EditorError> {
+        self.add_first_run_deed(typed_name, slot)?;
+        self.continue_first_run_own_deeds();
+        Ok(())
+    }
     pub fn back_first_run_location(&mut self) {
         self.show_screen(Screen::FirstRunOwnDeeds);
     }
@@ -5591,6 +5604,51 @@ mod tests {
         assert!(state.data.deeds.is_empty());
         assert_eq!(state.save_status, SaveStatus::Saved);
         assert_eq!(store.load()?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_next_keeps_a_typed_deed_that_was_not_added() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        state.continue_first_run_sets();
+        state.finish_first_run_own_deeds("Morning walk", "any_time")?;
+        assert_eq!(state.screen, Screen::FirstRunLocation);
+        assert_eq!(state.data.first_run.own_deed_ids.len(), 1);
+        let id = *state
+            .data
+            .first_run
+            .own_deed_ids
+            .iter()
+            .next()
+            .ok_or("no deed")?;
+        assert_eq!(
+            state.deed_name(id),
+            Some(&werdy_store::DeedName::Text("Morning walk".to_owned()))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_next_with_an_empty_box_adds_nothing() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        state.continue_first_run_sets();
+        state.finish_first_run_own_deeds("   ", "any_time")?;
+        assert_eq!(state.screen, Screen::FirstRunLocation);
+        assert!(state.data.first_run.own_deed_ids.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_next_stays_when_the_typed_deed_is_refused() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        state.continue_first_run_sets();
+        assert!(
+            state
+                .finish_first_run_own_deeds("Walk", "no_such_slot")
+                .is_err()
+        );
+        assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
+        assert!(state.data.first_run.own_deed_ids.is_empty());
         Ok(())
     }
 
