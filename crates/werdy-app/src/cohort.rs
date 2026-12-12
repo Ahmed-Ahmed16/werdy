@@ -6,6 +6,8 @@
 //! Every number comes from a pure function in `werdy-core` (golden rule 2).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use werdy_core::{
     Band, CalendarSettings, DeedId, DeedRule, Error, FlagSettings, FlagState, Mark, PrayerPeriod,
@@ -30,7 +32,8 @@ pub struct StudentInfo {
     pub id: String,
     pub name: String,
     pub cohort: String,
-    pub records: OwnerData,
+    /// Shared with the source, so a list of students copies no history.
+    pub records: Arc<OwnerData>,
     /// Deeds a Support person added. The student can not change them.
     pub support_deeds: BTreeSet<DeedId>,
 }
@@ -84,6 +87,10 @@ pub trait CohortSource {
     /// Cohorts this person follows. Empty means no Support tab.
     fn cohorts(&self) -> Vec<CohortInfo>;
     fn students(&self, cohort: &str) -> Vec<StudentInfo>;
+    /// How many students `students` returns, without building the list.
+    fn student_count(&self, cohort: &str) -> usize {
+        self.students(cohort).len()
+    }
     /// Adds a deed. Returns how many current students are targeted.
     fn add_deed(
         &mut self,
@@ -190,19 +197,26 @@ pub fn prayer_block(
     let mut sunnah = Vec::new();
     for records in students {
         let report = report_of(records, period, today)?;
-        for (slot, score) in
-            prayers_score(&report, &fard_prayer_sources(records), &days)?.per_prayer
-        {
+        let sources = fard_prayer_sources(records);
+        let per_prayer = prayers_score(&report, &sources, &days)?.per_prayer;
+        // Each day is scored once, then each prayer line takes its cell.
+        let per_day = if per_prayer.is_empty() {
+            Vec::new()
+        } else {
+            days.iter()
+                .map(|day| Ok(prayers_score(&report, &sources, &[*day])?.per_prayer))
+                .collect::<Result<Vec<_>, Error>>()?
+        };
+        for (slot, score) in per_prayer {
             let cells = by_slot
                 .entry(slot.clone())
                 .or_insert_with(|| vec![Vec::new(); days.len() + 1]);
             cells[days.len()].push(score);
-            for (index, day) in days.iter().enumerate() {
-                let day_score = prayers_score(&report, &fard_prayer_sources(records), &[*day])?
-                    .per_prayer
-                    .into_iter()
+            for (index, day_prayers) in per_day.iter().enumerate() {
+                let day_score = day_prayers
+                    .iter()
                     .find(|(key, _)| *key == slot)
-                    .map(|(_, score)| score);
+                    .map(|(_, score)| *score);
                 cells[index].extend(day_score);
             }
         }
@@ -264,7 +278,7 @@ pub struct StudentRow {
 }
 
 pub fn student_row(student: &StudentInfo, today: WerdyDay) -> Result<StudentRow, Error> {
-    let block = prayer_block(&[&student.records], PrayerPeriod::Yesterday, today)?;
+    let block = prayer_block(&[&*student.records], PrayerPeriod::Yesterday, today)?;
     let week = report_of(&student.records, PrayerPeriod::Week, today)?;
     let yesterday = today.previous().ok();
     Ok(StudentRow {
@@ -352,6 +366,95 @@ pub fn cohort_summary(rows: &[StudentRow]) -> Result<CohortSummary, Error> {
             .count(),
         logged_yesterday: rows.iter().filter(|row| row.logged_yesterday).count(),
     })
+}
+
+/// A value computed from a list of students, kept between renders. It is
+/// computed again only when the data version, the day, the extra key (such as
+/// the period) or a student's records change, so a render that changes
+/// nothing it depends on scores no one again.
+pub struct StudentsMemo<E, T> {
+    kept: Option<(StudentsKey, E, Rc<T>)>,
+}
+
+impl<E, T> Default for StudentsMemo<E, T> {
+    fn default() -> Self {
+        Self { kept: None }
+    }
+}
+
+/// The dashboard rows of one cohort.
+pub type RowsMemo = StudentsMemo<(), Vec<StudentRow>>;
+/// The cohort prayers card for one period.
+pub type BlockMemo = StudentsMemo<PrayerPeriod, Option<PrayerBlock>>;
+
+struct StudentsKey {
+    version: u32,
+    today: WerdyDay,
+    /// Each student's id, name and records, in order. The weak link holds the
+    /// records' place in memory, so a changed copy never looks like the old
+    /// one, while the old records themselves can be freed.
+    students: Vec<(String, String, Weak<OwnerData>)>,
+}
+
+impl StudentsKey {
+    fn new(version: u32, today: WerdyDay, students: &[StudentInfo]) -> Self {
+        Self {
+            version,
+            today,
+            students: students
+                .iter()
+                .map(|student| {
+                    (
+                        student.id.clone(),
+                        student.name.clone(),
+                        Arc::downgrade(&student.records),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    fn matches(&self, version: u32, today: WerdyDay, students: &[StudentInfo]) -> bool {
+        self.version == version
+            && self.today == today
+            && self.students.len() == students.len()
+            && self
+                .students
+                .iter()
+                .zip(students)
+                .all(|((id, name, records), student)| {
+                    *id == student.id
+                        && *name == student.name
+                        && std::ptr::eq(records.as_ptr(), Arc::as_ptr(&student.records))
+                })
+    }
+}
+
+impl<E: PartialEq, T> StudentsMemo<E, T> {
+    /// The value for these students, computed by `build` only when the kept
+    /// value is for other data.
+    pub fn get(
+        &mut self,
+        version: u32,
+        today: WerdyDay,
+        extra: E,
+        students: &[StudentInfo],
+        build: impl FnOnce() -> T,
+    ) -> Rc<T> {
+        if let Some((key, kept_extra, value)) = &self.kept
+            && *kept_extra == extra
+            && key.matches(version, today, students)
+        {
+            return Rc::clone(value);
+        }
+        let value = Rc::new(build());
+        self.kept = Some((
+            StudentsKey::new(version, today, students),
+            extra,
+            Rc::clone(&value),
+        ));
+        value
+    }
 }
 
 /// A day of the month calendar on a student's page.
@@ -507,5 +610,7 @@ mod fake;
 pub mod live;
 pub use fake::FakeCohorts;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod scale_tests;
 #[cfg(test)]
 mod tests;

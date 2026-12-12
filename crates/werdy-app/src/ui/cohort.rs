@@ -16,9 +16,9 @@ use super::context::{I18n, use_i18n};
 use super::icons::{CheckIcon, CrossIcon, HalfIcon, LineIcon, line};
 use super::prayer_icon::PrayerIcon;
 use crate::cohort::{
-    CalendarDay, CohortInfo, CohortSource, CohortSummary, DeedRow, DeedScope, MarkKind, NewDeed,
-    PrayerBlock, StudentInfo, StudentRow, Tone, cohort_summary, dashboard_rows, deed_rows,
-    month_calendar, prayer_block,
+    BlockMemo, CalendarDay, CohortInfo, CohortSource, CohortSummary, DeedRow, DeedScope, MarkKind,
+    NewDeed, PrayerBlock, RowsMemo, StudentInfo, StudentRow, Tone, cohort_summary, dashboard_rows,
+    deed_rows, month_calendar, prayer_block,
 };
 use crate::{account::runtime::AccountView, state::AppState};
 
@@ -30,6 +30,10 @@ pub struct CohortHandle {
     version: Signal<u32>,
     account_status: Option<Signal<AccountView>>,
     pub(super) live: Option<Rc<RefCell<crate::cohort::live::LiveCohorts>>>,
+    /// The dashboard rows and the cohort prayers card, kept until the data
+    /// they came from changes.
+    rows: Rc<RefCell<RowsMemo>>,
+    block: Rc<RefCell<BlockMemo>>,
 }
 
 impl CohortHandle {
@@ -39,6 +43,8 @@ impl CohortHandle {
             version,
             account_status: None,
             live: None,
+            rows: Rc::default(),
+            block: Rc::default(),
         }
     }
 
@@ -49,6 +55,8 @@ impl CohortHandle {
             live: Some(live),
             version,
             account_status: Some(account_status),
+            rows: Rc::default(),
+            block: Rc::default(),
         }
     }
 
@@ -92,9 +100,50 @@ impl CohortHandle {
 
     fn roster_size(&self, cohort: &str) -> usize {
         self.current_live().map_or_else(
-            || self.students(cohort).len(),
+            || {
+                let _ = self.version.read();
+                if self.can_show_cohorts() {
+                    self.source.borrow().student_count(cohort)
+                } else {
+                    0
+                }
+            },
             |live| live.borrow().snapshot.roster(cohort).len(),
         )
+    }
+
+    /// The dashboard rows for these students. A render that changes nothing
+    /// they depend on gets the kept rows and scores no one again.
+    fn dashboard_rows(
+        &self,
+        students: &[StudentInfo],
+        today: WerdyDay,
+        context: Option<&werdy_sync::CohortFlagContext>,
+    ) -> Rc<Vec<StudentRow>> {
+        let version = *self.version.peek();
+        self.rows
+            .borrow_mut()
+            .get(version, today, (), students, || {
+                dashboard_rows(students, today, context)
+            })
+    }
+
+    /// The prayers card for the whole cohort, kept like the rows.
+    fn cohort_block(
+        &self,
+        students: &[StudentInfo],
+        period: PrayerPeriod,
+        today: WerdyDay,
+    ) -> Option<PrayerBlock> {
+        let version = *self.version.peek();
+        let block = self
+            .block
+            .borrow_mut()
+            .get(version, today, period, students, || {
+                let refs: Vec<_> = students.iter().collect();
+                blocks_for(&refs, period, today)
+            });
+        (*block).clone()
     }
 
     fn unavailable_students(&self, cohort: &str) -> Vec<(String, String)> {
@@ -432,7 +481,7 @@ fn blocks_for(
     period: PrayerPeriod,
     today: WerdyDay,
 ) -> Option<PrayerBlock> {
-    let records: Vec<_> = students.iter().map(|student| &student.records).collect();
+    let records: Vec<_> = students.iter().map(|student| &*student.records).collect();
     prayer_block(&records, period, today).ok()
 }
 
@@ -615,8 +664,8 @@ pub fn SupportScreen() -> Element {
     let students = handle.students(&cohort.id);
     let unavailable = handle.unavailable_students(&cohort.id);
     let block = if unavailable.is_empty() {
-        let refs: Vec<_> = students.iter().collect();
-        blocks_for(&refs, ui.read().period, today)
+        let period = ui.read().period;
+        handle.cohort_block(&students, period, today)
     } else {
         None
     };
@@ -624,14 +673,15 @@ pub fn SupportScreen() -> Element {
     let flag_context = live
         .as_ref()
         .and_then(|live| live.snapshot.flag_context.as_ref());
-    let rows = dashboard_rows(&students, today, flag_context);
+    let rows = handle.dashboard_rows(&students, today, flag_context);
     let summary = if unavailable.is_empty() && rows.len() == students.len() {
         cohort_summary(&rows).ok()
     } else {
         None
     };
     let (flagged, others): (Vec<_>, Vec<_>) = rows
-        .into_iter()
+        .iter()
+        .cloned()
         .partition(|row| row.flag == FlagState::Flagged);
     let flagged: Vec<_> = flagged
         .into_iter()
@@ -717,7 +767,7 @@ pub fn SupportScreen() -> Element {
                 LineIcon { path: PLUS_ICON }
                 {i18n.t("support-add-cohort")}
             }
-            if let Some(scope) = ui.read().adding.clone() { AddDeedSheet { scope, students: students.clone() } }
+            if let Some(scope) = ui.read().adding.clone() { AddDeedSheet { scope, students: StudentChoice::list(&students) } }
         }
     }
 }
@@ -881,7 +931,7 @@ fn StudentScreen(id: String) -> Element {
                 StudentTab::Reports => rsx! {
                     super::sharing::ReadOnlyRecords {
                         start_on_reports: true,
-                        records: student.records.clone(),
+                        records: (*student.records).clone(),
                         today,
                         language: i18n.language.code().to_owned(),
                     }
@@ -894,7 +944,7 @@ fn StudentScreen(id: String) -> Element {
                     }
                 },
             }
-            if let Some(scope) = ui.read().adding.clone() { AddDeedSheet { scope, students: vec![student.clone()] } }
+            if let Some(scope) = ui.read().adding.clone() { AddDeedSheet { scope, students: StudentChoice::list(std::slice::from_ref(&student)) } }
         }
     }
 }
@@ -1002,9 +1052,29 @@ fn DeedItem(student: String, row: DeedRow) -> Element {
     }
 }
 
+/// A student the add deed sheet can pick: only the id and the name, so the
+/// sheet's props never hold or compare a student's records.
+#[derive(Clone, Debug, PartialEq)]
+struct StudentChoice {
+    id: String,
+    name: String,
+}
+
+impl StudentChoice {
+    fn list(students: &[StudentInfo]) -> Vec<Self> {
+        students
+            .iter()
+            .map(|student| Self {
+                id: student.id.clone(),
+                name: student.name.clone(),
+            })
+            .collect()
+    }
+}
+
 /// Add a named deed with a schedule for the cohort or one student.
 #[component]
-fn AddDeedSheet(scope: DeedScope, students: Vec<StudentInfo>) -> Element {
+fn AddDeedSheet(scope: DeedScope, students: Vec<StudentChoice>) -> Element {
     let i18n = use_i18n();
     let handle = use_context::<CohortHandle>();
     let mut ui = use_context::<Signal<SupportUi>>();

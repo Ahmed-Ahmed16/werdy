@@ -2,6 +2,7 @@
 //! backed source behind the same trait.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use werdy_core::{Deed, DeedId, Mark, MarkEntry, WerdyDay};
 use werdy_store::{DeedName, OwnerData};
@@ -171,7 +172,7 @@ fn student(
         id: String::new(),
         name: name.to_owned(),
         cohort: cohort.to_owned(),
-        records,
+        records: Arc::new(records),
         support_deeds,
     })
 }
@@ -187,6 +188,13 @@ impl CohortSource for FakeCohorts {
             .filter(|student| student.cohort == cohort)
             .cloned()
             .collect()
+    }
+
+    fn student_count(&self, cohort: &str) -> usize {
+        self.students
+            .iter()
+            .filter(|student| student.cohort == cohort)
+            .count()
     }
 
     fn add_deed(
@@ -216,15 +224,13 @@ impl CohortSource for FakeCohorts {
                 }
                 continue;
             }
-            let id = student.records.next_deed_id();
-            student.records.last_deed_id = id.0;
-            student
-                .records
-                .deeds
-                .push(Deed::new(id, today, deed.rule.clone()));
-            student.records.names.insert(id, deed.name.clone());
+            let records = Arc::make_mut(&mut student.records);
+            let id = records.next_deed_id();
+            records.last_deed_id = id.0;
+            records.deeds.push(Deed::new(id, today, deed.rule.clone()));
+            records.names.insert(id, deed.name.clone());
             if let Some(key) = &deed.starter_key {
-                student.records.starter_keys.insert(id, key.clone());
+                records.starter_keys.insert(id, key.clone());
             }
             student.support_deeds.insert(id);
             added += 1;
@@ -246,8 +252,7 @@ impl CohortSource for FakeCohorts {
             .iter_mut()
             .find(|candidate| candidate.id == student)
             .ok_or(CohortError::UnknownStudent)?;
-        let slot = student
-            .records
+        let slot = Arc::make_mut(&mut student.records)
             .names
             .get_mut(&deed)
             .ok_or(CohortError::UnknownDeed)?;
@@ -266,8 +271,7 @@ impl CohortSource for FakeCohorts {
             .iter_mut()
             .find(|candidate| candidate.id == student)
             .ok_or(CohortError::UnknownStudent)?;
-        student
-            .records
+        Arc::make_mut(&mut student.records)
             .deeds
             .iter_mut()
             .find(|candidate| candidate.id == deed)
