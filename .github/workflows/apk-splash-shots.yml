@@ -47,9 +47,9 @@ jobs:
           fi
       - name: Check Android code
         run: cargo clippy -p werdy-app --target x86_64-linux-android --no-default-features --features mobile -- -D warnings
-      - name: Build x86_64 APK (release, like the real APK)
+      - name: Build x86_64 debug APK
         working-directory: crates/werdy-app
-        run: dx build --android --release --no-default-features --features mobile --target x86_64-linux-android
+        run: dx build --android --no-default-features --features mobile --target x86_64-linux-android
       - name: Find the APK
         run: |
           apk=$(find target/dx/werdy-app -name "*.apk" | head -n 1)
