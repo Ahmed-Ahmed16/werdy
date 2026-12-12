@@ -48,16 +48,15 @@ pub enum BadgeIcon {
     Sunrise,
 }
 
-/// One badge in the table: its id, rule, colour token and icon. Names and
-/// lines live in the Fluent files under `badge-<id>-name` and `badge-<id>-line`.
+/// One badge in the table: its id, rule and icon. Names and lines live in
+/// the Fluent files under `badge-<id>-name` and `badge-<id>-line`; its colour
+/// is the app's choice (`ui/badges.rs`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BadgeKind {
     /// Stable id, used for Fluent keys and the celebrated set on each device.
     pub id: &'static str,
     /// What earns it.
     pub rule: BadgeRule,
-    /// Design token for its colour, without the leading dashes.
-    pub colour: &'static str,
     /// Its picture.
     pub icon: BadgeIcon,
 }
@@ -67,49 +66,41 @@ pub const BADGES: [BadgeKind; 8] = [
     BadgeKind {
         id: "record-3",
         rule: BadgeRule::Record(3),
-        colour: "badge-green",
         icon: BadgeIcon::Sprout,
     },
     BadgeKind {
         id: "record-7",
         rule: BadgeRule::Record(7),
-        colour: "badge-amber",
         icon: BadgeIcon::Star,
     },
     BadgeKind {
         id: "record-30",
         rule: BadgeRule::Record(30),
-        colour: "badge-sky",
         icon: BadgeIcon::Moon,
     },
     BadgeKind {
         id: "record-100",
         rule: BadgeRule::Record(100),
-        colour: "badge-violet",
         icon: BadgeIcon::Mountain,
     },
     BadgeKind {
         id: "record-365",
         rule: BadgeRule::Record(365),
-        colour: "badge-gold",
         icon: BadgeIcon::Crown,
     },
     BadgeKind {
         id: "ramadan",
         rule: BadgeRule::Ramadan,
-        colour: "badge-plum",
         icon: BadgeIcon::Lantern,
     },
     BadgeKind {
         id: "jamaah-five-7",
         rule: BadgeRule::AllFiveInCongregation(7),
-        colour: "badge-teal",
         icon: BadgeIcon::Mosque,
     },
     BadgeKind {
         id: "jamaah-fajr-40",
         rule: BadgeRule::FajrInCongregation(40),
-        colour: "badge-coral",
         icon: BadgeIcon::Sunrise,
     },
 ];
