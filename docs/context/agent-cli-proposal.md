@@ -37,7 +37,9 @@ Why this shape:
 | `cargo xtask pr comments <n> [--all] [--full]` | review threads, unresolved first, with short summaries | `gh api graphql` |
 | `cargo xtask pr wait-review <n> [--timeout-mins N]` | wait for CodeRabbit's check run on the newest commit | `gh pr view`, `gh api` |
 
-Rules every command follows: print each outside command before running it, return an error with a plain message instead of panicking, never print a secret, and write nothing into the repo.
+Rules every command follows: print each outside command before running it, return an error with a plain message instead of panicking, never print a secret, and write nothing into the repo. The one exception is
+`cargo xtask icons`, whose job is to regenerate the committed icon files from
+`tokens.css`.
 
 ### How Claude and Codex both use it
 

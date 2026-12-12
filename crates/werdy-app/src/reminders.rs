@@ -18,6 +18,29 @@ pub struct Alarm {
     pub epoch_millis: i64,
     pub title: String,
     pub body: String,
+    /// A prayer reminder's picture: the sky at that hour in the owner's
+    /// palette, drawn by `cargo xtask icons` as `notify_<palette>_<prayer>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Picture>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg(any(test, target_os = "android"))]
+pub struct Picture {
+    pub palette: &'static str,
+    pub prayer: String,
+}
+
+#[cfg(any(test, target_os = "android"))]
+fn picture(owner: &OwnerData, target: &Target) -> Option<Picture> {
+    match target {
+        // The five prayers carry a sky picture.
+        Target::Slot(slot) if werdy_core::Prayer::from_slot(slot).is_some() => Some(Picture {
+            palette: owner.settings.palette.code(),
+            prayer: slot.0.clone(),
+        }),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -203,6 +226,7 @@ pub fn payload(
             epoch_millis,
             title,
             body,
+            picture: picture(owner, &notice.target),
         });
     }
     Ok(Payload {

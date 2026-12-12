@@ -70,6 +70,11 @@ cargo xtask <job>
       with uncommitted or untracked changes, the main checkout, main, or
       a worktree with no pull request yet.
 
+  icons
+      Draw every app icon from crates/werdy-app/assets/tokens.css: the
+      default icon (web, PWA, favicon, Android launcher) in the default
+      palette's colours, so a palette change needs no hand edits.
+
   disk
       Free space on the repo's drive and the biggest worktrees. Warns
       under 20 GB.
@@ -116,6 +121,7 @@ pub enum Command {
         yes: bool,
     },
     Disk,
+    Icons,
     CohortList,
     CohortCreate {
         name: String,
@@ -190,6 +196,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             })
         }
         ["disk"] => Ok(Command::Disk),
+        ["icons"] => Ok(Command::Icons),
         ["cohort", "list"] => Ok(Command::CohortList),
         ["cohort", "create", name] => Ok(Command::CohortCreate {
             name: (*name).to_string(),
