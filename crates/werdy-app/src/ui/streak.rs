@@ -7,6 +7,7 @@ use werdy_core::{DayFill, Streak, StreakDay, WerdyDay};
 
 use super::context::{I18n, use_actions, use_i18n};
 use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, InfoIcon};
+use super::modal_sheet::ModalSheet;
 use super::summary::short_weekday_key;
 use crate::state::{AppState, Screen};
 
@@ -342,17 +343,10 @@ fn line_tick(centre: f64, inner: f64, outer: f64) -> (f64, f64, f64, f64) {
 fn StreakIntro(on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     rsx! {
-        div { class: "support-backdrop", onclick: move |_| on_close.call(()) }
-        div {
+        ModalSheet {
             class: "support-sheet streak-intro",
-            role: "dialog",
-            aria_modal: "true",
-            aria_labelledby: "streak-intro-title",
-            onkeydown: move |event: KeyboardEvent| {
-                if event.key() == Key::Escape {
-                    on_close.call(());
-                }
-            },
+            labelled_by: "streak-intro-title",
+            on_close,
             div { class: "streak-intro-flame", FlameIcon { size: 40 } }
             h2 { id: "streak-intro-title", class: "streak-intro-title", {i18n.t("streak-intro-title")} }
             ul { class: "streak-intro-points",

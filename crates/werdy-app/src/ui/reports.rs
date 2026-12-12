@@ -9,17 +9,26 @@ use werdy_core::{
     Band, DayDot, DeedId, DeedRank, GridStep, MarkSplit, Period, PrayerDay, Report, ReportLead,
     Score, ScoreBands, SeriesEntry, SlotDeed, SlotKey, SunnahSource, WerdyDay, before_logging,
     categories_weakest_first, deed_split, first_marked_day, grid_layout, habit_scores,
-    nothing_logged, percent_change, pooled_score, prayer_column_scores, prayer_grid, prayer_split,
-    ranked_deeds, report_lead, sunnah_score,
+    nothing_logged, pooled_score, prayer_column_scores, prayer_grid, prayer_split, ranked_deeds,
+    report_lead, sunnah_score,
 };
-use werdy_store::DeedName;
 
-use super::context::{I18n, use_actions, use_i18n};
+use super::context::{use_actions, use_i18n};
 use super::icons::{CheckIcon, ChevronBack, ChevronForward, CrossIcon, HalfIcon, LineIcon, line};
 use super::logged_on_time::LoggedOnTime;
 use super::prayer_icon::PrayerIcon;
 use crate::starter::{fard_prayer_sources, habit_sources, sunnah_other_sources, sunnah_sources};
 use crate::state::{AppState, Screen};
+
+mod model;
+
+use model::{
+    InlineDayStripContent, SelectedPrayerCell, ShareCell, band_name, change_line, day_bar_strip,
+    day_in_bounds, deed_name, detail_label, entry_is_noted, entry_label, find_prayer_cell,
+    grid_density, habit_name_key, percent_text, prayer_cell_strip, prayer_deeds, prayer_dot_style,
+    range_text, retain_selected_day, retain_selected_prayer, series_label, share_cell, short_date,
+    toggle_day_selection, toggle_prayer_selection, toggle_slot_selection, trend_sign,
+};
 
 const PERIODS: [(Period, &str); 5] = [
     (Period::ThreeDays, "reports-three-days"),
@@ -151,28 +160,6 @@ fn ReportHeader(period: Period, steps_back: usize, range: Option<(WerdyDay, Werd
     }
 }
 
-fn range_text(i18n: &I18n, first: WerdyDay, last: WerdyDay) -> String {
-    let (start_year, start_month, start_day) = first.date_parts();
-    let (end_year, end_month, end_day) = last.date_parts();
-    i18n.t_with(
-        "reports-range",
-        &[
-            ("startDay", FluentValue::from(start_day)),
-            (
-                "startMonth",
-                FluentValue::from(i18n.t(&format!("month-{start_month}"))),
-            ),
-            ("startYear", FluentValue::from(i18n.num(start_year))),
-            ("endDay", FluentValue::from(end_day)),
-            (
-                "endMonth",
-                FluentValue::from(i18n.t(&format!("month-{end_month}"))),
-            ),
-            ("endYear", FluentValue::from(i18n.num(end_year))),
-        ],
-    )
-}
-
 /// The period's percent, its change from the previous period, and today.
 #[component]
 fn Headline(report: Rc<Report>, steps_back: usize, fresh: bool) -> Element {
@@ -234,42 +221,6 @@ fn Headline(report: Rc<Report>, steps_back: usize, fresh: bool) -> Element {
     }
 }
 
-/// Trend name and text for the change from the previous period.
-fn change_line(
-    i18n: &I18n,
-    current: &Score,
-    previous: Result<Score, werdy_core::Error>,
-) -> (&'static str, String) {
-    let Ok(previous) = previous else {
-        return ("none", i18n.t("reports-previous-unavailable"));
-    };
-    let (Some(before), Some(points)) = (previous.percent, percent_change(current, &previous))
-    else {
-        return ("none", i18n.t("reports-previous-empty"));
-    };
-    let (trend, key) = match points.signum() {
-        1 => ("up", "reports-change-up"),
-        -1 => ("down", "reports-change-down"),
-        _ => ("same", "reports-change-same"),
-    };
-    let text = i18n.t_with(
-        key,
-        &[
-            ("points", FluentValue::from(points.unsigned_abs())),
-            ("percent", FluentValue::from(before)),
-        ],
-    );
-    (trend, text)
-}
-
-fn trend_sign(trend: &str) -> Option<&'static str> {
-    match trend {
-        "up" => Some("▲"),
-        "down" => Some("▼"),
-        _ => None,
-    }
-}
-
 #[component]
 fn TodayLink() -> Element {
     let i18n = use_i18n();
@@ -312,237 +263,10 @@ fn DaysBlock(report: Rc<Report>, show_today: bool) -> Element {
     }
 }
 
-/// Selected prayer cell in the daily prayer grid.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct SelectedPrayerCell {
-    slot: String,
-    day: WerdyDay,
-}
-
-/// Content rendered inside the compact inline day strip of a report card.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct InlineDayStripContent {
-    day: WerdyDay,
-    date_label: String,
-    score_text: Option<String>,
-    band: Option<Band>,
-    detail: String,
-    prayer_status: Option<String>,
-    prayer_kind: Option<&'static str>,
-    open_label: String,
-}
-
-/// Toggles a selected day bar. Tapping the already selected day clears it.
-fn toggle_day_selection(current: Option<WerdyDay>, tapped: WerdyDay) -> Option<WerdyDay> {
-    if current == Some(tapped) {
-        None
-    } else {
-        Some(tapped)
-    }
-}
-
-/// Toggles a selected prayer cell. Tapping the same prayer and day clears it;
-/// tapping another prayer or day moves selection there.
-fn toggle_prayer_selection(
-    current: Option<SelectedPrayerCell>,
-    slot: &str,
-    day: WerdyDay,
-) -> Option<SelectedPrayerCell> {
-    if current
-        .as_ref()
-        .is_some_and(|selected| selected.day == day && selected.slot == slot)
-    {
-        None
-    } else {
-        Some(SelectedPrayerCell {
-            slot: slot.to_owned(),
-            day,
-        })
-    }
-}
-
-fn day_in_bounds(
-    day: WerdyDay,
-    first: Option<WerdyDay>,
-    last: Option<WerdyDay>,
-    today: Option<WerdyDay>,
-) -> bool {
-    let in_period = first
-        .zip(last)
-        .is_some_and(|(start, end)| day >= start && day <= end);
-    in_period || today == Some(day)
-}
-
-/// Keeps a selected day only while it stays inside the active report period.
-fn retain_selected_day(
-    selected: Option<WerdyDay>,
-    days: &[WerdyDay],
-    today: Option<WerdyDay>,
-) -> Option<WerdyDay> {
-    selected.filter(|day| days.contains(day) || today == Some(*day))
-}
-
-/// Keeps a selected prayer cell only while the grid shows single days and
-/// both the day and prayer remain in the active report.
-fn retain_selected_prayer(
-    selected: Option<&SelectedPrayerCell>,
-    by_day: bool,
-    days: &[WerdyDay],
-    slots: &[String],
-) -> Option<SelectedPrayerCell> {
-    if !by_day {
-        return None;
-    }
-    selected
-        .filter(|choice| {
-            days.contains(&choice.day) && slots.iter().any(|slot| slot == &choice.slot)
-        })
-        .cloned()
-}
-
-/// Finds one day's score and band from the report series.
-fn day_entry(report: &Report, day: WerdyDay) -> Option<(Score, Option<Band>)> {
-    report.series.iter().find_map(|entry| match entry {
-        SeriesEntry::Day {
-            day: entry_day,
-            score,
-            band,
-        } if *entry_day == day => Some((*score, *band)),
-        _ => None,
-    })
-}
-
-fn find_prayer_cell<'a>(
-    day_rows: &'a [(String, Vec<PrayerDay>)],
-    selected: &SelectedPrayerCell,
-) -> Option<&'a PrayerDay> {
-    day_rows
-        .iter()
-        .find(|(slot, _)| slot == &selected.slot)
-        .and_then(|(_, cells)| cells.iter().find(|cell| cell.day == selected.day))
-}
-
 /// Navigates to the chosen day on the Sheet, clamped so viewing never passes today.
 fn jump_to_day(state: &mut AppState, day: WerdyDay) {
     state.select_day(day);
     state.show_screen(Screen::Sheet);
-}
-
-fn append_detail(i18n: &I18n, base: String, extra: &str) -> String {
-    if base.is_empty() {
-        extra.to_owned()
-    } else {
-        detail_label(i18n, &base, extra)
-    }
-}
-
-/// Builds the inline day strip content for a tapped bar in the daily chart.
-fn day_bar_strip(
-    i18n: &I18n,
-    state: &AppState,
-    report: &Report,
-    day: WerdyDay,
-    show_today: bool,
-) -> Option<InlineDayStripContent> {
-    if show_today && day == state.today {
-        let counts = state.summary_today();
-        let counts_text = i18n.t_with(
-            "reports-today-counts",
-            &[
-                ("done", FluentValue::from(counts.done)),
-                ("partial", FluentValue::from(counts.partial)),
-                ("open", FluentValue::from(counts.open)),
-                ("missed", FluentValue::from(counts.missed)),
-            ],
-        );
-        let detail = detail_label(i18n, &i18n.t("reports-today"), &counts_text);
-        return Some(InlineDayStripContent {
-            day,
-            date_label: i18n.t("reports-today-short"),
-            score_text: None,
-            band: None,
-            detail,
-            prayer_status: None,
-            prayer_kind: None,
-            open_label: i18n.t("reports-open-today"),
-        });
-    }
-    let (score, band) = day_entry(report, day)?;
-    let score_text = score
-        .percent
-        .map_or_else(|| i18n.t("reports-no-score"), |pct| percent_text(i18n, pct));
-    let mut detail = if score.percent.is_some() {
-        i18n.t_with(
-            "reports-score-due",
-            &[("due", FluentValue::from(score.due))],
-        )
-    } else {
-        String::new()
-    };
-    if report.noted_days.contains(&day) {
-        detail = append_detail(i18n, detail, &i18n.t("reports-note"));
-    }
-    if report.late_noted_days.contains(&day) {
-        detail = append_detail(i18n, detail, &i18n.t("mark-added-later"));
-    }
-    Some(InlineDayStripContent {
-        day,
-        date_label: short_date(i18n, day),
-        score_text: Some(score_text),
-        band,
-        detail,
-        prayer_status: None,
-        prayer_kind: None,
-        open_label: i18n.t("reports-open-day"),
-    })
-}
-
-/// Builds the inline day strip content for a tapped cell in the prayer grid.
-fn prayer_cell_strip(
-    i18n: &I18n,
-    report: &Report,
-    slot: &str,
-    cell: &PrayerDay,
-    first_marked: Option<WerdyDay>,
-) -> InlineDayStripContent {
-    let before = cell.unmarked && before_logging(cell.day, first_marked);
-    let (kind, status_key) = prayer_dot_style(cell.dot, cell.unmarked, cell.congregation, before);
-    let prayer_name = i18n.t(&format!("slot-{slot}"));
-    let prayer_status = i18n.t_with(
-        "reports-prayer-status",
-        &[
-            ("prayer", FluentValue::from(prayer_name)),
-            ("status", FluentValue::from(i18n.t(status_key))),
-        ],
-    );
-    let (score_text, band) = match day_entry(report, cell.day) {
-        Some((score, band)) => (
-            Some(
-                score
-                    .percent
-                    .map_or_else(|| i18n.t("reports-no-score"), |pct| percent_text(i18n, pct)),
-            ),
-            band,
-        ),
-        None => (None, None),
-    };
-    let mut detail = String::new();
-    if cell.noted || report.noted_days.contains(&cell.day) {
-        detail = append_detail(i18n, detail, &i18n.t("reports-note"));
-    }
-    if cell.added_later || report.late_noted_days.contains(&cell.day) {
-        detail = append_detail(i18n, detail, &i18n.t("mark-added-later"));
-    }
-    InlineDayStripContent {
-        day: cell.day,
-        date_label: short_date(i18n, cell.day),
-        score_text,
-        band,
-        detail,
-        prayer_status: Some(prayer_status),
-        prayer_kind: Some(kind),
-        open_label: i18n.t("reports-open-day"),
-    }
 }
 
 #[component]
@@ -692,36 +416,6 @@ fn BandLegend(report: Rc<Report>, signs: bool) -> Element {
     }
 }
 
-fn entry_label(
-    i18n: &I18n,
-    entry: &SeriesEntry,
-    noted_days: &BTreeSet<WerdyDay>,
-    late_noted_days: &BTreeSet<WerdyDay>,
-) -> String {
-    let mut label = series_label(i18n, entry);
-    if entry_is_noted(entry, noted_days) {
-        label = detail_label(i18n, &label, &i18n.t("reports-note"));
-    }
-    if entry_is_noted(entry, late_noted_days) {
-        label = detail_label(i18n, &label, &i18n.t("mark-added-later"));
-    }
-    label
-}
-
-fn short_date(i18n: &I18n, day: WerdyDay) -> String {
-    let (_, month, number) = day.date_parts();
-    i18n.t_with(
-        "reports-history-day",
-        &[
-            ("day", FluentValue::from(i18n.num(number))),
-            (
-                "month",
-                FluentValue::from(i18n.t(&format!("month-{month}"))),
-            ),
-        ],
-    )
-}
-
 #[component]
 pub(super) fn Series(
     entries: Vec<SeriesEntry>,
@@ -757,15 +451,6 @@ pub(super) fn Series(
                 }
             }
         }
-    }
-}
-
-fn entry_is_noted(entry: &SeriesEntry, noted_days: &BTreeSet<WerdyDay>) -> bool {
-    match entry {
-        SeriesEntry::Day { day, .. } => noted_days.contains(day),
-        SeriesEntry::Month { year, month, .. } => noted_days
-            .iter()
-            .any(|day| day.year_month() == (*year, *month)),
     }
 }
 
@@ -856,72 +541,6 @@ fn MeterRow(
             }
             if !detail.is_empty() { small { class: "report-muted", "{detail}" } }
         }
-    }
-}
-
-fn series_label(i18n: &I18n, entry: &SeriesEntry) -> String {
-    let (scored_key, empty_key, date_key, date_value, month, score) = match entry {
-        SeriesEntry::Day { day, score, .. } => {
-            let (_, month, number) = day.date_parts();
-            (
-                "reports-day-value",
-                "reports-day-no-due",
-                "day",
-                number.to_string(),
-                month,
-                score,
-            )
-        }
-        SeriesEntry::Month {
-            year, month, score, ..
-        } => (
-            "reports-month-value",
-            "reports-month-no-due",
-            "year",
-            year.to_string(),
-            *month,
-            score,
-        ),
-    };
-    let mut args = vec![
-        (
-            "month",
-            FluentValue::from(i18n.t(&format!("month-{month}"))),
-        ),
-        (date_key, FluentValue::from(i18n.num(date_value))),
-    ];
-    if let Some(percent) = score.percent {
-        args.push(("percent", FluentValue::from(percent)));
-        args.push(("due", FluentValue::from(score.due)));
-        i18n.t_with(scored_key, &args)
-    } else {
-        i18n.t_with(empty_key, &args)
-    }
-}
-
-fn percent_text(i18n: &I18n, percent: u8) -> String {
-    i18n.t_with(
-        "reports-percent",
-        &[("percent", FluentValue::from(percent))],
-    )
-}
-
-fn detail_label(i18n: &I18n, base: &str, detail: &str) -> String {
-    i18n.t_with(
-        "reports-detail-label",
-        &[
-            ("base", FluentValue::from(base.to_owned())),
-            ("detail", FluentValue::from(detail.to_owned())),
-        ],
-    )
-}
-
-fn band_name(band: Option<Band>) -> &'static str {
-    match band {
-        Some(Band::Good) => "good",
-        Some(Band::Mid) => "mid",
-        Some(Band::Low) => "low",
-        None => "none",
     }
 }
 
@@ -1159,70 +778,6 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     }
 }
 
-/// Columns past this count draw small, tight cells without icons.
-const ROOMY_COLUMNS_MAX: usize = 10;
-
-/// How tightly the prayer grid packs its cells: `roomy` with icons up to ten
-/// columns, else `dense`, small tight cells that fit a month on a phone.
-fn grid_density(columns: usize) -> &'static str {
-    if columns <= ROOMY_COLUMNS_MAX {
-        "roomy"
-    } else {
-        "dense"
-    }
-}
-
-/// A week or month cell of the prayer grid.
-struct ShareCell {
-    kind: &'static str,
-    label: String,
-}
-
-/// How a week or month cell draws: `none` when the prayer was never due
-/// there, `before` when every day in it comes before the owner's first mark,
-/// else the band of the prayer's score there.
-fn share_kind(
-    score: Score,
-    bands: ScoreBands,
-    days: &[WerdyDay],
-    first_marked: Option<WerdyDay>,
-) -> &'static str {
-    match score.percent {
-        None => "none",
-        Some(_) if days.iter().all(|day| before_logging(*day, first_marked)) => "before",
-        Some(percent) => band_name(Some(bands.band(percent))),
-    }
-}
-
-fn share_cell(
-    i18n: &I18n,
-    score: Score,
-    bands: ScoreBands,
-    days: &[WerdyDay],
-    first_marked: Option<WerdyDay>,
-) -> ShareCell {
-    let kind = share_kind(score, bands, days, first_marked);
-    let date = days
-        .first()
-        .zip(days.last())
-        .map_or_else(String::new, |(first, last)| range_text(i18n, *first, *last));
-    let mark = match (kind, score.percent) {
-        ("before", _) => i18n.t("reports-history-before"),
-        (_, Some(percent)) => percent_text(i18n, percent),
-        (_, None) => i18n.t("reports-history-not-due"),
-    };
-    ShareCell {
-        kind,
-        label: i18n.t_with(
-            "reports-history-label",
-            &[
-                ("date", FluentValue::from(date)),
-                ("mark", FluentValue::from(mark)),
-            ],
-        ),
-    }
-}
-
 /// The prayer's icon at the start of a grid row, with its name for screen
 /// readers.
 #[component]
@@ -1393,21 +948,6 @@ fn SunnahBlock(report: Rc<Report>, fresh: bool) -> Element {
     }
 }
 
-fn prayer_deeds(data: &werdy_store::OwnerData) -> BTreeSet<DeedId> {
-    let prayers = fard_prayer_sources(data)
-        .into_iter()
-        .flat_map(|source| source.on_time.into_iter().chain(source.congregation));
-    let sunnah = sunnah_sources(data)
-        .into_iter()
-        .chain(
-            sunnah_other_sources(data)
-                .into_iter()
-                .map(|(_, source)| source),
-        )
-        .flat_map(|source| source.deeds);
-    prayers.chain(sunnah).collect()
-}
-
 /// Every deed other than the prayers and the sunnah, split into done,
 /// partial and missed, as three tiles that share out the logged days. Days
 /// before the first mark are counted apart under the tiles.
@@ -1488,25 +1028,6 @@ fn ScoreHeading(
                 span { class: "report-muted", {i18n.t("reports-no-score")} }
             }
         }
-    }
-}
-
-fn prayer_dot_style(
-    dot: DayDot,
-    unmarked: bool,
-    congregation: bool,
-    before: bool,
-) -> (&'static str, &'static str) {
-    match dot {
-        DayDot::Done if congregation => ("done", "reports-prayer-first"),
-        DayDot::Done => ("done", "reports-history-done"),
-        DayDot::Partial if congregation => ("partial", "reports-prayer-later"),
-        DayDot::Partial => ("partial", "reports-history-partial"),
-        DayDot::Missed if unmarked && before => ("before", "reports-history-before"),
-        DayDot::Missed if unmarked => ("unmarked", "reports-history-unmarked"),
-        DayDot::Missed if congregation => ("missed", "reports-prayer-alone"),
-        DayDot::Missed => ("missed", "reports-history-missed"),
-        DayDot::NotDue => ("none", "reports-history-not-due"),
     }
 }
 
@@ -1659,10 +1180,6 @@ fn SlotBlock(report: Rc<Report>) -> Element {
     }
 }
 
-fn toggle_slot_selection<'a>(selected: Option<&'a str>, slot: &'a str) -> Option<&'a str> {
-    (selected != Some(slot)).then_some(slot)
-}
-
 #[component]
 fn SlotDeeds(deeds: Vec<SlotDeed>, bands: ScoreBands) -> Element {
     let i18n = use_i18n();
@@ -1736,10 +1253,6 @@ fn HabitBlock(report: Rc<Report>) -> Element {
     }
 }
 
-fn habit_name_key(key: &str) -> String {
-    format!("habit-{}", key.replace('_', "-"))
-}
-
 #[component]
 fn HabitMeterRow(label: String, score: Score, bands: ScoreBands) -> Element {
     let i18n = use_i18n();
@@ -1789,18 +1302,12 @@ fn NotDue(report: Rc<Report>) -> Element {
     }
 }
 
-fn deed_name(state: &AppState, i18n: &I18n, id: DeedId) -> String {
-    match state.deed_name(id) {
-        Some(DeedName::Key(key)) => i18n.t(key),
-        Some(DeedName::Text(text)) => text.clone(),
-        None => i18n.t("reports-unknown-deed"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::model::share_kind;
     use super::*;
     use crate::ui::context::Actions;
+    use crate::ui::context::I18n;
     use werdy_core::{Mark, MarkEntry};
     use werdy_store::{MemoryStore, Store};
 

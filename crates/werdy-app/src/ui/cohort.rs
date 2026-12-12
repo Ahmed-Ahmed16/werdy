@@ -643,9 +643,10 @@ fn last_week(records: &werdy_store::OwnerData, today: WerdyDay) -> Vec<CalendarD
     )
 }
 
-/// The Support tab: the cohort switch, the prayers card, then the students.
+/// One cohort's dashboard (decision 0053): the cohort switch, the prayers
+/// card, then the students.
 #[component]
-pub fn SupportScreen() -> Element {
+pub fn CohortDashboard() -> Element {
     let i18n = use_i18n();
     let handle = use_context::<CohortHandle>();
     let mut ui = use_context::<Signal<SupportUi>>();
