@@ -413,6 +413,7 @@ mod tests {
         let count = |shown: &[String], key| shown.iter().filter(|text| **text == word(key)).count();
         for ((location, isha, chosen), expected) in [
             ((false, true, true), Some("reminders-waiting-location")),
+            ((false, false, true), Some("reminders-waiting-isha")),
             ((true, false, true), Some("reminders-waiting-isha")),
             ((true, true, true), Some("reminders-on")),
             ((true, true, false), None),

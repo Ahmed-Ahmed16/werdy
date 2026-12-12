@@ -89,14 +89,17 @@ pub enum StreakReminderWait {
 /// Why the streak reminder cannot come yet, or None when nothing in the
 /// settings stops it. The planner and the settings row both use this. The
 /// planner still skips a day where Isha does not occur.
+/// The Isha reminder comes first: once it is on, the page already offers
+/// to save a location for it, so the owner is never sent two ways at once.
 pub fn streak_reminder_wait(settings: &Settings) -> Option<StreakReminderWait> {
-    if settings.location.is_none() {
-        return Some(StreakReminderWait::Location);
-    }
     match settings.reminders.slots.get(&SlotKey::new("isha")) {
-        Some(SlotReminder::Prayer { .. }) => None,
-        _ => Some(StreakReminderWait::IshaReminder),
+        Some(SlotReminder::Prayer { .. }) => {}
+        _ => return Some(StreakReminderWait::IshaReminder),
     }
+    settings
+        .location
+        .is_none()
+        .then_some(StreakReminderWait::Location)
 }
 
 /// Plans `days` local dates including today. Zero returns an empty plan.

@@ -445,7 +445,7 @@ fn StreakReminderRow() -> Element {
         div { class: "notification-row streak-reminder-row",
             span { class: "streak-reminder-icon", aria_hidden: "true", super::streak::FlameIcon { size: 18 } }
             label { class: "notification-name", r#for: "reminder-switch-streak", "{name}" }
-            span { id: "streak-reminder-state", class: "settings-help", role: "status", "{state_word}" }
+            span { id: "streak-reminder-state", class: "settings-help", "{state_word}" }
             label { class: switch_class,
                 input { id: "reminder-switch-streak", aria_label: "{name}", aria_describedby: "streak-reminder-state streak-reminder-help", r#type: "checkbox", role: "switch", checked: chosen,
                     onchange: move |event| actions.change(|app| app.set_streak_reminder(event.checked()))
