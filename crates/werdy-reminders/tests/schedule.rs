@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used)]
 use werdy_calendar::{Date, Method, Place};
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, Mark, MarkEntry, Schedule, SlotKey, Target as DeedTarget,
-    Weekday, WerdyDay,
+    CategoryKey, Deed, DeedId, DeedRule, Fraction, Mark, MarkEntry, Schedule, SlotKey,
+    Target as DeedTarget, Weekday, WerdyDay,
 };
 use werdy_reminders::{LocalMoment, schedule};
 use werdy_store::{ClockTime, Location, OwnerData, PrayerDelay, PrayerMethod, SlotReminder};
@@ -471,17 +471,52 @@ fn counted_deed_suppresses_reminder_only_when_count_reaches_target() {
     }
 }
 
+/// A count without a target scores as full when it is above zero (#446), so
+/// the deed is finished and gets no reminder. A zero count scores nothing,
+/// so it still reminds.
 #[test]
-fn counted_mark_without_target_still_triggers_reminder() {
+fn counted_mark_without_target_is_finished_like_the_score_says() {
     let mut owner = owner("morning");
     owner.deeds.truncate(1);
     clock(&mut owner, "morning", 9, 0);
+    for count in [1, 3, 5] {
+        owner.marks.insert(
+            (DeedId(1), day()),
+            MarkEntry::new(Mark::Count(count), day()),
+        );
+        let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
+        assert!(
+            planned.notifications.is_empty(),
+            "count {count} without a target is finished"
+        );
+    }
     owner
         .marks
-        .insert((DeedId(1), day()), MarkEntry::new(Mark::Count(5), day()));
+        .insert((DeedId(1), day()), MarkEntry::new(Mark::Count(0), day()));
     let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
     assert_eq!(planned.notifications.len(), 1);
     assert_eq!(planned.notifications[0].deeds, vec![DeedId(1)]);
+}
+
+/// A Partial mark worth the whole deed scores as full (#446), so it gets no
+/// reminder. A Partial worth less still reminds.
+#[test]
+fn a_full_partial_mark_is_finished_like_the_score_says() {
+    let mut owner = owner("morning");
+    owner.deeds.truncate(1);
+    clock(&mut owner, "morning", 9, 0);
+    owner.marks.insert(
+        (DeedId(1), day()),
+        MarkEntry::new(Mark::Partial(Fraction::ONE), day()),
+    );
+    let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
+    assert!(planned.notifications.is_empty());
+    owner.marks.insert(
+        (DeedId(1), day()),
+        MarkEntry::new(Mark::Partial(Fraction::from_ratio(9, 10).unwrap()), day()),
+    );
+    let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
+    assert_eq!(planned.notifications.len(), 1);
 }
 
 /// An owner with an Isha reminder whose streak through yesterday is one day.

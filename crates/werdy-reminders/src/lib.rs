@@ -365,13 +365,13 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
     }
 }
 
+/// A deed is finished when its mark scores as full, the same rule the score
+/// uses (#446). An expected deed always has a rule; without one only Done
+/// counts, as before.
 fn is_completed(mark: Mark, rule: Option<&DeedRule>) -> bool {
-    match mark {
-        Mark::Done => true,
-        Mark::Count(count) => rule
-            .and_then(|rule| rule.target.as_ref())
-            .is_some_and(|target| count >= target.amount()),
-        Mark::Partial(_) | Mark::Missed => false,
+    match rule {
+        Some(rule) => mark.is_complete(rule),
+        None => mark == Mark::Done,
     }
 }
 
