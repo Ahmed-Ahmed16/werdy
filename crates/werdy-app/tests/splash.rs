@@ -74,8 +74,10 @@ fn splash_colours_come_only_from_theme_tokens() {
 
 #[test]
 fn start_script_accepts_any_palette_code() {
-    // A new palette in tokens.css must reach the splash with no list to edit.
-    assert!(INDEX.contains(r#"/^[a-z]+$/.test(settings?.palette ?? "")"#));
+    // A new palette must reach the splash with no list to edit. The start
+    // script takes any code of the server's shape (`^[a-z_]{1,32}$`, the
+    // shape `cargo xtask palettes` checks), so a code with `_` works too.
+    assert!(INDEX.contains(r#"/^[a-z_]{1,32}$/.test(settings?.palette ?? "")"#));
     assert!(!INDEX.contains(r#"["fajr", "green", "cream", "sky", "gray"].includes"#));
 }
 

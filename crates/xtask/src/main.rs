@@ -11,6 +11,7 @@ mod disk;
 mod gates;
 mod html;
 mod pages;
+mod palettes;
 mod pr;
 mod process;
 mod release;
@@ -52,6 +53,7 @@ fn run(command: Command) -> Result<(), String> {
         } => pr::wait_review(number, timeout_mins),
         Command::ReleaseCheckTag { tag } => release::run_check_tag(&tag),
         Command::SiteCheck => site::check(),
+        Command::Palettes { check } => palettes::run(check),
         Command::CleanMerged { yes } => clean::merged(yes),
         Command::Disk => disk::run(),
         Command::CohortList => cohort::list(),

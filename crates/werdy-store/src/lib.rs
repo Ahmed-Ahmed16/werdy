@@ -17,6 +17,9 @@ pub use version::{AppVersion, greater_app_version};
 mod reminders;
 pub use reminders::{ClockTime, PrayerDelay, ReminderSettings, SlotReminder};
 
+pub mod palette;
+pub use palette::{Palette, PaletteSpec};
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -142,28 +145,16 @@ pub enum Theme {
     Dark,
 }
 
-/// Colour family, independent of the light or dark theme.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Palette {
-    #[default]
-    Gold,
-    Fajr,
-    Green,
-    Cream,
-    Sky,
-    Gray,
-}
+impl Theme {
+    /// Every theme, in Settings order.
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 
-impl Palette {
+    /// The saved code, also the `data-theme` value the styles read.
     pub fn code(self) -> &'static str {
         match self {
-            Self::Gold => "gold",
-            Self::Fajr => "fajr",
-            Self::Green => "green",
-            Self::Cream => "cream",
-            Self::Sky => "sky",
-            Self::Gray => "gray",
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
         }
     }
 }

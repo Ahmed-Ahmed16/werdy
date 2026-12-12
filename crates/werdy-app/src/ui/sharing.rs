@@ -639,11 +639,7 @@ pub fn WatchedScreen() -> Element {
     let i18n = use_i18n();
     let own = use_context::<Signal<AppState>>();
     let palette = own.read().data.settings.palette.code();
-    let theme = match own.read().data.settings.theme {
-        werdy_store::Theme::System => "system",
-        werdy_store::Theme::Light => "light",
-        werdy_store::Theme::Dark => "dark",
-    };
+    let theme = own.read().data.settings.theme.code();
     let mut sharing = use_context::<Signal<Sharing>>();
     let handle = use_context::<AccountHandle>();
     let data = sharing.read().clone();

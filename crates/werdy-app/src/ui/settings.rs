@@ -279,6 +279,16 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
 }
 
 /// Language, digits, theme, palette, and the streak and badges switch.
+/// The Fluent key of a palette's name, such as `settings-palette-gold`.
+fn palette_label(palette: Palette) -> String {
+    format!("settings-palette-{}", palette.code())
+}
+
+/// The Fluent key of a theme's name, such as `settings-system`.
+fn theme_label(theme: Theme) -> String {
+    format!("settings-{}", theme.code())
+}
+
 #[component]
 fn AppearanceSettings() -> Element {
     let i18n = use_i18n();
@@ -323,38 +333,25 @@ fn AppearanceSettings() -> Element {
                 fieldset { class: "settings-row",
                     legend { LineIcon { path: line::MOON } {i18n.t("settings-theme")} }
                     div { class: "settings-options",
-                        label { class: "settings-choice",
-                            input { r#type: "radio", name: "settings-theme", checked: theme == Theme::System, onchange: move |_| actions.change(|state| state.set_theme(Theme::System)) }
-                            span { {i18n.t("settings-system")} }
-                        }
-                        label { class: "settings-choice",
-                            input { r#type: "radio", name: "settings-theme", checked: theme == Theme::Light, onchange: move |_| actions.change(|state| state.set_theme(Theme::Light)) }
-                            span { {i18n.t("settings-light")} }
-                        }
-                        label { class: "settings-choice",
-                            input { r#type: "radio", name: "settings-theme", checked: theme == Theme::Dark, onchange: move |_| actions.change(|state| state.set_theme(Theme::Dark)) }
-                            span { {i18n.t("settings-dark")} }
+                        for choice in Theme::ALL {
+                            label { class: "settings-choice", key: "{choice.code()}",
+                                input { r#type: "radio", name: "settings-theme", checked: theme == choice, onchange: move |_| actions.change(|state| state.set_theme(choice)) }
+                                span { {i18n.t(&theme_label(choice))} }
+                            }
                         }
                     }
                 }
                 fieldset { class: "settings-row",
                     legend { {i18n.t("settings-palette")} }
                     div { class: "settings-options palette-options",
-                        for (choice, label) in [
-                            (Palette::Gold, "settings-palette-gold"),
-                            (Palette::Fajr, "settings-palette-fajr"),
-                            (Palette::Green, "settings-palette-green"),
-                            (Palette::Cream, "settings-palette-cream"),
-                            (Palette::Sky, "settings-palette-sky"),
-                            (Palette::Gray, "settings-palette-gray"),
-                        ] {
-                            label { class: "settings-choice", key: "{label}",
+                        for &choice in Palette::ALL {
+                            label { class: "settings-choice", key: "{choice.code()}",
                                 input { r#type: "radio", name: "settings-palette", value: choice.code(),
                                     checked: palette == choice,
                                     onchange: move |_| actions.change(|state| state.set_palette(choice))
                                 }
                                 span { class: "palette-choice", "data-sample": choice.code(),
-                                    span { class: "palette-label", {i18n.t(label)} }
+                                    span { class: "palette-label", {i18n.t(&palette_label(choice))} }
                                     span { class: "palette-dots", aria_hidden: "true",
                                         span { class: "palette-dot palette-dot-1" }
                                         span { class: "palette-dot palette-dot-2" }
@@ -664,15 +661,16 @@ mod tests {
             );
         }
         for language in [Language::Arabic, Language::English] {
-            for key in [
-                "settings-page-back",
-                "settings-palette-gold",
-                "settings-palette-fajr",
-                "settings-palette-green",
-                "settings-palette-cream",
-                "settings-palette-sky",
-                "settings-palette-gray",
-            ] {
+            let keys = ["settings-page-back".to_owned()]
+                .into_iter()
+                .chain(
+                    werdy_store::Palette::ALL
+                        .iter()
+                        .map(|&palette| super::palette_label(palette)),
+                )
+                .chain(werdy_store::Theme::ALL.map(super::theme_label));
+            for key in keys {
+                let key = key.as_str();
                 assert_ne!(
                     texts.get(language, key, &[]),
                     key,

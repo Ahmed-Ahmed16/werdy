@@ -7,7 +7,7 @@ do $$
 declare
     name text;
 begin
-    foreach name in array array['show_streak', 'friday_upgraded', 'palette', 'starter_aliases', 'deed_notes'] loop
+    foreach name in array array['show_streak', 'friday_upgraded', 'palette', 'palette_code', 'starter_aliases', 'deed_notes'] loop
         assert pg_catalog.to_regprocedure(pg_catalog.format('werdy_private.sync_valid_before_%s(jsonb,text)', name)) is null,
             pg_catalog.format('wrapper sync_valid_before_%s still exists', name);
     end loop;
@@ -50,7 +50,10 @@ insert into sync_valid_cases values
     ('partial above one', 'change', '{"Mark":{"id":{"install":"t","sequence":1},"day":20755,"entry":{"mark":{"partial":{"numerator":3,"denominator":2}},"entered_on":20755}}}', false),
     ('empty note with no credit', 'change', '{"Note":{"day":20754,"note":{"text":"","credit":"none","entered_on":20754}}}', false),
     ('calendar not increasing', 'change', '{"Setting":{"Calendar":{"first_offset":1,"later_offsets":[[20755,0],[20755,-1]]}}}', false),
-    ('unknown palette', 'change', '{"Setting":{"Palette":"red"}}', false),
+    -- Any palette code of the right shape is accepted since #443.
+    ('palette code this build does not know', 'change', '{"Setting":{"Palette":"red"}}', true),
+    ('palette code with a capital', 'change', '{"Setting":{"Palette":"Red"}}', false),
+    ('palette code with a hyphen', 'change', '{"Setting":{"Palette":"night-sky"}}', false),
     ('palette and theme together', 'change', '{"Setting":{"Palette":"gold","Theme":"dark"}}', false),
     ('show streak as text', 'change', '{"Setting":{"ShowStreak":"yes"}}', false),
     ('show streak and theme together', 'change', '{"Setting":{"ShowStreak":true,"Theme":"dark"}}', false),

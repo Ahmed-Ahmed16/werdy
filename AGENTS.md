@@ -69,6 +69,7 @@ Every agent (Claude, Codex, any other) and the owner run recurring jobs through 
 * `cargo xtask pr wait-review <n>`: wait for CodeRabbit on the newest commit.
 * `cargo xtask clean merged [--yes]`: list (or with `--yes` remove) worktrees and branches whose pull request is merged or closed.
 * `cargo xtask disk`: free space on the drive and the biggest worktrees.
+* `cargo xtask palettes [--check]`: write the colour palette files from `data/palettes.toml` (issue #443). A new palette is one entry there plus its two locale labels.
 
 Disk space: each worktree builds its own `target` folder of 7 to 12 GB, and on 2026-12-01 drive D: filled up with worktrees of merged pull requests. So an orchestrator runs `cargo xtask clean merged --yes` after it merges pull requests, and every session runs `cargo xtask disk` before a large build (gates, an APK, a release build). Under 20 GB free, clean first. `clean merged` never removes a worktree with uncommitted or untracked changes, the main checkout, `main`, or a worktree whose branch has no pull request yet; the owner has approved this job, so it does not need his word each time.
 

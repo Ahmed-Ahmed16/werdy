@@ -98,7 +98,7 @@ begin
     for bad in select pg_catalog.jsonb_array_elements('[
         null, {}, [null],
         [{"install":"phone","operation":0,"change":{"Setting":{"Language":"en"}}}],
-        [{"install":"phone","operation":4,"change":{"Setting":{"Palette":"purple"}}}],
+        [{"install":"phone","operation":4,"change":{"Setting":{"Palette":"Purple"}}}],
         [{"install":"phone","operation":4,"change":{"Setting":{"Palette":null}}}],
         [{"install":"phone","operation":4,"change":{"Setting":{"Palette":"gray","Theme":"dark"}}}],
         [{"install":"phone","operation":4,"change":{"Setting":{"Location":{"latitude":30}}}}],

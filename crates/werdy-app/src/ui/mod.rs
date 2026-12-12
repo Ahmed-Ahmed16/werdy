@@ -39,7 +39,7 @@ mod update;
 use std::{collections::BTreeSet, rc::Rc};
 
 use dioxus::prelude::*;
-use werdy_store::{Store, Theme};
+use werdy_store::{Palette, Store, Theme};
 
 use crate::account::AccountStore;
 use crate::i18n::{Language, Texts};
@@ -121,28 +121,23 @@ fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
     Ok(AppState::start(store, today, starter::slot_order()))
 }
 
-fn theme_color_pair(palette: &str) -> (&'static str, &'static str) {
-    match palette {
-        "fajr" => ("#EEF6FC", "#11151A"),
-        "green" => ("#F4F6F3", "#0E1411"),
-        "cream" => ("#F8F3E9", "#1B1713"),
-        "sky" => ("#F1F7FC", "#0F1922"),
-        "gray" => ("#F4F4F4", "#101010"),
-        _ => ("#F7F3E6", "#101318"),
-    }
+/// The canvas colour of a palette, as `(light, dark)`.
+fn theme_color_pair(palette: Palette) -> (&'static str, &'static str) {
+    palette.spec().background
 }
 
-fn theme_colors(theme: &str, palette: &str) -> (&'static str, &'static str) {
+fn theme_colors(theme: Theme, palette: Palette) -> (&'static str, &'static str) {
     let (light, dark) = theme_color_pair(palette);
     match theme {
-        "light" => (light, light),
-        "dark" => (dark, dark),
-        _ => (light, dark),
+        Theme::Light => (light, light),
+        Theme::Dark => (dark, dark),
+        Theme::System => (light, dark),
     }
 }
 
-fn sync_document_theme_script(theme: &str, palette: &str) -> String {
+fn sync_document_theme_script(theme: Theme, palette: Palette) -> String {
     let (light, dark) = theme_colors(theme, palette);
+    let (theme, palette) = (theme.code(), palette.code());
     format!(
         "Object.assign(document.documentElement.dataset, {{ theme: '{theme}', palette: '{palette}' }});\
          if (window.werdySyncThemeColor) {{ window.werdySyncThemeColor('{theme}', '{palette}'); }} else {{\
@@ -576,23 +571,39 @@ mod tests {
 
     #[test]
     fn theme_color_sync_covers_every_palette_and_manual_theme() {
+        use werdy_store::Theme;
+
         let tokens = include_str!("../../assets/tokens.css");
         let index_html = include_str!("../../index.html");
         assert!(index_html.contains("window.werdySyncThemeColor"));
-        for palette in ["gold", "fajr", "green", "cream", "sky", "gray"] {
+        assert!(index_html.contains(&format!(
+            "window.werdyDefaultPalette = \"{}\";",
+            werdy_store::Palette::default().code()
+        )));
+        for &palette in werdy_store::Palette::ALL {
+            let code = palette.code();
             let (light, dark) = theme_color_pair(palette);
             assert!(
-                tokens.contains(light),
-                "missing light {light} for {palette}"
+                tokens.contains(&format!(
+                    "[data-palette=\"{code}\"] {{\n  --bg: {light};\n  --dark-bg: {dark};\n"
+                )),
+                "tokens.css has no canvas {light} / {dark} for {code}"
             );
-            assert!(tokens.contains(dark), "missing dark {dark} for {palette}");
-            assert!(index_html.contains(light), "index.html missing {light}");
-            assert!(index_html.contains(dark), "index.html missing {dark}");
-            assert_eq!(theme_colors("system", palette), (light, dark));
-            assert_eq!(theme_colors("light", palette), (light, light));
-            assert_eq!(theme_colors("dark", palette), (dark, dark));
-            let script = sync_document_theme_script("dark", palette);
-            assert!(script.contains(&format!("window.werdySyncThemeColor('dark', '{palette}')")));
+            assert!(
+                index_html.contains(&format!("{code}: [\"{light}\", \"{dark}\"],")),
+                "index.html map misses {code}"
+            );
+            assert!(
+                index_html.contains(&format!(
+                    "html[data-palette=\"{code}\"] {{ --start-light: {light}; --start-dark: {dark}; }}"
+                )),
+                "index.html start colours miss {code}"
+            );
+            assert_eq!(theme_colors(Theme::System, palette), (light, dark));
+            assert_eq!(theme_colors(Theme::Light, palette), (light, light));
+            assert_eq!(theme_colors(Theme::Dark, palette), (dark, dark));
+            let script = sync_document_theme_script(Theme::Dark, palette);
+            assert!(script.contains(&format!("window.werdySyncThemeColor('dark', '{code}')")));
             assert!(script.contains(dark));
         }
     }
@@ -817,13 +828,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     let settings = &state.read().data.settings;
     let language = Language::from_code(&settings.language);
     let texts = use_context::<Rc<Texts>>();
-    let theme = match settings.theme {
-        Theme::System => "system",
-        Theme::Light => "light",
-        Theme::Dark => "dark",
-    };
-
-    let palette = settings.palette.code();
+    let (theme, palette) = (settings.theme, settings.palette);
     // The browser paints the document behind the app during overscroll and
     // reads theme-color for Safari chrome and the Home Screen status bar.
     use_effect(use_reactive((&theme, &palette), |(theme, palette)| {
@@ -841,8 +846,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             class: "werdy-root",
             dir: language.dir(),
             lang: language.code(),
-            "data-theme": theme,
-            "data-palette": palette,
+            "data-theme": theme.code(),
+            "data-palette": palette.code(),
             if state.read().data.first_run_complete { rail::Rail {} }
             // The badge moment hands focus here when the control that had it
             // is gone.

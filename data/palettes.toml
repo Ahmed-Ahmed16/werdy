@@ -1,0 +1,223 @@
+# Colour palettes (issue #443). This file is the one place a palette is
+# defined. Gold, the default, is an ordinary entry.
+#
+# To add a palette:
+# 1. Add a [[palette]] entry with a new code (small letters a to z and
+#    underscores, 1 to 32 of them), a name for the docs table, three swatch
+#    colours for the Settings sample, and every token below for both the
+#    light and the dark theme.
+# 2. Add `settings-palette-<code>` to locales/ar/settings.ftl and
+#    locales/en/settings.ftl.
+# 3. Run `cargo xtask palettes`. It writes the palette rules in
+#    crates/werdy-app/assets/tokens.css, the start colours in
+#    crates/werdy-app/index.html, the Rust table in
+#    crates/werdy-store/src/palettes.gen.rs and the table in
+#    docs/design/tokens.md. CI fails while one of them is out of date.
+#
+# The server accepts any code of that shape, so no migration is needed. The
+# werdy-app style tests check the contrast of every palette in both themes.
+
+# The palette a new install starts with.
+default = "gold"
+
+# The colour tokens every palette sets, in this order. Marks, warnings and
+# QR codes keep their shared values from tokens.css.
+tokens = [
+    "bg",
+    "surface",
+    "surface-muted",
+    "track",
+    "border",
+    "border-strong",
+    "text",
+    "text-muted",
+    "primary",
+    "primary-soft",
+    "on-primary",
+]
+
+[[palette]]
+code = "gold"
+name = "Golden horizon"
+swatch = ["#DFBD72", "#135D87", "#F7F3E6"]
+
+[palette.light]
+bg = "#F7F3E6"
+surface = "#FBFDFF"
+surface-muted = "#E6F2FA"
+track = "#DAEBF7"
+border = "#E2D7B9"
+border-strong = "#C5B68C"
+text = "#182633"
+text-muted = "#4A5B69"
+primary = "#135D87"
+primary-soft = "#F6EED6"
+on-primary = "#FFFFFF"
+
+[palette.dark]
+bg = "#101318"
+surface = "#181C22"
+surface-muted = "#212730"
+track = "#272F39"
+border = "#353632"
+border-strong = "#544E3D"
+text = "#CED4DB"
+text-muted = "#969FA9"
+primary = "#DFBD72"
+primary-soft = "#2A251B"
+on-primary = "#171308"
+
+[[palette]]
+code = "fajr"
+name = "Fajr"
+swatch = ["#DCEAF5", "#75550E", "#FFFDF8"]
+
+[palette.light]
+bg = "#EEF6FC"
+surface = "#FFFDF8"
+surface-muted = "#E4EFF8"
+track = "#DCEAF5"
+border = "#E4D7B7"
+border-strong = "#CBB684"
+text = "#172533"
+text-muted = "#495A69"
+primary = "#75550E"
+primary-soft = "#F7EFE0"
+on-primary = "#FFFFFF"
+
+[palette.dark]
+bg = "#11151A"
+surface = "#191F26"
+surface-muted = "#222A33"
+track = "#29323D"
+border = "#343C44"
+border-strong = "#524A38"
+text = "#D3D8DE"
+text-muted = "#99A3AD"
+primary = "#DFBE76"
+primary-soft = "#2B261C"
+on-primary = "#16120A"
+
+[[palette]]
+code = "green"
+name = "Green"
+swatch = ["#0F5C45", "#7FD3A8", "#EAF4EE"]
+
+[palette.light]
+bg = "#F4F6F3"
+surface = "#FFFFFF"
+surface-muted = "#EDF0EC"
+track = "#E6EAE6"
+border = "#E1E6E2"
+border-strong = "#C9D1CB"
+text = "#16201B"
+text-muted = "#56625B"
+primary = "#0F5C45"
+primary-soft = "#EAF4EE"
+on-primary = "#FFFFFF"
+
+[palette.dark]
+bg = "#0E1411"
+surface = "#17201B"
+surface-muted = "#222C27"
+track = "#26312B"
+border = "#26312B"
+border-strong = "#2C3832"
+text = "#E7EDE9"
+text-muted = "#A2AFA7"
+primary = "#7FD3A8"
+primary-soft = "#15281D"
+on-primary = "#08140D"
+
+[[palette]]
+code = "cream"
+name = "Cream"
+swatch = ["#734B2B", "#E7BE91", "#F8F3E9"]
+
+[palette.light]
+bg = "#F8F3E9"
+surface = "#FFFBF3"
+surface-muted = "#F2EADB"
+track = "#EAE0CF"
+border = "#DDD1BB"
+border-strong = "#C7B79A"
+text = "#34291F"
+text-muted = "#665544"
+primary = "#734B2B"
+primary-soft = "#F3E7D6"
+on-primary = "#FFFFFF"
+
+[palette.dark]
+bg = "#1B1713"
+surface = "#251E18"
+surface-muted = "#30271F"
+track = "#372E25"
+border = "#43372C"
+border-strong = "#66533F"
+text = "#F5EBDD"
+text-muted = "#C9B8A5"
+primary = "#E7BE91"
+primary-soft = "#31261B"
+on-primary = "#27190D"
+
+[[palette]]
+code = "sky"
+name = "Sky"
+swatch = ["#175B86", "#95CFF8", "#E8F2FA"]
+
+[palette.light]
+bg = "#F1F7FC"
+surface = "#FFFFFF"
+surface-muted = "#E8F2FA"
+track = "#DCEAF5"
+border = "#D7E5F1"
+border-strong = "#AABFD1"
+text = "#132D42"
+text-muted = "#405B70"
+primary = "#175B86"
+primary-soft = "#E5F2FC"
+on-primary = "#FFFFFF"
+
+[palette.dark]
+bg = "#0F1922"
+surface = "#162531"
+surface-muted = "#1D2E3C"
+track = "#233747"
+border = "#2B4050"
+border-strong = "#476078"
+text = "#E4F2FF"
+text-muted = "#AFC6D9"
+primary = "#95CFF8"
+primary-soft = "#172F42"
+on-primary = "#102637"
+
+[[palette]]
+code = "gray"
+name = "Gray"
+swatch = ["#303030", "#BFBFBF", "#EDEDED"]
+
+[palette.light]
+bg = "#F4F4F4"
+surface = "#FFFFFF"
+surface-muted = "#EDEDED"
+track = "#E5E5E5"
+border = "#DCDCDC"
+border-strong = "#BFBFBF"
+text = "#191919"
+text-muted = "#505050"
+primary = "#303030"
+primary-soft = "#EFEFEF"
+on-primary = "#FFFFFF"
+
+[palette.dark]
+bg = "#101010"
+surface = "#191919"
+surface-muted = "#222222"
+track = "#292929"
+border = "#303030"
+border-strong = "#535353"
+text = "#F2F2F2"
+text-muted = "#BDBDBD"
+primary = "#E0E0E0"
+primary-soft = "#252525"
+on-primary = "#151515"
