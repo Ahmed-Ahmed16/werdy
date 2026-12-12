@@ -673,6 +673,18 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     // switch never shows one account's moment to another.
     let mut fresh_badge = use_signal(|| None::<(u64, &'static str)>);
     use_effect(move || {
+        // Turning the streak off, here or in another tab, closes any open
+        // moment at once.
+        if !state.read().streak_shown() {
+            let mut replay = replay;
+            if fresh_badge.peek().is_some() {
+                fresh_badge.set(None);
+            }
+            if replay.peek().is_some() {
+                replay.set(None);
+            }
+            return;
+        }
         let generation = state.read().records_generation;
         let open = fresh_badge().is_some_and(|(owner, _)| owner == generation);
         // Picked only when it can show at once: a note dialog or prompt
@@ -812,7 +824,10 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 }
             } else if replay().is_some() {
                 badges::ReplayMoment {}
-            } else if let Some((_, id)) = fresh_badge().filter(|(owner, _)| *owner == records_generation) {
+            } else if let Some((_, id)) = fresh_badge()
+                .filter(|(owner, _)| *owner == records_generation)
+                .filter(|_| state.read().streak_shown())
+            {
                 badges::BadgeMoment {
                     key: "{id}",
                     id,
