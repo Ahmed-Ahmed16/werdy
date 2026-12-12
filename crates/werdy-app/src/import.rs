@@ -1,4 +1,4 @@
-//! Importing marks from a spreadsheet (issue 171).
+//! Importing marks from a spreadsheet (issue 171, decision 0074).
 //!
 //! A person fills the werdy template, or any sheet in its shape, in Excel or
 //! Google Sheets: the first column holds dates, each other column is one
@@ -8,8 +8,12 @@
 //!
 //! Rules, so nothing a person already logged moves:
 //! * A square that already has a mark keeps it. The file never overwrites.
-//! * A mark lands only on a day the deed is on the sheet, up to today.
-//! * Every cell the file can not read is counted and named, never guessed.
+//! * A mark lands only on a day the deed is on the sheet, up to today, read
+//!   with the marks already planned, so a once a week deed gets one per week.
+//! * A mark follows the deed's rule on that day: done on a deed with a target
+//!   is a count of the target, as a tap stores it (0040).
+//! * Every cell the file can not read is counted and named by its place in
+//!   the sheet, never guessed.
 //!
 //! Imported marks are entered today, so a past day shows the "added later"
 //! sign (decision 0021), and they score through the same functions as a tap.
@@ -35,6 +39,21 @@ pub enum Cell {
     Date(WerdyDay),
 }
 
+/// One row of the file with its number in the sheet, counted from one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub number: usize,
+    pub cells: Vec<Cell>,
+}
+
+/// The rows of the file that hold anything, header first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Table {
+    pub rows: Vec<Row>,
+    /// The sheet column of each row's first cell, counted from one (A is 1).
+    pub first_column: usize,
+}
+
 /// Why a file can not be read at all.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ImportError {
@@ -48,7 +67,7 @@ pub enum ImportError {
     NoKnownDeeds,
 }
 
-/// A cell the plan skipped, by its place in the file: row and column count
+/// A cell the plan skipped, by its place in the sheet: row and column count
 /// from one, as a spreadsheet shows them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Problem {
@@ -61,7 +80,7 @@ pub struct Problem {
 pub enum ProblemKind {
     /// The first cell of the row is not a date werdy reads.
     BadDate,
-    /// The cell is not a mark werdy reads for this deed.
+    /// The cell is not a mark werdy reads for this deed on that day.
     BadMark,
     /// The day is after today.
     Future,
@@ -74,7 +93,8 @@ pub struct ImportPlan {
     pub marks: Vec<(DeedId, WerdyDay, Mark)>,
     /// Squares that already had a mark and keep it.
     pub kept: usize,
-    /// Marks for a day the deed is not on the sheet.
+    /// Marks for a day the deed is not on the sheet, a second mark in the
+    /// same week for a once a week deed included.
     pub not_on_sheet: usize,
     /// Headers that name no deed, or more than one.
     pub unknown_columns: Vec<String>,
@@ -89,7 +109,7 @@ pub struct ImportPlan {
 ///
 /// # Errors
 /// `TooLarge` or `Unreadable`.
-pub fn read_table(bytes: &[u8]) -> Result<Vec<Vec<Cell>>, ImportError> {
+pub fn read_table(bytes: &[u8]) -> Result<Table, ImportError> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(ImportError::TooLarge);
     }
@@ -103,8 +123,8 @@ pub fn read_table(bytes: &[u8]) -> Result<Vec<Vec<Cell>>, ImportError> {
 
 /// Parses CSV text: commas or semicolons (whichever the header uses more),
 /// quoted fields with doubled quotes, and any line ending. A byte order mark,
-/// which Excel writes, is dropped.
-pub fn parse_csv(text: &str) -> Vec<Vec<Cell>> {
+/// which Excel writes, is dropped. Rows keep their number in the file.
+pub fn parse_csv(text: &str) -> Table {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let header = text.lines().next().unwrap_or_default();
     let separator = if header.matches(';').count() > header.matches(',').count() {
@@ -112,7 +132,7 @@ pub fn parse_csv(text: &str) -> Vec<Vec<Cell>> {
     } else {
         ','
     };
-    let mut rows = Vec::new();
+    let mut records = Vec::new();
     let mut row = Vec::new();
     let mut field = String::new();
     let mut quoted = false;
@@ -135,17 +155,31 @@ pub fn parse_csv(text: &str) -> Vec<Vec<Cell>> {
             '\r' if chars.peek() == Some(&'\n') => {}
             '\n' | '\r' => {
                 row.push(text_cell(std::mem::take(&mut field)));
-                rows.push(std::mem::take(&mut row));
+                records.push(std::mem::take(&mut row));
             }
             _ => field.push(c),
         }
     }
     if !field.is_empty() || !row.is_empty() {
         row.push(text_cell(field));
-        rows.push(row);
+        records.push(row);
     }
-    rows.retain(|row| row.iter().any(|cell| *cell != Cell::Empty));
-    rows
+    Table {
+        rows: numbered(
+            records
+                .into_iter()
+                .enumerate()
+                .map(|(index, cells)| (index + 1, cells)),
+        ),
+        first_column: 1,
+    }
+}
+
+/// Keeps the rows that hold anything, with their numbers.
+fn numbered(rows: impl Iterator<Item = (usize, Vec<Cell>)>) -> Vec<Row> {
+    rows.filter(|(_, cells)| cells.iter().any(|cell| *cell != Cell::Empty))
+        .map(|(number, cells)| Row { number, cells })
+        .collect()
 }
 
 fn text_cell(text: String) -> Cell {
@@ -157,8 +191,8 @@ fn text_cell(text: String) -> Cell {
     }
 }
 
-/// Reads the first sheet of an Excel workbook.
-fn read_xlsx(bytes: &[u8]) -> Result<Vec<Vec<Cell>>, ImportError> {
+/// Reads the first sheet of an Excel workbook, keeping each cell's place.
+fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
     use calamine::{Data, Reader, Xlsx};
 
     let mut workbook: Xlsx<_> =
@@ -167,30 +201,36 @@ fn read_xlsx(bytes: &[u8]) -> Result<Vec<Vec<Cell>>, ImportError> {
         .worksheet_range_at(0)
         .ok_or(ImportError::Unreadable)?
         .map_err(|_| ImportError::Unreadable)?;
-    let rows = range
-        .rows()
-        .map(|row| {
-            row.iter()
-                .map(|cell| match cell {
-                    Data::Empty | Data::Error(_) => Cell::Empty,
-                    Data::String(text) => text_cell(text.clone()),
-                    Data::Float(value) => Cell::Number(*value),
-                    Data::Int(value) => Cell::Number(*value as f64),
-                    Data::Bool(value) => Cell::Number(f64::from(u8::from(*value))),
-                    Data::DateTime(date) => {
-                        excel_date(date.as_f64()).map_or(Cell::Empty, Cell::Date)
-                    }
-                    Data::DateTimeIso(text) | Data::DurationIso(text) => text_cell(text.clone()),
-                })
-                .collect::<Vec<_>>()
-        })
-        .filter(|row| row.iter().any(|cell| *cell != Cell::Empty))
-        .collect();
-    Ok(rows)
+    let (first_row, first_column) = range.start().unwrap_or((0, 0));
+    let rows = range.rows().enumerate().map(|(index, row)| {
+        let cells = row
+            .iter()
+            .map(|cell| match cell {
+                Data::Empty | Data::Error(_) => Cell::Empty,
+                Data::String(text) => text_cell(text.clone()),
+                Data::Float(value) => Cell::Number(*value),
+                Data::Int(value) => Cell::Number(*value as f64),
+                // A checkbox: ticked is done, empty is missed.
+                Data::Bool(true) => Cell::Text("done".to_owned()),
+                Data::Bool(false) => Cell::Text("missed".to_owned()),
+                // The workbook knows its own date system (1900 or 1904).
+                Data::DateTime(date) => {
+                    let (year, month, day, ..) = date.to_ymd_hms_milli();
+                    WerdyDay::new(i32::from(year), month, day).map_or(Cell::Empty, Cell::Date)
+                }
+                Data::DateTimeIso(text) | Data::DurationIso(text) => text_cell(text.clone()),
+            })
+            .collect::<Vec<_>>();
+        (first_row as usize + index + 1, cells)
+    });
+    Ok(Table {
+        rows: numbered(rows),
+        first_column: first_column as usize + 1,
+    })
 }
 
-/// An Excel date serial (days since 1899-12-30, the 1900 date system) as a
-/// werdy day. The time of day is dropped.
+/// A plain number in the date column, read as an Excel date serial in the
+/// 1900 date system (days since 1899-12-30). The time of day is dropped.
 fn excel_date(serial: f64) -> Option<WerdyDay> {
     if !serial.is_finite() || serial < 1.0 {
         return None;
@@ -234,41 +274,33 @@ fn western_digits(text: &str) -> String {
         .collect()
 }
 
-/// What a deed accepts as a mark.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MarkRules {
-    /// The deed counts toward a target, so a whole number is a count.
-    pub counted: bool,
-    /// Congregation deeds take done or missed only.
-    pub binary: bool,
-}
-
-/// Reads one cell as a mark, in English or Arabic, as a word or a glyph.
-/// `None` for a cell werdy does not read.
-pub fn parse_mark(cell: &Cell, rules: MarkRules) -> Option<Mark> {
+/// Reads one cell as a mark, in English or Arabic, as a word or a glyph,
+/// under the deed's rule on that day: `target` is its target amount, if it
+/// counts. Done on a counted deed is a count of the target, as a tap stores
+/// it; a counted deed takes no partial word, its count is its partial.
+/// Congregation deeds (`binary`) take done or missed only. `None` for a cell
+/// werdy does not read.
+pub fn parse_mark(cell: &Cell, binary: bool, target: Option<u32>) -> Option<Mark> {
     let text = match cell {
         Cell::Text(text) => western_digits(text).trim().to_lowercase(),
         Cell::Number(value) => format!("{value}"),
         Cell::Empty | Cell::Date(_) => return None,
     };
-    let word = match text.as_str() {
-        "done" | "yes" | "\u{2713}" | "\u{2714}" | "تم" | "نعم" => Some(Mark::Done),
-        "missed" | "no" | "\u{2717}" | "\u{2718}" | "فات" | "لا" => Some(Mark::Missed),
+    match text.as_str() {
+        "done" | "yes" | "\u{2713}" | "\u{2714}" | "تم" | "نعم" => {
+            return Some(target.map_or(Mark::Done, Mark::Count));
+        }
+        "missed" | "no" | "\u{2717}" | "\u{2718}" | "فات" | "لا" => return Some(Mark::Missed),
         "partial" | "half" | "\u{00BD}" | "جزئي" | "جزئيا" | "نصف" => {
-            (!rules.binary && !rules.counted).then_some(Mark::Partial(Fraction::HALF))
+            return (!binary && target.is_none()).then_some(Mark::Partial(Fraction::HALF));
         }
-        _ => None,
-    };
-    if word.is_some() {
-        return word;
+        _ => {}
     }
-    if rules.counted {
-        let number: f64 = text.parse().ok()?;
-        if number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&number) {
-            return Some(Mark::Count(number as u32));
-        }
-    }
-    None
+    target?;
+    let number: f64 = text.parse().ok()?;
+    let whole = number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&number);
+    // The range check above makes the cast exact.
+    whole.then_some(Mark::Count(number as u32))
 }
 
 /// Folds a header or a deed name so that case and spacing do not matter.
@@ -284,7 +316,8 @@ pub fn fold_name(name: &str) -> String {
 pub struct DeedNames {
     pub id: DeedId,
     pub names: Vec<String>,
-    pub rules: MarkRules,
+    /// A congregation deed: done or missed only.
+    pub binary: bool,
 }
 
 /// Plans an import of `table` (header first) into `owner`'s records.
@@ -293,24 +326,78 @@ pub struct DeedNames {
 /// `NoData` without rows or deed columns, `NoKnownDeeds` when no header
 /// names a deed.
 pub fn plan_import(
-    table: &[Vec<Cell>],
+    table: &Table,
     owner: &OwnerData,
     deeds: &[DeedNames],
     today: WerdyDay,
 ) -> Result<ImportPlan, ImportError> {
-    let (header, rows) = table.split_first().ok_or(ImportError::NoData)?;
-    if rows.is_empty() || header.len() < 2 {
+    let (header, rows) = table.rows.split_first().ok_or(ImportError::NoData)?;
+    if rows.is_empty() || header.cells.len() < 2 {
         return Err(ImportError::NoData);
     }
-    // Each folded name, and the deeds that carry it.
+    let mut plan = ImportPlan::default();
+    let columns = match_columns(&header.cells, deeds, &mut plan.unknown_columns);
+    if columns.is_empty() {
+        return Err(ImportError::NoKnownDeeds);
+    }
+    let calendar = &owner.settings.calendar;
+    // Stored marks plus the planned ones, so the sheet rules see both.
+    let mut working = owner.marks.clone();
+    let sheet_column = |index: usize| table.first_column + index;
+    for row in rows {
+        let Some(day) = row.cells.first().and_then(parse_day) else {
+            plan.problem(row.number, sheet_column(0), ProblemKind::BadDate);
+            continue;
+        };
+        for &(index, names) in &columns {
+            let cell = row.cells.get(index).unwrap_or(&Cell::Empty);
+            if *cell == Cell::Empty {
+                continue;
+            }
+            let Some(deed) = owner.deeds.iter().find(|deed| deed.id == names.id) else {
+                continue;
+            };
+            let target = deed
+                .rule_on(day)
+                .and_then(|rule| rule.target.as_ref())
+                .map(werdy_core::Target::amount);
+            let Some(mark) = parse_mark(cell, names.binary, target) else {
+                plan.problem(row.number, sheet_column(index), ProblemKind::BadMark);
+                continue;
+            };
+            if day > today {
+                plan.problem(row.number, sheet_column(index), ProblemKind::Future);
+                continue;
+            }
+            if working.contains_key(&(deed.id, day)) {
+                plan.kept += 1;
+                continue;
+            }
+            if !deed.status_on(day, calendar, &working).is_on_sheet() {
+                plan.not_on_sheet += 1;
+                continue;
+            }
+            working.insert((deed.id, day), werdy_core::MarkEntry::new(mark, today));
+            plan.marks.push((deed.id, day, mark));
+        }
+    }
+    Ok(plan)
+}
+
+/// Matches each header after the first to one deed. A header that names no
+/// deed, more than one, or a deed already matched goes to `unknown`.
+fn match_columns<'a>(
+    header: &[Cell],
+    deeds: &'a [DeedNames],
+    unknown: &mut Vec<String>,
+) -> Vec<(usize, &'a DeedNames)> {
     let mut by_name: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     for (index, deed) in deeds.iter().enumerate() {
         for name in &deed.names {
             by_name.entry(fold_name(name)).or_default().insert(index);
         }
     }
-    let mut plan = ImportPlan::default();
-    let mut columns: Vec<(usize, &DeedNames)> = Vec::new();
+    let mut columns = Vec::new();
     let mut seen = BTreeSet::new();
     for (column, cell) in header.iter().enumerate().skip(1) {
         let title = match cell {
@@ -318,64 +405,16 @@ pub fn plan_import(
             Cell::Number(value) => format!("{value}"),
             Cell::Empty | Cell::Date(_) => continue,
         };
-        match by_name.get(&fold_name(&title)) {
-            Some(found) if found.len() == 1 => {
-                let index = *found.first().unwrap_or(&0);
-                if seen.insert(index) {
-                    columns.push((column, &deeds[index]));
-                } else {
-                    plan.unknown_columns.push(title);
-                }
-            }
-            _ => plan.unknown_columns.push(title),
+        let only = by_name
+            .get(&fold_name(&title))
+            .filter(|found| found.len() == 1)
+            .and_then(|found| found.first().copied());
+        match only {
+            Some(index) if seen.insert(index) => columns.push((column, &deeds[index])),
+            _ => unknown.push(title),
         }
     }
-    if columns.is_empty() {
-        return Err(ImportError::NoKnownDeeds);
-    }
-    let records = owner.records();
-    let mut planned = BTreeSet::new();
-    for (row_index, row) in rows.iter().enumerate() {
-        let row_number = row_index + 2;
-        let Some(day) = row.first().and_then(parse_day) else {
-            plan.problem(row_number, 1, ProblemKind::BadDate);
-            continue;
-        };
-        for &(column, deed) in &columns {
-            let cell = row.get(column).unwrap_or(&Cell::Empty);
-            if *cell == Cell::Empty {
-                continue;
-            }
-            let Some(mark) = parse_mark(cell, deed.rules) else {
-                plan.problem(row_number, column + 1, ProblemKind::BadMark);
-                continue;
-            };
-            if day > today {
-                plan.problem(row_number, column + 1, ProblemKind::Future);
-                continue;
-            }
-            if owner.marks.contains_key(&(deed.id, day)) || planned.contains(&(deed.id, day)) {
-                plan.kept += 1;
-                continue;
-            }
-            let on_sheet = owner
-                .deeds
-                .iter()
-                .find(|candidate| candidate.id == deed.id)
-                .is_some_and(|candidate| {
-                    candidate
-                        .status_on(day, &records.calendar, records.marks)
-                        .is_on_sheet()
-                });
-            if !on_sheet {
-                plan.not_on_sheet += 1;
-                continue;
-            }
-            planned.insert((deed.id, day));
-            plan.marks.push((deed.id, day, mark));
-        }
-    }
-    Ok(plan)
+    columns
 }
 
 impl ImportPlan {
@@ -461,7 +500,7 @@ pub fn template_csv(
 
 #[cfg(test)]
 mod tests {
-    use werdy_core::{CategoryKey, Deed, DeedRule, MarkEntry, Schedule, SlotKey, Target};
+    use werdy_core::{CategoryKey, Deed, DeedRule, MarkEntry, Schedule, SlotKey, Target, Weekday};
 
     use super::*;
 
@@ -473,28 +512,29 @@ mod tests {
         Cell::Text(value.to_owned())
     }
 
-    const PLAIN: MarkRules = MarkRules {
-        counted: false,
-        binary: false,
-    };
+    fn cells(table: &Table) -> Vec<Vec<Cell>> {
+        table.rows.iter().map(|row| row.cells.clone()).collect()
+    }
 
-    fn owner() -> OwnerData {
-        let mut owner = OwnerData::default();
-        let rule = |target: Option<Target>| DeedRule {
-            schedule: Schedule::EveryDay,
-            target,
+    fn rule(schedule: Schedule, target: Option<u32>) -> DeedRule {
+        DeedRule {
+            schedule,
+            target: target.map(|amount| Target::new(amount, "pages").expect("target")),
             category: CategoryKey::new("worship"),
             slot: SlotKey::new("fajr"),
-        };
-        owner.deeds = vec![
-            Deed::new(DeedId(1), day(1), rule(None)),
-            Deed::new(
-                DeedId(2),
-                day(1),
-                rule(Some(Target::new(10, "pages").expect("target"))),
-            ),
-        ];
-        owner
+        }
+    }
+
+    /// Deed 1 is plain, deed 2 counts toward 10 pages, deed 3 is once a week.
+    fn owner() -> OwnerData {
+        OwnerData {
+            deeds: vec![
+                Deed::new(DeedId(1), day(1), rule(Schedule::EveryDay, None)),
+                Deed::new(DeedId(2), day(1), rule(Schedule::EveryDay, Some(10))),
+                Deed::new(DeedId(3), day(1), rule(Schedule::OnceAWeek, None)),
+            ],
+            ..OwnerData::default()
+        }
     }
 
     fn names() -> Vec<DeedNames> {
@@ -502,34 +542,58 @@ mod tests {
             DeedNames {
                 id: DeedId(1),
                 names: vec!["Fajr on time".into(), "الفجر في وقتها".into()],
-                rules: PLAIN,
+                binary: false,
             },
             DeedNames {
                 id: DeedId(2),
                 names: vec!["Quran pages".into()],
-                rules: MarkRules {
-                    counted: true,
-                    binary: false,
-                },
+                binary: false,
+            },
+            DeedNames {
+                id: DeedId(3),
+                names: vec!["Visit family".into()],
+                binary: false,
             },
         ]
     }
 
+    /// Lets a test use `?` on both core and import errors.
+    #[derive(Debug)]
+    struct Failed;
+
+    impl From<werdy_core::Error> for Failed {
+        fn from(_: werdy_core::Error) -> Self {
+            Self
+        }
+    }
+
+    impl From<ImportError> for Failed {
+        fn from(_: ImportError) -> Self {
+            Self
+        }
+    }
+
     #[test]
     fn csv_reads_quotes_separators_and_line_endings() {
-        let rows = parse_csv(
+        let table = parse_csv(
             "\u{FEFF}date,\"Fajr, on time\",x\r\n2026-12-01,done,\"say \"\"hi\"\"\"\n\n2026-12-02,,\r\n",
         );
         assert_eq!(
-            rows,
+            cells(&table),
             vec![
                 vec![text("date"), text("Fajr, on time"), text("x")],
                 vec![text("2026-12-01"), text("done"), text("say \"hi\"")],
                 vec![text("2026-12-02"), Cell::Empty, Cell::Empty],
             ]
         );
+        // The blank line keeps its place: the last row is row 4.
+        let numbers: Vec<usize> = table.rows.iter().map(|row| row.number).collect();
+        assert_eq!(numbers, [1, 2, 4]);
         let semicolons = parse_csv("date;a\n2026-12-01;done");
-        assert_eq!(semicolons[1], vec![text("2026-12-01"), text("done")]);
+        assert_eq!(
+            semicolons.rows[1].cells,
+            vec![text("2026-12-01"), text("done")]
+        );
     }
 
     #[test]
@@ -548,45 +612,53 @@ mod tests {
 
     #[test]
     fn marks_read_in_both_languages_and_follow_the_deed() {
-        assert_eq!(parse_mark(&text("Done"), PLAIN), Some(Mark::Done));
-        assert_eq!(parse_mark(&text("تم"), PLAIN), Some(Mark::Done));
-        assert_eq!(parse_mark(&text("✓"), PLAIN), Some(Mark::Done));
-        assert_eq!(parse_mark(&text("فات"), PLAIN), Some(Mark::Missed));
+        assert_eq!(parse_mark(&text("Done"), false, None), Some(Mark::Done));
+        assert_eq!(parse_mark(&text("تم"), false, None), Some(Mark::Done));
+        assert_eq!(parse_mark(&text("✓"), false, None), Some(Mark::Done));
+        assert_eq!(parse_mark(&text("فات"), false, None), Some(Mark::Missed));
         assert_eq!(
-            parse_mark(&text("½"), PLAIN),
+            parse_mark(&text("½"), false, None),
             Some(Mark::Partial(Fraction::HALF))
         );
-        let binary = MarkRules {
-            counted: false,
-            binary: true,
-        };
-        assert_eq!(parse_mark(&text("partial"), binary), None);
-        assert_eq!(parse_mark(&text("done"), binary), Some(Mark::Done));
-        let counted = MarkRules {
-            counted: true,
-            binary: false,
-        };
-        assert_eq!(parse_mark(&text("7"), counted), Some(Mark::Count(7)));
-        assert_eq!(parse_mark(&text("٧"), counted), Some(Mark::Count(7)));
+        // Congregation: done or missed only.
+        assert_eq!(parse_mark(&text("partial"), true, None), None);
+        assert_eq!(parse_mark(&text("done"), true, None), Some(Mark::Done));
+        // A counted deed: done is the target, as a tap stores it.
         assert_eq!(
-            parse_mark(&Cell::Number(12.0), counted),
+            parse_mark(&text("done"), false, Some(10)),
+            Some(Mark::Count(10))
+        );
+        assert_eq!(
+            parse_mark(&text("missed"), false, Some(10)),
+            Some(Mark::Missed)
+        );
+        assert_eq!(
+            parse_mark(&text("7"), false, Some(10)),
+            Some(Mark::Count(7))
+        );
+        assert_eq!(
+            parse_mark(&text("٧"), false, Some(10)),
+            Some(Mark::Count(7))
+        );
+        assert_eq!(
+            parse_mark(&Cell::Number(12.0), false, Some(10)),
             Some(Mark::Count(12))
         );
-        assert_eq!(parse_mark(&text("2.5"), counted), None);
-        assert_eq!(parse_mark(&text("-1"), counted), None);
-        assert_eq!(parse_mark(&text("partial"), counted), None);
-        assert_eq!(parse_mark(&text("7"), PLAIN), None);
-        assert_eq!(parse_mark(&text("maybe"), PLAIN), None);
+        assert_eq!(parse_mark(&text("2.5"), false, Some(10)), None);
+        assert_eq!(parse_mark(&text("-1"), false, Some(10)), None);
+        assert_eq!(parse_mark(&text("partial"), false, Some(10)), None);
+        assert_eq!(parse_mark(&text("7"), false, None), None);
+        assert_eq!(parse_mark(&text("maybe"), false, None), None);
     }
 
     #[test]
-    fn a_plan_adds_new_marks_and_never_overwrites() -> Result<(), ImportError> {
+    fn a_plan_adds_new_marks_and_never_overwrites() -> Result<(), Failed> {
         let mut owner = owner();
         owner
             .marks
             .insert((DeedId(1), day(2)), MarkEntry::new(Mark::Missed, day(2)));
         let table = parse_csv(
-            "Date,  fajr ON time ,Quran pages\n2026-12-01,done,10\n2026-12-02,done,3\n2026-12-03,,\n",
+            "Date,  fajr ON time ,Quran pages\n2026-12-01,done,done\n2026-12-02,done,3\n2026-12-03,,\n",
         );
         let plan = plan_import(&table, &owner, &names(), day(12))?;
         assert_eq!(
@@ -603,11 +675,58 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_names_what_it_skips() -> Result<(), ImportError> {
+    fn a_target_is_read_from_the_rule_on_that_day() -> Result<(), Failed> {
+        let mut owner = owner();
+        // Deed 1 gets a target of 5 from 2026-12-03.
+        owner.deeds[0].change_rule(day(3), rule(Schedule::EveryDay, Some(5)))?;
+        let table =
+            parse_csv("date,Fajr on time\n2026-12-02,half\n2026-12-03,done\n2026-12-04,half\n");
+        let plan = plan_import(&table, &owner, &names(), day(12))?;
+        assert_eq!(
+            plan.marks,
+            vec![
+                (DeedId(1), day(2), Mark::Partial(Fraction::HALF)),
+                (DeedId(1), day(3), Mark::Count(5)),
+            ]
+        );
+        assert_eq!(
+            plan.problems,
+            vec![Problem {
+                row: 4,
+                column: 2,
+                kind: ProblemKind::BadMark
+            }]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_once_a_week_deed_gets_one_mark_per_week() -> Result<(), Failed> {
+        // Saturday 2026-12-05 to Friday 2026-12-11.
+        assert_eq!(day(5).weekday(), Weekday::Saturday);
+        let table =
+            parse_csv("date,Visit family\n2026-12-05,missed\n2026-12-09,done\n2026-12-12,done\n");
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        // The first mark of the week counts; the next one would be dropped by
+        // every score, so it is skipped. Saturday 12 starts a new week.
+        assert_eq!(
+            plan.marks,
+            vec![
+                (DeedId(3), day(5), Mark::Missed),
+                (DeedId(3), day(12), Mark::Done),
+            ]
+        );
+        assert_eq!(plan.not_on_sheet, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_plan_names_what_it_skips_by_its_place_in_the_sheet() -> Result<(), Failed> {
         let table = parse_csv(
             "date,Fajr on time,Tahajjud,الفجر في وقتها\n\
              yesterday,done\n\
              2026-11-20,done\n\
+             \n\
              2026-12-20,done\n\
              2026-12-04,maybe\n\
              2026-12-05,done\n\
@@ -622,6 +741,7 @@ mod tests {
         // The same square twice in the file keeps the first.
         assert_eq!(plan.kept, 1);
         assert_eq!(plan.problem_count, 3);
+        // The blank line 4 still counts, so the later rows are 5 and 6.
         assert_eq!(
             plan.problems,
             vec![
@@ -631,12 +751,12 @@ mod tests {
                     kind: ProblemKind::BadDate
                 },
                 Problem {
-                    row: 4,
+                    row: 5,
                     column: 2,
                     kind: ProblemKind::Future
                 },
                 Problem {
-                    row: 5,
+                    row: 6,
                     column: 2,
                     kind: ProblemKind::BadMark
                 },
@@ -662,13 +782,13 @@ mod tests {
             Err(ImportError::NoKnownDeeds)
         );
         assert_eq!(
-            plan_import(&[], &owner, &names(), day(12)),
+            plan_import(&Table::default(), &owner, &names(), day(12)),
             Err(ImportError::NoData)
         );
     }
 
     #[test]
-    fn a_name_two_deeds_share_is_not_guessed() -> Result<(), ImportError> {
+    fn a_name_two_deeds_share_is_not_guessed() -> Result<(), Failed> {
         let mut deeds = names();
         deeds[1].names.push("Fajr on time".into());
         let table = parse_csv("date,Fajr on time,Quran pages\n2026-12-01,done,4");
@@ -679,15 +799,17 @@ mod tests {
     }
 
     #[test]
-    fn an_excel_workbook_reads_dates_words_and_numbers() -> Result<(), ImportError> {
-        // Made with openpyxl: a real date cell, a text date, Arabic words and
-        // number cells, then an empty row.
+    fn an_excel_workbook_reads_dates_words_numbers_and_places() -> Result<(), Failed> {
+        // Made with openpyxl: a header at B2, a real date cell, a text date,
+        // an Arabic word, numbers, a ticked checkbox, an empty row 6, then a
+        // bad mark in C7.
         let bytes = include_bytes!("../tests/fixtures/import-sample.xlsx");
         let table = read_table(bytes)?;
-        assert_eq!(table.len(), 4);
-        assert_eq!(table[0][1], text("Fajr on time"));
-        assert_eq!(table[1][0], Cell::Date(day(1)));
-        assert_eq!(table[1][2], Cell::Number(10.0));
+        assert_eq!(table.first_column, 2);
+        assert_eq!(table.rows[0].number, 2);
+        assert_eq!(table.rows[0].cells[1], text("Fajr on time"));
+        assert_eq!(table.rows[1].cells[0], Cell::Date(day(1)));
+        assert_eq!(table.rows[1].cells[2], Cell::Number(10.0));
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
         assert_eq!(
             plan.marks,
@@ -696,9 +818,17 @@ mod tests {
                 (DeedId(2), day(1), Mark::Count(10)),
                 (DeedId(1), day(2), Mark::Done),
                 (DeedId(2), day(2), Mark::Count(3)),
+                (DeedId(1), day(3), Mark::Done),
             ]
         );
-        assert_eq!(plan.problem_count, 0);
+        assert_eq!(
+            plan.problems,
+            vec![Problem {
+                row: 7,
+                column: 3,
+                kind: ProblemKind::BadMark
+            }]
+        );
         Ok(())
     }
 
@@ -719,7 +849,7 @@ mod tests {
     }
 
     #[test]
-    fn the_template_reads_back_without_adding_anything() -> Result<(), ImportError> {
+    fn the_template_reads_back_without_adding_anything() -> Result<(), Failed> {
         let mut owner = owner();
         owner
             .marks
@@ -735,9 +865,12 @@ mod tests {
             let csv = template_csv(&owner, &deeds, &[day(1), day(2)], "date", arabic);
             assert!(csv.starts_with('\u{FEFF}'));
             let table = parse_csv(&csv);
-            assert_eq!(table.len(), 3);
-            assert_eq!(table[2][1], text(if arabic { "تم" } else { "done" }));
-            assert_eq!(table[2][2], text("4"));
+            assert_eq!(table.rows.len(), 3);
+            assert_eq!(
+                table.rows[2].cells[1],
+                text(if arabic { "تم" } else { "done" })
+            );
+            assert_eq!(table.rows[2].cells[2], text("4"));
             let plan = plan_import(&table, &owner, &names(), day(12))?;
             assert!(plan.marks.is_empty());
             assert_eq!(plan.kept, 2);
@@ -749,20 +882,15 @@ mod tests {
     #[test]
     fn every_template_word_reads_back_as_its_mark() {
         for arabic in [false, true] {
-            for (mark, rules) in [
-                (Mark::Done, PLAIN),
-                (Mark::Missed, PLAIN),
-                (Mark::Partial(Fraction::HALF), PLAIN),
-                (
-                    Mark::Count(5),
-                    MarkRules {
-                        counted: true,
-                        binary: false,
-                    },
-                ),
+            for (mark, target) in [
+                (Mark::Done, None),
+                (Mark::Missed, None),
+                (Mark::Partial(Fraction::HALF), None),
+                (Mark::Count(5), Some(10)),
+                (Mark::Missed, Some(10)),
             ] {
                 assert_eq!(
-                    parse_mark(&text(&mark_word(mark, arabic)), rules),
+                    parse_mark(&text(&mark_word(mark, arabic)), false, target),
                     Some(mark)
                 );
             }
@@ -776,6 +904,6 @@ mod tests {
         assert_eq!(column_letter(27), "AA");
         let row = csv_row(&["2026-12-01".into(), "a, b".into(), "say \"hi\"".into()]);
         assert_eq!(row, "2026-12-01,\"a, b\",\"say \"\"hi\"\"\"");
-        assert_eq!(parse_csv(&row)[0][1], text("a, b"));
+        assert_eq!(parse_csv(&row).rows[0].cells[1], text("a, b"));
     }
 }

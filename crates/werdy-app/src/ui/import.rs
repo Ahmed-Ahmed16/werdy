@@ -13,8 +13,8 @@ use werdy_store::DeedName;
 use super::context::{I18n, use_actions, use_i18n};
 use crate::i18n::{Language, Texts};
 use crate::import::{
-    DeedNames, ImportError, ImportPlan, MarkRules, ProblemKind, column_letter, plan_import,
-    read_table, template_csv,
+    DeedNames, ImportError, ImportPlan, ProblemKind, column_letter, plan_import, read_table,
+    template_csv,
 };
 use crate::state::AppState;
 
@@ -42,6 +42,9 @@ pub fn ImportSection() -> Element {
     let state = use_context::<Signal<AppState>>();
     let texts = use_context::<std::rc::Rc<Texts>>();
     let mut step = use_signal(|| Step::Ready);
+    // A new key after each pick clears the input, so the same file, fixed and
+    // saved under the same name, can be picked again.
+    let mut picks = use_signal(|| 0_u32);
 
     let download = {
         let i18n = i18n.clone();
@@ -61,6 +64,7 @@ pub fn ImportSection() -> Element {
                 let Some(file) = event.files().into_iter().next() else {
                     return;
                 };
+                picks += 1;
                 step.set(Step::Reading);
                 let Ok(bytes) = file.read_bytes().await else {
                     step.set(Step::Failed(ImportError::Unreadable));
@@ -95,7 +99,7 @@ pub fn ImportSection() -> Element {
                 }
                 label { class: "primary-button import-pick",
                     {i18n.t("import-pick")}
-                    input { class: "sr-only", r#type: "file",
+                    input { key: "{picks}", class: "sr-only", r#type: "file",
                         accept: ".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         onchange: pick,
                     }
@@ -212,17 +216,10 @@ fn deed_names(app: &AppState, texts: &Texts) -> Vec<DeedNames> {
                 Some(DeedName::Text(text)) => vec![text.clone()],
                 None => Vec::new(),
             };
-            let counted = deed
-                .rule_on(app.today)
-                .or_else(|| deed.rule_versions().last().map(|(_, rule)| rule))
-                .is_some_and(|rule| rule.target.is_some());
             DeedNames {
                 id: deed.id,
                 names,
-                rules: MarkRules {
-                    counted,
-                    binary: app.is_binary_congregation(deed.id),
-                },
+                binary: app.is_binary_congregation(deed.id),
             }
         })
         .collect()
@@ -331,8 +328,8 @@ mod tests {
             let i18n = I18n::for_tests(Rc::new(Texts::load()), language);
             let csv = template_for(&maker, &i18n, &texts);
             let table = parse_csv(&csv);
-            assert_eq!(table.len(), TEMPLATE_DAYS + 1);
-            assert!(table[0].len() > 2, "deed columns");
+            assert_eq!(table.rows.len(), TEMPLATE_DAYS + 1);
+            assert!(table.rows[0].cells.len() > 2, "deed columns");
             // The reader reads names in both languages and adds nothing new.
             let mut reader = app(read_in);
             reader
@@ -367,6 +364,12 @@ mod tests {
         assert_eq!(app.import_marks(&marks), 1, "the future day is refused");
         assert_eq!(app.import_marks(&marks), 0, "a marked square is kept");
         assert_eq!(app.data.marks[&(id, today)].mark, Mark::Done);
+        // A deed gone since the preview gets nothing.
+        let yesterday = WerdyDay::new(2026, 12, 11).unwrap();
+        assert_eq!(
+            app.import_marks(&[(DeedId(9_999), yesterday, Mark::Done)]),
+            0
+        );
     }
 
     #[test]
