@@ -111,3 +111,8 @@ whats-new-0-2-0-watch-title = Support requests
 whats-new-0-2-0-watch = This release introduced requests to share deeds with another person by email.
 whats-new-0-2-0-reports-title = Daily highlights
 whats-new-0-2-0-reports = Reports show daily bars, prayers and your strongest and weakest deeds.
+
+whats-new-0-8-5-jumuah-title = Jumuah as one section
+whats-new-0-8-5-jumuah = On Friday, Dhuhr and the Friday deeds show together as one Jumuah section, and the Friday Dhuhr reminder says Jumuah.
+whats-new-0-8-5-counts-title = Counts keep your mark
+whats-new-0-8-5-counts = Typing a count and then tapping Done or Missed on the same row now keeps the mark you tapped.

@@ -1,6 +1,32 @@
 {
   "releases": [
     {
+      "version": "0.8.5",
+      "groups": [
+        {
+          "section": "sheet",
+          "notes": [
+            "whats-new-0-8-5-streak",
+            "whats-new-0-8-5-badges",
+            "whats-new-0-8-5-jumuah",
+            "whats-new-0-8-5-counts"
+          ]
+        },
+        {
+          "section": "settings",
+          "notes": [
+            "whats-new-0-8-5-streak-reminder"
+          ]
+        },
+        {
+          "section": "reports",
+          "notes": [
+            "whats-new-0-8-5-streak-card"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.8.0",
       "groups": [
         {
