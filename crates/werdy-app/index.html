@@ -18,8 +18,13 @@
     <script>
       try {
         const demo = new URLSearchParams(location.search).has("demo");
-        const records = localStorage.getItem(demo ? "werdy.demo.records" : "werdy.records");
-        const settings = records && JSON.parse(records).settings;
+        const prefix = demo ? "werdy.demo." : "werdy.";
+        // The app keeps the theme, palette and language in a tiny key, so
+        // the first paint never parses the whole history (#444). Until a
+        // newer version writes that key, read the records as before.
+        const appearance = localStorage.getItem(prefix + "appearance");
+        const records = appearance === null ? localStorage.getItem(prefix + "records") : null;
+        const settings = appearance === null ? records && JSON.parse(records).settings : JSON.parse(appearance);
         const theme = settings?.theme;
         // Any palette code works: tokens.css decides its colours, and an
         // unknown code falls back to the default palette.

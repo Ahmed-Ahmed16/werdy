@@ -67,11 +67,7 @@ fn start_timing() {
     });
 
     let vault = Rc::new(MemoryVault::default());
-    let first = AccountStore::open(
-        Rc::new(MemoryStore::default()),
-        vault.clone(),
-        true,
-    );
+    let first = AccountStore::open(Rc::new(MemoryStore::default()), vault.clone(), true);
     first.sign_in(session(), &records).unwrap();
     let signed_in = best(|| {
         let start = Instant::now();

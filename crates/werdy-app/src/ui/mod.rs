@@ -97,7 +97,7 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
     if mode == platform::DataMode::Normal && store.account.borrow().session.is_none() {
         let held = BTreeSet::new();
         state.move_level_deeds_to_groups(store, &held);
-        state.apply_friday_jumuah(store, &held);
+        state.apply_friday_jumuah_on_open(store, &held);
     }
     state.show_welcome_on_open(store);
     state.settle_badges_on_open(store);
@@ -173,6 +173,75 @@ mod tests {
             Rc::new(MemoryVault::default()),
             false,
         )
+    }
+
+    /// A saved sheet that counts how often it is read and written.
+    #[derive(Default)]
+    struct CountingStore {
+        inner: MemoryStore,
+        loads: std::cell::Cell<u32>,
+        saves: std::cell::Cell<u32>,
+    }
+
+    impl Store for CountingStore {
+        fn load(&self) -> Result<Option<werdy_store::OwnerData>, werdy_store::StoreError> {
+            self.loads.set(self.loads.get() + 1);
+            self.inner.load()
+        }
+
+        fn save(&self, data: &werdy_store::OwnerData) -> Result<(), werdy_store::StoreError> {
+            self.saves.set(self.saves.get() + 1);
+            self.inner.save(data)
+        }
+    }
+
+    /// A signed out sheet as a normal day finds it: set up, badges settled,
+    /// this version seen and today's welcome shown.
+    fn settled_sheet(
+        today: werdy_core::WerdyDay,
+    ) -> Result<werdy_store::OwnerData, Box<dyn std::error::Error>> {
+        let start = today.previous()?;
+        let mut records = werdy_store::OwnerData {
+            deeds: vec![Deed::new(
+                DeedId(1),
+                start,
+                DeedRule {
+                    schedule: Schedule::EveryDay,
+                    target: None,
+                    category: CategoryKey::new("quran"),
+                    slot: SlotKey::new("any_time"),
+                },
+            )],
+            last_deed_id: 1,
+            first_run_complete: true,
+            last_seen_version: Some(crate::whats_new::CURRENT_VERSION.to_owned()),
+            last_welcome_day: Some(today),
+            celebrated_badges: Some(std::collections::BTreeSet::new()),
+            ..Default::default()
+        };
+        records.set_mark(
+            DeedId(1),
+            start,
+            Some(werdy_core::MarkEntry::new(Mark::Done, start)),
+            1,
+        );
+        Ok(records)
+    }
+
+    #[test]
+    fn a_signed_out_cold_start_reads_the_saved_sheet_once() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let records = settled_sheet(crate::platform::today()?)?;
+        let saved = Rc::new(CountingStore::default());
+        saved.inner.save(&records)?;
+        let store = AccountStore::open(saved.clone(), Rc::new(MemoryVault::default()), true);
+
+        let state = start_app_state(DataMode::Normal, &store)?;
+
+        assert_eq!(state.data, records);
+        assert_eq!(saved.loads.get(), 1);
+        assert_eq!(saved.saves.get(), 0);
+        Ok(())
     }
 
     #[test]
@@ -831,6 +900,14 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_effect(use_reactive((&theme, &palette), |(theme, palette)| {
         let _ = document::eval(&sync_document_theme_script(theme, palette));
     }));
+    // The next start reads these before the app loads (#444).
+    let language_code = language.code();
+    use_effect(use_reactive(
+        (&theme, &palette, &language_code),
+        move |(theme, palette, language)| {
+            platform::remember_appearance(mode, theme, palette, language);
+        },
+    ));
     if sharing.read().selected.is_some() {
         return rsx! { sharing::WatchedScreen {} };
     }

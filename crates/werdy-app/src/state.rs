@@ -2141,6 +2141,58 @@ impl AppState {
         self.save_to_with_friday_holds(store, held_deed_ids);
     }
 
+    /// `apply_friday_jumuah` for the first state at start. A sheet that was
+    /// upgraded before, which is every open after the first, needs no second
+    /// load, merge and compare of the whole history (#444): the rules run on
+    /// this state's own copy, and only a change goes on to the full save.
+    pub fn apply_friday_jumuah_on_open(
+        &mut self,
+        store: &dyn Store,
+        held_deed_ids: &BTreeSet<DeedId>,
+    ) {
+        if self.save_status == SaveStatus::LoadFailed {
+            return;
+        }
+        if self.has_unsaved_changes() || self.friday_rules_change_records(store, held_deed_ids) {
+            self.apply_friday_jumuah(store, held_deed_ids);
+            return;
+        }
+        // What the full save does after it finds nothing to write.
+        let had_history = has_history(&self.data);
+        self.settle_history_that_arrived(had_history);
+        self.adopt_first_run_view();
+    }
+
+    /// Runs the Friday rules on this state's records, which match the saved
+    /// records, and says whether they changed anything. A change is undone,
+    /// so the full save can apply it on top of what is saved.
+    fn friday_rules_change_records(
+        &mut self,
+        store: &dyn Store,
+        held_deed_ids: &BTreeSet<DeedId>,
+    ) -> bool {
+        let Ok(catalog) = crate::editor_data::catalog() else {
+            return true;
+        };
+        let mut held = store.held_deed_ids();
+        held.extend(held_deed_ids);
+        let changes =
+            crate::starter::apply_friday_jumuah(&mut self.data, catalog, self.today, &held);
+        crate::starter::copy_hidden_friday_marks(
+            &mut self.data,
+            catalog,
+            &held,
+            crate::platform::change_time(),
+        );
+        let changed = !changes.edited.is_empty()
+            || !changes.created.is_empty()
+            || self.data != self.last_saved_data;
+        if changed {
+            self.data.clone_from(&self.last_saved_data);
+        }
+        changed
+    }
+
     fn backfill_setup_deed_ids(&mut self) {
         if self.data.first_run_complete
             || !self.data.first_run.setup_deed_ids.is_empty()
@@ -4416,6 +4468,47 @@ mod tests {
             .ok_or("missing Dhuhr report row")?;
         assert_eq!(row.days[0].deed_id, Some(jumuah));
         assert_eq!(row.tally().missed, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn friday_upgrade_on_open_ends_like_the_full_upgrade() -> TestResult {
+        let thursday = WerdyDay::new(2026, 12, 10)?;
+        let friday = thursday.next()?;
+        let saturday = friday.next()?;
+        let mut cases = Vec::new();
+        for (start, today) in [
+            (thursday.previous()?, thursday),
+            (thursday, friday),
+            (friday, friday),
+            (friday, saturday),
+        ] {
+            let sheet = old_dhuhr_sheet(start);
+            // The same sheet once more, as a later open finds it.
+            let store = MemoryStore::default();
+            store.save(&sheet)?;
+            AppState::start(&store, today, slot_order())
+                .apply_friday_jumuah(&store, &BTreeSet::new());
+            let upgraded = store.load()?.ok_or("missing upgraded sheet")?;
+            cases.push((sheet, today));
+            cases.push((upgraded, today));
+        }
+        for (sheet, today) in cases {
+            let full_store = MemoryStore::default();
+            full_store.save(&sheet)?;
+            let mut full = AppState::start(&full_store, today, slot_order());
+            full.apply_friday_jumuah(&full_store, &BTreeSet::new());
+            let open_store = MemoryStore::default();
+            open_store.save(&sheet)?;
+            let mut open = AppState::start(&open_store, today, slot_order());
+            open.apply_friday_jumuah_on_open(&open_store, &BTreeSet::new());
+
+            assert_eq!(open.data, full.data, "on {today:?}");
+            assert_eq!(open_store.load()?, full_store.load()?, "on {today:?}");
+            assert_eq!(open.save_status, full.save_status);
+            assert_eq!(open.screen, full.screen);
+            assert!(!open.has_unsaved_changes());
+        }
         Ok(())
     }
 
