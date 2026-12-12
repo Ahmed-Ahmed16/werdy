@@ -1,3 +1,4 @@
+use crate::reasons::StreamError;
 use crate::{Accepted, Backend, Batch, Pending, Stamp, SyncError, invalid, rows};
 
 /// One in memory account with a controllable Unix millisecond clock.
@@ -75,7 +76,7 @@ impl Backend for FakeBackend {
 
     async fn pull(&mut self, cursor: u64) -> Result<Batch, SyncError> {
         if cursor > self.cursor() {
-            return Err(invalid("cursor is ahead of server"));
+            return Err(invalid(StreamError::CursorAhead));
         }
         Ok(Batch {
             changes: self

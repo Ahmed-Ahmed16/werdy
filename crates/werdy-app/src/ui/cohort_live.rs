@@ -543,7 +543,7 @@ mod tests {
             ),
             (
                 Request::Push(crate::cohort::DeedScope::Student("student".into()), vec![]),
-                SyncError::Invalid("bad input".into()),
+                SyncError::Invalid(werdy_sync::InputError::NoteRequired.into()),
             ),
         ] {
             let live = live();

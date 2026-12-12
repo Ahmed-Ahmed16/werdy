@@ -398,6 +398,12 @@ pub(super) fn offset_at(seconds: i64) -> i32 {
     -(instant.get_timezone_offset() as i32)
 }
 
+/// Days of reminders planned and sent at once.
+const REMINDER_DAYS: u8 = 7;
+/// Midnights looked up for the plan: yesterday, today, the planned days and
+/// the day after them, since a reminder may fall on either side of midnight.
+const MIDNIGHTS: u8 = REMINDER_DAYS + 2;
+
 fn plan(owner: &OwnerData) -> Result<werdy_reminders::Plan, String> {
     let now = js_sys::Date::new_0();
     let date = WerdyDay::new(
@@ -411,14 +417,14 @@ fn plan(owner: &OwnerData) -> Result<werdy_reminders::Plan, String> {
             .map_err(|error| error.to_string())?;
     let mut midnights = std::collections::BTreeMap::new();
     let mut date = date.previous().map_err(|error| error.to_string())?;
-    for _ in 0..9 {
+    for _ in 0..MIDNIGHTS {
         midnights.insert(
             date,
             super::local_time::day_start_with_lookup(date, offset_at)? / 1000,
         );
         date = date.next().map_err(|error| error.to_string())?;
     }
-    werdy_reminders::schedule(owner, moment, 7, |date, minute| {
+    werdy_reminders::schedule(owner, moment, REMINDER_DAYS, |date, minute| {
         midnights.get(&date).map_or(i32::MAX, |midnight| {
             offset_at(*midnight + i64::from(minute) * 60)
         })

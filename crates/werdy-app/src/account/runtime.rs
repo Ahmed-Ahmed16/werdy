@@ -3,7 +3,7 @@ use crate::state::{AppState, SaveStatus};
 use dioxus::prelude::*;
 use std::{rc::Rc, time::Duration};
 use werdy_store::{OwnerData, Store, StoreError};
-use werdy_sync::{Session, SupabaseAuth, SupabaseBackend, SyncError};
+use werdy_sync::{LocalError, Session, SupabaseAuth, SupabaseBackend, SyncError};
 
 #[derive(Clone)]
 pub struct AccountHandle(pub Rc<AccountStore>);
@@ -267,7 +267,7 @@ async fn attempt(
         &session.access_token,
     )?;
     let mut records = werdy_store::from_json(&checkpoint.records)
-        .map_err(|_| SyncError::Invalid("invalid sync checkpoint".into()))?;
+        .map_err(|_| SyncError::Invalid(LocalError::Checkpoint.into()))?;
     let mut synced = checkpoint
         .engine
         .sync(&mut backend, &mut records, crate::platform::change_time)
@@ -309,7 +309,7 @@ async fn attempt(
         warn!("Flag push registration could not refresh: {error}");
     }
     checkpoint.records = werdy_store::to_json(&records)
-        .map_err(|_| SyncError::Invalid("invalid synced records".into()))?;
+        .map_err(|_| SyncError::Invalid(LocalError::SyncedRecords.into()))?;
     Ok(Attempt::Synced(Box::new(checkpoint)))
 }
 
@@ -330,7 +330,7 @@ async fn upload_day_boundaries(
 ) -> Result<(), SyncError> {
     let upload = backend.begin_day_boundary_upload().await?;
     let boundaries = crate::platform::day_boundaries(settings, upload.length)
-        .map_err(|error| SyncError::Invalid(error.to_string()))?;
+        .map_err(|error| SyncError::Invalid(error.into()))?;
     backend
         .replace_day_boundaries(&boundaries, upload.upload_order)
         .await
@@ -348,7 +348,7 @@ pub(crate) fn save_refresh(
             .as_ref()
             .is_some_and(|current| current.user_id == session.user_id)
     {
-        return Err(SyncError::Invalid("account changed".into()));
+        return Err(SyncError::Invalid(LocalError::AccountChanged.into()));
     }
     // Keep a rotated refresh token in memory even if saving it fails.
     account.session = Some(session.clone());

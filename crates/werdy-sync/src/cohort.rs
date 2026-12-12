@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use werdy_core::{DayBoundaryPlan, DayNote, DeedNote, DeedRule, WerdyDay};
 
+use crate::reasons::WatcherError;
 use crate::rows::{self, Change, DeedKey, DeedNoteRow, DeedRow};
 use crate::{Pending, SyncError, invalid};
 
@@ -115,7 +116,7 @@ impl WatcherOps {
         rule: DeedRule,
     ) -> Result<Vec<Pending>, SyncError> {
         if from_day != row.created_on {
-            return Err(invalid("first rule must start on the creation day"));
+            return Err(invalid(WatcherError::FirstRuleDay));
         }
         let deed = self.pending(Change::Deed {
             id: id.clone(),
@@ -180,7 +181,7 @@ impl WatcherOps {
         if deeds.len() != note.source_deeds().len()
             || deeds.windows(2).any(|pair| pair[0] == pair[1])
         {
-            return Err(invalid("a deed note must name each covered deed once"));
+            return Err(invalid(WatcherError::NoteDeedRepeated));
         }
         let change = Change::DeedNote {
             id: note.id(),
@@ -201,36 +202,36 @@ impl WatcherOps {
 /// a note, an install that is not a cohort install, or a deed id of the student.
 pub fn check_watcher_batch(batch: &[Pending]) -> Result<(), SyncError> {
     if batch.len() > 256 {
-        return Err(invalid("watcher batch exceeds 256 operations"));
+        return Err(invalid(WatcherError::BatchTooLarge));
     }
     for pending in batch {
         rows::validate_pending(pending)?;
         if !pending.install.starts_with(WATCHER_INSTALL_PREFIX) {
-            return Err(invalid("watcher operations use a cohort install"));
+            return Err(invalid(WatcherError::Install));
         }
         match &pending.change {
             Change::Deed { row: Some(row), .. }
                 if row.added_by.is_some() || row.cohort_locked.is_some() =>
             {
-                return Err(invalid("deed author and lock are supplied by the server"));
+                return Err(invalid(WatcherError::AuthorOrLock));
             }
             Change::Deed { row: None, .. } => {
-                return Err(invalid("a watcher can not delete a deed, archive it"));
+                return Err(invalid(WatcherError::DeleteDeed));
             }
             Change::Note { note: None, .. } | Change::DeedNote { note: None, .. } => {
-                return Err(invalid("a watcher can not delete a note"));
+                return Err(invalid(WatcherError::DeleteNote));
             }
-            Change::Mark { .. } => return Err(invalid("a watcher can not write marks")),
+            Change::Mark { .. } => return Err(invalid(WatcherError::WriteMarks)),
             Change::StarterDeedAlias { .. } => {
-                return Err(invalid("a watcher can not merge deeds"));
+                return Err(invalid(WatcherError::MergeDeeds));
             }
             Change::Setting(_) | Change::ChosenSet { .. } => {
-                return Err(invalid("a watcher can not write settings"));
+                return Err(invalid(WatcherError::WriteSettings));
             }
             Change::Deed { id, .. } | Change::Rule { id, .. }
                 if !id.install.starts_with(WATCHER_INSTALL_PREFIX) =>
             {
-                return Err(invalid("a watcher can not touch the student's own deeds"));
+                return Err(invalid(WatcherError::StudentDeed));
             }
             _ => {}
         }
@@ -247,7 +248,7 @@ pub fn check_cohort_batch(batch: &[Pending]) -> Result<(), SyncError> {
             Change::Note { .. } | Change::DeedNote { .. }
         )
     }) {
-        return Err(invalid("notes belong to one student"));
+        return Err(invalid(WatcherError::NoteStudents));
     }
     Ok(())
 }

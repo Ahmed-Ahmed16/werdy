@@ -9,7 +9,9 @@ use werdy_core::{
     Schedule, SlotKey, WerdyDay,
 };
 use werdy_store::{DeedName, OwnerData};
-use werdy_sync::{Backend, Batch, BatchRow, Change, FakeBackend, Pending, Sync, SyncError};
+use werdy_sync::{
+    Backend, Batch, BatchRow, Change, FakeBackend, LocalError, Pending, RowError, Sync, SyncError,
+};
 
 // These tests use in memory backends whose futures finish on the first poll.
 fn run<F: Future>(future: F) -> F::Output {
@@ -67,7 +69,7 @@ struct WirePull(serde_json::Value);
 impl Backend for WirePull {
     async fn pull(&mut self, _: u64) -> Result<Batch, SyncError> {
         serde_json::from_value(self.0.clone())
-            .map_err(|error| SyncError::Invalid(error.to_string()))
+            .map_err(|error| SyncError::Invalid(LocalError::Json(error.to_string()).into()))
     }
 
     async fn push(&mut self, changes: &[Pending]) -> Result<Batch, SyncError> {
@@ -1519,45 +1521,29 @@ fn oversized_text_and_keys_stay_local_without_blocking_capture() {
         Some(DayNote::new(&"ن".repeat(4097), ExcuseCredit::None, day()).unwrap()),
         1,
     );
-    cases.push((note, "note text exceeds 8192 bytes"));
-    cases.push((history(&"ن".repeat(513)), "deed name exceeds 1024 bytes"));
+    cases.push((note, RowError::NoteTextTooLong));
+    cases.push((history(&"ن".repeat(513)), RowError::DeedNameTooLong));
     let mut keyed_name = history("valid");
     keyed_name
         .names
         .insert(DeedId(1), DeedName::Key(String::new()));
-    cases.push((keyed_name, "deed name key must be 1 to 128 bytes"));
+    cases.push((keyed_name, RowError::DeedNameKey));
     let mut starter = history("valid");
     starter.starter_keys.insert(DeedId(1), "ن".repeat(65));
-    cases.push((starter, "starter key must be 1 to 128 bytes"));
+    cases.push((starter, RowError::StarterKey));
     let mut chosen = history("valid");
     chosen.chosen_sets.insert(String::new());
-    cases.push((chosen, "chosen set key must be 1 to 128 bytes"));
+    cases.push((chosen, RowError::ChosenSetKey));
     let mut unit = history("valid");
     let mut changed = rule("fajr");
     changed.target = Some(werdy_core::Target::new(1, &"ن".repeat(65)).unwrap());
     unit.deeds[0] = Deed::new(DeedId(1), day(), changed);
-    cases.push((unit, "target unit key must be 1 to 128 bytes"));
+    cases.push((unit, RowError::TargetUnitKey));
     for (category, slot, reason) in [
-        (
-            "".into(),
-            "fajr".into(),
-            "category key must be 1 to 128 bytes",
-        ),
-        (
-            "ن".repeat(65),
-            "fajr".into(),
-            "category key must be 1 to 128 bytes",
-        ),
-        (
-            "prayer".into(),
-            "".into(),
-            "slot key must be 1 to 128 bytes",
-        ),
-        (
-            "prayer".into(),
-            "ن".repeat(65),
-            "slot key must be 1 to 128 bytes",
-        ),
+        ("".into(), "fajr".into(), RowError::CategoryKey),
+        ("ن".repeat(65), "fajr".into(), RowError::CategoryKey),
+        ("prayer".into(), "".into(), RowError::SlotKey),
+        ("prayer".into(), "ن".repeat(65), RowError::SlotKey),
     ] {
         let mut records = history("valid");
         let mut changed = rule(&slot);
@@ -1602,7 +1588,7 @@ fn first_capture_keeps_oversized_note_local_and_later_shortening_syncs_it() {
     engine.capture(&records).unwrap();
     assert_eq!(
         engine.local_only_errors(),
-        vec![SyncError::Invalid("note text exceeds 8192 bytes".into())]
+        vec![SyncError::Invalid(RowError::NoteTextTooLong.into())]
     );
     assert!(!engine.outbox().is_empty());
     assert!(
@@ -1656,7 +1642,7 @@ fn later_oversized_note_edit_stays_local_while_other_edits_sync() {
     engine.capture(&records).unwrap();
     assert_eq!(
         engine.local_only_errors(),
-        vec![SyncError::Invalid("note text exceeds 8192 bytes".into())]
+        vec![SyncError::Invalid(RowError::NoteTextTooLong.into())]
     );
     sync(&mut engine, &mut backend, &mut records);
     assert_eq!(records.day_notes[&day()].text(), huge);
