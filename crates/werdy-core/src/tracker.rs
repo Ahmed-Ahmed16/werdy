@@ -1,9 +1,11 @@
-//! The printable tracker (issue 172): every deed on the sheet in a range of
-//! days, as a grid of rows by day with each mark filled in.
+//! The printable tracker (issue 172): every deed scored in a range of days,
+//! as a grid of rows by day with each mark filled in.
 //!
-//! The grid reads the same rules as the daily sheet, so a deed shows on a
-//! day of the tracker exactly when it shows on that day's sheet. Custom deeds
-//! count like starter deeds: the grid knows no difference.
+//! A square is scored as the reports score it: the same day status and the
+//! same credited value. So a square is shaded on a day the deed is not
+//! scored, which includes an unmarked once a week or when it comes up day
+//! that the daily sheet still lists as open. Custom deeds count like starter
+//! deeds: the grid knows no difference.
 
 use std::collections::BTreeMap;
 
@@ -70,8 +72,8 @@ pub fn tracker_days(first: WerdyDay, last: WerdyDay) -> Result<Vec<WerdyDay>, Er
 /// Builds the tracker for `days`, scoring each square as the reports do.
 /// `today` is the current werdy day: an unmarked due deed is missed on a day
 /// before it and open from it on. A deed scored on none of the days is left
-/// out. Rows follow `slot_order`, then the order of the deeds, like the daily
-/// sheet; slots missing from `slot_order` come last, in key order.
+/// out. Rows follow `slot_order`, then the order of the deeds; slots missing
+/// from `slot_order` come last, in key order.
 pub fn tracker_grid(
     records: &OwnerRecords<'_>,
     days: &[WerdyDay],
@@ -125,11 +127,10 @@ fn tracker_cell(
         return TrackerCell::NotOnSheet;
     };
     let mark = records.marks.get(&(deed.id, day)).map(|entry| entry.mark);
+    // Open this week and if it comes up days are never scored. A marked day
+    // of those deeds is always Due.
     if status != DayStatus::Due {
-        // Unmarked once a week and when it comes up days are never scored.
-        if mark.is_none() {
-            return TrackerCell::NotOnSheet;
-        }
+        return TrackerCell::NotOnSheet;
     }
     let value = due_value(records, deed, day, rule);
     let mark_value = mark.map_or(Fraction::ZERO, |mark| mark.exact_value(rule));

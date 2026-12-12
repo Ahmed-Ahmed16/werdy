@@ -52,12 +52,7 @@ pub fn PrintTracker(
         };
     }
     let app = state.read();
-    let grid = tracker_grid(
-        &app.data.records(),
-        &days,
-        &crate::starter::slot_order(),
-        app.today,
-    );
+    let grid = tracker_grid(&app.data.records(), &days, &app.slot_order, app.today);
     let range = range_text(&i18n, first, last);
     let rows: Vec<(String, Vec<TrackerCell>)> = grid
         .rows
