@@ -5491,12 +5491,10 @@ button.report-dot-button:focus-visible {
   from { opacity: 0; transform: translateY(0.5rem); }
 }
 
-/* Reduced motion: the finished logo, still, and no fade on the way out. */
+/* Reduced motion: the finished logo, still, with only the plain fade out. */
 @media (prefers-reduced-motion: reduce) {
-  .werdy-splash,
   .werdy-splash * {
     animation: none;
-    transition: none;
   }
 
   .werdy-splash-check {

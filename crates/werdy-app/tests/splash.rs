@@ -94,7 +94,8 @@ fn reduced_motion_shows_the_finished_logo_still() {
         .find("@media (prefers-reduced-motion: reduce)")
         .map_or("", |start| &css[start..]);
     assert!(reduced.contains("animation: none;"));
-    assert!(reduced.contains("transition: none;"));
+    // The fade out is not motion, so it stays.
+    assert!(!reduced.contains("transition: none;"));
     assert!(reduced.contains("stroke-dashoffset: 0;"));
 }
 

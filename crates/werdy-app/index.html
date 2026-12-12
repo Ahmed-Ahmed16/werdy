@@ -100,12 +100,19 @@
       </div>
     </div>
     <script>
-      // Fade the splash once the app root is on screen. It never waits for
-      // its own animation, so it adds nothing to the start time.
+      // Fade the splash once the app, or its start error, is on screen. It
+      // never waits for its own animation, so it adds nothing to the start time.
       (() => {
+        const root = document.documentElement;
+        // A palette code that tokens.css does not define (say, saved by a
+        // newer version) falls back to the default palette.
+        if (root.dataset.palette && !getComputedStyle(root).getPropertyValue("--dark-bg").trim()) {
+          delete root.dataset.palette;
+        }
         const splash = document.getElementById("werdy-splash");
         const main = document.getElementById("main");
         if (!splash || !main) return;
+        const started = () => main.querySelector(".werdy-root, .fatal");
         const leave = () => {
           watcher.disconnect();
           splash.classList.add("is-leaving");
@@ -113,9 +120,9 @@
           setTimeout(() => splash.remove(), gone);
         };
         const watcher = new MutationObserver(() => {
-          if (main.querySelector(".werdy-root")) leave();
+          if (started()) leave();
         });
-        if (main.querySelector(".werdy-root")) leave();
+        if (started()) leave();
         else watcher.observe(main, { childList: true, subtree: true });
       })();
     </script>

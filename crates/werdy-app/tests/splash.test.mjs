@@ -5,11 +5,13 @@ import vm from "node:vm";
 
 // The script in index.html that fades the start splash (#440).
 const index = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-const marker = index.indexOf("Fade the splash once the app root is on screen");
+const marker = index.indexOf("Fade the splash once the app, or its start error, is on screen");
 const script = index.slice(index.lastIndexOf("<script>", marker) + 8, index.indexOf("</script>", marker));
 
-function load({ rootAtStart = false, duration = "0.18s" } = {}) {
+function load({ rootAtStart = false, duration = "0.18s", palette, darkBg = "#101318" } = {}) {
     let root = rootAtStart;
+    let fatal = false;
+    const html = { dataset: palette ? { palette } : {} };
     let observerCallback = null;
     let disconnected = false;
     const timers = [];
@@ -19,10 +21,12 @@ function load({ rootAtStart = false, duration = "0.18s" } = {}) {
         classList: { add: (name) => splash.classes.add(name) },
         remove() { splash.removed = true; },
     };
-    const main = { querySelector: (selector) => (selector === ".werdy-root" && root ? {} : null) };
+    const main = { querySelector: (selector) => (selector === ".werdy-root, .fatal" && (root || fatal) ? {} : null) };
     const context = {
-        document: { getElementById: (id) => ({ "werdy-splash": splash, main }[id] ?? null) },
-        getComputedStyle: () => ({ transitionDuration: duration }),
+        document: { documentElement: html, getElementById: (id) => ({ "werdy-splash": splash, main }[id] ?? null) },
+        getComputedStyle: (element) => element === html
+            ? { getPropertyValue: (name) => (name === "--dark-bg" ? darkBg : "") }
+            : { transitionDuration: duration },
         setTimeout: (fn, ms) => timers.push({ fn, ms }),
         MutationObserver: class {
             constructor(callback) { observerCallback = callback; }
@@ -35,7 +39,9 @@ function load({ rootAtStart = false, duration = "0.18s" } = {}) {
         splash,
         timers,
         get disconnected() { return disconnected; },
+        html,
         mount() { root = true; observerCallback?.(); },
+        fail() { fatal = true; observerCallback?.(); },
         change() { observerCallback?.(); },
     };
 }
@@ -67,4 +73,20 @@ test("with reduced motion there is no fade to wait for", () => {
     const page = load({ duration: "0s" });
     page.mount();
     assert.equal(page.timers[0].ms, 0);
+});
+
+test("a start error also removes the splash, so the error shows", () => {
+    const page = load();
+    page.fail();
+    assert.ok(page.splash.classes.has("is-leaving"));
+});
+
+test("an unknown palette falls back to the default palette", () => {
+    const page = load({ palette: "future", darkBg: "" });
+    assert.equal(page.html.dataset.palette, undefined);
+});
+
+test("a known palette stays", () => {
+    const page = load({ palette: "sky", darkBg: " #0F1922" });
+    assert.equal(page.html.dataset.palette, "sky");
 });
