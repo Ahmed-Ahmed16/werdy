@@ -129,6 +129,9 @@ pub struct FinishedStreak {
     best: usize,
     last_grace: Option<WerdyDay>,
     last_days: Vec<(WerdyDay, StreakDay)>,
+    /// The day the run first reached each length: entry `k` is the day it
+    /// first reached `k + 1` days. Its length is the best finished streak.
+    reached: Vec<WerdyDay>,
 }
 
 impl FinishedStreak {
@@ -147,6 +150,9 @@ impl FinishedStreak {
                 StreakDay::Skipped
             } else if fill.counts() {
                 finished.run = finished.run.saturating_add(1);
+                if finished.run > finished.reached.len() {
+                    finished.reached.push(day);
+                }
                 StreakDay::Counted
             } else if finished.run > 0 && grace_free_on(day, finished.last_grace) {
                 finished.last_grace = Some(day);
@@ -166,6 +172,23 @@ impl FinishedStreak {
             day = next;
         }
         finished
+    }
+
+    /// Counted days in a row ending yesterday.
+    pub(crate) fn run(&self) -> usize {
+        self.run
+    }
+
+    /// The longest streak among the finished days.
+    pub(crate) fn best(&self) -> usize {
+        self.best
+    }
+
+    /// The day the finished record first held a streak of `length` days.
+    pub(crate) fn reached_on(&self, length: usize) -> Option<WerdyDay> {
+        length
+            .checked_sub(1)
+            .and_then(|index| self.reached.get(index).copied())
     }
 
     /// Adds today's fill. Today never breaks the streak while in progress.

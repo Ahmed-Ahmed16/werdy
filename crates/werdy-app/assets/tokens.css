@@ -171,6 +171,18 @@
   --stroke-thin: 1px;
   --stroke-strong: 2px;
 
+  /* Badge colours (decision 0068), the same in both themes. */
+  --badge-green: #3FB97C;
+  --badge-amber: #F2A93B;
+  --badge-sky: #4FB3E8;
+  --badge-violet: #8C7CF0;
+  --badge-gold: #E5C15A;
+  --badge-plum: #B06AD9;
+  --badge-teal: #2EC4B6;
+  --badge-coral: #FF8A5B;
+  --badge-shine: #FFFFFF;
+  --badge-shade: #050A10;
+
   /* Breakpoints, for reference: media queries cannot read variables.
      bp-medium is 600px and bp-expanded is 840px. */
 }
