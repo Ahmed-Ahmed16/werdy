@@ -151,17 +151,7 @@ pub fn ReminderSettings() -> Element {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     });
-    let needs_location = {
-        let app = state.read();
-        app.data.settings.location.is_none()
-            && app
-                .data
-                .settings
-                .reminders
-                .slots
-                .values()
-                .any(|rule| matches!(rule, SlotReminder::Prayer { .. }))
-    };
+    let needs_location = state.read().reminders_need_location();
     rsx! {
         section { class: "settings-card",
             h2 { class: "slot-title card-title", LineIcon { path: line::BELL } {i18n.t("reminders-device")} }
@@ -410,7 +400,63 @@ pub(super) fn PrayerReminderRows() -> Element {
             for slot in ["fajr", "dhuhr", "asr", "maghrib", "isha"] {
                 SlotReminderRow { key: "{slot}", slot: slot.to_owned() }
             }
+            StreakReminderRow {}
         }
+    }
+}
+
+/// The after Isha "keep your streak" switch (#431). It shows only while the
+/// streak is on, since the reminder never comes without it.
+#[component]
+fn StreakReminderRow() -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let actions = use_actions();
+    let (shown, chosen, wait) = {
+        let app = state.read();
+        (
+            app.streak_shown(),
+            app.data.settings.reminders.streak,
+            app.streak_reminder_wait(),
+        )
+    };
+    if !shown {
+        return rsx! {};
+    }
+    let name = i18n.t("streak-reminder-switch");
+    // While a location or the Isha reminder is missing nothing is sent, so a
+    // chosen reminder is grayed out and the row says what it waits for. It
+    // stays pressable, so the owner can turn it off before turning Isha on.
+    // Off reads Off whatever is missing; the waiting word is only for a
+    // reminder the owner chose that cannot come yet.
+    let waiting = if chosen { wait } else { None };
+    let state_word = i18n.t(match (waiting, chosen) {
+        (Some(werdy_reminders::StreakReminderWait::Location), _) => "reminders-waiting-location",
+        (Some(werdy_reminders::StreakReminderWait::IshaReminder), _) => "reminders-waiting-isha",
+        (None, true) => "reminders-on",
+        (None, false) => "reminders-off",
+    });
+    let switch_class = if waiting.is_some() {
+        "reminder-switch notification-toggle reminder-switch-waiting"
+    } else {
+        "reminder-switch notification-toggle"
+    };
+    rsx! {
+        div { class: "notification-row streak-reminder-row",
+            span { class: "streak-reminder-icon", aria_hidden: "true", super::streak::FlameIcon { size: 18 } }
+            label { class: "notification-name", r#for: "reminder-switch-streak", "{name}" }
+            span { id: "streak-reminder-state", class: "settings-help", "{state_word}" }
+            label { class: switch_class,
+                input { id: "reminder-switch-streak", aria_label: "{name}", aria_describedby: "streak-reminder-state streak-reminder-help", r#type: "checkbox", role: "switch", checked: chosen,
+                    onchange: move |event| actions.change(|app| app.set_streak_reminder(event.checked()))
+                }
+                span { aria_hidden: "true" }
+            }
+        }
+        p { id: "streak-reminder-help", class: "settings-help streak-reminder-help", {i18n.t_with("streak-reminder-help", &[
+            ("minutes", FluentValue::from(werdy_reminders::STREAK_REMINDER_DELAY_MINUTES)),
+            ("line", FluentValue::from(werdy_core::STREAK_LINE_PERCENT)),
+        ])} }
     }
 }
 

@@ -3,6 +3,7 @@
 
 mod account;
 mod back;
+mod badges;
 mod cohort;
 mod cohort_live;
 mod context;
@@ -97,6 +98,7 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
         state.apply_friday_jumuah(store, &held);
     }
     state.show_welcome_on_open(store);
+    state.settle_badges_on_open(store);
     if mode == platform::DataMode::Normal {
         state.show_whats_new_on_open(store);
     }
@@ -107,6 +109,14 @@ fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
     let today = demo_today()?;
     let mut records = demo::demo_records(today).map_err(|error| error.to_string())?;
     records.demo_generation = Some(platform::demo_generation());
+    // A fresh demo opens calmly, as a cold start does. The badges are
+    // settled on the seed first, so one write saves the seed and its
+    // baseline together.
+    let scratch = werdy_store::MemoryStore::default();
+    scratch.save(&records).map_err(|error| error.to_string())?;
+    let mut settled = AppState::start(&scratch, today, starter::slot_order());
+    settled.settle_badges_on_open(&scratch);
+    records.celebrated_badges = settled.data.celebrated_badges;
     store.save(&records).map_err(|error| error.to_string())?;
     Ok(AppState::start(store, today, starter::slot_order()))
 }
@@ -262,6 +272,74 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_demo_opens_calmly_like_a_cold_start() -> Result<(), Box<dyn std::error::Error>> {
+        let store = demo_store();
+        let fresh = reset_demo(&store)?;
+        assert!(fresh.data.celebrated_badges.is_some(), "badges settled");
+        assert_eq!(fresh.badge_moment(), None);
+        assert_eq!(
+            store.load()?.and_then(|data| data.celebrated_badges),
+            fresh.data.celebrated_badges,
+            "the settled list is saved"
+        );
+        Ok(())
+    }
+
+    /// A store that takes a set number of writes and refuses the rest.
+    struct RefusingStore {
+        inner: AccountStore,
+        writes_left: std::cell::Cell<usize>,
+    }
+
+    impl werdy_store::Store for RefusingStore {
+        fn load(&self) -> Result<Option<werdy_store::OwnerData>, werdy_store::StoreError> {
+            self.inner.load()
+        }
+
+        fn save(&self, data: &werdy_store::OwnerData) -> Result<(), werdy_store::StoreError> {
+            let left = self.writes_left.get();
+            if left == 0 {
+                return Err(werdy_store::StoreError::Backend("full".to_owned()));
+            }
+            self.writes_left.set(left - 1);
+            self.inner.save(data)
+        }
+    }
+
+    #[test]
+    fn a_reset_demo_saves_its_seed_and_badge_baseline_in_one_write()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let store = RefusingStore {
+            inner: demo_store(),
+            writes_left: std::cell::Cell::new(1),
+        };
+        let fresh = reset_demo(&store)?;
+        let saved = store.load()?.ok_or("missing demo records")?;
+        assert!(saved.celebrated_badges.is_some(), "baseline saved");
+        assert_eq!(saved.celebrated_badges, fresh.data.celebrated_badges);
+        assert_eq!(saved.demo_generation, fresh.data.demo_generation);
+        Ok(())
+    }
+
+    #[test]
+    fn a_refused_reset_leaves_the_old_demo_in_storage() -> Result<(), Box<dyn std::error::Error>> {
+        let store = RefusingStore {
+            inner: demo_store(),
+            writes_left: std::cell::Cell::new(usize::MAX),
+        };
+        let mut old = start_app_state(DataMode::Demo, &store.inner)?;
+        let deed = old.data.deeds[0].id;
+        old.tap(deed, Tap::Done);
+        old.save_to(&store);
+        let before = store.load()?;
+
+        store.writes_left.set(0);
+        assert!(reset_demo(&store).is_err());
+        assert!(store.load()? == before, "the old demo stays");
+        Ok(())
+    }
+
+    #[test]
     fn stale_demo_save_after_reset_keeps_fresh_seed() -> Result<(), Box<dyn std::error::Error>> {
         let store = demo_store();
         let mut stale = start_app_state(DataMode::Demo, &store)?;
@@ -344,6 +422,101 @@ mod tests {
             );
         }
     }
+    thread_local! {
+        /// Location saved, Isha reminder on, streak reminder chosen.
+        static STREAK_ROW_CASE: std::cell::Cell<(bool, bool, bool)> =
+            const { std::cell::Cell::new((true, true, true)) };
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn streak_reminder_row_texts(location: bool, isha: bool, chosen: bool) -> Vec<String> {
+        use dioxus::prelude::*;
+        use werdy_core::SlotKey;
+        use werdy_store::{PrayerDelay, SlotReminder};
+
+        fn rows() -> Element {
+            let (location, isha, chosen) = STREAK_ROW_CASE.with(std::cell::Cell::get);
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| Rc::new(demo_store()));
+            let state = use_signal(|| {
+                let mut app = start_app_state(DataMode::Normal, &store).unwrap();
+                app.data.settings.language = "en".into();
+                app.data.settings.show_streak = true;
+                app.data.settings.reminders.slots.clear();
+                app.data.settings.location = if location {
+                    werdy_store::Location::new(
+                        Some("cairo".to_owned()),
+                        Some("EG".to_owned()),
+                        30.04,
+                        31.24,
+                    )
+                } else {
+                    None
+                };
+                if isha {
+                    app.set_slot_reminder(
+                        SlotKey::new("isha"),
+                        Some(SlotReminder::Prayer {
+                            offset_minutes: PrayerDelay::try_from(10).unwrap(),
+                        }),
+                    );
+                }
+                app.set_streak_reminder(chosen);
+                app
+            });
+            let store = use_signal(|| store as Rc<dyn werdy_store::Store>);
+            use_context_provider(|| state);
+            use_context_provider(|| super::context::Actions::new(state, store));
+            rsx! { super::reminders::PrayerReminderRows {} }
+        }
+
+        STREAK_ROW_CASE.with(|case| case.set((location, isha, chosen)));
+        let mut dom = VirtualDom::new(rows);
+        let edits = dom.rebuild_to_vec();
+        edits
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_streak_reminder_row_says_what_it_waits_for() {
+        let texts = crate::i18n::Texts::load();
+        let word = |key| texts.get(crate::i18n::Language::English, key, &[]);
+        let waiting = ["reminders-waiting-location", "reminders-waiting-isha"];
+        let count = |shown: &[String], key| shown.iter().filter(|text| **text == word(key)).count();
+        for ((location, isha, chosen), expected) in [
+            ((false, true, true), Some("reminders-waiting-location")),
+            ((false, false, true), Some("reminders-waiting-isha")),
+            ((true, false, true), Some("reminders-waiting-isha")),
+            ((true, true, true), Some("reminders-on")),
+            ((true, true, false), None),
+            ((true, false, false), None),
+            ((false, true, false), None),
+        ] {
+            let shown = streak_reminder_row_texts(location, isha, chosen);
+            for key in waiting.iter().chain(&["reminders-on"]) {
+                let want = usize::from(expected == Some(*key));
+                assert_eq!(
+                    count(&shown, key),
+                    want,
+                    "{key} for {location} {isha} {chosen}"
+                );
+            }
+            // The other prayer rows say Off for themselves; the streak row
+            // adds one more Off exactly when the owner turned it off.
+            let chosen_twin = streak_reminder_row_texts(location, isha, true);
+            assert_eq!(
+                count(&shown, "reminders-off"),
+                count(&chosen_twin, "reminders-off") + usize::from(!chosen),
+            );
+        }
+    }
+
     #[test]
     #[allow(clippy::unwrap_used)]
     fn notifications_page_mounts_with_real_and_demo_contexts() {
@@ -556,7 +729,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             },
             move || {
                 let saved = store.read().clone();
-                state.write().reload_from(saved.as_ref());
+                state.write().reload_from_another_tab(saved.as_ref());
             },
             move || {
                 let wide = platform::wide_layout();
@@ -566,7 +739,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             },
         ))
     });
-    use_context_provider(|| context::Actions::new(state, store));
+    let actions = use_context_provider(|| context::Actions::new(state, store));
     use_context_provider(|| state);
     use_context_provider(|| clock_slot);
     #[cfg(target_arch = "wasm32")]
@@ -586,6 +759,52 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         }
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
+    // One owner for the badge moment: a replay from the vault, or a badge
+    // just earned. A new badge waits while a replay is open.
+    let replay = use_signal(|| None::<&'static str>);
+    use_context_provider(|| badges::BadgeReplay(replay));
+    badges::use_replay_closes_off_streak(replay, state);
+    // The badge just earned, with the records it belongs to, so an account
+    // switch never shows one account's moment to another.
+    let mut fresh_badge = use_signal(|| None::<(u64, &'static str)>);
+    use_effect(move || {
+        // Turning the streak off, here or in another tab, closes any open
+        // moment at once.
+        if !state.read().streak_shown() {
+            let mut replay = replay;
+            let was_open = fresh_badge.peek().is_some() || replay.peek().is_some();
+            if was_open {
+                fresh_badge.set(None);
+                replay.set(None);
+                // The moment left without its close, which gives focus
+                // back: send it to the main content, not the page body.
+                platform::focus_element(badges::FOCUS_FALLBACK);
+            }
+            return;
+        }
+        let generation = state.read().records_generation;
+        let open = fresh_badge().is_some_and(|(owner, _)| owner == generation);
+        // Picked only when it can show at once: a note dialog or prompt
+        // comes first, and the moment is saved as shown when it is picked.
+        let note_shown = note_open().is_some_and(|note| note.records_generation == generation)
+            || (state.read().screen == Screen::Sheet && state.read().note_prompt().is_some());
+        if replay().is_some() || open || note_shown {
+            return;
+        }
+        let waiting = {
+            let app = state.read();
+            app.badge_moment()
+                .filter(|_| app.data.first_run_complete)
+                .map(|kind| kind.id)
+        };
+        if let Some(id) = waiting {
+            fresh_badge.set(Some((generation, id)));
+            // Saved as the moment opens, not when it closes, so another
+            // tab never opens the same one. Remember, not change: a clock
+            // problem must never keep this full screen moment open.
+            actions.remember(|app| app.celebrate_badge(id));
+        }
+    });
     let sharing = sharing::use_sharing();
     #[cfg(target_arch = "wasm32")]
     reminder_open::use_reminder_clicks(state, last_screen, note_open, sharing);
@@ -625,7 +844,9 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             "data-theme": theme,
             "data-palette": palette,
             if state.read().data.first_run_complete { rail::Rail {} }
-            main { class: match state.read().screen {
+            // The badge moment hands focus here when the control that had it
+            // is gone.
+            main { id: badges::FOCUS_FALLBACK, tabindex: "-1", class: match state.read().screen {
                 Screen::FirstRunSets | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
@@ -697,6 +918,18 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     on_close: move |_| {
                         state.write().dismiss_note_prompt();
                     }
+                }
+            } else if replay().is_some() && state.read().streak_shown() {
+                badges::ReplayMoment {}
+            } else if let Some((_, id)) = fresh_badge()
+                .filter(|(owner, _)| *owner == records_generation)
+                .filter(|_| state.read().streak_shown())
+            {
+                badges::BadgeMoment {
+                    key: "{id}",
+                    id,
+                    fresh: true,
+                    on_close: move |_| fresh_badge.set(None),
                 }
             } else {
                 {update_toast()}

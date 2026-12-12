@@ -102,6 +102,8 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         cleared_deed_notes: BTreeMap::new(),
         dismissed_milestones: [7, 30].into(),
         streak_intro_seen: true,
+        celebrated_badges: Some(["record-3".to_owned()].into()),
+        streak_moment_seen: Some(WerdyDay::new(2026, 10, 18)?),
         last_welcome_day: Some(WerdyDay::new(2026, 10, 20)?),
         last_seen_version: None,
         settings: Settings {
@@ -350,6 +352,62 @@ fn older_file_loads_without_notice_history() -> TestResult {
     let loaded = from_json(&old.to_string())?;
     assert!(loaded.dismissed_milestones.is_empty());
     assert_eq!(loaded.last_welcome_day, None);
+    Ok(())
+}
+
+#[test]
+fn a_file_from_before_badges_loads_with_no_celebrated_set() -> TestResult {
+    let mut old: serde_json::Value = serde_json::from_str(&to_json(&sample()?)?)?;
+    let object = old.as_object_mut().ok_or("expected object")?;
+    object.remove("celebrated_badges");
+    let loaded = from_json(&old.to_string())?;
+    assert_eq!(
+        loaded.celebrated_badges, None,
+        "None means the badges never ran here"
+    );
+    Ok(())
+}
+
+#[test]
+fn celebrated_badges_merge_from_stale_tabs() -> TestResult {
+    let mut first = sample()?;
+    let mut stale = first.clone();
+    first.celebrated_badges = Some(["record-7".to_owned()].into());
+    stale.celebrated_badges = Some(["ramadan".to_owned()].into());
+    let merged = werdy_store::merge_records(&first, &stale)?;
+    assert_eq!(
+        merged.celebrated_badges,
+        Some(["ramadan".to_owned(), "record-7".to_owned()].into())
+    );
+    stale.celebrated_badges = None;
+    let merged = werdy_store::merge_records(&stale, &first)?;
+    assert_eq!(merged.celebrated_badges, first.celebrated_badges);
+    Ok(())
+}
+
+#[test]
+fn a_file_from_before_streak_moments_loads_with_none_seen() -> TestResult {
+    let mut old: serde_json::Value = serde_json::from_str(&to_json(&sample()?)?)?;
+    let object = old.as_object_mut().ok_or("expected object")?;
+    object.remove("streak_moment_seen");
+    let loaded = from_json(&old.to_string())?;
+    assert_eq!(loaded.streak_moment_seen, None);
+    Ok(())
+}
+
+#[test]
+fn the_newest_seen_streak_moment_wins_a_merge() -> TestResult {
+    let mut first = sample()?;
+    let mut stale = first.clone();
+    first.streak_moment_seen = Some(WerdyDay::new(2026, 10, 20)?);
+    stale.streak_moment_seen = Some(WerdyDay::new(2026, 10, 12)?);
+    let merged = werdy_store::merge_records(&first, &stale)?;
+    assert_eq!(merged.streak_moment_seen, first.streak_moment_seen);
+    let merged = werdy_store::merge_records(&stale, &first)?;
+    assert_eq!(merged.streak_moment_seen, first.streak_moment_seen);
+    stale.streak_moment_seen = None;
+    let merged = werdy_store::merge_records(&stale, &first)?;
+    assert_eq!(merged.streak_moment_seen, first.streak_moment_seen);
     Ok(())
 }
 

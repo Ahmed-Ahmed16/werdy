@@ -45,12 +45,17 @@ pub fn Sheet() -> Element {
             choices.write().reset_for(today);
         }
     });
-    let (welcome, milestone, is_today) = {
+    let (welcome, milestone, streak_moment, is_today) = {
         let app = state.read();
         if app.is_today() && !read_only {
-            (app.welcome_visible, app.sheet_milestone(), true)
+            (
+                app.welcome_visible,
+                app.sheet_milestone(),
+                app.streak_moment(),
+                true,
+            )
         } else {
-            (false, None, app.is_today())
+            (false, None, None, app.is_today())
         }
     };
     let whats_new = {
@@ -206,6 +211,9 @@ pub fn Sheet() -> Element {
                         CrossIcon {}
                     }
                 }
+            }
+            if let Some(moment) = streak_moment {
+                StreakMomentLine { moment }
             }
             if let Some(full_sheet) = &full_sheet {
                 div { class: "sheet-notice sheet-filter", role: "status",
@@ -1153,5 +1161,49 @@ mod tests {
         assert_eq!(en_one, "1 day kept");
         assert_eq!(en_seven, "7 days kept");
         assert_eq!(ar_seven, "7 أيام من التدوين");
+    }
+}
+
+/// The grace day or fresh start line, shown once on Today (0068, #432).
+#[component]
+fn StreakMomentLine(moment: crate::state::StreakMoment) -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let day = moment.day();
+    let (text, best) = match moment {
+        crate::state::StreakMoment::Grace { current, .. } => (
+            i18n.t_with(
+                "streak-moment-grace",
+                &[("days", FluentValue::from(current))],
+            ),
+            None,
+        ),
+        crate::state::StreakMoment::FreshStart { length, best, .. } => (
+            i18n.t_with(
+                "streak-moment-fresh",
+                &[("length", FluentValue::from(length))],
+            ),
+            Some(i18n.t_with("streak-best", &[("days", FluentValue::from(best))])),
+        ),
+    };
+    rsx! {
+        div { class: "streak-moment", role: "status",
+            span { class: "streak-moment-icon", aria_hidden: "true", super::streak::FlameIcon { size: 18 } }
+            p { class: "streak-moment-text",
+                "{text}"
+                if let Some(best) = best {
+                    span { class: "streak-moment-best", "{best}" }
+                }
+            }
+            button {
+                r#type: "button",
+                class: "milestone-chip-dismiss",
+                aria_label: i18n.t("streak-moment-dismiss"),
+                title: i18n.t("streak-moment-dismiss"),
+                // Remember, not change: a clock problem must never keep it up.
+                onclick: move |_| actions.remember(|app| app.dismiss_streak_moment(day)),
+                CrossIcon {}
+            }
+        }
     }
 }

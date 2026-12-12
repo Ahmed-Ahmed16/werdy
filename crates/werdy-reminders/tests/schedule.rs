@@ -483,3 +483,157 @@ fn counted_mark_without_target_still_triggers_reminder() {
     assert_eq!(planned.notifications.len(), 1);
     assert_eq!(planned.notifications[0].deeds, vec![DeedId(1)]);
 }
+
+/// An owner with an Isha reminder whose streak through yesterday is one day.
+fn streak_owner(isha_delay: u8) -> OwnerData {
+    let mut owner = owner("isha");
+    prayer(&mut owner, "isha", isha_delay);
+    let yesterday = day().previous().unwrap();
+    for id in [1, 2] {
+        owner.marks.insert(
+            (DeedId(id), yesterday),
+            MarkEntry::new(Mark::Done, yesterday),
+        );
+    }
+    owner
+}
+
+fn streak_notices(owner: &OwnerData, days: u8) -> Vec<werdy_reminders::Notification> {
+    schedule(owner, now(0, 0), days, |_, _| 180)
+        .unwrap()
+        .notifications
+        .into_iter()
+        .filter(|notice| notice.target == werdy_reminders::Target::Streak)
+        .collect()
+}
+
+#[test]
+fn a_streak_reminder_comes_an_hour_after_the_isha_reminder_below_80_percent() {
+    let owner = streak_owner(20);
+    let isha = werdy_calendar::isha(
+        Date::new(2026, 10, 28).unwrap(),
+        Place::new(30.04, 31.24, 180).unwrap(),
+        Method::EgyptianGeneralAuthority,
+    )
+    .unwrap()
+    .minutes_since_midnight();
+    let notices = streak_notices(&owner, 1);
+    assert_eq!(notices.len(), 1);
+    let notice = &notices[0];
+    assert_eq!(
+        notice.minute,
+        isha + 20 + werdy_reminders::STREAK_REMINDER_DELAY_MINUTES
+    );
+    assert_eq!(notice.werdy_day, day());
+    assert_eq!(notice.id, "2026-10-28:streak");
+    assert_eq!(notice.deeds, vec![DeedId(1), DeedId(2)]);
+}
+
+#[test]
+fn no_streak_reminder_once_today_reaches_80_percent() {
+    let mut owner = streak_owner(0);
+    owner
+        .marks
+        .insert((DeedId(1), day()), MarkEntry::new(Mark::Missed, day()));
+    let below = streak_notices(&owner, 1);
+    assert_eq!(below.len(), 1, "one of two filled is 50%");
+    assert_eq!(
+        below[0].deeds,
+        vec![DeedId(2)],
+        "only the unmarked deed is listed"
+    );
+    owner
+        .marks
+        .insert((DeedId(2), day()), MarkEntry::new(Mark::Done, day()));
+    assert!(
+        streak_notices(&owner, 1).is_empty(),
+        "an honest Missed counts too"
+    );
+}
+
+#[test]
+fn no_streak_reminder_without_a_streak() {
+    let mut owner = owner("isha");
+    prayer(&mut owner, "isha", 0);
+    assert!(streak_notices(&owner, 1).is_empty(), "no marks yet");
+    let yesterday = day().previous().unwrap();
+    owner.marks.insert(
+        (DeedId(1), yesterday),
+        MarkEntry::new(Mark::Done, yesterday),
+    );
+    assert!(
+        streak_notices(&owner, 1).is_empty(),
+        "yesterday at 50% did not count, and no streak was there to save"
+    );
+}
+
+#[test]
+fn no_streak_reminder_when_switched_off_or_without_the_isha_reminder() {
+    let mut owner = streak_owner(0);
+    owner.settings.reminders.streak = false;
+    assert!(streak_notices(&owner, 1).is_empty(), "its own switch");
+
+    let mut owner = streak_owner(0);
+    owner.settings.show_streak = false;
+    assert!(streak_notices(&owner, 1).is_empty(), "the streak switch");
+
+    let mut owner = streak_owner(0);
+    owner.settings.reminders.slots.clear();
+    assert!(streak_notices(&owner, 1).is_empty(), "no Isha reminder");
+
+    let mut owner = streak_owner(0);
+    owner.settings.location = None;
+    assert!(streak_notices(&owner, 1).is_empty(), "no prayer times");
+}
+
+#[test]
+fn tomorrows_streak_reminder_follows_todays_marks() {
+    let mut owner = streak_owner(0);
+    let tomorrow = day().next().unwrap();
+    // Today unmarked: tomorrow's reminder rests on the grace day, which keeps
+    // yesterday's streak alive, so it is still planned.
+    let notices = streak_notices(&owner, 2);
+    assert_eq!(
+        notices
+            .iter()
+            .map(|notice| notice.werdy_day)
+            .collect::<Vec<_>>(),
+        vec![day(), tomorrow]
+    );
+    assert_eq!(notices[1].id, "2026-10-29:streak");
+    // Today counts: today's reminder drops and tomorrow's stays.
+    for id in [1, 2] {
+        owner
+            .marks
+            .insert((DeedId(id), day()), MarkEntry::new(Mark::Done, day()));
+    }
+    let notices = streak_notices(&owner, 2);
+    assert_eq!(
+        notices
+            .iter()
+            .map(|notice| notice.werdy_day)
+            .collect::<Vec<_>>(),
+        vec![tomorrow]
+    );
+}
+
+#[test]
+fn no_streak_reminder_on_a_day_with_nothing_due() {
+    // Both deeds are due only on yesterday's weekday: yesterday counted, so
+    // the streak is going, but today asks for nothing.
+    let mut owner = streak_owner(20);
+    let yesterday = day().previous().unwrap().weekday();
+    for deed in &mut owner.deeds {
+        *deed = Deed::new(
+            deed.id,
+            day().previous().unwrap(),
+            DeedRule {
+                schedule: Schedule::Weekdays([yesterday].into_iter().collect()),
+                target: None,
+                category: CategoryKey::new("prayer"),
+                slot: SlotKey::new("isha"),
+            },
+        );
+    }
+    assert!(streak_notices(&owner, 1).is_empty());
+}

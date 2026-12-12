@@ -843,6 +843,366 @@ textarea:focus-visible {
   }
 }
 
+/* Badges in the arch medallion (decision 0068). Each badge sets --badge to
+   its colour token; a badge not yet earned is drawn in --mark-open. */
+.badge-medal {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.badge-medal.locked {
+  --badge: var(--mark-open);
+}
+
+.medal-rim-light {
+  stop-color: color-mix(in srgb, var(--badge) 55%, var(--badge-shine));
+}
+
+.medal-rim-mid {
+  stop-color: var(--badge);
+}
+
+.medal-rim-deep {
+  stop-color: color-mix(in srgb, var(--badge) 50%, var(--badge-shade));
+}
+
+.medal-face-top {
+  stop-color: color-mix(in srgb, var(--badge) 45%, var(--badge-shade));
+}
+
+.medal-face-bottom {
+  stop-color: color-mix(in srgb, var(--badge) 22%, var(--badge-shade));
+}
+
+.medal-face,
+.medal-base {
+  stroke: color-mix(in srgb, var(--badge) 60%, var(--badge-shine));
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.medal-base {
+  stroke-width: 3;
+  fill: none;
+}
+
+.medal-gleam {
+  fill: var(--badge-shine);
+  opacity: 0.85;
+}
+
+.medal-shine {
+  fill: var(--badge-shine);
+  opacity: 0.25;
+  transform: translateX(-90px) rotate(20deg);
+  animation: medal-shine 5s ease-in-out infinite;
+}
+
+@keyframes medal-shine {
+  0%,
+  60% {
+    transform: translateX(-90px) rotate(20deg);
+  }
+
+  100% {
+    transform: translateX(90px) rotate(20deg);
+  }
+}
+
+.medal-icon path {
+  fill: none;
+  stroke: var(--badge-shine);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.badge-medal.locked .medal-icon path {
+  stroke: color-mix(in srgb, var(--mark-open) 40%, var(--badge-shine));
+}
+
+.badge-vault {
+  display: grid;
+  gap: var(--gap-m);
+}
+
+.badge-vault-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap-s);
+}
+
+.badge-vault-count {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge-filter {
+  display: flex;
+  gap: var(--gap-s);
+}
+
+.badge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: var(--gap-m);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.badge-tile-body {
+  width: 100%;
+  min-height: var(--touch-min);
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--gap-xs);
+  padding: var(--gap-m) var(--gap-s);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+button.badge-tile-body {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.badge-tile-body .badge-medal {
+  width: 4.5rem;
+}
+
+.badge-tile-name {
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.badge-tile-line,
+.badge-tile-status {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge-progress {
+  width: 80%;
+  height: var(--bar-thickness);
+  border-radius: var(--radius-pill);
+  background: var(--track);
+  overflow: hidden;
+}
+
+.badge-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.recent-badges {
+  display: flex;
+  flex: none;
+  gap: var(--gap-xs);
+}
+
+.recent-badge {
+  display: block;
+  width: 2rem;
+}
+
+/* A native modal dialog that fills the screen as the shade and centres the
+   panel. The browser keeps the page behind it inert. */
+.badge-moment-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  align-items: center;
+  justify-content: center;
+  padding: var(--gap-l);
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--overlay) var(--overlay-opacity), transparent);
+  color: var(--text);
+  animation: badge-fade 0.3s ease-out;
+}
+
+.badge-moment-shade[open] {
+  display: flex;
+}
+
+.badge-moment-shade::backdrop {
+  background: transparent;
+}
+
+main[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.badge-moment {
+  width: min(100%, 22rem);
+  /* The shade's padding holds the safe areas, so the panel fits inside it. */
+  max-height: 100%;
+  overflow-y: auto;
+  display: grid;
+  justify-items: center;
+  gap: var(--gap-s);
+  padding: var(--gap-l);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.badge-moment > :not(.badge-burst) {
+  animation: badge-rise 0.5s 0.5s both;
+}
+
+.badge-burst {
+  position: relative;
+  width: 13rem;
+  height: 13rem;
+  display: grid;
+  place-items: center;
+}
+
+.badge-burst .badge-medal {
+  position: relative;
+  width: 9rem;
+  animation:
+    badge-pop 0.9s cubic-bezier(0.2, 1.5, 0.4, 1) both,
+    badge-glow 3.2s 1s ease-in-out infinite;
+}
+
+.badge-rays {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--badge) 55%, transparent) 0 8deg,
+    transparent 8deg 22deg
+  );
+  -webkit-mask: radial-gradient(circle, var(--badge-shade) 20%, transparent 68%);
+  mask: radial-gradient(circle, var(--badge-shade) 20%, transparent 68%);
+  animation:
+    badge-spin 14s linear infinite,
+    badge-fade 0.8s ease-out;
+}
+
+.badge-spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--badge);
+  box-shadow: 0 0 10px var(--badge);
+  opacity: 0;
+  animation: badge-spark 1.4s ease-out forwards;
+}
+
+.badge-moment-kicker {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.badge-moment-name {
+  margin: 0;
+  font-size: var(--size-title);
+}
+
+.badge-moment-line {
+  margin: 0 0 var(--gap-s);
+  color: var(--text-muted);
+}
+
+@keyframes badge-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes badge-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes badge-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes badge-pop {
+  0% {
+    transform: scale(0) rotate(-40deg);
+    opacity: 0;
+  }
+
+  60% {
+    transform: scale(1.12) rotate(6deg);
+    opacity: 1;
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes badge-glow {
+  50% {
+    filter: drop-shadow(0 0 9px color-mix(in srgb, var(--badge) 85%, transparent))
+      drop-shadow(0 0 26px color-mix(in srgb, var(--badge) 55%, transparent));
+  }
+}
+
+@keyframes badge-spark {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1);
+  }
+}
+
+/* No rays turning, sparks flying or glow when the phone asks for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  .medal-shine,
+  .badge-moment-shade,
+  .badge-moment > :not(.badge-burst),
+  .badge-burst .badge-medal,
+  .badge-rays {
+    animation: none;
+  }
+
+  .badge-spark,
+  .badge-rays {
+    display: none;
+  }
+}
+
 @media (max-width: 420px) {
   .streak-chip {
     padding-inline: var(--gap-xs) var(--gap-s);
@@ -4247,6 +4607,13 @@ button.report-dot-button:focus-visible {
   background: var(--on-primary);
 }
 
+/* A switch whose reminder cannot come yet, like the streak reminder
+   without the Isha reminder: grayed out, still pressable to change the
+   saved choice. */
+.reminder-switch-waiting {
+  opacity: 0.45;
+}
+
 .reminder-switch input:focus-visible + span::before {
   outline: var(--stroke-strong) solid var(--primary);
   outline-offset: var(--stroke-strong);
@@ -4925,6 +5292,12 @@ button.report-dot-button:focus-visible {
     bottom: calc(var(--gap-m) + env(safe-area-inset-bottom, 0px));
   }
 
+  /* The badge moment centres in the space the notch and home indicator leave. */
+  .badge-moment-shade {
+    padding: max(var(--gap-l), env(safe-area-inset-top, 0px)) max(var(--gap-l), env(safe-area-inset-right, 0px))
+      max(var(--gap-l), env(safe-area-inset-bottom, 0px)) max(var(--gap-l), env(safe-area-inset-left, 0px));
+  }
+
   @media (max-width: 599px) {
     /* A bottom sheet on a phone. */
     .note-dialog {
@@ -4947,3 +5320,60 @@ button.report-dot-button:focus-visible {
   }
 }
 /* Safe areas: end. */
+
+/* The grace day and fresh start line on Today (issue 432): one calm card,
+   the flame at the start and the close button at the end. */
+.streak-moment {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-s);
+  padding-block: var(--gap-s);
+  padding-inline: var(--gap-m) var(--gap-xs);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.streak-moment-icon {
+  flex: none;
+  display: inline-flex;
+  padding-block-start: var(--gap-xs);
+}
+
+.streak-moment-text {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  padding-block-start: var(--gap-xs);
+}
+
+.streak-moment-best {
+  display: block;
+  margin-block-start: var(--gap-xs);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+/* As on the streak page, Arabic in the line is a little heavier, with
+   more room between lines, and its best streak line is not shrunk. */
+.werdy-root[lang="ar"] .streak-moment-text {
+  font-weight: var(--weight-medium);
+  line-height: 1.65;
+}
+
+.werdy-root[lang="ar"] .streak-moment-best {
+  font-size: var(--size-label);
+}
+
+/* The after Isha streak reminder row (issue 431): the flame sits where the
+   prayer icons sit in the rows above it. */
+.streak-reminder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.streak-reminder-help {
+  margin-block-start: 0;
+}

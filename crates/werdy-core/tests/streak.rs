@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use werdy_core::{
     CalendarSettings, CategoryKey, DayFill, DayNote, Deed, DeedId, DeedNote, DeedRule, Error,
     ExcuseCredit, FinishedStreak, Mark, MarkEntry, NoteId, OwnerRecords, Schedule, SlotKey,
-    StreakDay, WerdyDay, streak,
+    StreakDay, StreakEvent, WerdyDay, streak,
 };
 
 type Marks = BTreeMap<(DeedId, WerdyDay), MarkEntry>;
@@ -390,5 +390,66 @@ fn the_finished_days_plus_today_match_the_whole_walk() -> Result<(), Error> {
         streak(&book.records(), day(10, 5)?)
     );
     assert_eq!(streak(&book.records(), day(10, 5)?).current, 5);
+    Ok(())
+}
+
+#[test]
+fn the_newest_event_is_a_grace_day_that_kept_the_streak() -> Result<(), Error> {
+    let mut book = Book::new(10, day(10, 1)?);
+    book.fill_days(&october(1..=5)?, 9);
+    book.fill_days(&[day(10, 7)?], 9);
+    let finished = FinishedStreak::through(&book.records(), day(10, 8)?);
+    assert_eq!(
+        finished.last_event(),
+        Some(StreakEvent::Grace { day: day(10, 6)? })
+    );
+    assert_eq!(finished.run(), 6);
+    Ok(())
+}
+
+#[test]
+fn the_newest_event_is_the_end_of_a_streak_with_its_length() -> Result<(), Error> {
+    let mut book = Book::new(10, day(10, 1)?);
+    book.fill_days(&october(1..=5)?, 9);
+    // Day 6 takes the grace day, day 7 ends the five day streak.
+    book.fill_days(&[day(10, 8)?], 9);
+    let finished = FinishedStreak::through(&book.records(), day(10, 9)?);
+    assert_eq!(
+        finished.last_event(),
+        Some(StreakEvent::Ended {
+            day: day(10, 7)?,
+            length: 5
+        })
+    );
+    assert_eq!(finished.run(), 1);
+    assert_eq!(finished.best(), 5);
+    Ok(())
+}
+
+#[test]
+fn a_missed_day_with_no_streak_is_no_event() -> Result<(), Error> {
+    let mut book = Book::new(10, day(10, 1)?);
+    book.fill_days(&[day(10, 1)?], 2);
+    let finished = FinishedStreak::through(&book.records(), day(10, 4)?);
+    assert_eq!(finished.last_event(), None);
+    Ok(())
+}
+
+#[test]
+fn unfilled_lists_the_due_deeds_without_a_mark_or_a_covering_note() -> Result<(), Error> {
+    let mut book = Book::new(10, day(10, 1)?);
+    book.fill_days(&[day(10, 1)?], 6);
+    book.deed_notes.push(DeedNote::new(
+        NoteId(1),
+        day(10, 1)?,
+        "ill",
+        ExcuseCredit::Half,
+        vec![DeedId(7), DeedId(8)],
+        day(10, 1)?,
+    )?);
+    let unfilled = DayFill::unfilled(&book.records(), day(10, 1)?);
+    let fill = DayFill::on(&book.records(), day(10, 1)?);
+    assert_eq!(unfilled.len(), fill.due - fill.filled);
+    assert!(!unfilled.contains(&DeedId(7)) && !unfilled.contains(&DeedId(8)));
     Ok(())
 }

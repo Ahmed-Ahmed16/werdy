@@ -261,6 +261,27 @@ mod tests {
     }
 
     #[test]
+    fn demo_shows_a_running_streak_and_earned_badges() -> TestResult {
+        let today = today()?;
+        let sample = demo_records(today)?;
+        let records = sample.records();
+        let streak = werdy_core::streak(&records, today);
+        assert!(
+            streak.current >= 7,
+            "a streak worth showing: {}",
+            streak.current
+        );
+        assert!(streak.best >= streak.current);
+        let prayers = crate::starter::fard_prayer_sources(&sample);
+        let earned = werdy_core::badges(&records, today, &prayers)
+            .into_iter()
+            .filter(werdy_core::Badge::earned)
+            .count();
+        assert!(earned >= 2, "the badge shelf has something on it: {earned}");
+        Ok(())
+    }
+
+    #[test]
     fn demo_archived_deed_and_added_deed_keep_their_own_history() -> TestResult {
         let today = today()?;
         let sample = demo_records(today)?;

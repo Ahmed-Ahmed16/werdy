@@ -146,6 +146,7 @@ pub fn StreakCard() -> Element {
                 span { class: "streak-card-days", "{days}" }
                 span { class: "streak-card-best", "{best}" }
             }
+            super::badges::RecentBadges {}
             span { class: "streak-card-go", "aria-hidden": "true", ChevronForward {} }
         }
     }
@@ -296,6 +297,7 @@ pub fn StreakScreen() -> Element {
                     p { class: "streak-grace", "{grace}" }
                 }
             }
+            super::badges::BadgeVault {}
             {intro}
         }
     }
@@ -655,6 +657,7 @@ mod tests {
         use_context_provider(|| state);
         let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
         use_context_provider(|| Actions::new(state, store));
+        use_context_provider(|| crate::ui::badges::BadgeReplay(Signal::new(None)));
         rsx! { super::StreakScreen {} }
     }
 
@@ -686,6 +689,19 @@ mod tests {
         let html = render("en", true);
         assert!(!html.contains("How your streak works"), "{html}");
         assert!(html.contains("streak-intro-open"), "{html}");
+    }
+
+    /// The badge vault sits on the page under the card, whether or not the
+    /// explainer is open, and never inside the explainer.
+    #[test]
+    fn the_badge_vault_sits_on_the_page_not_in_the_explainer() {
+        for intro_seen in [true, false] {
+            let html = render("en", intro_seen);
+            assert_eq!(html.matches("class=\"badge-grid\"").count(), 1, "{html}");
+            let intro = html.find("streak-intro\"").unwrap_or(html.len());
+            let vault = html.find("class=\"badge-grid\"").unwrap_or(html.len());
+            assert!(vault < intro, "{html}");
+        }
     }
 
     /// One card: ring, week of seven dots and legend; the 80% line uses the

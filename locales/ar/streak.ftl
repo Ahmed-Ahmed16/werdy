@@ -91,6 +91,60 @@ streak-intro-badges = تأتي الأوسمة مع أطول ستريكس، ور�
 streak-intro-off = يمكنك إطفاء الستريك والأوسمة متى شئت من الإعدادات، في «اللغة والمظهر».
 streak-intro-done = فهمت
 
+## The after Isha "keep your streak" reminder (issue 431).
+streak-reminder-switch = تذكير الحفاظ على الستريك
+streak-reminder-help = يصل بعد موعد تذكير العشاء بـ{ $minutes } دقيقة، ما دام لك ستريك قائم ويومك دون { $line }٪. يحتاج موقعًا محفوظًا وتذكير العشاء مفعّلًا.
+streak-reminder-title = حافظ على الستريك
+streak-reminder-body = الستريك ينتظرك. بقي من أعمال اليوم ما لم تسجّله.
+streak-reminder-push-last = { streak-reminder-body } افتح وِردي لتستمر التذكيرات.
+
+badges-title = الأوسمة
+badges-all = الكل
+badges-earned = المكتسبة
+badges-earned-count = { $earned } من { $total }
+badges-none-earned = لا أوسمة بعد. أول وسام بعد ٣ أيام متتالية.
+badges-recent = أحدث أوسمتك
+badge-progress = { $have } من { $need }
+badge-earned-on = نلته في { $date }
+badge-moment-title = وسام جديد
+badge-moment-close = الحمد لله
+badge-moment-done = إغلاق
+badge-record-3-name = خطوة ثابتة
+badge-record-3-line = ٣ أيام متتالية
+badge-record-7-name = أسبوع مبارك
+badge-record-7-line = ٧ أيام متتالية
+badge-record-30-name = شهر الثبات
+badge-record-30-line = ٣٠ يومًا متتالية
+badge-record-100-name = مئة يوم
+badge-record-100-line = ١٠٠ يوم متتالية
+badge-record-365-name = عام من الوِرد
+badge-record-365-line = ٣٦٥ يومًا متتالية
+badge-ramadan-name = رمضان كاملًا
+badge-ramadan-line = كل أيام رمضان محسوبة
+badge-jamaah-five-7-name = أهل الجماعة
+badge-jamaah-five-7-line = الصلوات الخمس في جماعة ٧ أيام متتالية
+badge-jamaah-fajr-40-name = نور الفجر
+badge-jamaah-fajr-40-line = الفجر في جماعة ٤٠ يومًا متتالية
+
+## سطر يوم السماح والبداية الجديدة في صفحة اليوم (المسألة 432).
+streak-moment-grace =
+    { $days ->
+        [one] يوم السماح حفظ الستريك. هو الآن يوم واحد.
+        [two] يوم السماح حفظ الستريك. هو الآن يومان.
+        [few] يوم السماح حفظ الستريك. هو الآن { $days } أيام.
+        [many] يوم السماح حفظ الستريك. هو الآن { $days } يومًا.
+       *[other] يوم السماح حفظ الستريك. هو الآن { $days } يوم.
+    }
+streak-moment-fresh =
+    { $length ->
+        [one] بداية جديدة. دام الستريك السابق يومًا واحدًا، وكل يوم تملؤه يبني ستريك جديدًا.
+        [two] بداية جديدة. دام الستريك السابق يومين، وكل يوم تملؤه يبني ستريك جديدًا.
+        [few] بداية جديدة. دام الستريك السابق { $length } أيام، وكل يوم تملؤه يبني ستريك جديدًا.
+        [many] بداية جديدة. دام الستريك السابق { $length } يومًا، وكل يوم تملؤه يبني ستريك جديدًا.
+       *[other] بداية جديدة. دام الستريك السابق { $length } يوم، وكل يوم تملؤه يبني ستريك جديدًا.
+    }
+streak-moment-dismiss = إغلاق ملاحظة الستريك
+
 ## الجديد في 0.8.5 (data/whats-new.json). هنا لتبقى كلمات الستريك في هذا الملف.
 whats-new-0-8-5-streak-title = الستريك في صفحة اليوم
 whats-new-0-8-5-streak = يُحسب يومك حين تضع علامة على 80٪ من أعماله على الأقل، وعلامة «فات» الصادقة تُحسب مثل «تم». اضغط على الشعلة في صفحة اليوم لترى الستريك وأفضل ستريك لك وآخر 7 أيام. ولك يوم سماح كل أسبوع يحفظ الستريك إن لم يُحسب يوم. ويمكنك إطفاء الستريك والأوسمة من الإعدادات، في «اللغة والمظهر».
