@@ -5484,3 +5484,54 @@ button.report-dot-button:focus-visible {
     display: none;
   }
 }
+
+/* Glass chrome (issue 383): start.
+ *
+ * The bottom bar, the side rail, the first run footer and the sheets become
+ * frosted glass, for every browser that supports backdrop-filter (with the -webkit-
+ * form for iOS Safari) and color-mix. Everywhere else, and when the person
+ * turns it off on this device (data-surface="solid"), they stay solid.
+ *
+ * Only the chrome is glass. Lists, cards and the sticky slot strip stay solid:
+ * the strip sits over the day's list as it scrolls, so a blur there would be
+ * redrawn on every scroll frame (issue 179 reports the web app as slow on iOS).
+ *
+ * The fill keeps 90% of the surface colour, as on the landing site (0064), so
+ * text and marks keep their contrast in every palette, light and dark, even
+ * over the worst case scrolling behind them.
+ */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))
+  and (color: color-mix(in srgb, red 50%, transparent)) {
+  .werdy-root:not([data-surface="solid"]) {
+    --glass-opacity: 90%;
+    --glass-filter: blur(18px) saturate(160%);
+    --glass-surface: color-mix(in srgb, var(--surface) var(--glass-opacity), transparent);
+    --glass-line: color-mix(in srgb, var(--border-strong) 55%, transparent);
+  }
+
+  .werdy-root:not([data-surface="solid"]) .bottom-nav,
+  .werdy-root:not([data-surface="solid"]) .rail,
+  .werdy-root:not([data-surface="solid"]) .first-run-footer,
+  .werdy-root:not([data-surface="solid"]) .support-sheet,
+  .werdy-root:not([data-surface="solid"]) .cohort-sheet,
+  .werdy-root:not([data-surface="solid"]) .note-dialog {
+    background: var(--glass-surface);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+
+  .werdy-root:not([data-surface="solid"]) .bottom-nav,
+  .werdy-root:not([data-surface="solid"]) .first-run-footer {
+    border-top-color: var(--glass-line);
+  }
+
+  .werdy-root:not([data-surface="solid"]) .rail {
+    border-inline-end-color: var(--glass-line);
+  }
+}
+/* Where glass can not draw, its switch would change nothing, so it hides. */
+@supports not (((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))
+  and (color: color-mix(in srgb, red 50%, transparent))) {
+  .glass-setting { display: none; }
+}
+/* Glass chrome: end. */

@@ -36,6 +36,7 @@ mod start_timing;
 mod streak;
 mod summary;
 mod support;
+mod surface;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod update;
 
@@ -1062,6 +1063,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         }
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
+    let surface = surface::use_surface_provider();
     // One owner for the badge moment: a replay from the vault, or a badge
     // just earned. A new badge waits while a replay is open.
     let replay = use_signal(|| None::<&'static str>);
@@ -1164,6 +1166,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             lang: language.code(),
             "data-theme": theme.code(),
             "data-palette": palette.code(),
+            "data-surface": surface.current.read().code(),
             if state.read().data.first_run_complete { rail::Rail {} }
             // The badge moment hands focus here when the control that had it
             // is gone.
