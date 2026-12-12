@@ -142,7 +142,7 @@ jobs:
       - if: matrix.lane == 'wasm-clippy-and-functions'
         uses: ./.github/actions/flag-scan
       - if: matrix.lane == 'wasm-clippy-and-functions'
-        run: node --test supabase/functions/flag-scan/scan.test.mjs supabase/functions/push-send/core.test.ts
+        run: node --test supabase/functions/flag-scan/scan.test.mjs supabase/functions/push-send/core.test.ts supabase/functions/_shared/cron.test.ts
       - name: Run browser tests in headless Chrome
         if: matrix.lane == 'browser'
         env:
