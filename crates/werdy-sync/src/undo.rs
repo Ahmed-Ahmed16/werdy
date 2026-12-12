@@ -19,13 +19,24 @@ pub(crate) struct Savepoint {
     bindings: usize,
     held: Vec<HeldRow>,
     log: usize,
+    /// Fields a page never changes, checked on rollback in debug builds.
+    #[cfg(debug_assertions)]
+    unchanged: (u64, usize, usize, usize),
 }
 
 /// Accepted rows a page overwrote, oldest first, while a savepoint is open.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct UndoLog {
     open: usize,
     overwritten: Vec<(usize, Accepted)>,
+}
+
+/// A copy starts closed and empty: nothing would ever commit or roll back
+/// the savepoints of the engine it was copied from.
+impl Clone for UndoLog {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 impl UndoLog {
@@ -47,7 +58,19 @@ impl Sync {
             bindings: self.bindings.len(),
             held: self.held.clone(),
             log: self.undo.overwritten.len(),
+            #[cfg(debug_assertions)]
+            unchanged: self.unchanged(),
         }
+    }
+
+    #[cfg(debug_assertions)]
+    fn unchanged(&self) -> (u64, usize, usize, usize) {
+        (
+            self.next_operation,
+            self.observed.len(),
+            self.outbox.len(),
+            self.local_only.len(),
+        )
     }
 
     /// Keeps what happened since `savepoint`.
@@ -57,6 +80,12 @@ impl Sync {
 
     /// Puts the engine back as it was at `savepoint`.
     pub(crate) fn rollback(&mut self, savepoint: Savepoint) {
+        #[cfg(debug_assertions)]
+        debug_assert_eq!(
+            savepoint.unchanged,
+            self.unchanged(),
+            "a page changed a field rollback does not restore"
+        );
         // Newest first, so a row overwritten twice ends with its first value.
         while self.undo.overwritten.len() > savepoint.log {
             if let Some((at, row)) = self.undo.overwritten.pop()

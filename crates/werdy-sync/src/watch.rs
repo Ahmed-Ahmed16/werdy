@@ -103,9 +103,17 @@ impl WatchView {
             Err(error) => {
                 self.engine.rollback(savepoint);
                 // The same engine state projected before this step, so it
-                // projects again; the step's own error is the one to report.
-                if let Ok(records) = projected(&mut self.engine) {
-                    self.records = records;
+                // projects again. If it ever did not, the view starts over
+                // from the first change: records and cursor then still agree,
+                // and the caller reads the stream again. The step's own error
+                // is the one to report.
+                match projected(&mut self.engine) {
+                    Ok(records) => self.records = records,
+                    Err(_) => {
+                        if let Ok(fresh) = Self::new() {
+                            *self = fresh;
+                        }
+                    }
                 }
                 Err(error)
             }

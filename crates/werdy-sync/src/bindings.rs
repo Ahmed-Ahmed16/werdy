@@ -196,6 +196,25 @@ mod tests {
     }
 
     #[test]
+    fn truncate_keeps_the_first_binding_of_a_repeated_id() {
+        let mut bindings = sample();
+        bindings.push(DeedId(1), key("c", 3));
+        bindings.push(DeedId(9), key("a", 1));
+        bindings.push(DeedId(10), key("d", 4));
+        bindings.truncate(4);
+        assert_eq!(bindings.remote_of(DeedId(1)), Some(&key("a", 1)));
+        assert_eq!(bindings.local_of(&key("a", 1)), Some(DeedId(1)));
+        assert_eq!(bindings.local_of(&key("c", 3)), Some(DeedId(1)));
+        assert_eq!(bindings.remote_of(DeedId(9)), Some(&key("a", 1)));
+        assert_eq!(bindings.remote_of(DeedId(10)), None);
+        assert_eq!(bindings.local_of(&key("d", 4)), None);
+        bindings.truncate(2);
+        assert_eq!(bindings.remote_of(DeedId(9)), None);
+        assert_eq!(bindings.local_of(&key("c", 3)), None);
+        assert_eq!(bindings.remote_of(DeedId(1)), Some(&key("a", 1)));
+    }
+
+    #[test]
     fn updated_remotes_are_found_by_their_new_key() {
         let mut bindings = sample();
         bindings.update_remotes(|remote| {

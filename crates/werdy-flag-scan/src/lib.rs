@@ -340,9 +340,10 @@ impl FlagScan {
             self.changed = true;
             return Ok(());
         };
-        // Only the judged days need a copy: they are short, while the view
-        // undoes its own changes without copying the history.
-        let judged = replay.state.clone();
+        // Only the replay needs a copy: it is short (judged days and day
+        // ends), while the view undoes its own changes without copying the
+        // history. Nothing else on the scan changes while a page is read.
+        let before = replay.clone();
         let known = &self.known;
         match self
             .view
@@ -353,7 +354,7 @@ impl FlagScan {
                 Ok(())
             }
             Err(error) => {
-                replay.state = judged;
+                *replay = before;
                 Err(error)
             }
         }

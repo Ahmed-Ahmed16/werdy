@@ -323,10 +323,16 @@ fn watch_timing(backend: &mut werdy_sync::FakeBackend, runs: u32) -> Result<Timi
             changes: rows.to_vec(),
         })
         .collect();
+    // Each run gets its own pages and an empty view, made before timing.
+    let mut inputs: Vec<_> = (0..runs.max(1))
+        .map(|_| werdy_sync::WatchView::new().map(|view| (view, pages.clone())))
+        .collect::<Result<_, _>>()
+        .map_err(fail)?;
     let mut result = Ok(());
     let timing = time("watch: read the stream in pages of 1000", runs, || {
-        result = werdy_sync::WatchView::new()
-            .and_then(|mut view| pages.iter().try_for_each(|page| view.apply(page.clone())));
+        let (mut view, pages) = inputs.pop()?;
+        result = pages.into_iter().try_for_each(|page| view.apply(page));
+        Some(view)
     });
     result.map_err(fail)?;
     Ok(timing)
