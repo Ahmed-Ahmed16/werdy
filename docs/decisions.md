@@ -2,6 +2,9 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0069 (2026-12-12): The app icon follows the default palette
+The default app icon (web, PWA, favicon, Apple touch icon, Android launcher) is the werdy mark on the default palette's dark primary, golden horizon today: a #DFBD72 tile with #171308 beads and check. The README banner, the privacy and delete account pages and the link preview cards use the same golden look. `cargo xtask icons` draws every icon from `tokens.css`, so a later change of default palette is one rerun, and a test fails when the committed icons do not match the tokens. Why: the owner made golden horizon the default and asked for it everywhere, with the golden icon he saw in the theme preview. It replaces the Windows only `scripts/make-icons.ps1`. Revisit: if the default palette changes, or when a light tile reads better on home screens.
+
 ## 0068 (2026-12-11): Streaks and badges, private and switchable (revises 0026)
 werdy gets one overall streak and a small set of badges (#216). This revises 0026, which ruled both out, and leaves its quiet consistency counts and welcome back line in place.
 
