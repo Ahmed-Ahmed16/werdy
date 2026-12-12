@@ -93,6 +93,29 @@ fn earned_on_text(i18n: &I18n, day: WerdyDay) -> String {
     i18n.t_with("badge-earned-on", &[("date", FluentValue::from(date))])
 }
 
+/// Each badge's colour token in tokens.css, by badge id. Colour is a look,
+/// so it lives here and not in werdy-core's badge table (#443).
+const BADGE_COLOURS: [(&str, &str); 8] = [
+    ("record-3", "badge-green"),
+    ("record-7", "badge-amber"),
+    ("record-30", "badge-sky"),
+    ("record-100", "badge-violet"),
+    ("record-365", "badge-gold"),
+    ("ramadan", "badge-plum"),
+    ("jamaah-five-7", "badge-teal"),
+    ("jamaah-fajr-40", "badge-coral"),
+];
+
+/// The inline style that gives a medal its badge colour, or nothing for a
+/// badge with no colour here.
+fn badge_style(kind: &werdy_core::BadgeKind) -> String {
+    BADGE_COLOURS
+        .iter()
+        .find(|(id, _)| *id == kind.id)
+        .map(|(_, token)| format!("--badge: var(--{token})"))
+        .unwrap_or_default()
+}
+
 /// One medallion. `place` keeps gradient ids apart when a badge shows twice.
 #[component]
 pub fn BadgeMedal(id: &'static str, earned: bool, place: &'static str) -> Element {
@@ -108,7 +131,7 @@ pub fn BadgeMedal(id: &'static str, earned: bool, place: &'static str) -> Elemen
     // Only an earned medal takes its colour. An inline --badge would beat the
     // locked rule in app.css and draw a locked medal in full colour.
     let colour = if earned {
-        format!("--badge: var(--{})", kind.colour)
+        badge_style(kind)
     } else {
         String::new()
     };
@@ -356,7 +379,7 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
     };
     let name = i18n.t(&name_key(kind));
     let line = i18n.t(&line_key(kind));
-    let colour = format!("--badge: var(--{})", kind.colour);
+    let colour = badge_style(kind);
     let sparks: Vec<String> = (0..SPARKS).map(spark_style).collect();
     rsx! {
         dialog {
@@ -442,6 +465,20 @@ mod tests {
             need: 1,
             earned_on: day,
         }
+    }
+
+    #[test]
+    fn every_badge_has_a_colour_token_that_tokens_css_defines() {
+        let tokens = include_str!("../../assets/tokens.css");
+        for kind in &werdy_core::BADGES {
+            let (_, token) = super::BADGE_COLOURS
+                .iter()
+                .find(|(id, _)| *id == kind.id)
+                .unwrap_or_else(|| panic!("no colour for badge {}", kind.id));
+            assert!(tokens.contains(&format!("--{token}:")), "{token} missing");
+            assert_eq!(super::badge_style(kind), format!("--badge: var(--{token})"));
+        }
+        assert_eq!(super::BADGE_COLOURS.len(), werdy_core::BADGES.len());
     }
 
     #[test]
