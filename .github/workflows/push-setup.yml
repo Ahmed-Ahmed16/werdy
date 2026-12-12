@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# The live Supabase project. The owner can set the repository variable
+# SUPABASE_PROJECT_REF in the GitHub settings; until then the fallback holds.
+# A test in crates/xtask checks the fallback against the web app's config.
+env:
+  SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF || 'ysrvszrhkwgsqrrvvdhj' }}
+
 # Share the deploy lock so setup cannot race migrations or another setup.
 concurrency:
   group: supabase-deploy
@@ -58,6 +64,10 @@ jobs:
           }
           mask "$SUPABASE_ACCESS_TOKEN"
           mask "$SUPABASE_DB_URL"
+          if [[ ! "$SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]]; then
+            echo '::error::SUPABASE_PROJECT_REF must be a Supabase project ref: 20 lowercase letters or digits.'
+            exit 1
+          fi
           if [[ "$PUSH_SUBJECT" == 'mailto:' ]]; then
             PUSH_SUBJECT="mailto:$PUSH_CONTACT_EMAIL"
           fi
@@ -71,7 +81,7 @@ jobs:
           export PGCONNECT_TIMEOUT=30
           export VAPID_PUBLIC_KEY='' PUSH_CRON_SECRET=''
           new_secrets=false
-          secrets=$(supabase secrets list --project-ref ysrvszrhkwgsqrrvvdhj --output json)
+          secrets=$(supabase secrets list --project-ref "$SUPABASE_PROJECT_REF" --output json)
           has_public=$(jq -er 'if type == "array" then any(.[]; .name == "VAPID_PUBLIC_KEY") | tostring else error("Expected a secrets array") end' <<< "$secrets")
           if [[ "$has_public" == false ]]; then
             keys=$(npx --yes web-push@3.6.7 generate-vapid-keys --json)
@@ -85,26 +95,28 @@ jobs:
               "VAPID_PRIVATE_KEY=$VAPID_PRIVATE_KEY" \
               "VAPID_SUBJECT=$PUSH_SUBJECT" \
               "PUSH_CRON_SECRET=$PUSH_CRON_SECRET" | \
-              supabase secrets set --project-ref ysrvszrhkwgsqrrvvdhj --env-file /dev/stdin
+              supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" --env-file /dev/stdin
             unset keys VAPID_PRIVATE_KEY
             new_secrets=true
           else
             echo 'Existing VAPID keys kept. No function secrets changed.'
           fi
           export NEW_PUSH_SECRETS="$new_secrets"
+          export SUPABASE_PROJECT_URL="https://$SUPABASE_PROJECT_REF.supabase.co"
           # Read values from env inside psql, with SQL literal quoting.
           # Hide SQL errors too: an expanded statement could contain a key.
           if ! psql -X -d "$SUPABASE_DB_URL" --set ON_ERROR_STOP=1 > /dev/null 2>&1 <<'SQL'
           \getenv new_secrets NEW_PUSH_SECRETS
           \getenv public_key VAPID_PUBLIC_KEY
           \getenv cron_secret PUSH_CRON_SECRET
+          \getenv project_url SUPABASE_PROJECT_URL
           begin;
           select exists(select 1 from vault.secrets where name = 'werdy_push_project_url') as has_url \gset
           \if :has_url
-          select vault.update_secret(id, 'https://ysrvszrhkwgsqrrvvdhj.supabase.co')
+          select vault.update_secret(id, :'project_url')
           from vault.secrets where name = 'werdy_push_project_url';
           \else
-          select vault.create_secret('https://ysrvszrhkwgsqrrvvdhj.supabase.co', 'werdy_push_project_url');
+          select vault.create_secret(:'project_url', 'werdy_push_project_url');
           \endif
           \if :new_secrets
           select exists(select 1 from vault.secrets where name = 'werdy_push_cron_secret') as has_cron \gset
@@ -159,7 +171,7 @@ jobs:
           if [[ "$new_secrets" == true ]]; then
             # Save the public marker last so a failed first setup can retry.
             printf 'VAPID_PUBLIC_KEY=%s\n' "$VAPID_PUBLIC_KEY" | \
-              supabase secrets set --project-ref ysrvszrhkwgsqrrvvdhj --env-file /dev/stdin
+              supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" --env-file /dev/stdin
           fi
           public_key=$(psql -X -d "$SUPABASE_DB_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align \
             --command "select decrypted_secret from vault.decrypted_secrets where name = 'werdy_push_vapid_public_key'" 2>/dev/null)

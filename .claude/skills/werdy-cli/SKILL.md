@@ -53,7 +53,7 @@ Use these commands for the jobs below. Do not write a `.ps1`, `.sh` or Python sc
 
 ## SQL tests
 
-`.github/workflows/sql-tests.yml` runs on every pull request that touches `supabase/**`. It starts the real Supabase Postgres image with the CLI (only the database and auth, on a GitHub runner), applies every migration in file name order, reruns the two newest to prove it is safe to rerun, then runs each `supabase/tests/*.sql` with psql and `ON_ERROR_STOP`. A failed check fails the job. Nothing touches the live project. Docker is not usable on the owner's PC, so do not try to run these locally: push and read the job.
+`.github/workflows/sql-tests.yml` runs on every pull request that touches `supabase/**`. It starts the real Supabase Postgres image with the CLI (only the database and auth, on a GitHub runner), applies every migration in file name order, reruns every migration the pull request adds or changes to prove it is safe to rerun, then runs each `supabase/tests/*.sql` with psql and `ON_ERROR_STOP`. A failed check fails the job. Nothing touches the live project. Docker is not usable on the owner's PC, so do not try to run these locally: push and read the job.
 
 ## Releases
 

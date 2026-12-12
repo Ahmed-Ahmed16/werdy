@@ -12,18 +12,28 @@ on:
 
 permissions: {}
 
+# The live Supabase project. The owner can set the repository variable
+# SUPABASE_PROJECT_REF in the GitHub settings; until then the fallback holds.
+# A test in crates/xtask checks the fallback against the web app's config.
+env:
+  SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF || 'ysrvszrhkwgsqrrvvdhj' }}
+
 jobs:
   ping:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      # Public values, the same ones the web app ships with.
-      SUPABASE_URL: https://ysrvszrhkwgsqrrvvdhj.supabase.co
+      # A public value, the same one the web app ships with.
       SUPABASE_KEY: sb_publishable_4-gZvoma1DWo2GljgV2T0w_q6D1NivV
     steps:
       - name: Ask the project if it is up
         shell: bash
         run: |
+          if [[ ! "$SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]]; then
+            echo '::error::SUPABASE_PROJECT_REF must be a Supabase project ref: 20 lowercase letters or digits.'
+            exit 1
+          fi
+          SUPABASE_URL="https://$SUPABASE_PROJECT_REF.supabase.co"
           response=$(curl --silent --show-error \
             --retry 3 --retry-delay 20 --max-time 30 \
             --write-out '\n%{http_code}' \

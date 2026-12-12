@@ -34,7 +34,7 @@ Dependency picture: `core` at the bottom; `store` on `core`; `sync` on `core` an
 | `locales/ar`, `locales/en` | Fluent `.ftl` files, one per feature (section 7) |
 | `data/` | `starter-sets.toml` (catalog), `cities.jsonc`, `prayer-methods.json`, `consistency.json`, `editor-hijri-ranges.json`, `whats-new.json`. Also `time-slots.json` and `starter-sets/five-prayers.json`, which no code reads (`git grep` finds no reference). Their purpose is `___` (flagged) |
 | `supabase/` | `migrations/` (SQL, deploy live on merge), `tests/` (SQL checks), `functions/flag-scan` and `functions/push-send` (Edge Functions) |
-| `.github/` | `workflows/` (`ci.yml`, `android-debug.yml`, `sql-tests.yml`, `supabase-deploy.yml`, `release.yml`, `landing-rebuild.yml`, `backup.yml`, `keep-alive.yml`, `push-setup.yml`), `actions/flag-scan` (builds the wasm scanner), `release-notes.md` |
+| `.github/` | `workflows/` (`ci.yml`, `android-debug.yml`, `sql-tests.yml`, `supabase-deploy.yml`, `release.yml`, `landing-rebuild.yml`, `backup.yml`, `keep-alive.yml`, `push-setup.yml`), `actions/flag-scan` (builds the wasm scanner), `actions/setup-dx` (installs the pinned, checksummed Dioxus CLI; the dx version lives only there), `release-notes.md` |
 | `.claude/skills/` | Installed agent skills (see `AGENTS.md` section 6) plus the local `werdy-cli` skill. `.claude/settings.json` denies `rm`, `rmdir`, `git clean` |
 | `scripts/` | `backup.sh`, `service-worker.template.js`, PowerShell helpers (`prepare-pages.ps1`, `build-android-release.ps1`, `make-icons.ps1`, `test-android-release.ps1`), `tests/` (`service-worker.test.mjs`, `offline-smoke.mjs`, `backup.sh`) |
 | `.scratch/` | v1 spec drafts and idea notes, not code |
@@ -337,7 +337,7 @@ Rules: never edit a migration already on `main`, add a new one; every migration 
 
 `supabase/tests/*.sql`: each runs as the database owner inside `begin`, fakes users in `auth.users`, switches role with `set local role authenticated` and JWT claims, asserts in `do $$` blocks, and rolls back. Files: `sync.sql`, `sharing_checks.sql`, `watch_request_checks.sql`, `delete_account_checks.sql`, `push_checks.sql`, `keep_alive_checks.sql`, `cohort_checks.sql`, `cohort_invite_checks.sql`, `cohort_flag_context_checks.sql`, `cohort_starter_checks.sql`, `cohort_starter_tie_checks.sql`, `cohort_starter_upgrade_checks.sql`, `starter_note_aliases.sql`, `day_boundary_checks.sql`, `flag_warning_checks.sql`, `flag_boundary_compatibility_checks.sql`, `flag_push_retry_checks.sql`, `flag_scan_gap_checks.sql`, `flag_scan_claim_order_checks.sql`, `flag_device_poll_checks.sql`.
 
-They run in `.github/workflows/sql-tests.yml` on pull requests that touch `supabase/**`: `supabase start` on the real Supabase Postgres image applies every migration in file name order, the two newest migrations are run again (rerun safety), then every test file runs with `psql -v ON_ERROR_STOP=1`. Nothing touches the live project. Locally the same steps need the Supabase CLI and Docker.
+They run in `.github/workflows/sql-tests.yml` on pull requests that touch `supabase/**`: `supabase start` on the real Supabase Postgres image applies every migration in file name order, every migration the pull request adds or changes is run again (rerun safety; a manual run with no base branch reruns the two newest), then every test file runs with `psql -v ON_ERROR_STOP=1`. Nothing touches the live project. Locally the same steps need the Supabase CLI and Docker.
 
 ### Deploy
 
