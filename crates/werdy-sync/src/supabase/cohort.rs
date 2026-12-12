@@ -5,6 +5,7 @@
 use serde::Serialize;
 
 use crate::cohort::{Cohort, CohortFlagContext, MyCohort, check_cohort_batch, check_watcher_batch};
+use crate::reasons::{Refusal, ReplyError};
 use crate::{Pending, SupabaseBackend, SyncError, invalid};
 
 #[derive(Serialize)]
@@ -31,7 +32,7 @@ struct CohortBatch<'a> {
 
 fn id_ok(id: &str) -> Result<(), SyncError> {
     if id.is_empty() || id.len() > 64 {
-        return Err(invalid("invalid id"));
+        return Err(invalid(ReplyError::Id));
     }
     Ok(())
 }
@@ -117,7 +118,7 @@ impl SupabaseBackend {
         let rpc = match expected.change {
             crate::Change::Note { note: Some(_), .. } => "werdy_watcher_archive_note",
             crate::Change::DeedNote { note: Some(_), .. } => "werdy_watcher_archive_deed_note",
-            _ => return Err(invalid("note required")),
+            _ => return Err(invalid(ReplyError::NoteRequired)),
         };
         #[derive(Serialize)]
         struct ArchiveNote<'a> {
@@ -177,7 +178,7 @@ impl SupabaseBackend {
         id_ok(owner_id)?;
         check_watcher_batch(std::slice::from_ref(op))?;
         if !matches!(op.change, crate::Change::DeedNote { note: Some(_), .. }) {
-            return Err(invalid("deed note required"));
+            return Err(invalid(ReplyError::DeedNoteRequired));
         }
         #[derive(Serialize)]
         struct SaveDeedNote<'a> {
@@ -216,7 +217,7 @@ fn ok_reply(reply: &serde_json::Value) -> Result<(), SyncError> {
     if reply.get("ok") == Some(&serde_json::Value::Bool(true)) {
         Ok(())
     } else {
-        Err(invalid("cohort request refused"))
+        Err(invalid(Refusal::CohortRequest))
     }
 }
 

@@ -43,12 +43,19 @@ pub struct Schedule {
     requested: bool,
 }
 
+/// How long a save waits before it syncs, so quick taps share one sync.
+pub(crate) const SYNC_AFTER_SAVE_MS: u64 = 3_000;
+/// How long after a good sync the next one runs on its own.
+pub(crate) const SYNC_EVERY_MS: u64 = 300_000;
+/// How long after a failed sync it tries again.
+pub(crate) const SYNC_RETRY_MS: u64 = 30_000;
+
 impl Schedule {
     pub fn is_running(&self) -> bool {
         self.running
     }
     pub fn saved(&mut self, now: u64) {
-        self.due = Some(now.saturating_add(3_000));
+        self.due = Some(now.saturating_add(SYNC_AFTER_SAVE_MS));
         self.dirty = true;
     }
     pub fn start(&mut self, now: u64) -> bool {
@@ -69,9 +76,9 @@ impl Schedule {
     }
     pub fn finish(&mut self, now: u64, success: bool) {
         self.running = false;
-        self.periodic = success.then(|| now.saturating_add(300_000));
+        self.periodic = success.then(|| now.saturating_add(SYNC_EVERY_MS));
         if !self.dirty {
-            self.due = (!success).then(|| now.saturating_add(30_000));
+            self.due = (!success).then(|| now.saturating_add(SYNC_RETRY_MS));
         }
     }
     pub fn immediate(&mut self) {
@@ -523,7 +530,9 @@ impl AccountStore {
         self.reread_session(&mut account)
             .map_err(|_| SyncError::Backend("account storage failed".into()))?;
         if account.generation != generation {
-            return Err(SyncError::Invalid("account changed".into()));
+            return Err(SyncError::Invalid(
+                werdy_sync::LocalError::AccountChanged.into(),
+            ));
         }
         let session = account.session.clone().ok_or(SyncError::Http(401))?;
         if account.session_write_pending {

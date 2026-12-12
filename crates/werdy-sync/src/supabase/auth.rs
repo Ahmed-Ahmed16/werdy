@@ -2,6 +2,7 @@
 //! are included in an error. Saved sessions contain secrets and stay local.
 
 use super::{SupabaseBackend, check_status, parse_response, transport_error};
+use crate::reasons::ReplyError;
 use crate::{SyncError, invalid};
 use serde::{Deserialize, Serialize};
 
@@ -38,7 +39,7 @@ impl Session {
             || self.email.as_ref().is_some_and(|email| email.len() > 320)
             || self.expires_at == 0
         {
-            return Err(invalid("invalid saved session"));
+            return Err(invalid(ReplyError::SavedSession));
         }
         super::authorization(&self.access_token)?;
         Ok(())
@@ -83,7 +84,7 @@ impl SupabaseAuth {
             || raw_nonce.len() != 64
             || !raw_nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
-            return Err(invalid("invalid Google credential"));
+            return Err(invalid(ReplyError::GoogleCredential));
         }
         #[derive(Serialize)]
         struct Grant<'a> {
@@ -119,7 +120,7 @@ impl SupabaseAuth {
             )
             .await?;
         if refreshed.user_id != session.user_id {
-            return Err(invalid("refreshed session changed owner"));
+            return Err(invalid(ReplyError::SessionOwnerChanged));
         }
         Ok(refreshed)
     }
@@ -155,8 +156,8 @@ fn session_from_json(body: &[u8], now_seconds: u64) -> Result<Session, SyncError
         (Some(expiry), _) => expiry,
         (None, Some(seconds)) => now_seconds
             .checked_add(seconds)
-            .ok_or_else(|| invalid("invalid session expiry"))?,
-        _ => return Err(invalid("missing session expiry")),
+            .ok_or_else(|| invalid(ReplyError::SessionExpiry))?,
+        _ => return Err(invalid(ReplyError::MissingSessionExpiry)),
     };
     let session = Session {
         access_token: response.access_token,

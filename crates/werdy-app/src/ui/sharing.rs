@@ -8,8 +8,8 @@ use dioxus::prelude::*;
 use std::{rc::Rc, time::Duration};
 use werdy_store::{MemoryStore, Store};
 use werdy_sync::{
-    SentWatchRequest, SharePerson, SyncError, WATCH_REQUEST_LIMIT, WatchDirection, WatchRequest,
-    WatchView, normalize_email,
+    InvalidReason, Refusal, SentWatchRequest, SharePerson, SyncError, WATCH_REQUEST_LIMIT,
+    WatchDirection, WatchRequest, WatchView, normalize_email,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -205,12 +205,11 @@ impl Sharing {
             }
             // The request was cancelled, expired or answered elsewhere. Reload
             // the lists so its card leaves.
-            Err(SyncError::Invalid(reason))
-                if reason == "share request refused"
-                    && matches!(
-                        request,
-                        Request::Accept(..) | Request::Answer(..) | Request::Decline(_)
-                    ) =>
+            Err(SyncError::Invalid(InvalidReason::Refused(Refusal::ShareRequest)))
+                if matches!(
+                    request,
+                    Request::Accept(..) | Request::Answer(..) | Request::Decline(_)
+                ) =>
             {
                 if let Request::Accept(id, _) | Request::Answer(id, ..) | Request::Decline(id) =
                     request
@@ -796,7 +795,7 @@ mod tests {
         let mut sharing = Sharing::default();
         sharing.receive(
             &code_request,
-            Err(SyncError::Invalid("share request refused".into())),
+            Err(SyncError::Invalid(Refusal::ShareRequest.into())),
         );
         assert_eq!(sharing.error, Some("support-code-error"));
     }
@@ -944,7 +943,7 @@ mod tests {
         let mut sharing = Sharing::default();
         for error in [
             SyncError::Http(400),
-            SyncError::Invalid("bad payload".into()),
+            SyncError::Invalid(werdy_sync::ReplyError::ShareReply.into()),
         ] {
             sharing.receive(&Request::Answer("r".into(), None, None), Err(error));
             assert_eq!(sharing.card_error("r"), Some("sharing-request-error"));
@@ -971,7 +970,7 @@ mod tests {
         let answer = Request::Answer("r1".into(), None, None);
         let reload = sharing.receive(
             &answer,
-            Err(SyncError::Invalid("share request refused".into())),
+            Err(SyncError::Invalid(Refusal::ShareRequest.into())),
         );
         assert!(reload);
         assert_eq!(sharing.card_error("r1"), Some("support-request-gone"));
@@ -989,7 +988,7 @@ mod tests {
             let mut sharing = Sharing::default();
             sharing.receive(
                 &Request::Accept("request".into(), WatchAccess::ReadOnly),
-                Err(SyncError::Invalid("share request refused".into())),
+                Err(SyncError::Invalid(Refusal::ShareRequest.into())),
             );
             sharing.start_request(&Request::Lists);
             sharing
