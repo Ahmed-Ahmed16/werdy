@@ -1655,6 +1655,19 @@ impl AppState {
     pub fn continue_first_run_own_deeds(&mut self) {
         self.show_screen(Screen::FirstRunLocation);
     }
+
+    /// Next on the own deeds step. A name still in the box when Next is
+    /// pressed is added first, so a deed typed without pressing Add is not
+    /// lost. If it cannot be added, the step stays open with the error.
+    pub fn finish_first_run_own_deeds(
+        &mut self,
+        typed_name: &str,
+        slot: &str,
+    ) -> Result<(), EditorError> {
+        self.add_first_run_deed(typed_name, slot)?;
+        self.continue_first_run_own_deeds();
+        Ok(())
+    }
     pub fn back_first_run_location(&mut self) {
         self.show_screen(Screen::FirstRunOwnDeeds);
     }
@@ -5906,6 +5919,51 @@ mod tests {
     }
 
     #[test]
+    fn first_run_next_keeps_a_typed_deed_that_was_not_added() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        state.continue_first_run_sets();
+        state.finish_first_run_own_deeds("Morning walk", "any_time")?;
+        assert_eq!(state.screen, Screen::FirstRunLocation);
+        assert_eq!(state.data.first_run.own_deed_ids.len(), 1);
+        let id = *state
+            .data
+            .first_run
+            .own_deed_ids
+            .iter()
+            .next()
+            .ok_or("no deed")?;
+        assert_eq!(
+            state.deed_name(id),
+            Some(&werdy_store::DeedName::Text("Morning walk".to_owned()))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_next_with_an_empty_box_adds_nothing() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        state.continue_first_run_sets();
+        state.finish_first_run_own_deeds("   ", "any_time")?;
+        assert_eq!(state.screen, Screen::FirstRunLocation);
+        assert!(state.data.first_run.own_deed_ids.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn first_run_next_stays_when_the_typed_deed_is_refused() -> TestResult {
+        let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+        state.continue_first_run_sets();
+        assert!(
+            state
+                .finish_first_run_own_deeds("Walk", "no_such_slot")
+                .is_err()
+        );
+        assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
+        assert!(state.data.first_run.own_deed_ids.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn first_run_watcher_routes_location_and_summary() -> TestResult {
         let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
         state.continue_first_run_sets();
@@ -6232,7 +6290,7 @@ mod tests {
             rows,
             vec![
                 ("five_prayers".to_owned(), 6),
-                ("quran".to_owned(), 3),
+                ("quran".to_owned(), 4),
                 ("first-run-own-row".to_owned(), 1),
             ]
         );
@@ -6597,7 +6655,7 @@ mod tests {
         state.toggle_first_run_set("quran")?;
         state.save_to(&store);
         let quran_ids: Vec<_> = state.data.deeds.iter().map(|deed| deed.id).collect();
-        assert_eq!(quran_ids.len(), 3);
+        assert_eq!(quran_ids.len(), 4);
 
         let mut next_day = AppState::start(&store, first_day.next()?, slot_order());
         assert_eq!(next_day.screen, Screen::FirstRunSets);
@@ -6645,7 +6703,7 @@ mod tests {
         state.toggle_first_run_set("quran")?;
         assert_eq!(state.screen, Screen::FirstRunSets);
         assert_eq!(state.data.chosen_sets, BTreeSet::from(["quran".into()]));
-        assert_eq!(state.data.deeds.len(), 3);
+        assert_eq!(state.data.deeds.len(), 4);
         assert_eq!(
             state.data.first_run.setup_deed_ids.len(),
             state.data.deeds.len()
@@ -6684,7 +6742,7 @@ mod tests {
     }
 
     #[test]
-    fn first_run_quran_only_path_has_three_quran_deeds() -> TestResult {
+    fn first_run_quran_only_path_has_four_quran_deeds() -> TestResult {
         let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
         pick_first_run_sets(&mut state, &["quran"])?;
         state.continue_first_run_own_deeds();
@@ -6693,7 +6751,7 @@ mod tests {
         assert_eq!(state.screen, Screen::FirstRunSummary);
         assert_eq!(
             state.first_run_summary_rows()?,
-            vec![("quran".to_owned(), 3)]
+            vec![("quran".to_owned(), 4)]
         );
         state.finish_first_run(Screen::Sheet);
         assert_eq!(state.screen, Screen::Sheet);

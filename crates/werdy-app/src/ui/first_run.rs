@@ -197,7 +197,12 @@ pub fn OwnDeedsStep() -> Element {
                 }
             }
             footer { class: "first-run-footer",
-                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-next")} }
+                button { r#type: "button", class: "primary-button", onclick: move |_| {
+                    match actions.change_deed(|state| state.finish_first_run_own_deeds(&name(), &slot())) {
+                        Ok(()) => { name.set(String::new()); error.set(None); }
+                        Err(problem) => error.set(Some(problem)),
+                    }
+                }, {i18n.t("first-run-next")} }
                 div { class: "first-run-secondary-links",
                     if state.read().data.first_run.own_deed_ids.is_empty() {
                         button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-skip")} }
