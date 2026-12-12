@@ -1200,7 +1200,8 @@ fn StreakMomentLine(moment: crate::state::StreakMoment) -> Element {
                 class: "milestone-chip-dismiss",
                 aria_label: i18n.t("streak-moment-dismiss"),
                 title: i18n.t("streak-moment-dismiss"),
-                onclick: move |_| actions.change(|app| app.dismiss_streak_moment(day)),
+                // Remember, not change: a clock problem must never keep it up.
+                onclick: move |_| actions.remember(|app| app.dismiss_streak_moment(day)),
                 CrossIcon {}
             }
         }
