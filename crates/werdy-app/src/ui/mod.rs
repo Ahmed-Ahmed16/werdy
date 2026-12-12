@@ -668,9 +668,17 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     // just earned. A new badge waits while a replay is open.
     let mut replay = use_signal(|| None::<&'static str>);
     use_context_provider(|| badges::BadgeReplay(replay));
-    let mut fresh_badge = use_signal(|| None::<&'static str>);
+    // The badge just earned, with the records it belongs to, so an account
+    // switch never shows one account's moment to another.
+    let mut fresh_badge = use_signal(|| None::<(u64, &'static str)>);
     use_effect(move || {
-        if replay().is_some() || fresh_badge().is_some() {
+        let generation = state.read().records_generation;
+        let open = fresh_badge().is_some_and(|(owner, _)| owner == generation);
+        // Picked only when it can show at once: a note dialog or prompt
+        // comes first, and the moment is saved as shown when it is picked.
+        let note_shown = note_open().is_some_and(|note| note.records_generation == generation)
+            || (state.read().screen == Screen::Sheet && state.read().note_prompt().is_some());
+        if replay().is_some() || open || note_shown {
             return;
         }
         let waiting = {
@@ -680,7 +688,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 .map(|kind| kind.id)
         };
         if let Some(id) = waiting {
-            fresh_badge.set(Some(id));
+            fresh_badge.set(Some((generation, id)));
             // Saved as the moment opens, not when it closes, so another
             // tab never opens the same one. Remember, not change: a clock
             // problem must never keep this full screen moment open.
@@ -812,7 +820,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                         platform::focus_element(&badges::tile_button_id(id));
                     },
                 }
-            } else if let Some(id) = fresh_badge() {
+            } else if let Some((_, id)) = fresh_badge().filter(|(owner, _)| *owner == records_generation) {
                 badges::BadgeMoment {
                     key: "{id}",
                     id,

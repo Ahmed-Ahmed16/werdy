@@ -299,6 +299,9 @@ pub fn BadgeMoment(id: &'static str, fresh: bool, on_close: EventHandler<()>) ->
     let i18n = use_i18n();
     use_hook(crate::platform::remember_focus);
     use_effect(|| crate::platform::show_modal(MOMENT_ID));
+    // Gone without a close, as when the records change under it: drop the
+    // remembered control so a later moment never focuses a stale one.
+    use_drop(crate::platform::forget_focus);
     let close = move || {
         crate::platform::close_modal(MOMENT_ID);
         crate::platform::restore_focus(FOCUS_FALLBACK);

@@ -575,8 +575,8 @@ pub struct AppState {
     /// Badges another tab earned while this one was open. Their moment
     /// belongs to that tab, so this one never shows it. Not saved.
     quiet_badges: BTreeSet<&'static str>,
-    /// The badges first settled here before this device had any history,
-    /// as on a new device before sign in. Not saved.
+    /// The badges settled here before this device had any history, as on a
+    /// new device before sign in. Read again from the data at each start.
     baseline_before_history: bool,
     last_saved_data: OwnerData,
     pub(crate) records_generation: u64,
@@ -614,6 +614,7 @@ impl AppState {
         store: &dyn Store,
         held_deed_ids: &BTreeSet<DeedId>,
     ) {
+        let had_history = has_history(&self.data);
         if self.owner_changed(store) {
             self.replace_owner(
                 Some(records),
@@ -628,6 +629,7 @@ impl AppState {
             self.move_level_deeds_to_groups(store, held_deed_ids);
         }
         self.apply_friday_jumuah(store, held_deed_ids);
+        self.settle_arrived_and_save(had_history, store);
     }
 
     /// Loads saved data. Empty storage opens setup. Unreadable data is never overwritten.
@@ -650,6 +652,7 @@ impl AppState {
             Err(_) => (OwnerData::default(), SaveStatus::LoadFailed),
         };
         let last_saved_data = data.clone();
+        let baseline_before_history = settled_before_history(&data);
         let migrated = crate::starter::migrate_legacy_prayers(&mut data);
         let screen = Self::first_run_view(&data);
         let mut state = Self {
@@ -672,7 +675,7 @@ impl AppState {
             streak_cache: RefCell::new(None),
             badges_cache: RefCell::new(None),
             quiet_badges: BTreeSet::new(),
-            baseline_before_history: false,
+            baseline_before_history,
             last_saved_data,
             records_generation,
             pending_settings: PendingSettings::default(),
@@ -948,7 +951,7 @@ impl AppState {
             return;
         }
         self.data.celebrated_badges = Some(self.earned_badge_ids());
-        self.baseline_before_history = self.data.marks.is_empty();
+        self.baseline_before_history = !has_history(&self.data);
         self.save_to(store);
     }
 
@@ -964,25 +967,38 @@ impl AppState {
     /// first history that arrives from elsewhere, such as an account after
     /// sign in, counts as there at that settle: its badges open calmly.
     /// Badges earned after it arrives still get their moment (0068).
-    /// `had_marks` says whether this device had marks of its own before.
-    fn settle_history_that_arrived(&mut self, had_marks: bool) {
+    /// `had_history` says whether this device had a history of its own
+    /// before. Says whether the celebrated set changed.
+    fn settle_history_that_arrived(&mut self, had_history: bool) -> bool {
         if !self.baseline_before_history {
-            return;
+            return false;
         }
-        if had_marks {
+        if had_history {
             // The owner began a history here first.
             self.baseline_before_history = false;
-            return;
+            return false;
         }
-        if self.data.marks.is_empty() {
-            return;
+        if !has_history(&self.data) {
+            return false;
         }
         self.baseline_before_history = false;
         let earned = self.earned_badge_ids();
-        self.data
+        let celebrated = self
+            .data
             .celebrated_badges
-            .get_or_insert_with(BTreeSet::new)
-            .extend(earned);
+            .get_or_insert_with(BTreeSet::new);
+        let before = celebrated.len();
+        celebrated.extend(earned);
+        celebrated.len() != before
+    }
+
+    /// Settles history that arrived from elsewhere and saves the result at
+    /// once, so a tab closed before its next save cannot bring those
+    /// moments back.
+    fn settle_arrived_and_save(&mut self, had_history: bool, store: &dyn Store) {
+        if self.settle_history_that_arrived(had_history) {
+            self.save_to(store);
+        }
     }
 
     pub fn dismiss_milestone(&mut self, level: usize) {
@@ -2597,7 +2613,6 @@ impl AppState {
         let screen = self.screen;
         let mut location_request = self.location_request;
         location_request.cancel();
-        let had_marks = !self.data.marks.is_empty();
         let baseline_before_history = self.baseline_before_history;
         *self = Self::from_loaded(
             Ok(stored),
@@ -2607,8 +2622,7 @@ impl AppState {
         );
         self.held_deed_ids = held_deed_ids;
         self.location_request = location_request;
-        self.baseline_before_history = baseline_before_history;
-        self.settle_history_that_arrived(had_marks);
+        self.baseline_before_history |= baseline_before_history;
         if self.data.first_run_complete
             && matches!(
                 screen,
@@ -2633,10 +2647,13 @@ impl AppState {
         if self.save_status == SaveStatus::LoadFailed {
             return;
         }
+        let mut settled = false;
         self.save_status = match store.load() {
             Ok(stored) => {
                 if self.owner_changed(store) {
+                    let had_history = has_history(&self.data);
                     self.replace_owner(stored, store.owner_generation(), store.held_deed_ids());
+                    self.settle_arrived_and_save(had_history, store);
                     return;
                 }
                 if stored
@@ -2723,10 +2740,10 @@ impl AppState {
                         if history_changed {
                             self.invalidate_kept_days();
                         }
-                        let had_marks = !self.data.marks.is_empty();
+                        let had_history = has_history(&self.data);
                         self.data = merged;
                         self.last_saved_data.clone_from(&self.data);
-                        self.settle_history_that_arrived(had_marks);
+                        settled = self.settle_history_that_arrived(had_history);
                         self.pending_settings = PendingSettings::default();
                         self.sets_dirty = false;
                         self.first_run_dirty = false;
@@ -2743,6 +2760,9 @@ impl AppState {
             }
             Err(_) => SaveStatus::SaveFailed,
         };
+        if settled {
+            self.save_to(store);
+        }
     }
 
     /// Reloads another tab's save and keeps local changes that are newer.
@@ -2752,10 +2772,12 @@ impl AppState {
         }
         match store.load() {
             Ok(stored) if self.owner_changed(store) => {
+                let had_history = has_history(&self.data);
                 self.replace_owner(stored, store.owner_generation(), store.held_deed_ids());
+                self.settle_arrived_and_save(had_history, store);
             }
             Ok(Some(stored)) => {
-                let had_marks = !self.data.marks.is_empty();
+                let had_history = has_history(&self.data);
                 self.held_deed_ids = store.held_deed_ids();
                 if !self.data.first_run_complete
                     && (stored.first_run_complete
@@ -2792,7 +2814,7 @@ impl AppState {
                     self.data = stored;
                     self.last_saved_data.clone_from(&self.data);
                     self.invalidate_kept_days();
-                    self.settle_history_that_arrived(had_marks);
+                    let settled = self.settle_history_that_arrived(had_history);
                     self.save_status = SaveStatus::Saved;
                     self.deed_changes.clear();
                     self.renamed_deeds.clear();
@@ -2800,11 +2822,14 @@ impl AppState {
                     self.sets_dirty = false;
                     self.first_run_dirty = false;
                     self.adopt_first_run_view();
+                    if settled {
+                        self.save_to(store);
+                    }
                 } else {
                     self.data = merged;
                     self.last_saved_data = stored;
                     self.invalidate_kept_days();
-                    self.settle_history_that_arrived(had_marks);
+                    self.settle_history_that_arrived(had_history);
                     self.save_to(store);
                 }
             }
@@ -2834,6 +2859,21 @@ impl AppState {
         self.save_status = SaveStatus::Saved;
         true
     }
+}
+
+/// Whether the data holds any history: a mark or a note, which a note with
+/// credit makes a record of its own.
+fn has_history(data: &OwnerData) -> bool {
+    !(data.marks.is_empty() && data.day_notes.is_empty() && data.deed_notes.is_empty())
+}
+
+/// The badges settled on this device before it had any history, so the
+/// first history to arrive opens calmly (0068).
+fn settled_before_history(data: &OwnerData) -> bool {
+    data.celebrated_badges
+        .as_ref()
+        .is_some_and(BTreeSet::is_empty)
+        && !has_history(data)
 }
 
 #[cfg(test)]
@@ -3290,8 +3330,8 @@ mod tests {
         app.reload_from(&store);
         assert_eq!(
             store.inner.load()?.and_then(|data| data.celebrated_badges),
-            None,
-            "the switch writes nothing"
+            Some(["record-3".to_owned()].into()),
+            "the arrived history is settled and saved"
         );
         assert_eq!(app.badge_moment(), None, "the old badge stays quiet");
 
@@ -3322,7 +3362,44 @@ mod tests {
                 .any(|badge| badge.kind.id == "record-3" && badge.earned_on == Some(yesterday))
         );
         assert_eq!(app.badge_moment(), None, "it was there before this device");
+
+        // Saved at once: a tab that closes now still opens calmly.
+        let reopened = started(&store)?;
+        assert_eq!(reopened.badge_moment(), None);
         Ok(())
+    }
+
+    #[test]
+    fn history_that_arrives_in_a_later_session_opens_calmly() -> TestResult {
+        let store = MemoryStore::default();
+        let mut first = started(&store)?;
+        first.settle_badges_on_open(&store);
+        assert_eq!(first.data.celebrated_badges, Some(BTreeSet::new()));
+
+        // The app closes. Next time it opens, sign in brings the history.
+        let mut later = started(&store)?;
+        later.settle_badges_on_open(&store);
+        let mut pulled = prayers_marked_back(3, 3)?;
+        pulled.celebrated_badges = None;
+        store.save(&pulled)?;
+        later.reload_from(&store);
+        assert_eq!(later.badge_moment(), None);
+        assert_eq!(
+            store.load()?.and_then(|data| data.celebrated_badges),
+            Some(["record-3".to_owned()].into())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_settled_empty_device_waits_for_its_history() {
+        let mut data = OwnerData {
+            celebrated_badges: Some(BTreeSet::new()),
+            ..OwnerData::default()
+        };
+        assert!(super::settled_before_history(&data));
+        data.celebrated_badges = None;
+        assert!(!super::settled_before_history(&data), "never settled");
     }
 
     #[test]

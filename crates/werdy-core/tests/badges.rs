@@ -388,6 +388,39 @@ fn a_ramadan_of_28_days_after_an_offset_jump_earns_it() -> Result<(), Box<dyn st
     Ok(())
 }
 
+/// An offset change on the first day of Ramadan makes that day Hijri day 2,
+/// so the month has no day 1. Its 29 werdy days, all kept, still earn it.
+#[test]
+fn a_ramadan_that_starts_on_hijri_day_2_earns_it() -> Result<(), Box<dyn std::error::Error>> {
+    let (plain, length) = ramadan_1448()?;
+    assert_eq!(length, 30, "the plain month has 30 days");
+    let mut calendar = CalendarSettings::default();
+    calendar.change_offset(plain, HijriOffset::new(1)?)?;
+    assert_eq!(plain.hijri(calendar.offset_on(plain))?.day, 2);
+    assert_eq!(
+        plain
+            .previous()?
+            .hijri(calendar.offset_on(plain.previous()?))?
+            .month,
+        8
+    );
+
+    let month = days_from(plain, 29)?;
+    let after = month.last().ok_or("empty month")?.next()?;
+    assert_eq!(after.hijri(calendar.offset_on(after))?.month, 10);
+    let mut book = Book::new(plain);
+    book.count_days(&month);
+    let records = OwnerRecords {
+        calendar,
+        ..book.records()
+    };
+    let list = badges(&records, after, &sources());
+    let ramadan = find(&list, "ramadan")?;
+    assert_eq!(ramadan.earned_on, month.last().copied());
+    assert_eq!((ramadan.have, ramadan.need), (29, 29));
+    Ok(())
+}
+
 /// The offset adds a 31st day, and that day is today and not yet kept. The
 /// progress shows 30 of 31, and the badge waits.
 #[test]

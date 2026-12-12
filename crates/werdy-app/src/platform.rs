@@ -951,6 +951,14 @@ pub fn remember_focus() {
     }
 }
 
+/// Drops the control remembered by `remember_focus` without focusing it.
+pub fn forget_focus() {
+    #[cfg(target_os = "android")]
+    let _ = dioxus::document::eval("window.werdyFocusReturn = null;");
+    #[cfg(target_arch = "wasm32")]
+    FOCUS_RETURN.with(|slot| slot.replace(None));
+}
+
 /// Gives focus back to the control remembered by `remember_focus`. When
 /// that control has left the page, focus goes to the element with id
 /// `fallback`, so keyboard users never land at the top of the page.
