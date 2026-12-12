@@ -154,9 +154,8 @@ mod tests {
         assert!(migration.contains("'^[a-z_]{1,32}$'"));
         // The flat validator (#451) sorts after that migration and must keep
         // the same rule.
-        let flat = include_str!(
-            "../../../supabase/migrations/20261212100200_palette_any_code_flat.sql"
-        );
+        let flat =
+            include_str!("../../../supabase/migrations/20261212100200_palette_any_code_flat.sql");
         assert!(flat.contains("'^[a-z_]{1,32}$'"));
     }
 

@@ -2263,7 +2263,7 @@ impl AppState {
             || !changes.created.is_empty()
             || self.data != self.last_saved_data;
         if changed {
-            self.data.clone_from(&self.last_saved_data);
+            (*self.data).clone_from(&self.last_saved_data);
         }
         changed
     }

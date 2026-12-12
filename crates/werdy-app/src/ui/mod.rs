@@ -910,7 +910,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_effect(use_reactive(
         (&theme, &palette, &language_code),
         move |(theme, palette, language)| {
-            platform::remember_appearance(mode, theme, palette, language);
+            platform::remember_appearance(mode, theme.code(), palette.code(), language);
         },
     ));
     if sharing.read().selected.is_some() {
