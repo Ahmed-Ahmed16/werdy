@@ -4607,6 +4607,13 @@ button.report-dot-button:focus-visible {
   background: var(--on-primary);
 }
 
+/* A switch whose reminder cannot come yet, like the streak reminder
+   without the Isha reminder: grayed out, still pressable to change the
+   saved choice. */
+.reminder-switch-waiting {
+  opacity: 0.45;
+}
+
 .reminder-switch input:focus-visible + span::before {
   outline: var(--stroke-strong) solid var(--primary);
   outline-offset: var(--stroke-strong);
@@ -5313,3 +5320,15 @@ button.report-dot-button:focus-visible {
   }
 }
 /* Safe areas: end. */
+
+/* The after Isha streak reminder row (issue 431): the flame sits where the
+   prayer icons sit in the rows above it. */
+.streak-reminder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.streak-reminder-help {
+  margin-block-start: 0;
+}

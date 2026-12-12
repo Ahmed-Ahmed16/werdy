@@ -422,6 +422,101 @@ mod tests {
             );
         }
     }
+    thread_local! {
+        /// Location saved, Isha reminder on, streak reminder chosen.
+        static STREAK_ROW_CASE: std::cell::Cell<(bool, bool, bool)> =
+            const { std::cell::Cell::new((true, true, true)) };
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn streak_reminder_row_texts(location: bool, isha: bool, chosen: bool) -> Vec<String> {
+        use dioxus::prelude::*;
+        use werdy_core::SlotKey;
+        use werdy_store::{PrayerDelay, SlotReminder};
+
+        fn rows() -> Element {
+            let (location, isha, chosen) = STREAK_ROW_CASE.with(std::cell::Cell::get);
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| Rc::new(demo_store()));
+            let state = use_signal(|| {
+                let mut app = start_app_state(DataMode::Normal, &store).unwrap();
+                app.data.settings.language = "en".into();
+                app.data.settings.show_streak = true;
+                app.data.settings.reminders.slots.clear();
+                app.data.settings.location = if location {
+                    werdy_store::Location::new(
+                        Some("cairo".to_owned()),
+                        Some("EG".to_owned()),
+                        30.04,
+                        31.24,
+                    )
+                } else {
+                    None
+                };
+                if isha {
+                    app.set_slot_reminder(
+                        SlotKey::new("isha"),
+                        Some(SlotReminder::Prayer {
+                            offset_minutes: PrayerDelay::try_from(10).unwrap(),
+                        }),
+                    );
+                }
+                app.set_streak_reminder(chosen);
+                app
+            });
+            let store = use_signal(|| store as Rc<dyn werdy_store::Store>);
+            use_context_provider(|| state);
+            use_context_provider(|| super::context::Actions::new(state, store));
+            rsx! { super::reminders::PrayerReminderRows {} }
+        }
+
+        STREAK_ROW_CASE.with(|case| case.set((location, isha, chosen)));
+        let mut dom = VirtualDom::new(rows);
+        let edits = dom.rebuild_to_vec();
+        edits
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_streak_reminder_row_says_what_it_waits_for() {
+        let texts = crate::i18n::Texts::load();
+        let word = |key| texts.get(crate::i18n::Language::English, key, &[]);
+        let waiting = ["reminders-waiting-location", "reminders-waiting-isha"];
+        let count = |shown: &[String], key| shown.iter().filter(|text| **text == word(key)).count();
+        for ((location, isha, chosen), expected) in [
+            ((false, true, true), Some("reminders-waiting-location")),
+            ((false, false, true), Some("reminders-waiting-isha")),
+            ((true, false, true), Some("reminders-waiting-isha")),
+            ((true, true, true), Some("reminders-on")),
+            ((true, true, false), None),
+            ((true, false, false), None),
+            ((false, true, false), None),
+        ] {
+            let shown = streak_reminder_row_texts(location, isha, chosen);
+            for key in waiting.iter().chain(&["reminders-on"]) {
+                let want = usize::from(expected == Some(*key));
+                assert_eq!(
+                    count(&shown, key),
+                    want,
+                    "{key} for {location} {isha} {chosen}"
+                );
+            }
+            // The other prayer rows say Off for themselves; the streak row
+            // adds one more Off exactly when the owner turned it off.
+            let chosen_twin = streak_reminder_row_texts(location, isha, true);
+            assert_eq!(
+                count(&shown, "reminders-off"),
+                count(&chosen_twin, "reminders-off") + usize::from(!chosen),
+            );
+        }
+    }
+
     #[test]
     #[allow(clippy::unwrap_used)]
     fn notifications_page_mounts_with_real_and_demo_contexts() {

@@ -483,6 +483,7 @@ struct PendingSettings {
     offsets: BTreeMap<WerdyDay, HijriOffset>,
     slot_reminders: BTreeMap<SlotKey, Option<SlotReminder>>,
     deed_reminders: BTreeMap<DeedId, Option<ClockTime>>,
+    streak_reminder: Option<bool>,
 }
 
 impl PendingSettings {
@@ -531,6 +532,9 @@ impl PendingSettings {
                     settings.reminders.deeds.remove(id);
                 }
             }
+        }
+        if let Some(on) = self.streak_reminder {
+            settings.reminders.streak = on;
         }
     }
 }
@@ -2236,6 +2240,35 @@ impl AppState {
             }
         }
         self.pending_settings.slot_reminders.insert(slot, reminder);
+    }
+
+    /// Turns the after Isha "keep your streak" reminder on or off (#431).
+    #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
+    pub fn set_streak_reminder(&mut self, on: bool) {
+        self.data.settings.reminders.streak = on;
+        self.pending_settings.streak_reminder = Some(on);
+    }
+
+    /// Whether a prayer reminder the owner turned on waits for a saved
+    /// location. The streak reminder (#431) waits for the Isha reminder
+    /// first, so it never asks for a location on its own: it is on by
+    /// default, and the button would show for everyone.
+    #[cfg(any(test, target_os = "android"))]
+    pub fn reminders_need_location(&self) -> bool {
+        let settings = &self.data.settings;
+        settings.location.is_none()
+            && settings
+                .reminders
+                .slots
+                .values()
+                .any(|rule| matches!(rule, SlotReminder::Prayer { .. }))
+    }
+
+    /// What the streak reminder waits for, if anything (#431). The switch
+    /// row is hidden while the streak is off, so that check stays out.
+    #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
+    pub fn streak_reminder_wait(&self) -> Option<werdy_reminders::StreakReminderWait> {
+        werdy_reminders::streak_reminder_wait(&self.data.settings)
     }
 
     fn set_deed_reminder(&mut self, id: DeedId, reminder: Option<ClockTime>) {
@@ -7392,6 +7425,74 @@ mod reminder_tests {
         let saved = start(&store)?;
         assert!(saved.data.settings.reminders.slots.is_empty());
         assert!(!saved.data.settings.reminders.deeds.contains_key(&id));
+        Ok(())
+    }
+
+    #[test]
+    fn the_streak_reminder_switch_survives_a_reload_and_a_stale_save() -> TestResult {
+        let store = MemoryStore::default();
+        let mut first = start(&store)?;
+        let mut stale = start(&store)?;
+        assert!(first.data.settings.reminders.streak);
+        first.set_streak_reminder(false);
+        first.save_to(&store);
+        assert!(!start(&store)?.data.settings.reminders.streak);
+        // Another tab that never touched the switch keeps it off.
+        stale.set_slot_reminder(
+            SlotKey::new("asr"),
+            Some(SlotReminder::Prayer {
+                offset_minutes: PrayerDelay::try_from(10)?,
+            }),
+        );
+        stale.save_to(&store);
+        let loaded = start(&store)?;
+        assert!(!loaded.data.settings.reminders.streak);
+        assert!(
+            loaded
+                .data
+                .settings
+                .reminders
+                .slots
+                .contains_key(&SlotKey::new("asr"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_streak_reminder_waits_for_a_location_and_the_isha_reminder() -> TestResult {
+        use werdy_reminders::StreakReminderWait as Wait;
+        let isha = || -> Result<SlotReminder, Box<dyn std::error::Error>> {
+            Ok(SlotReminder::Prayer {
+                offset_minutes: PrayerDelay::try_from(10)?,
+            })
+        };
+        let store = MemoryStore::default();
+        let mut app = start(&store)?;
+        app.data.settings.show_streak = true;
+        app.set_streak_reminder(true);
+        app.data.settings.location = None;
+        app.set_slot_reminder(SlotKey::new("isha"), None);
+        assert_eq!(app.streak_reminder_wait(), Some(Wait::IshaReminder));
+        assert!(
+            !app.reminders_need_location(),
+            "the default streak reminder alone does not ask for a location"
+        );
+        app.set_slot_reminder(SlotKey::new("isha"), Some(isha()?));
+        assert_eq!(app.streak_reminder_wait(), Some(Wait::Location));
+        assert!(
+            app.reminders_need_location(),
+            "the Isha reminder offers the location the streak line asks for"
+        );
+        app.data.settings.location = werdy_store::Location::new(
+            Some("cairo".to_owned()),
+            Some("EG".to_owned()),
+            30.04,
+            31.24,
+        );
+        assert!(app.data.settings.location.is_some());
+        assert_eq!(app.streak_reminder_wait(), None);
+        app.set_slot_reminder(SlotKey::new("isha"), None);
+        assert_eq!(app.streak_reminder_wait(), Some(Wait::IshaReminder));
         Ok(())
     }
 

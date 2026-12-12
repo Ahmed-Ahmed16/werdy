@@ -66,6 +66,14 @@ streak-intro-grace = You get one grace day each week. If a day does not count, i
 streak-intro-badges = Badges come with longer streaks, a full Ramadan and prayers in congregation. Only you and the people you accepted see them.
 streak-intro-off = You can turn the streak and badges off at any time in Settings, under “Language and theme”.
 streak-intro-done = Got it
+
+## The after Isha "keep your streak" reminder (issue 431).
+streak-reminder-switch = Keep your streak reminder
+streak-reminder-help = It comes { $minutes } minutes after the time of your Isha reminder, while your streak is going and today is under { $line }%. It needs a saved location and the Isha reminder on.
+streak-reminder-title = Keep your streak
+streak-reminder-body = Your streak is waiting. Some of today's deeds are still open.
+streak-reminder-push-last = { streak-reminder-body } Open werdy to keep getting reminders.
+
 badges-title = Badges
 badges-all = All
 badges-earned = Earned

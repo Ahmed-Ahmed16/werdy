@@ -392,3 +392,22 @@ fn the_finished_days_plus_today_match_the_whole_walk() -> Result<(), Error> {
     assert_eq!(streak(&book.records(), day(10, 5)?).current, 5);
     Ok(())
 }
+
+#[test]
+fn unfilled_lists_the_due_deeds_without_a_mark_or_a_covering_note() -> Result<(), Error> {
+    let mut book = Book::new(10, day(10, 1)?);
+    book.fill_days(&[day(10, 1)?], 6);
+    book.deed_notes.push(DeedNote::new(
+        NoteId(1),
+        day(10, 1)?,
+        "ill",
+        ExcuseCredit::Half,
+        vec![DeedId(7), DeedId(8)],
+        day(10, 1)?,
+    )?);
+    let unfilled = DayFill::unfilled(&book.records(), day(10, 1)?);
+    let fill = DayFill::on(&book.records(), day(10, 1)?);
+    assert_eq!(unfilled.len(), fill.due - fill.filled);
+    assert!(!unfilled.contains(&DeedId(7)) && !unfilled.contains(&DeedId(8)));
+    Ok(())
+}
