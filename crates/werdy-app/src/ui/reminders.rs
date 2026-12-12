@@ -434,16 +434,19 @@ fn StreakReminderRow() -> Element {
         return rsx! {};
     }
     let name = i18n.t("streak-reminder-switch");
-    // While a location or the Isha reminder is missing nothing is sent, so
-    // the switch is grayed out and the row says what it waits for. It stays
-    // pressable, so the owner can turn it off before turning Isha on.
-    let state_word = i18n.t(match (wait, chosen) {
+    // While a location or the Isha reminder is missing nothing is sent, so a
+    // chosen reminder is grayed out and the row says what it waits for. It
+    // stays pressable, so the owner can turn it off before turning Isha on.
+    // Off reads Off whatever is missing; the waiting word is only for a
+    // reminder the owner chose that cannot come yet.
+    let waiting = if chosen { wait } else { None };
+    let state_word = i18n.t(match (waiting, chosen) {
         (Some(werdy_reminders::StreakReminderWait::Location), _) => "reminders-waiting-location",
         (Some(werdy_reminders::StreakReminderWait::IshaReminder), _) => "reminders-waiting-isha",
         (None, true) => "reminders-on",
         (None, false) => "reminders-off",
     });
-    let switch_class = if wait.is_some() {
+    let switch_class = if waiting.is_some() {
         "reminder-switch notification-toggle reminder-switch-waiting"
     } else {
         "reminder-switch notification-toggle"

@@ -86,8 +86,9 @@ pub enum StreakReminderWait {
     IshaReminder,
 }
 
-/// Why the streak reminder cannot come yet, or None when it can. The planner
-/// and the settings row both use this, so they never disagree.
+/// Why the streak reminder cannot come yet, or None when nothing in the
+/// settings stops it. The planner and the settings row both use this. The
+/// planner still skips a day where Isha does not occur.
 pub fn streak_reminder_wait(settings: &Settings) -> Option<StreakReminderWait> {
     if settings.location.is_none() {
         return Some(StreakReminderWait::Location);

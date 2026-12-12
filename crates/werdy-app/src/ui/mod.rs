@@ -409,23 +409,32 @@ mod tests {
     fn the_streak_reminder_row_says_what_it_waits_for() {
         let texts = crate::i18n::Texts::load();
         let word = |key| texts.get(crate::i18n::Language::English, key, &[]);
-        let cases = [
-            ((false, true, true), "reminders-waiting-location"),
-            ((true, false, true), "reminders-waiting-isha"),
-            ((true, true, true), "reminders-on"),
-            ((true, true, false), "reminders-off"),
-        ];
-        let all = [
-            "reminders-waiting-location",
-            "reminders-waiting-isha",
-            "reminders-on",
-        ];
-        for ((location, isha, chosen), expected) in cases {
+        let waiting = ["reminders-waiting-location", "reminders-waiting-isha"];
+        let count = |shown: &[String], key| shown.iter().filter(|text| **text == word(key)).count();
+        for ((location, isha, chosen), expected) in [
+            ((false, true, true), Some("reminders-waiting-location")),
+            ((true, false, true), Some("reminders-waiting-isha")),
+            ((true, true, true), Some("reminders-on")),
+            ((true, true, false), None),
+            ((true, false, false), None),
+            ((false, true, false), None),
+        ] {
             let shown = streak_reminder_row_texts(location, isha, chosen);
-            assert!(shown.contains(&word(expected)), "{expected}: {shown:?}");
-            for other in all.iter().filter(|key| **key != expected) {
-                assert!(!shown.contains(&word(other)), "{other} with {expected}");
+            for key in waiting.iter().chain(&["reminders-on"]) {
+                let want = usize::from(expected == Some(*key));
+                assert_eq!(
+                    count(&shown, key),
+                    want,
+                    "{key} for {location} {isha} {chosen}"
+                );
             }
+            // The other prayer rows say Off for themselves; the streak row
+            // adds one more Off exactly when the owner turned it off.
+            let chosen_twin = streak_reminder_row_texts(location, isha, true);
+            assert_eq!(
+                count(&shown, "reminders-off"),
+                count(&chosen_twin, "reminders-off") + usize::from(!chosen),
+            );
         }
     }
 
