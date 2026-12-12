@@ -2362,6 +2362,8 @@ fn a_saved_watch_view_resumes_to_the_same_records_as_a_full_replay() {
     assert!(again == full);
     assert!(matches!(
         werdy_sync::WatchView::restore("{\"cursor\":1}"),
-        Err(SyncError::Invalid(_))
+        Err(SyncError::CorruptCheckpoint(
+            werdy_sync::CheckpointError::Json(_)
+        ))
     ));
 }

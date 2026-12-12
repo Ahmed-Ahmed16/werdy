@@ -567,7 +567,9 @@ fn a_checkpoint_that_cannot_be_restored_is_reported_and_replays_from_the_start()
     assert!(scan.checkpoint_changed());
     assert!(matches!(
         scan.restore_failure(),
-        Some(werdy_sync::SyncError::Invalid(_))
+        Some(werdy_sync::SyncError::CorruptCheckpoint(
+            werdy_sync::CheckpointError::Json(_)
+        ))
     ));
     let text = scan
         .restore_error()
