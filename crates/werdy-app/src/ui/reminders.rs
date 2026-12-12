@@ -441,7 +441,10 @@ fn StreakReminderRow() -> Element {
                 span { aria_hidden: "true" }
             }
         }
-        p { class: "settings-help streak-reminder-help", {i18n.t("streak-reminder-help")} }
+        p { class: "settings-help streak-reminder-help", {i18n.t_with("streak-reminder-help", &[
+            ("minutes", FluentValue::from(werdy_reminders::STREAK_REMINDER_DELAY_MINUTES)),
+            ("line", FluentValue::from(werdy_core::STREAK_LINE_PERCENT)),
+        ])} }
     }
 }
 

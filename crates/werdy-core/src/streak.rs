@@ -1,7 +1,7 @@
 //! One overall streak of counted days, with one grace day in any 7 days
 //! (decision 0068). Every number here comes from the record; nothing is stored.
 
-use crate::{ExcuseCredit, OwnerRecords, WerdyDay};
+use crate::{DeedId, ExcuseCredit, OwnerRecords, WerdyDay};
 
 /// Days in the span that may hold at most one grace day.
 pub const GRACE_SPAN_DAYS: i64 = 7;
@@ -27,27 +27,23 @@ pub struct DayFill {
 impl DayFill {
     /// Counts the filled and due deeds of one werdy day.
     pub fn on(records: &OwnerRecords<'_>, day: WerdyDay) -> Self {
-        let legacy_credit = records
-            .day_notes
-            .get(&day)
-            .is_some_and(|note| note.credit() != ExcuseCredit::None);
-        let notes: Vec<_> = records
-            .deed_notes
-            .iter()
-            .filter(|note| note.day() == day && note.credit() != ExcuseCredit::None)
-            .collect();
         let mut fill = Self::default();
-        for deed in records.deeds {
-            if !deed.is_due_on(day, &records.calendar, records.marks) {
-                continue;
-            }
+        for (_, filled) in due_deeds(records, day) {
             fill.due = fill.due.saturating_add(1);
-            let covered = legacy_credit || notes.iter().any(|note| note.covers(deed.id));
-            if covered || records.marks.contains_key(&(deed.id, day)) {
+            if filled {
                 fill.filled = fill.filled.saturating_add(1);
             }
         }
         fill
+    }
+
+    /// The due deeds of one werdy day that are not filled yet, in record
+    /// order: no mark, and no note with credit covers them.
+    pub fn unfilled(records: &OwnerRecords<'_>, day: WerdyDay) -> Vec<DeedId> {
+        due_deeds(records, day)
+            .filter(|(_, filled)| !filled)
+            .map(|(id, _)| id)
+            .collect()
     }
 
     /// The day counts when at least 80% of its due deeds are filled. A day
@@ -65,6 +61,33 @@ impl DayFill {
         let share = self.filled.min(self.due).saturating_mul(100) / self.due;
         u8::try_from(share).ok()
     }
+}
+
+/// Each due deed of the day, with whether it is filled.
+fn due_deeds<'a>(
+    records: &'a OwnerRecords<'_>,
+    day: WerdyDay,
+) -> impl Iterator<Item = (DeedId, bool)> + 'a {
+    let legacy_credit = records
+        .day_notes
+        .get(&day)
+        .is_some_and(|note| note.credit() != ExcuseCredit::None);
+    let notes: Vec<_> = records
+        .deed_notes
+        .iter()
+        .filter(|note| note.day() == day && note.credit() != ExcuseCredit::None)
+        .collect();
+    records
+        .deeds
+        .iter()
+        .filter(move |deed| deed.is_due_on(day, &records.calendar, records.marks))
+        .map(move |deed| {
+            let covered = legacy_credit || notes.iter().any(|note| note.covers(deed.id));
+            (
+                deed.id,
+                covered || records.marks.contains_key(&(deed.id, day)),
+            )
+        })
 }
 
 /// How one finished werdy day stands in the streak.

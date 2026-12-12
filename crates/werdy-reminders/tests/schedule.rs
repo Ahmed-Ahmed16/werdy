@@ -616,3 +616,24 @@ fn tomorrows_streak_reminder_follows_todays_marks() {
         vec![tomorrow]
     );
 }
+
+#[test]
+fn no_streak_reminder_on_a_day_with_nothing_due() {
+    // Both deeds are due only on yesterday's weekday: yesterday counted, so
+    // the streak is going, but today asks for nothing.
+    let mut owner = streak_owner(20);
+    let yesterday = day().previous().unwrap().weekday();
+    for deed in &mut owner.deeds {
+        *deed = Deed::new(
+            deed.id,
+            day().previous().unwrap(),
+            DeedRule {
+                schedule: Schedule::Weekdays([yesterday].into_iter().collect()),
+                target: None,
+                category: CategoryKey::new("prayer"),
+                slot: SlotKey::new("isha"),
+            },
+        );
+    }
+    assert!(streak_notices(&owner, 1).is_empty());
+}

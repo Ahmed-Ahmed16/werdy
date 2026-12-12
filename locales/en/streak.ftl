@@ -69,7 +69,7 @@ streak-intro-done = Got it
 
 ## The after Isha "keep your streak" reminder (issue 431).
 streak-reminder-switch = Keep your streak reminder
-streak-reminder-help = An hour after the Isha reminder, if today is not yet 80% filled and your streak is going.
+streak-reminder-help = It comes { $minutes } minutes after your Isha reminder, while your streak is going and today is under { $line }%. It needs the Isha reminder on.
 streak-reminder-title = Keep your streak
 streak-reminder-body = Your streak is waiting. A few deeds are left today.
 streak-reminder-push-last = { streak-reminder-body } Open werdy to keep getting reminders.

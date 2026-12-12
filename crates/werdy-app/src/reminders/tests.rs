@@ -583,7 +583,14 @@ fn the_streak_reminder_reaches_the_web_and_android_in_both_languages() -> TestRe
         assert!(!streak.body.chars().any(|c| c.is_ascii_digit()));
         assert!(streak.topic.starts_with("streak-"));
         // Before it, the Isha push keeps its plain text.
-        assert!(!clean(&batch[0].body).contains("werdy"), "{language}");
+        let lang = Language::from_code(language);
+        let isha = slot_name(&owner, day, &SlotKey::new("isha"), &texts, lang);
+        let plain = texts.get(
+            lang,
+            "reminders-push-body",
+            &[("prayer", FluentValue::from(isha))],
+        );
+        assert_eq!(clean(&batch[0].body), clean(&plain), "{language}");
 
         let alarms = payload(&owner, &plan, &texts, at)?;
         let alarm = &alarms.notifications[1];

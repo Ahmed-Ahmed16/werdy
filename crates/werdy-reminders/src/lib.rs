@@ -42,7 +42,7 @@ pub struct Notification {
     pub werdy_day: WerdyDay,
     pub target: Target,
     /// Only deeds still due and not completed, in id order. For the streak
-    /// reminder, the due deeds that carry no mark yet.
+    /// reminder, the due deeds not filled yet, as the streak counts them.
     pub deeds: Vec<DeedId>,
 }
 
@@ -210,15 +210,12 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
         if streak.today_counts || streak.current == 0 {
             return Ok(None);
         }
-        let deeds = self
-            .owner
-            .deeds
-            .iter()
-            .filter(|deed| !self.owner.deleted_deeds.contains(&deed.id))
-            .filter(|deed| deed.is_due_on(werdy_day, &records.calendar, &self.owner.marks))
-            .filter(|deed| !self.owner.marks.contains_key(&(deed.id, werdy_day)))
-            .map(|deed| deed.id)
-            .collect();
+        // The same deeds the streak counts: due, with no mark and no note
+        // with credit. A day with nothing left to fill needs no nudge.
+        let deeds = werdy_core::DayFill::unfilled(&records, werdy_day);
+        if deeds.is_empty() {
+            return Ok(None);
+        }
         Ok(Some(Notification {
             id: notification_id(source, &Target::Streak),
             date,
@@ -314,7 +311,9 @@ impl<F: Fn(WerdyDay, u16) -> i32> Planner<'_, F> {
                 match target {
                     Target::Deed(id) => deed.id == *id,
                     Target::Slot(slot) => rule.is_some_and(|rule| rule.slot == *slot),
-                    Target::Streak => true,
+                    // The streak reminder builds its own list in
+                    // `streak_reminder`, as the streak counts deeds.
+                    Target::Streak => false,
                 }
             })
             .map(|deed| deed.id)
