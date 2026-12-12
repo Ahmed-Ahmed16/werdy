@@ -697,6 +697,29 @@ fn request_location_with_timeout(
 #[cfg(all(test, target_arch = "wasm32"))]
 mod browser_tests;
 
+/// Writes a cause the screen does not show to the developer console, so a
+/// status such as "save failed" does not lose why it failed.
+pub fn log_error(context: &str, error: &dyn std::fmt::Display) {
+    let line = format!("{context}: {error}");
+    #[cfg(test)]
+    LOGGED.with(|logged| logged.borrow_mut().push(line.clone()));
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::error_1(&line.into());
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("{line}");
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The lines `log_error` wrote on this test thread, oldest first.
+#[cfg(test)]
+pub fn take_logged() -> Vec<String> {
+    LOGGED.with(|logged| std::mem::take(&mut *logged.borrow_mut()))
+}
+
 /// Milliseconds from the local clock, used to order mark changes in browser tabs.
 pub fn change_time() -> u64 {
     #[cfg(target_arch = "wasm32")]

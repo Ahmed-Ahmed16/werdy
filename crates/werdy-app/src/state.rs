@@ -678,7 +678,10 @@ impl AppState {
         let (mut data, save_status) = match loaded {
             Ok(Some(data)) => (data, SaveStatus::Saved),
             Ok(None) => (OwnerData::default(), SaveStatus::Saved),
-            Err(_) => (OwnerData::default(), SaveStatus::LoadFailed),
+            Err(error) => {
+                crate::platform::log_error("load failed", &error);
+                (OwnerData::default(), SaveStatus::LoadFailed)
+            }
         };
         let last_saved_data = data.clone();
         let baseline_before_history = settled_before_history(&data);
@@ -2864,10 +2867,16 @@ impl AppState {
                         crate::platform::reschedule_reminders(&self.data);
                         SaveStatus::Saved
                     }
-                    Err(_) => SaveStatus::SaveFailed,
+                    Err(error) => {
+                        crate::platform::log_error("save failed", &error);
+                        SaveStatus::SaveFailed
+                    }
                 }
             }
-            Err(_) => SaveStatus::SaveFailed,
+            Err(error) => {
+                crate::platform::log_error("save failed to read the stored records", &error);
+                SaveStatus::SaveFailed
+            }
         };
         if settled {
             self.save_to(store);
@@ -2943,7 +2952,10 @@ impl AppState {
                 }
             }
             Ok(None) => {}
-            Err(_) => self.save_status = SaveStatus::LoadFailed,
+            Err(error) => {
+                crate::platform::log_error("reload failed", &error);
+                self.save_status = SaveStatus::LoadFailed;
+            }
         }
     }
 
@@ -2987,6 +2999,9 @@ fn settled_before_history(data: &OwnerData) -> bool {
 
 #[cfg(test)]
 mod friday_tests;
+
+#[cfg(test)]
+mod save_log_tests;
 
 #[cfg(test)]
 mod tests {
