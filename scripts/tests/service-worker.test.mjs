@@ -59,7 +59,7 @@ function fakeCaches(stores = new Map(), { rejectPut = false, failSecondPut = fal
   };
 }
 
-function loadWorker(version, stores, cacheOptions) {
+function loadWorker(version, stores, cacheOptions, precache = ["/werdy/index.html", "/werdy/assets/app.wasm"]) {
   const handlers = {};
   const network = { mode: "online", seen: [] };
   const caches = fakeCaches(stores, cacheOptions);
@@ -97,7 +97,7 @@ function loadWorker(version, stores, cacheOptions) {
   };
   const source = readFileSync(templatePath, "utf8")
     .replace("__VERSION__", version)
-    .replace("__PRECACHE__", JSON.stringify(["/werdy/index.html", "/werdy/assets/app.wasm"]))
+    .replace("__PRECACHE__", JSON.stringify(precache))
     .replace(/NETWORK_TIMEOUT_MS = \d+/, "NETWORK_TIMEOUT_MS = 20");
   vm.runInNewContext(source, {
     self, caches, fetch, URL, Request: FakeRequest, Response, Promise, Error, TypeError,
@@ -130,8 +130,8 @@ async function pushNotification(worker, notification) {
   return worker.notifications.at(-1);
 }
 
-async function installed(version = "one", stores = undefined, cacheOptions) {
-  const worker = loadWorker(version, stores, cacheOptions);
+async function installed(version = "one", stores = undefined, cacheOptions, precache) {
+  const worker = loadWorker(version, stores, cacheOptions, precache);
   await dispatch(worker, "install");
   await dispatch(worker, "activate");
   return worker;
@@ -401,6 +401,68 @@ test("push without a tag omits renotify so browsers accept it", async () => {
   assert.equal(worker.notifications[0].options.silent, false);
   assert.equal(worker.notifications[0].options.icon, "/werdy/icons/icon-192.png");
   assert.equal(worker.notifications[0].options.badge, "/werdy/icons/icon-192.png");
+});
+
+// A release that ships the prayer pictures for two palettes and the badge.
+const WITH_ART = [
+  "/werdy/index.html",
+  "/werdy/assets/app.wasm",
+  "/werdy/icons/badge-96.png",
+  ...["gold", "sky"].flatMap((palette) =>
+    ["fajr", "dhuhr", "asr", "maghrib", "isha"].map((prayer) => `/werdy/notify/${palette}-${prayer}.png`)),
+];
+
+async function withLook(look) {
+  const worker = await installed("one", undefined, undefined, WITH_ART);
+  if (look !== undefined) {
+    const cache = await worker.caches.open("werdy.look");
+    await cache.put(`${ORIGIN}/werdy/look.json`, new Response(look));
+  }
+  return worker;
+}
+
+test("a prayer reminder shows the sky picture of the chosen palette and the bead badge", async () => {
+  const worker = await withLook(JSON.stringify({ palette: "sky" }));
+  for (const prayer of ["fajr", "dhuhr", "asr", "maghrib", "isha"]) {
+    const { options } = await pushNotification(worker, { tag: `${prayer}-2026-12-12`, navigate: "/werdy/" });
+    assert.equal(options.icon, `/werdy/notify/sky-${prayer}.png`, prayer);
+    assert.equal(options.badge, "/werdy/icons/badge-96.png", prayer);
+  }
+});
+
+test("a prayer reminder falls back to the default palette's picture", async () => {
+  const looks = [
+    undefined,
+    "not json",
+    JSON.stringify({}),
+    JSON.stringify({ palette: "../icons/icon-512" }),
+    JSON.stringify({ palette: "rose" }),
+  ];
+  for (const look of looks) {
+    const worker = await withLook(look);
+    const { options } = await pushNotification(worker, { tag: "isha-2026-12-12", navigate: "/werdy/" });
+    assert.equal(options.icon, "/werdy/notify/gold-isha.png", String(look));
+  }
+});
+
+test("a reminder that is not for a prayer keeps the app icon", async () => {
+  const worker = await withLook(JSON.stringify({ palette: "sky" }));
+  for (const tag of ["streak-2026-12-12", "sunrise-2026-12-12", undefined]) {
+    const { options } = await pushNotification(worker, { tag, navigate: "/werdy/" });
+    assert.equal(options.icon, "/werdy/icons/icon-192.png", String(tag));
+    assert.equal(options.badge, "/werdy/icons/badge-96.png", String(tag));
+  }
+});
+
+test("a new release keeps the saved look", async () => {
+  const stores = new Map();
+  const first = await installed("one", stores, undefined, WITH_ART);
+  await (await first.caches.open("werdy.look"))
+    .put(`${ORIGIN}/werdy/look.json`, new Response(JSON.stringify({ palette: "sky" })));
+  const second = await installed("two", stores, undefined, WITH_ART);
+  assert.ok(stores.has("werdy.look"));
+  const { options } = await pushNotification(second, { tag: "asr-2026-12-12", navigate: "/werdy/" });
+  assert.equal(options.icon, "/werdy/notify/sky-asr.png");
 });
 
 test("push with malformed or missing payload still shows a fallback notification for iOS", async () => {
