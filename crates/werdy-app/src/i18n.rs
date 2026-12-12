@@ -471,7 +471,7 @@ mod tests {
                 continue;
             }
             let lower = source.to_lowercase();
-            for forbidden in ["streak", "badge", "سلسلة", "شارة"] {
+            for forbidden in ["streak", "badge", "سلسلة", "ستريك", "شارة"] {
                 assert!(!lower.contains(forbidden), "found {forbidden}");
             }
         }

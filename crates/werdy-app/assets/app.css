@@ -456,9 +456,38 @@ textarea:focus-visible {
   --flame-tip: color-mix(in srgb, var(--primary) 45%, var(--flame-warm));
   --flame-core: color-mix(in srgb, var(--primary) 20%, var(--flame-light));
   --flame-glow: color-mix(in srgb, var(--primary) 70%, transparent);
+  --flame-near: 3px;
+  --flame-far: 8px;
   overflow: visible;
-  filter: drop-shadow(0 0 3px var(--flame-glow)) drop-shadow(0 0 8px var(--flame-glow));
+  filter: drop-shadow(0 0 var(--flame-near) var(--flame-glow))
+    drop-shadow(0 0 var(--flame-far) var(--flame-glow));
   animation: flame-breathe 2.8s ease-in-out infinite;
+}
+
+/* On a light page the same glow fades into the white, so the light theme
+   gives the flame a warmer tip, a fuller core and a wider glow. */
+[data-theme="light"] .flame-icon {
+  --flame-tip: color-mix(in srgb, var(--primary) 30%, var(--flame-warm));
+  --flame-glow: color-mix(in srgb, var(--primary) 85%, transparent);
+  --flame-near: 4px;
+  --flame-far: 12px;
+}
+
+[data-theme="light"] .flame-inner {
+  opacity: 1;
+}
+
+@media (prefers-color-scheme: light) {
+  [data-theme="system"] .flame-icon {
+    --flame-tip: color-mix(in srgb, var(--primary) 30%, var(--flame-warm));
+    --flame-glow: color-mix(in srgb, var(--primary) 85%, transparent);
+    --flame-near: 4px;
+    --flame-far: 12px;
+  }
+
+  [data-theme="system"] .flame-inner {
+    opacity: 1;
+  }
 }
 
 .flame-stop-base {
@@ -476,7 +505,8 @@ textarea:focus-visible {
 
 @keyframes flame-breathe {
   50% {
-    filter: drop-shadow(0 0 5px var(--flame-glow)) drop-shadow(0 0 16px var(--flame-glow));
+    filter: drop-shadow(0 0 calc(var(--flame-near) * 1.6) var(--flame-glow))
+      drop-shadow(0 0 calc(var(--flame-far) * 2) var(--flame-glow));
     transform: scale(1.04);
   }
 }
@@ -750,6 +780,54 @@ textarea:focus-visible {
 
 .streak-intro-done {
   justify-self: stretch;
+}
+
+/* Arabic letters read small and thin at the sizes set for Latin text, so
+   on the streak page, chip, card and explainer Arabic is a step larger and
+   a little heavier, with more room between lines. */
+.werdy-root[lang="ar"] :is(.streak-chip, .streak-card, .streak-screen, .streak-intro) {
+  font-weight: var(--weight-medium);
+}
+
+.werdy-root[lang="ar"] .streak-chip {
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+}
+
+.werdy-root[lang="ar"] :is(.streak-line, .streak-grace, .streak-card-best) {
+  color: var(--text);
+  font-size: var(--size-label);
+}
+
+.werdy-root[lang="ar"] .streak-legend {
+  font-size: var(--size-label);
+}
+
+.werdy-root[lang="ar"] :is(.streak-hero-text p, .streak-grace) {
+  line-height: 1.65;
+}
+
+.werdy-root[lang="ar"] .streak-status {
+  font-size: var(--size-title);
+  line-height: 1.5;
+}
+
+.werdy-root[lang="ar"] :is(.streak-hero-unit, .streak-day-name) {
+  font-size: var(--size-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.werdy-root[lang="ar"] .streak-section-title {
+  font-size: 1.1875rem;
+}
+
+.werdy-root[lang="ar"] .streak-card-days {
+  font-size: var(--size-body);
+}
+
+.werdy-root[lang="ar"] .streak-intro-points {
+  font-size: var(--size-title);
+  line-height: 1.75;
 }
 
 @media (prefers-reduced-motion: reduce) {

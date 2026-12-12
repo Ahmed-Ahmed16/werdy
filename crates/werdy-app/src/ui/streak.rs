@@ -256,7 +256,7 @@ pub fn StreakScreen() -> Element {
                             line { class: "streak-ring-tick", x1: "{tick_x1}", y1: "{tick_y1}", x2: "{tick_x2}", y2: "{tick_y2}" }
                         }
                         div { class: "streak-hero-in",
-                            FlameIcon { size: 26 }
+                            FlameIcon { size: 30 }
                             span { class: "streak-hero-number", {i18n.num(streak.current)} }
                             span { class: "streak-hero-unit", "{unit}" }
                         }
@@ -677,7 +677,7 @@ mod tests {
         assert!(html.contains("one grace day each week"), "{html}");
         assert!(html.contains("Got it"), "{html}");
         let html = render("ar", false);
-        assert!(html.contains("كيف تعمل السلسلة"), "{html}");
+        assert!(html.contains("كيف يعمل الستريك"), "{html}");
         assert!(html.contains("فهمت"), "{html}");
     }
 
