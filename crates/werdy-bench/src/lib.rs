@@ -277,7 +277,34 @@ fn sync_timings(
         result = next.capture(tapped);
     }));
     result.map_err(fail)?;
+    // A whole round trip after one tap: capture, push, pull and rebuilding
+    // the records from the stream. The time includes copying the state.
+    let mut backend = werdy_sync::FakeBackend::new(1_000);
+    let mut synced = engine.clone();
+    let mut copy = records.clone();
+    finish(synced.sync(&mut backend, &mut copy, || 1_000))?.map_err(fail)?;
+    let mut result = Ok(());
+    timings.push(time("sync: sync after one tap", runs, || {
+        let (mut next, mut server, mut local) = (synced.clone(), backend.clone(), tapped.clone());
+        result = finish(next.sync(&mut server, &mut local, || 1_000)).and_then(|done| {
+            done.map_err(fail)?;
+            Ok(())
+        });
+    }));
+    result?;
     Ok(timings)
+}
+
+/// Runs a future of the in memory backend, which never has to wait.
+fn finish<F: std::future::Future>(future: F) -> Result<F::Output, BenchError> {
+    let mut future = std::pin::pin!(future);
+    match future
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(output) => Ok(output),
+        std::task::Poll::Pending => Err(BenchError("the in memory backend waited".to_owned())),
+    }
 }
 
 fn json_size(json: &str) -> Timing {
