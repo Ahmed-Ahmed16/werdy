@@ -2365,3 +2365,103 @@ fn a_saved_watch_view_resumes_to_the_same_records_as_a_full_replay() {
         Err(SyncError::Invalid(_))
     ));
 }
+
+/// Two deeds with a mark on each of 300 days, some days with a note.
+fn long_history() -> OwnerData {
+    let mut records = OwnerData {
+        last_deed_id: 2,
+        ..OwnerData::default()
+    };
+    for id in [1, 2] {
+        records
+            .deeds
+            .push(Deed::new(DeedId(id), day(), rule("fajr")));
+    }
+    let mut current = day();
+    for index in 0..300_u64 {
+        for id in [1, 2] {
+            records.set_mark(
+                DeedId(id),
+                current,
+                Some(MarkEntry::new(Mark::Done, current)),
+                index + 1,
+            );
+        }
+        if index % 7 == 0 {
+            records.set_day_note(
+                current,
+                Some(DayNote::new("ok", ExcuseCredit::None, current).unwrap()),
+                index + 1,
+            );
+        }
+        current = current.next().unwrap();
+    }
+    records
+}
+
+#[test]
+fn a_tap_after_a_long_history_queues_only_that_mark() {
+    let mut records = long_history();
+    let mut engine = Sync::new("phone").unwrap();
+    let mut backend = FakeBackend::new(1_000);
+    sync(&mut engine, &mut backend, &mut records);
+    assert!(engine.outbox().is_empty());
+    // A saved engine still sees the history as already sent.
+    let mut engine: Sync = serde_json::from_str(&serde_json::to_string(&engine).unwrap()).unwrap();
+    engine.capture(&records).unwrap();
+    assert!(engine.outbox().is_empty());
+
+    let tapped = day().next().unwrap();
+    records.set_mark(
+        DeedId(2),
+        tapped,
+        Some(MarkEntry::new(Mark::Missed, tapped)),
+        5_000,
+    );
+    engine.capture(&records).unwrap();
+    let queued: Vec<_> = engine.outbox().iter().map(|row| &row.change).collect();
+    assert_eq!(queued.len(), 1);
+    assert!(matches!(
+        queued[0],
+        Change::Mark { day, entry: Some(entry), .. }
+            if *day == tapped && entry.mark == Mark::Missed
+    ));
+    // Capturing the same records again queues nothing more.
+    engine.capture(&records).unwrap();
+    assert_eq!(engine.outbox().len(), 1);
+    sync(&mut engine, &mut backend, &mut records);
+    assert!(engine.outbox().is_empty());
+    assert_eq!(
+        records.marks[&(DeedId(2), tapped)].mark,
+        Mark::Missed,
+        "the tap survives the round trip"
+    );
+}
+
+#[test]
+fn saved_bindings_keep_their_json_and_their_deed_ids() {
+    let mut records = long_history();
+    let mut engine = Sync::new("phone").unwrap();
+    let mut backend = FakeBackend::new(1_000);
+    sync(&mut engine, &mut backend, &mut records);
+    let saved = serde_json::to_string(&engine).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(
+        value["bindings"],
+        serde_json::json!([
+            {"local": 1, "remote": {"install": "phone", "sequence": 1}},
+            {"local": 2, "remote": {"install": "phone", "sequence": 2}},
+        ])
+    );
+    let loaded: Sync = serde_json::from_str(&saved).unwrap();
+    assert_eq!(serde_json::to_string(&loaded).unwrap(), saved);
+
+    // A second phone that pulls this history binds the same wire ids.
+    let mut first = loaded;
+    sync(&mut first, &mut backend, &mut records);
+    let mut other = OwnerData::default();
+    let mut second = Sync::new("tablet").unwrap();
+    sync(&mut second, &mut backend, &mut other);
+    assert_eq!(other.marks, records.marks);
+    assert_eq!(other.deed_keys, records.deed_keys);
+}

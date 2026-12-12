@@ -13,10 +13,12 @@
 
 #![forbid(unsafe_code)]
 
+mod bindings;
 mod cohort;
 mod email;
 mod fake;
 mod incoming;
+mod lookup;
 pub use cohort::{
     Cohort, CohortFlagContext, CohortPerson, CohortStudent, MyCohort, WATCHER_INSTALL_PREFIX,
     WatcherOps, check_cohort_batch, check_watcher_batch,
@@ -54,7 +56,9 @@ use std::future::Future;
 use werdy_core::{DeedId, WerdyDay};
 use werdy_store::OwnerData;
 
+use bindings::Bindings;
 use incoming::DeedDependency;
+use lookup::Lookup;
 
 /// Failures leave local records and queued operations available for retry.
 #[derive(Clone, Debug, PartialEq)]
@@ -180,12 +184,6 @@ pub struct ClockOffset {
     pub round_trip_ms: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct Binding {
-    local: DeedId,
-    remote: DeedKey,
-}
-
 /// Serializable outbox, cursor, row stamps and local id bindings.
 /// Lists keep composite keys serializable in JSON. Phone revision timestamps
 /// are never consulted. `merge_records` is for local tabs and would lose deeds
@@ -195,7 +193,7 @@ pub struct Sync {
     install: String,
     next_deed: u64,
     next_operation: u64,
-    bindings: Vec<Binding>,
+    bindings: Bindings,
     #[serde(deserialize_with = "read_observed")]
     observed: Vec<Change>,
     outbox: Vec<Pending>,
@@ -242,7 +240,7 @@ impl Sync {
             install: install.to_owned(),
             next_deed: 1,
             next_operation: 1,
-            bindings: Vec::new(),
+            bindings: Bindings::default(),
             observed: rows::settings_snapshot(&werdy_store::Settings::default()),
             outbox: Vec::new(),
             local_only: Vec::new(),
@@ -355,11 +353,11 @@ impl Sync {
                 conflicts.insert(id.clone());
             }
         }
-        for binding in &mut self.bindings {
-            if conflicts.contains(&binding.remote) {
-                binding.remote.install = new_install.to_owned();
+        self.bindings.update_remotes(|remote| {
+            if conflicts.contains(remote) {
+                remote.install = new_install.to_owned();
             }
-        }
+        });
         for change in self
             .outbox
             .iter_mut()
@@ -499,24 +497,21 @@ impl Sync {
         }
         staged.held.clone_from(&completed.held);
         staged.cursor = completed.cursor;
+        let mut local_keys: BTreeSet<_> = staged.local_only.iter().map(Change::key).collect();
         for row in &completed.local_only {
-            if !staged
-                .local_only
-                .iter()
-                .any(|current| current.key() == row.key())
-            {
+            if local_keys.insert(row.key()) {
                 staged.local_only.push(row.clone());
             }
         }
         staged
             .outbox
             .retain(|pending| pending.operation >= completed.next_operation);
-        staged.local_only.retain(|row| {
-            !staged
-                .outbox
-                .iter()
-                .any(|pending| pending.change.key() == row.key())
-        });
+        let queued: BTreeSet<_> = staged
+            .outbox
+            .iter()
+            .map(|pending| pending.change.key())
+            .collect();
+        staged.local_only.retain(|row| !queued.contains(&row.key()));
         let mut merged = records.clone();
         rows::project_with_outbox(&mut staged, &mut merged)?;
         staged.observed = rows::snapshot(&mut staged, &merged)?;
@@ -548,15 +543,8 @@ impl Sync {
             {
                 return Err(invalid("conflicting deed identity"));
             }
-            if !staged
-                .bindings
-                .iter()
-                .any(|binding| binding.local == *local)
-            {
-                staged.bindings.push(Binding {
-                    local: *local,
-                    remote: remote.clone(),
-                });
+            if !staged.bindings.has_local(*local) {
+                staged.bindings.push(*local, remote.clone());
             }
             if remote.install == staged.install {
                 staged.next_deed = staged
@@ -570,21 +558,24 @@ impl Sync {
             .filter(|row| rows::validate_capture_limits(row).is_err())
             .filter_map(|row| row.deed_id().cloned())
             .collect();
+        // A full snapshot holds every row of the history, so look rows up in
+        // indexes built once instead of scanning the lists for each row.
+        let observed = std::mem::take(&mut staged.observed);
+        let seen = Lookup::new(&observed, Change::key);
+        let mut local_keys: BTreeSet<_> = staged.local_only.iter().map(Change::key).collect();
         for change in &snapshot {
-            if change.deed_id().is_some_and(|id| blocked.contains(id)) {
-                staged.keep_local(change.clone());
-                continue;
-            }
-            if rows::validate_capture_limits(change).is_err() {
-                staged.keep_local(change.clone());
-                continue;
-            }
-            if !staged.observed.contains(change)
-                || staged
-                    .local_only
-                    .iter()
-                    .any(|row| row.key() == change.key())
+            let key = change.key();
+            if change.deed_id().is_some_and(|id| blocked.contains(id))
+                || rows::validate_capture_limits(change).is_err()
             {
+                // As in `keep_local`: an older row for the key leaves first.
+                if !local_keys.insert(key.clone()) {
+                    staged.local_only.retain(|row| row.key() != key);
+                }
+                staged.local_only.push(change.clone());
+                continue;
+            }
+            if !seen.contains(&key, change) || local_keys.contains(&key) {
                 let operation = staged.next_operation;
                 staged.next_operation = operation.checked_add(1).ok_or(SyncError::Exhausted)?;
                 let mut pending = Pending {
@@ -592,9 +583,11 @@ impl Sync {
                     operation,
                     change: change.clone(),
                 };
-                rows::capture_starter_edit(&mut pending.change, &staged.observed, records);
+                rows::capture_starter_edit(&mut pending.change, &observed, records);
                 rows::validate_pending(&pending)?;
-                staged.local_only.retain(|row| row.key() != change.key());
+                if local_keys.remove(&key) {
+                    staged.local_only.retain(|row| row.key() != key);
+                }
                 staged.outbox.push(pending);
             }
         }
@@ -625,11 +618,9 @@ impl Sync {
         self.outbox
             .iter()
             .filter_map(|pending| match &pending.change {
-                Change::Mark { id, day, .. } => self
-                    .bindings
-                    .iter()
-                    .find(|binding| &binding.remote == id)
-                    .map(|binding| (binding.local, *day)),
+                Change::Mark { id, day, .. } => {
+                    self.bindings.local_of(id).map(|local| (local, *day))
+                }
                 _ => None,
             })
             .collect()
@@ -640,7 +631,7 @@ impl Sync {
     pub fn remember_deed_keys(&self, records: &mut OwnerData) {
         let ids = records.retained_deed_ids();
         records.deed_keys.retain(|id, _| ids.contains(id));
-        for binding in &self.bindings {
+        for binding in self.bindings.iter() {
             if ids.contains(&binding.local) {
                 records
                     .deed_keys
@@ -692,7 +683,10 @@ impl Sync {
                         .iter()
                         .all(|op| Self::atomic_deed_group(&op.change).is_some())
                     {
-                        staged.outbox.retain(|op| !batch.contains(op));
+                        let refused = Lookup::new(&batch, |op| op.operation);
+                        staged
+                            .outbox
+                            .retain(|op| !refused.contains(&op.operation, op));
                     } else {
                         return Err(SyncError::Locked);
                     }
@@ -725,8 +719,9 @@ impl Sync {
         }
         let pulled = backend.pull(self.cursor).await?;
         self.validate_pull(&pulled, pushed.cursor)?;
+        let streamed = Lookup::new(&pulled.changes, BatchRow::stamp);
         for receipt in &pushed.changes {
-            if !pulled.changes.contains(receipt) {
+            if !streamed.contains(&receipt.stamp(), receipt) {
                 return Err(invalid("push receipt differs from pull stream"));
             }
         }
@@ -927,8 +922,8 @@ impl Sync {
     }
 
     fn wire_id(&mut self, local: DeedId) -> Result<DeedKey, SyncError> {
-        if let Some(binding) = self.bindings.iter().find(|binding| binding.local == local) {
-            return Ok(binding.remote.clone());
+        if let Some(remote) = self.bindings.remote_of(local) {
+            return Ok(remote.clone());
         }
         let sequence = self.next_deed;
         self.next_deed = sequence.checked_add(1).ok_or(SyncError::Exhausted)?;
@@ -936,37 +931,24 @@ impl Sync {
             install: self.install.clone(),
             sequence,
         };
-        self.bindings.push(Binding {
-            local,
-            remote: remote.clone(),
-        });
+        self.bindings.push(local, remote.clone());
         Ok(remote)
     }
 
     fn local_id(&mut self, remote: &DeedKey, records: &mut OwnerData) -> Result<DeedId, SyncError> {
-        if let Some(binding) = self
-            .bindings
-            .iter()
-            .find(|binding| &binding.remote == remote)
-        {
-            return Ok(binding.local);
+        if let Some(local) = self.bindings.local_of(remote) {
+            return Ok(local);
         }
         let candidate = records.next_deed_id();
         if candidate.0 <= records.last_deed_id
             || records.deleted_deeds.contains(&candidate)
             || records.deeds.iter().any(|deed| deed.id == candidate)
-            || self
-                .bindings
-                .iter()
-                .any(|binding| binding.local == candidate)
+            || self.bindings.has_local(candidate)
         {
             return Err(SyncError::Exhausted);
         }
         records.last_deed_id = candidate.0;
-        self.bindings.push(Binding {
-            local: candidate,
-            remote: remote.clone(),
-        });
+        self.bindings.push(candidate, remote.clone());
         Ok(candidate)
     }
 }
