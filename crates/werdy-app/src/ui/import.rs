@@ -1,0 +1,429 @@
+//! The Import marks page of Settings (issue 171).
+//!
+//! The person downloads the template (their own deeds as columns, the last
+//! week as rows, with the marks already logged), fills it in Excel or Google
+//! Sheets, and picks the file again. werdy shows what it would add and what
+//! it skips, and writes nothing until the person confirms. The rules live in
+//! `crate::import`, with tests.
+
+use dioxus::prelude::*;
+use werdy_core::{DeedId, WerdyDay};
+use werdy_store::DeedName;
+
+use super::context::{I18n, use_actions, use_i18n};
+use crate::i18n::{Language, Texts};
+use crate::import::{
+    DeedNames, ImportError, ImportPlan, MarkRules, ProblemKind, column_letter, plan_import,
+    read_table, template_csv,
+};
+use crate::state::AppState;
+
+/// Days in the template, today included.
+const TEMPLATE_DAYS: usize = 7;
+
+/// Whether this build can save and pick files: the browser can. The Android
+/// webview needs its own file chooser and download handling first.
+pub const IMPORT_AVAILABLE: bool = cfg!(any(test, target_arch = "wasm32"));
+
+/// Where the page stands.
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    Ready,
+    Reading,
+    Failed(ImportError),
+    Preview(ImportPlan),
+    Done(usize),
+}
+
+#[component]
+pub fn ImportSection() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let state = use_context::<Signal<AppState>>();
+    let texts = use_context::<std::rc::Rc<Texts>>();
+    let mut step = use_signal(|| Step::Ready);
+
+    let download = {
+        let i18n = i18n.clone();
+        let texts = texts.clone();
+        move |_| {
+            let app = state.read();
+            let csv = template_for(&app, &i18n, &texts);
+            save_file("werdy-template.csv", &csv);
+        }
+    };
+
+    let pick = {
+        let texts = texts.clone();
+        move |event: FormEvent| {
+            let texts = texts.clone();
+            async move {
+                let Some(file) = event.files().into_iter().next() else {
+                    return;
+                };
+                step.set(Step::Reading);
+                let Ok(bytes) = file.read_bytes().await else {
+                    step.set(Step::Failed(ImportError::Unreadable));
+                    return;
+                };
+                let next = {
+                    let app = state.read();
+                    read_table(&bytes).and_then(|table| {
+                        plan_import(&table, &app.data, &deed_names(&app, &texts), app.today)
+                    })
+                };
+                step.set(match next {
+                    Ok(plan) => Step::Preview(plan),
+                    Err(error) => Step::Failed(error),
+                });
+            }
+        }
+    };
+
+    let current = step.read().clone();
+    rsx! {
+        div { class: "settings-card import-card",
+            p { class: "settings-help", {i18n.t("import-intro")} }
+            ol { class: "import-steps",
+                li { {i18n.t("import-step-template")} }
+                li { {i18n.t("import-step-fill")} }
+                li { {i18n.t("import-step-pick")} }
+            }
+            div { class: "import-actions",
+                button { class: "secondary-button", r#type: "button", onclick: download,
+                    {i18n.t("import-download")}
+                }
+                label { class: "primary-button import-pick",
+                    {i18n.t("import-pick")}
+                    input { class: "sr-only", r#type: "file",
+                        accept: ".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        onchange: pick,
+                    }
+                }
+            }
+            p { class: "settings-help", {i18n.t("import-rules")} }
+        }
+        match current {
+            Step::Ready => rsx! {},
+            Step::Reading => rsx! { p { class: "status-banner", role: "status", {i18n.t("import-reading")} } },
+            Step::Failed(error) => rsx! {
+                p { class: "status-banner", role: "alert", {i18n.t(error_key(&error))} }
+            },
+            Step::Done(count) => rsx! {
+                p { class: "status-banner", role: "status",
+                    {i18n.t_with("import-done", &[("count", count.into())])}
+                }
+            },
+            Step::Preview(plan) => rsx! {
+                Preview {
+                    plan: plan.clone(),
+                    on_confirm: move |_| {
+                        let marks = plan.marks.clone();
+                        let mut added = 0;
+                        actions.change(|state| added = state.import_marks(&marks));
+                        step.set(Step::Done(added));
+                    },
+                    on_cancel: move |_| step.set(Step::Ready),
+                }
+            },
+        }
+    }
+}
+
+#[component]
+fn Preview(plan: ImportPlan, on_confirm: EventHandler, on_cancel: EventHandler) -> Element {
+    let i18n = use_i18n();
+    let count = plan.marks.len();
+    rsx! {
+        section { class: "settings-card import-preview", aria_labelledby: "import-preview-title",
+            h2 { class: "card-title", id: "import-preview-title", {i18n.t("import-preview-title")} }
+            ul { class: "import-summary",
+                li { {i18n.t_with("import-will-add", &[("count", count.into())])} }
+                if plan.kept > 0 {
+                    li { {i18n.t_with("import-kept", &[("count", plan.kept.into())])} }
+                }
+                if plan.not_on_sheet > 0 {
+                    li { {i18n.t_with("import-not-on-sheet", &[("count", plan.not_on_sheet.into())])} }
+                }
+                if !plan.unknown_columns.is_empty() {
+                    li { {i18n.t_with("import-unknown-columns", &[("names", plan.unknown_columns.join("، ").into())])} }
+                }
+                if plan.problem_count > 0 {
+                    li { {i18n.t_with("import-problems", &[("count", plan.problem_count.into())])}
+                        ul {
+                            for problem in plan.problems.iter() {
+                                li { key: "{problem.row}-{problem.column}",
+                                    {problem_text(&i18n, problem.row, problem.column, problem.kind)}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "import-actions",
+                button { class: "primary-button", r#type: "button", disabled: count == 0,
+                    onclick: move |_| on_confirm.call(()),
+                    {i18n.t_with("import-confirm", &[("count", count.into())])}
+                }
+                button { class: "secondary-button", r#type: "button",
+                    onclick: move |_| on_cancel.call(()),
+                    {i18n.t("import-cancel")}
+                }
+            }
+        }
+    }
+}
+
+fn problem_text(i18n: &I18n, row: usize, column: usize, kind: ProblemKind) -> String {
+    let key = match kind {
+        ProblemKind::BadDate => "import-problem-date",
+        ProblemKind::BadMark => "import-problem-mark",
+        ProblemKind::Future => "import-problem-future",
+    };
+    i18n.t_with(
+        key,
+        &[
+            ("row", i18n.num(row).into()),
+            ("cell", format!("{}{}", column_letter(column), row).into()),
+        ],
+    )
+}
+
+fn error_key(error: &ImportError) -> &'static str {
+    match error {
+        ImportError::TooLarge => "import-error-large",
+        ImportError::Unreadable => "import-error-unreadable",
+        ImportError::NoData => "import-error-empty",
+        ImportError::NoKnownDeeds => "import-error-no-deeds",
+    }
+}
+
+/// Every deed and the names a header may use for it: its name in both
+/// languages, so a template made in Arabic reads in English too.
+fn deed_names(app: &AppState, texts: &Texts) -> Vec<DeedNames> {
+    app.data
+        .deeds
+        .iter()
+        .map(|deed| {
+            let names = match app.data.names.get(&deed.id) {
+                Some(DeedName::Key(key)) => [Language::Arabic, Language::English]
+                    .map(|language| texts.get(language, key, &[]))
+                    .into(),
+                Some(DeedName::Text(text)) => vec![text.clone()],
+                None => Vec::new(),
+            };
+            let counted = deed
+                .rule_on(app.today)
+                .or_else(|| deed.rule_versions().last().map(|(_, rule)| rule))
+                .is_some_and(|rule| rule.target.is_some());
+            DeedNames {
+                id: deed.id,
+                names,
+                rules: MarkRules {
+                    counted,
+                    binary: app.is_binary_congregation(deed.id),
+                },
+            }
+        })
+        .collect()
+}
+
+/// The template for the deeds on today's sheet, in sheet order, for the
+/// last week.
+fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
+    let today = app.today;
+    let calendar = &app.data.settings.calendar;
+    let sheet = werdy_core::daily_sheet(
+        &app.data.deeds,
+        &app.data.marks,
+        today,
+        &app.slot_order,
+        calendar.clone(),
+    );
+    let deeds: Vec<(DeedId, String)> = sheet
+        .slots
+        .iter()
+        .flat_map(|slot| &slot.rows)
+        .map(|row| {
+            let name = match app.data.names.get(&row.deed_id) {
+                Some(DeedName::Key(key)) => texts.get(i18n.language, key, &[]),
+                Some(DeedName::Text(text)) => text.clone(),
+                None => String::new(),
+            };
+            (row.deed_id, name)
+        })
+        .filter(|(_, name)| !name.is_empty())
+        .collect();
+    let mut days: Vec<WerdyDay> = Vec::with_capacity(TEMPLATE_DAYS);
+    let mut day = today;
+    for _ in 0..TEMPLATE_DAYS {
+        days.push(day);
+        match day.previous() {
+            Ok(previous) => day = previous,
+            Err(_) => break,
+        }
+    }
+    days.reverse();
+    template_csv(
+        &app.data,
+        &deeds,
+        &days,
+        &i18n.t("import-date-column"),
+        i18n.language == Language::Arabic,
+    )
+}
+
+/// Hands a text file to the browser as a download.
+fn save_file(name: &str, text: &str) {
+    let (Ok(name), Ok(text)) = (serde_json::to_string(name), serde_json::to_string(text)) else {
+        return;
+    };
+    let script = format!(
+        "const blob = new Blob([{text}], {{ type: \"text/csv;charset=utf-8\" }});
+         const link = document.createElement(\"a\");
+         link.href = URL.createObjectURL(blob);
+         link.download = {name};
+         document.body.appendChild(link);
+         link.click();
+         link.remove();
+         setTimeout(() => URL.revokeObjectURL(link.href), 10000);"
+    );
+    let _ = document::eval(&script);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use werdy_core::{Mark, MarkEntry};
+    use werdy_store::{MemoryStore, Store};
+
+    use super::*;
+    use crate::import::parse_csv;
+    use crate::ui::context::Actions;
+
+    #[allow(clippy::unwrap_used)]
+    fn app(language: &str) -> AppState {
+        let today = WerdyDay::new(2026, 12, 12).unwrap();
+        let mut app = AppState::start(&MemoryStore::default(), today, Vec::new());
+        app.data.settings.language = language.to_owned();
+        app.toggle_set("five_prayers").unwrap();
+        app
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_template_in_either_language_reads_back_in_the_other() {
+        let texts = Texts::load();
+        for (made_in, read_in) in [("ar", "en"), ("en", "ar")] {
+            let mut maker = app(made_in);
+            let first = maker.data.deeds[0].id;
+            let today = maker.today;
+            maker
+                .data
+                .marks
+                .insert((first, today), MarkEntry::new(Mark::Done, today));
+            let language = if made_in == "ar" {
+                Language::Arabic
+            } else {
+                Language::English
+            };
+            let i18n = I18n::for_tests(Rc::new(Texts::load()), language);
+            let csv = template_for(&maker, &i18n, &texts);
+            let table = parse_csv(&csv);
+            assert_eq!(table.len(), TEMPLATE_DAYS + 1);
+            assert!(table[0].len() > 2, "deed columns");
+            // The reader reads names in both languages and adds nothing new.
+            let mut reader = app(read_in);
+            reader
+                .data
+                .marks
+                .insert((first, today), MarkEntry::new(Mark::Done, today));
+            let plan = plan_import(
+                &table,
+                &reader.data,
+                &deed_names(&reader, &texts),
+                reader.today,
+            )
+            .unwrap();
+            assert!(
+                plan.unknown_columns.is_empty(),
+                "{:?}",
+                plan.unknown_columns
+            );
+            assert!(plan.marks.is_empty());
+            assert_eq!(plan.kept, 1);
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn importing_writes_new_marks_once_as_entered_today() {
+        let mut app = app("en");
+        let id = app.data.deeds[0].id;
+        let today = app.today;
+        let later = WerdyDay::new(2026, 12, 13).unwrap();
+        let marks = [(id, today, Mark::Done), (id, later, Mark::Done)];
+        assert_eq!(app.import_marks(&marks), 1, "the future day is refused");
+        assert_eq!(app.import_marks(&marks), 0, "a marked square is kept");
+        assert_eq!(app.data.marks[&(id, today)].mark, Mark::Done);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_page_offers_the_template_and_the_file_picker_in_both_languages() {
+        #[component]
+        fn Harness(language: &'static str) -> Element {
+            use_context_provider(|| Rc::new(Texts::load()));
+            let state = use_signal(|| app(language));
+            use_context_provider(|| state);
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            use_context_provider(|| Actions::new(state, store));
+            rsx! { ImportSection {} }
+        }
+        for (language, expected) in [("en", "Download the template"), ("ar", "نزّل القالب")]
+        {
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { language });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "");
+            assert!(html.contains(expected), "{language}: {html}");
+            assert!(html.contains("type=\"file\""));
+            assert!(html.contains(".xlsx"));
+            assert!(!html.contains(">import-"), "a missing text in {language}");
+        }
+    }
+
+    #[test]
+    fn every_error_and_problem_has_text_in_both_languages() {
+        let texts = Texts::load();
+        let keys = [
+            ImportError::TooLarge,
+            ImportError::Unreadable,
+            ImportError::NoData,
+            ImportError::NoKnownDeeds,
+        ]
+        .iter()
+        .map(error_key)
+        .chain([
+            "import-problem-date",
+            "import-problem-mark",
+            "import-problem-future",
+            "import-preview-title",
+            "import-will-add",
+            "import-kept",
+            "import-not-on-sheet",
+            "import-unknown-columns",
+            "import-problems",
+            "import-confirm",
+            "import-cancel",
+            "import-done",
+            "import-reading",
+            "import-date-column",
+        ]);
+        for key in keys {
+            for language in [Language::Arabic, Language::English] {
+                assert_ne!(texts.get(language, key, &[]), key, "{key} in {language:?}");
+            }
+        }
+    }
+}

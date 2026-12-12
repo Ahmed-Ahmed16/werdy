@@ -8,6 +8,7 @@ mod consistency_data;
 mod demo;
 mod editor_data;
 mod i18n;
+mod import;
 mod links;
 mod location;
 #[cfg(not(target_arch = "wasm32"))]

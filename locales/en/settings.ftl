@@ -87,3 +87,48 @@ update-error = Could not refresh the app cache. Your cached app and records were
 update-dismiss = Dismiss update notice
 settings-glass = Glass look
 settings-glass-help = The bars and sheets look like frosted glass. Turn it off if the app feels slow on this device. This choice stays on this device only.
+import-title = Import marks
+import-summary = Bring in marks from Excel, Google Sheets or a CSV file
+import-intro = Logged your deeds in a spreadsheet before werdy? Bring those marks in.
+import-step-template = Download the template. It has your deeds as columns and the last week as rows.
+import-step-fill = Fill it in Excel or Google Sheets: one row per day, with the date as 2026-12-06. Write done, partial or missed in each square, or a number for a deed with a target.
+import-step-pick = Save it as Excel or CSV and pick the file here. werdy shows what it will add before it adds anything.
+import-download = Download the template
+import-pick = Pick a file
+import-rules = A square that already has a mark keeps it. Imported marks show as added later.
+import-date-column = date
+import-reading = Reading the file…
+import-preview-title = Before importing
+import-will-add = { $count ->
+    [one] 1 new mark
+   *[other] { $count } new marks
+}
+import-kept = { $count ->
+    [one] 1 square already has a mark and keeps it
+   *[other] { $count } squares already have a mark and keep it
+}
+import-not-on-sheet = { $count ->
+    [one] 1 mark is for a day the deed was not on your sheet, so it is skipped
+   *[other] { $count } marks are for days the deed was not on your sheet, so they are skipped
+}
+import-unknown-columns = Columns that match none of your deeds, skipped: { $names }
+import-problems = { $count ->
+    [one] 1 square could not be read and is skipped:
+   *[other] { $count } squares could not be read and are skipped:
+}
+import-problem-date = Row { $row }: the date is not like 2026-12-06
+import-problem-mark = { $cell }: write done, partial or missed, or a number for a deed with a target
+import-problem-future = { $cell }: this day has not come yet
+import-confirm = { $count ->
+    [one] Add 1 mark
+   *[other] Add { $count } marks
+}
+import-cancel = Cancel
+import-done = { $count ->
+    [one] Added 1 mark.
+   *[other] Added { $count } marks.
+}
+import-error-large = This file is larger than 2 MB. Pick a smaller one.
+import-error-unreadable = werdy can not read this file. Save it as Excel (.xlsx) or CSV and try again.
+import-error-empty = This file has no days to import. Put the dates in the first column, under a header row.
+import-error-no-deeds = No column matches one of your deeds. Name each column exactly as the deed is named in werdy, or start from the template.

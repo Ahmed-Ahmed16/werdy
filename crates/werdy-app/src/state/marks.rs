@@ -1,7 +1,7 @@
 //! Mark taps: what a tap on a mark button does, and the marks on the day
 //! on screen.
 
-use werdy_core::{DeedId, Mark, MarkEntry};
+use werdy_core::{DeedId, Mark, MarkEntry, WerdyDay};
 
 use super::{AppState, NotePrompt};
 
@@ -170,5 +170,30 @@ impl AppState {
         if self.viewing < self.today {
             self.invalidate_kept_days();
         }
+    }
+}
+
+impl AppState {
+    /// Writes marks from an import plan (issue 171). Each is entered today, so
+    /// a past day shows the added later sign (decision 0021). A square marked
+    /// since the plan was made keeps its mark.
+    pub fn import_marks(&mut self, marks: &[(DeedId, WerdyDay, Mark)]) -> usize {
+        let mut added = 0;
+        for &(deed_id, day, mark) in marks {
+            if day > self.today || self.data.marks.contains_key(&(deed_id, day)) {
+                continue;
+            }
+            self.data.set_mark(
+                deed_id,
+                day,
+                Some(MarkEntry::new(mark, self.today)),
+                crate::platform::change_time(),
+            );
+            added += 1;
+        }
+        if added > 0 {
+            self.invalidate_kept_days();
+        }
+        added
     }
 }

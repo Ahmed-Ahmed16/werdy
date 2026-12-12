@@ -5667,3 +5667,38 @@ button.report-dot-button:focus-visible {
   }
 }
 /* Printable tracker: end. */
+
+/* Import marks (issue 171). */
+.import-steps {
+  margin: 0;
+  padding-inline-start: var(--gap-l);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}
+
+/* The file input hides inside its label, so the label is the button and
+   keeps the keyboard focus ring of the input. */
+.import-pick {
+  position: relative;
+  cursor: pointer;
+}
+
+.import-pick:focus-within {
+  outline: var(--stroke-strong) solid var(--primary);
+  outline-offset: var(--stroke-strong);
+}
+
+.import-summary {
+  margin: 0;
+  padding-inline-start: var(--gap-l);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+}
