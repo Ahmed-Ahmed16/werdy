@@ -3,6 +3,11 @@ const CACHE_NAME = CACHE_PREFIX + "__VERSION__";
 const APP_ROOT = "/werdy/";
 const PRECACHE = __PRECACHE__;
 const PRAYER_NAMES = new Set(["fajr", "dhuhr", "asr", "maghrib", "isha"]);
+// The app writes the chosen palette here (ui::remember_look_script). The name
+// does not start with CACHE_PREFIX, so a new release never purges it.
+const LOOK_CACHE = "werdy.look";
+const DEFAULT_PALETTE = "gold";
+const APP_ICON = APP_ROOT + "icons/icon-192.png";
 // A weak signal can keep a request open for a minute. After this long the
 // cached app opens instead.
 const NETWORK_TIMEOUT_MS = 3000;
@@ -183,12 +188,43 @@ function resolvePushNotificationData(navigate, tag, origin) {
   return { url: resolveNotificationUrl(navigate, origin) };
 }
 
+function lookUrl() {
+  return new URL("look.json", self.registration?.scope ?? new URL(APP_ROOT, self.location.origin)).href;
+}
+
+async function chosenPalette() {
+  try {
+    const cache = await caches.open(LOOK_CACHE);
+    const saved = await (await cache.match(lookUrl()))?.json();
+    if (typeof saved?.palette === "string" && /^[a-z]+$/.test(saved.palette)) return saved.palette;
+  } catch (_error) {
+    // No saved look yet, or an unreadable one: use the default palette.
+  }
+  return DEFAULT_PALETTE;
+}
+
+// Only files this release ships are named, so a palette without pictures, or
+// a build without them, falls back to the app icon instead of a broken image.
+const shipped = (path) => (PRECACHE.includes(path) ? path : undefined);
+
+// A prayer reminder shows the sky at that hour in the chosen palette; the
+// badge is the one colour bead ring, since Android draws only its shape.
+async function notificationArt(prayer) {
+  const badge = shipped(APP_ROOT + "icons/badge-96.png") ?? APP_ICON;
+  if (!PRAYER_NAMES.has(prayer)) return { icon: APP_ICON, badge };
+  const palette = await chosenPalette();
+  const icon = shipped(`${APP_ROOT}notify/${palette}-${prayer}.png`) ??
+    shipped(`${APP_ROOT}notify/${DEFAULT_PALETTE}-${prayer}.png`) ??
+    APP_ICON;
+  return { icon, badge };
+}
+
 self.addEventListener("push", (event) => {
   const showFallback = () => event.waitUntil(
     self.registration.showNotification("werdy", {
       body: "",
-      icon: APP_ROOT + "icons/icon-192.png",
-      badge: APP_ROOT + "icons/icon-192.png",
+      icon: APP_ICON,
+      badge: APP_ICON,
     })
   );
   let payload;
@@ -205,18 +241,17 @@ self.addEventListener("push", (event) => {
   const { title, body, navigate, tag } = payload.notification;
   const safeTitle = typeof title === "string" && title.trim().length > 0 ? title : "werdy";
   const safeBody = typeof body === "string" ? body : "";
-  const options = {
-    body: safeBody,
-    silent: false,
-    icon: APP_ROOT + "icons/icon-192.png",
-    badge: APP_ROOT + "icons/icon-192.png",
-    data: resolvePushNotificationData(navigate, tag, self.location.origin),
-  };
-  if (typeof tag === "string" && tag.length > 0) {
-    options.tag = tag;
-    options.renotify = true;
-  }
-  event.waitUntil(self.registration.showNotification(safeTitle, options));
+  const data = resolvePushNotificationData(navigate, tag, self.location.origin);
+  const prayer = typeof tag === "string" ? /^([a-z]+)-[A-Za-z0-9_-]+$/.exec(tag)?.[1] : undefined;
+  event.waitUntil((async () => {
+    const { icon, badge } = await notificationArt(prayer);
+    const options = { body: safeBody, silent: false, icon, badge, data };
+    if (typeof tag === "string" && tag.length > 0) {
+      options.tag = tag;
+      options.renotify = true;
+    }
+    await self.registration.showNotification(safeTitle, options);
+  })());
 });
 
 self.addEventListener("notificationclick", (event) => {

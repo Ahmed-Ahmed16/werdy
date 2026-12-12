@@ -65,6 +65,7 @@ Every agent (Claude, Codex, any other) and the owner run recurring jobs through 
 * `cargo xtask gates [--android]`: the CI gates, locally.
 * `cargo xtask site check`: build the landing site in `landing/` and check the result.
 * `cargo xtask apk inspect <file.apk>`: SDK levels, CPU types, signer, and whether phones would refuse it.
+* `cargo xtask icons`: draw every app icon from the default palette in `tokens.css`.
 * `cargo xtask pr comments <n>`: unresolved review threads.
 * `cargo xtask pr wait-review <n>`: wait for CodeRabbit on the newest commit.
 * `cargo xtask clean merged [--yes]`: list (or with `--yes` remove) worktrees and branches whose pull request is merged or closed.

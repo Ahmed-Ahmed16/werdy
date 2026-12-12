@@ -10,6 +10,7 @@ mod cohort;
 mod disk;
 mod gates;
 mod html;
+mod icons;
 mod pages;
 mod palettes;
 mod pr;
@@ -58,6 +59,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::Palettes { check } => palettes::run(check),
         Command::CleanMerged { yes } => clean::merged(yes),
         Command::Disk => disk::run(),
+        Command::Icons => icons::run(),
         Command::CohortList => cohort::list(),
         Command::CohortCreate { name } => cohort::create(&name),
         Command::CohortAddMentor { cohort, email } => cohort::add_mentor(&cohort, &email),

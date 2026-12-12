@@ -11,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
@@ -147,7 +148,19 @@ class Reminders(private val activity: Activity) {
     }
 }
 
-internal data class Alarm(val id: String, val epoch: Long, val title: String, val body: String)
+internal data class Alarm(val id: String, val epoch: Long, val title: String, val body: String, val picture: String? = null)
+
+private val PICTURE_PART = Regex("^[a-z]+$")
+
+// A prayer reminder names its sky picture by palette and prayer, drawn by
+// `cargo xtask icons` as drawable-nodpi/notify_<palette>_<prayer>.png.
+private fun pictureName(entry: JSONObject): String? {
+    val picture = entry.optJSONObject("picture") ?: return null
+    val palette = picture.optString("palette")
+    val prayer = picture.optString("prayer")
+    if (!PICTURE_PART.matches(palette) || !PICTURE_PART.matches(prayer)) return null
+    return "${palette}_$prayer"
+}
 
 internal object AlarmStore {
     const val CHANNEL = "reminders_v2"
@@ -192,7 +205,7 @@ internal object AlarmStore {
             val id = entry.getString("id")
             val epoch = entry.getLong("epoch_millis")
             require(id.isNotEmpty() && seen.add(id) && epoch >= 0) { "Invalid reminder identity or time" }
-            Alarm(id, epoch, entry.getString("title"), entry.getString("body"))
+            Alarm(id, epoch, entry.getString("title"), entry.getString("body"), pictureName(entry))
         }
     }
 
@@ -309,6 +322,19 @@ internal object AlarmStore {
         }
     }
 
+    // The palette's sky picture for this prayer, or the golden one when a
+    // palette has none, or nothing, so a missing picture never stops a reminder.
+    private fun largeIcon(context: Context, picture: String?): android.graphics.Bitmap? {
+        if (picture == null) return null
+        val prayer = picture.substringAfter('_')
+        for (name in listOf("notify_$picture", "notify_gold_$prayer")) {
+            @Suppress("DiscouragedApi")
+            val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+            if (id != 0) return BitmapFactory.decodeResource(context.resources, id)
+        }
+        return null
+    }
+
     @Synchronized
     fun deliver(context: Context, intent: Intent) {
         val plan = saved(context)
@@ -327,6 +353,7 @@ internal object AlarmStore {
                 .setDefaults(Notification.DEFAULT_ALL)
                 .setPriority(Notification.PRIORITY_HIGH)
         }
+        largeIcon(context, alarm.picture)?.let { builder.setLargeIcon(it) }
         val notification = builder.setSmallIcon(R.drawable.ic_reminder)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
