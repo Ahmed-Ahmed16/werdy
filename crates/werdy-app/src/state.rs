@@ -2100,6 +2100,18 @@ impl AppState {
         self.pending_settings.streak_reminder = Some(on);
     }
 
+    /// The streak reminder can come only with a saved location and the Isha
+    /// reminder on, the same rule the planner keeps (#431).
+    #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
+    pub fn streak_reminder_can_run(&self) -> bool {
+        let settings = &self.data.settings;
+        settings.location.is_some()
+            && matches!(
+                settings.reminders.slots.get(&SlotKey::new("isha")),
+                Some(SlotReminder::Prayer { .. })
+            )
+    }
+
     fn set_deed_reminder(&mut self, id: DeedId, reminder: Option<ClockTime>) {
         match reminder {
             Some(time) => {
@@ -6903,6 +6915,36 @@ mod reminder_tests {
                 .reminders
                 .slots
                 .contains_key(&SlotKey::new("asr"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_streak_reminder_runs_only_with_a_location_and_the_isha_reminder() -> TestResult {
+        let store = MemoryStore::default();
+        let mut app = start(&store)?;
+        app.data.settings.location = None;
+        app.set_slot_reminder(SlotKey::new("isha"), None);
+        assert!(!app.streak_reminder_can_run());
+        app.data.settings.location = werdy_store::Location::new(
+            Some("cairo".to_owned()),
+            Some("EG".to_owned()),
+            30.04,
+            31.24,
+        );
+        assert!(app.data.settings.location.is_some());
+        assert!(!app.streak_reminder_can_run(), "Isha reminder still off");
+        app.set_slot_reminder(
+            SlotKey::new("isha"),
+            Some(SlotReminder::Prayer {
+                offset_minutes: PrayerDelay::try_from(10)?,
+            }),
+        );
+        assert!(app.streak_reminder_can_run());
+        app.data.settings.location = None;
+        assert!(
+            !app.streak_reminder_can_run(),
+            "no location, no prayer times"
         );
         Ok(())
     }

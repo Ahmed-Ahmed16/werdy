@@ -4247,6 +4247,17 @@ button.report-dot-button:focus-visible {
   background: var(--on-primary);
 }
 
+/* A switch that cannot act yet, like the streak reminder without the Isha
+   reminder: grayed out and not pressable. */
+.reminder-switch:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.reminder-switch input:disabled {
+  cursor: not-allowed;
+}
+
 .reminder-switch input:focus-visible + span::before {
   outline: var(--stroke-strong) solid var(--primary);
   outline-offset: var(--stroke-strong);

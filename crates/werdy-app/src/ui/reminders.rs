@@ -422,20 +422,29 @@ fn StreakReminderRow() -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let actions = use_actions();
-    let (shown, on) = {
+    let (shown, chosen, can_run) = {
         let app = state.read();
-        (app.streak_shown(), app.data.settings.reminders.streak)
+        (
+            app.streak_shown(),
+            app.data.settings.reminders.streak,
+            app.streak_reminder_can_run(),
+        )
     };
     if !shown {
         return rsx! {};
     }
     let name = i18n.t("streak-reminder-switch");
+    // Without the Isha reminder nothing is sent, so the switch shows off and
+    // waits, keeping the owner's choice for when Isha comes back on.
+    let on = chosen && can_run;
+    let state_word = i18n.t(if on { "reminders-on" } else { "reminders-off" });
     rsx! {
         div { class: "notification-row streak-reminder-row",
             span { class: "streak-reminder-icon", aria_hidden: "true", super::streak::FlameIcon { size: 18 } }
             label { class: "notification-name", r#for: "reminder-switch-streak", "{name}" }
+            span { class: "settings-help", "{state_word}" }
             label { class: "reminder-switch notification-toggle",
-                input { id: "reminder-switch-streak", aria_label: "{name}", r#type: "checkbox", role: "switch", checked: on,
+                input { id: "reminder-switch-streak", aria_label: "{name}", r#type: "checkbox", role: "switch", checked: on, disabled: !can_run,
                     onchange: move |event| actions.change(|app| app.set_streak_reminder(event.checked()))
                 }
                 span { aria_hidden: "true" }

@@ -39,6 +39,7 @@ reminders-clock-group = Timed reminders
 reminders-deed-help = Set a reminder for a single deed in its editor.
 reminders-device-error = Could not change reminders on this device. Try again.
 reminders-off = Off
+reminders-on = On
 reminders-sound-dnd-title = Sound and Do Not Disturb
 reminders-sound-dnd-android-help = Reminders use your phone's default notification sound. You can allow them to override Do Not Disturb in the app's notification channel settings.
 reminders-sound-dnd-web-help = Reminders use your phone's default notification sound. Browsers cannot override Do Not Disturb on their own, so allow your browser or werdy in your phone's Do Not Disturb settings, or use the Android app for direct override.
