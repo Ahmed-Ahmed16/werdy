@@ -214,8 +214,10 @@ impl Actions {
         if staged.save_status == crate::state::SaveStatus::LoadFailed {
             return Err(ImportError::NotSaved);
         }
+        // The same day the preview used: the clock, never before the app's day.
         let today = crate::platform::today_with_settings(&staged.data.settings)
-            .map_err(|_| ImportError::NotSaved)?;
+            .map_err(|_| ImportError::NotSaved)?
+            .max(staged.today);
         staged.update_today(today);
         let added = staged.import_marks(marks);
         if added > 0 {

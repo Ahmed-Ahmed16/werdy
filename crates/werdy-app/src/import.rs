@@ -61,6 +61,8 @@ pub struct Table {
     pub rows: Vec<Row>,
     /// The sheet column of each row's first cell, counted from one (A is 1).
     pub first_column: usize,
+    /// Reading stopped at the cell or column cap.
+    pub too_complex: bool,
 }
 
 /// Why a file can not be read at all.
@@ -143,14 +145,7 @@ pub fn read_table(bytes: &[u8]) -> Result<Table, ImportError> {
         Ok(text) => parse_csv(text),
         Err(_) => parse_csv(&legacy_text(bytes)?),
     };
-    let cells: usize = table.rows.iter().map(|row| row.cells.len()).sum();
-    let widest = table
-        .rows
-        .iter()
-        .map(|row| row.cells.len())
-        .max()
-        .unwrap_or(0);
-    if cells > MAX_XLSX_CELLS || widest > MAX_XLSX_COLUMN as usize {
+    if table.too_complex {
         return Err(ImportError::TooComplex);
     }
     Ok(table)
@@ -176,7 +171,11 @@ pub fn parse_csv(text: &str) -> Table {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let separator = guess_separator(text);
     let mut records = Vec::new();
-    let mut row = Vec::new();
+    let mut row: Vec<Cell> = Vec::new();
+    // Counted as read, so a file of separators stops early instead of
+    // filling memory; `read_table` refuses a table marked too complex.
+    let mut cells = 0_usize;
+    let mut too_complex = false;
     let mut field = String::new();
     let mut quoted = false;
     let mut chars = text.chars().peekable();
@@ -197,7 +196,14 @@ pub fn parse_csv(text: &str) -> Table {
                 field.clear();
                 quoted = true;
             }
-            c if c == separator => row.push(text_cell(std::mem::take(&mut field))),
+            c if c == separator => {
+                row.push(text_cell(std::mem::take(&mut field)));
+                cells += 1;
+                if cells > MAX_XLSX_CELLS || row.len() > MAX_XLSX_COLUMN as usize {
+                    too_complex = true;
+                    break;
+                }
+            }
             '\r' if chars.peek() == Some(&'\n') => {}
             '\n' | '\r' => {
                 row.push(text_cell(std::mem::take(&mut field)));
@@ -218,6 +224,7 @@ pub fn parse_csv(text: &str) -> Table {
                 .map(|(index, cells)| (index + 1, cells)),
         ),
         first_column: 1,
+        too_complex,
     }
 }
 
@@ -311,7 +318,7 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
         let value = match cell.get_value() {
             DataRef::Empty => continue,
             // An error value is named as a cell werdy can not read.
-            DataRef::Error(error) => Cell::Text(format!("#{error}")),
+            DataRef::Error(error) => Cell::Text(error.to_string()),
             DataRef::String(text) | DataRef::DateTimeIso(text) | DataRef::DurationIso(text) => {
                 text_cell(text.clone())
             }
@@ -371,6 +378,7 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
     Ok(Table {
         rows,
         first_column: 1,
+        too_complex: false,
     })
 }
 
@@ -654,15 +662,15 @@ pub fn plan_import(
             {
                 continue;
             }
-            let Some(rule) = owner
-                .deeds
-                .iter()
-                .find(|deed| deed.id == names.id)
-                .and_then(|deed| deed.rule_on(*day))
-            else {
+            let Some(deed) = owner.deeds.iter().find(|deed| deed.id == names.id) else {
                 continue;
             };
-            if rule.schedule != werdy_core::Schedule::OnceAWeek {
+            let Some(rule) = deed.rule_on(*day) else {
+                continue;
+            };
+            if rule.schedule != werdy_core::Schedule::OnceAWeek
+                || !deed.status_on(*day, calendar, &owner.marks).is_on_sheet()
+            {
                 continue;
             }
             let target = rule.target.as_ref().map(werdy_core::Target::amount);
@@ -713,7 +721,11 @@ pub fn plan_import(
             };
             // A missed earlier in the week does not take the week from the
             // day the deed was done.
-            if matches!(mark, Mark::Missed | Mark::Count(0))
+            let weekly = deed
+                .rule_on(day)
+                .is_some_and(|rule| rule.schedule == werdy_core::Schedule::OnceAWeek);
+            if weekly
+                && matches!(mark, Mark::Missed | Mark::Count(0))
                 && best_day
                     .get(&(deed.id, week_start(day)))
                     .is_some_and(|best| *best > day)
@@ -1409,6 +1421,29 @@ mod tests {
         assert_eq!(week_start(day(11)), day(5));
         assert_eq!(week_start(day(5)), day(5));
         Ok(())
+    }
+
+    #[test]
+    fn a_missed_on_a_day_the_deed_was_daily_is_kept() -> Result<(), Failed> {
+        let mut owner = owner();
+        // Deed 1 is every day until Wednesday 9, then once a week.
+        owner.deeds[0].change_rule(day(9), rule(Schedule::OnceAWeek, None))?;
+        let table = parse_csv("date,Fajr on time\n2026-12-07,missed\n2026-12-10,done\n");
+        let plan = plan_import(&table, &owner, &names(), day(12))?;
+        assert_eq!(
+            plan.marks,
+            vec![
+                (DeedId(1), day(7), Mark::Missed),
+                (DeedId(1), day(10), Mark::Done)
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_of_separators_stops_early() {
+        let commas = ",".repeat(MAX_XLSX_CELLS + 10);
+        assert_eq!(read_table(commas.as_bytes()), Err(ImportError::TooComplex));
     }
 
     #[test]
