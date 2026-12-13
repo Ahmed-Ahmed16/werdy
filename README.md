@@ -150,7 +150,7 @@ Open the local address the server prints. Add `?demo` for sample records. Run `c
 
 ## Thanks
 
-werdy grew out of daily use of the Werd app, and it learns from how that app works for the people who use it. werdy is a separate project: it shares no code, images or text with Werd.
+werdy grew out of daily use of the [Werd] (https://www.werdislamy.cloud/website/) app, and it learns from how that app works for the people who use it. werdy is a separate project: it shares no code, images or text with Werd.
 
 ## License
 
