@@ -755,10 +755,13 @@ pub fn CohortDashboard() -> Element {
                             }
                         }
                     }
+                    if !failed.is_empty() {
+                        p { class: "cohort-caption", role: "status", {i18n.t("support-students-row-errors")} }
+                    }
                     for (id, name) in failed {
                         div { key: "{id}", class: "cohort-student",
                             span { class: "cohort-student-name", "{name}" }
-                            small { class: "cohort-caption", role: "status", {i18n.t("support-student-row-error")} }
+                            small { class: "cohort-caption", {i18n.t("support-student-row-error")} }
                         }
                     }
                     for row in others {
