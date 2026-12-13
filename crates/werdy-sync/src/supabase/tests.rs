@@ -638,3 +638,19 @@ fn the_paged_pull_asks_for_a_cursor_and_a_limit() {
         parse_response::<PullPage>(br#"{"changes":[],"cursor":0,"has_more":false,"x":1}"#).is_err()
     );
 }
+
+#[test]
+fn only_a_missing_paged_call_falls_back_to_the_full_pull() {
+    assert!(needs_full_pull(&Err(SyncError::Http(404))));
+    for other in [
+        Err(SyncError::Http(401)),
+        Err(SyncError::Http(500)),
+        Err(SyncError::Invalid(ReplyError::SyncPage.into())),
+        Ok(Batch {
+            changes: Vec::new(),
+            cursor: 0,
+        }),
+    ] {
+        assert!(!needs_full_pull(&other), "{other:?}");
+    }
+}

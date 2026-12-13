@@ -35,7 +35,11 @@ PostgREST's row limit cannot trim individual changes from it.
 `werdy_sync_pull_page` (issue #449, `20261212400000_sync_pull_page.sql`) returns
 at most `page_limit` changes (1 to 1000) and `has_more`. The app reads pages of
 1000 and joins them into one batch for the engine, and falls back to
-`werdy_sync_pull` when the server does not have the paged call yet.
+`werdy_sync_pull` when the server does not have the paged call yet. Each
+request and reply is now bounded, but the app still holds the whole joined
+stream in memory before the engine reads it, and a page that fails drops the
+pages already read, so the next sync starts again from the same cursor.
+Applying each page as it arrives needs the engine to accept partial pulls.
 
 Both tables enable RLS. Authenticated owners can select only their own rows.
 Clients have no insert, update, delete or truncate grants. There are no write

@@ -62,6 +62,14 @@ struct PullPage {
     has_more: bool,
 }
 
+/// Whether a paged pull failed only because the database has no paged call
+/// yet: migrations and the app deploy apart, and PostgREST answers 404 for a
+/// function it does not know. Then `pull` reads the whole stream the old way.
+/// Any other result stands.
+fn needs_full_pull(paged: &Result<Batch, SyncError>) -> bool {
+    matches!(paged, Err(SyncError::Http(404)))
+}
+
 /// Joins the pages of the stream after `cursor` into one batch, the shape
 /// the engine reads. `fetch` reads the page after a cursor. A page must stay
 /// within `limit`, never move the cursor back, and, when more follow, hold
@@ -338,21 +346,16 @@ impl Backend for SupabaseBackend {
             this.rpc("werdy_sync_pull_page", &request).await
         })
         .await;
-        match paged {
-            // The database may not have the paged pull yet: migrations and
-            // the app deploy apart. PostgREST answers 404 for a function it
-            // does not know, so read the whole stream the old way.
-            Err(SyncError::Http(404)) => {
-                self.rpc(
-                    "werdy_sync_pull",
-                    &PullRequest {
-                        after_cursor: cursor,
-                    },
-                )
-                .await
-            }
-            other => other,
+        if !needs_full_pull(&paged) {
+            return paged;
         }
+        self.rpc(
+            "werdy_sync_pull",
+            &PullRequest {
+                after_cursor: cursor,
+            },
+        )
+        .await
     }
 
     async fn server_time(&mut self) -> Result<u64, SyncError> {
