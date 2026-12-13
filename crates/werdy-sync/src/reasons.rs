@@ -258,6 +258,8 @@ pub enum ReplyError {
     PersonalCodeReply,
     /// "invalid watch page"
     WatchPage,
+    /// "invalid sync page"
+    SyncPage,
 }
 
 impl ReplyError {
@@ -279,6 +281,7 @@ impl ReplyError {
             Self::SessionOwnerChanged => "refreshed session changed owner",
             Self::PersonalCodeReply => "invalid personal code reply",
             Self::WatchPage => "invalid watch page",
+            Self::SyncPage => "invalid sync page",
         }
     }
 }
@@ -738,6 +741,7 @@ mod tests {
                 "invalid personal code reply",
             ),
             (ReplyError::WatchPage.into(), "invalid watch page"),
+            (ReplyError::SyncPage.into(), "invalid sync page"),
             (Refusal::AccountDelete.into(), "account delete refused"),
             (Refusal::CohortRequest.into(), "cohort request refused"),
             (Refusal::ShareRequest.into(), "share request refused"),

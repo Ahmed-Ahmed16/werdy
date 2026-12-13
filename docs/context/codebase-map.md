@@ -204,7 +204,7 @@ RPC wrappers and the SQL function each calls:
 
 | Rust method | File | SQL function |
 | --- | --- | --- |
-| `push` / `pull` / `server_time` (`Backend` impl) | `supabase.rs:235` | `werdy_sync_push`, `werdy_sync_pull`, `werdy_sync_server_time` |
+| `push` / `pull` / `server_time` (`Backend` impl) | `supabase.rs`, `impl Backend for SupabaseBackend` | `werdy_sync_push`, `werdy_sync_pull_page` (pages of 1000, joined; falls back to `werdy_sync_pull` on 404), `werdy_sync_server_time` |
 | `delete_account` | `supabase.rs:144` | `werdy_account_delete` |
 | `begin_day_boundary_upload` | `supabase.rs:149` | `werdy_day_boundary_begin` |
 | `replace_day_boundaries` | `supabase.rs:154` | `werdy_day_boundaries_replace_ordered` |
