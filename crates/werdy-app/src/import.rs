@@ -118,6 +118,9 @@ pub struct ImportPlan {
     /// Marks for a day the deed is not on the sheet, a second mark in the
     /// same week for a once a week deed included.
     pub not_on_sheet: usize,
+    /// Missed marks for a once a week deed in the week that holds today,
+    /// left open so the deed can still be done this week.
+    pub left_open: usize,
     /// Headers that name no deed, or more than one.
     pub unknown_columns: Vec<String>,
     /// Headers for a deed an earlier column already names.
@@ -208,6 +211,12 @@ pub fn parse_csv(text: &str) -> Table {
             '\n' | '\r' => {
                 row.push(text_cell(std::mem::take(&mut field)));
                 records.push(std::mem::take(&mut row));
+                // Every line counts, blank ones too.
+                cells += 1;
+                if cells > MAX_XLSX_CELLS {
+                    too_complex = true;
+                    break;
+                }
             }
             _ => field.push(c),
         }
@@ -423,6 +432,10 @@ pub fn parse_day(cell: &Cell) -> Option<WerdyDay> {
         Cell::Number(serial) => excel_date(*serial),
         Cell::Text(text) => {
             let text = western_digits(text);
+            // A date column formatted as numbers in Excel, saved as CSV.
+            if let Ok(serial) = text.trim().parse::<f64>() {
+                return excel_date(serial);
+            }
             // Only a time of day may follow the date, as Excel and ISO write it.
             let (date, rest) = match text.find(['T', ' ']) {
                 Some(at) => (&text[..at], text[at + 1..].trim()),
@@ -468,7 +481,7 @@ fn western_digits(text: &str) -> String {
 /// werdy does not read.
 pub fn parse_mark(cell: &Cell, binary: bool, target: Option<u32>) -> Option<Mark> {
     let text = match cell {
-        Cell::Text(text) => western_digits(text).trim().to_lowercase(),
+        Cell::Text(text) => fold_name(&western_digits(text)),
         Cell::Number(value) => format!("{value}"),
         Cell::Empty | Cell::Date(_) => return None,
     };
@@ -724,13 +737,20 @@ pub fn plan_import(
             let weekly = deed
                 .rule_on(day)
                 .is_some_and(|rule| rule.schedule == werdy_core::Schedule::OnceAWeek);
+            let missed = matches!(mark, Mark::Missed | Mark::Count(0));
             if weekly
-                && matches!(mark, Mark::Missed | Mark::Count(0))
+                && missed
                 && best_day
                     .get(&(deed.id, week_start(day)))
                     .is_some_and(|best| *best > day)
             {
                 plan.not_on_sheet += 1;
+                continue;
+            }
+            // The week that holds today is still open: a missed there would
+            // take the week, and the deed could not be done later in it.
+            if weekly && missed && week_start(day) == week_start(today) {
+                plan.left_open += 1;
                 continue;
             }
             working.insert((deed.id, day), werdy_core::MarkEntry::new(mark, today));
@@ -1099,7 +1119,7 @@ mod tests {
         // Saturday 2026-12-05 to Friday 2026-12-11.
         assert_eq!(day(5).weekday(), Weekday::Saturday);
         let table = parse_csv(
-            "date,Visit family\n2026-12-05,done\n2026-12-09,done\n2026-12-12,missed\n2026-12-12,done\n",
+            "date,Visit family\n2026-12-05,done\n2026-12-09,done\n2026-12-12,done\n2026-12-12,missed\n",
         );
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
         // The first mark of the week counts; a second one would be dropped by
@@ -1109,7 +1129,7 @@ mod tests {
             plan.marks,
             vec![
                 (DeedId(3), day(5), Mark::Done),
-                (DeedId(3), day(12), Mark::Missed),
+                (DeedId(3), day(12), Mark::Done),
             ]
         );
         assert_eq!(plan.not_on_sheet, 1);
@@ -1441,6 +1461,34 @@ mod tests {
     }
 
     #[test]
+    fn a_missed_in_the_open_week_of_a_weekly_deed_is_left_open() -> Result<(), Failed> {
+        // Today is Monday 7; its week began on Saturday 5.
+        let table = parse_csv("date,Visit family\n2026-12-05,missed\n2026-12-06,missed\n");
+        let plan = plan_import(&table, &owner(), &names(), day(7))?;
+        assert!(plan.marks.is_empty());
+        assert_eq!(plan.left_open, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn arabic_mark_words_read_with_shadda_tatweel_or_marks() {
+        for word in ["تمّ", "تـم", "\u{200F}تم"] {
+            assert_eq!(
+                parse_mark(&text(word), false, None),
+                Some(Mark::Done),
+                "{word}"
+            );
+        }
+        assert_eq!(parse_day(&text("46362")), Some(day(6)));
+    }
+
+    #[test]
+    fn a_file_of_blank_lines_stops_early() {
+        let lines = "\n".repeat(MAX_XLSX_CELLS + 10);
+        assert_eq!(read_table(lines.as_bytes()), Err(ImportError::TooComplex));
+    }
+
+    #[test]
     fn a_file_of_separators_stops_early() {
         let commas = ",".repeat(MAX_XLSX_CELLS + 10);
         assert_eq!(read_table(commas.as_bytes()), Err(ImportError::TooComplex));
@@ -1451,7 +1499,10 @@ mod tests {
         // Today is Monday 7; Thursday 10 has not come.
         let table = parse_csv("date,Visit family\n2026-12-05,missed\n2026-12-10,done\n");
         let plan = plan_import(&table, &owner(), &names(), day(7))?;
-        assert_eq!(plan.marks, vec![(DeedId(3), day(5), Mark::Missed)]);
+        // Saturday 5 is in the open week, so its missed is left open, not
+        // dropped for the future Thursday.
+        assert!(plan.marks.is_empty());
+        assert_eq!(plan.left_open, 1);
         assert_eq!(plan.problems[0].kind, ProblemKind::Future);
         Ok(())
     }

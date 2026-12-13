@@ -140,5 +140,9 @@ import-changed-since = { $count ->
     [one] 1 was left out: the deed, its square or its rule changed since the preview.
    *[other] { $count } were left out: the deed, its square or its rule changed since the preview.
 }
-import-error-complex = This workbook is too big to read on a phone. Copy just the table into a new sheet, save it, and try again.
+import-error-complex = This file is too big to read on a phone. Copy just the table into a new sheet, save it, and try again.
 import-error-read-only = Nothing was added: this view can not change your records.
+import-left-open = { $count ->
+    [one] 1 missed mark for a once a week deed in this week is left open, so it can still be done this week
+   *[other] { $count } missed marks for once a week deeds in this week are left open, so they can still be done this week
+}

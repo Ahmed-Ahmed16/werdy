@@ -172,6 +172,9 @@ fn Preview(plan: ImportPlan, on_confirm: EventHandler, on_cancel: EventHandler) 
                 if plan.kept > 0 {
                     li { {i18n.t_with("import-kept", &[("count", plan.kept.into())])} }
                 }
+                if plan.left_open > 0 {
+                    li { {i18n.t_with("import-left-open", &[("count", plan.left_open.into())])} }
+                }
                 if plan.not_on_sheet > 0 {
                     li { {i18n.t_with("import-not-on-sheet", &[("count", plan.not_on_sheet.into())])} }
                 }
@@ -388,9 +391,7 @@ fn save_file(name: &str, text: &str) {
          const file = new File([blob], {name}, {{ type: \"text/csv\" }});
          const standalone = navigator.standalone === true
            || matchMedia(\"(display-mode: standalone)\").matches;
-         if (standalone && navigator.canShare && navigator.canShare({{ files: [file] }})) {{
-           navigator.share({{ files: [file] }}).catch(() => {{}});
-         }} else {{
+         const download = () => {{
            const link = document.createElement(\"a\");
            link.href = URL.createObjectURL(blob);
            link.download = {name};
@@ -398,6 +399,13 @@ fn save_file(name: &str, text: &str) {
            link.click();
            link.remove();
            setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+         }};
+         if (standalone && navigator.canShare && navigator.canShare({{ files: [file] }})) {{
+           navigator.share({{ files: [file] }}).catch((error) => {{
+             if (error && error.name !== \"AbortError\") download();
+           }});
+         }} else {{
+           download();
          }}"
     );
     let _ = document::eval(&script);
@@ -675,6 +683,7 @@ mod tests {
             "import-repeated-columns",
             "import-list-separator",
             "import-changed-since",
+            "import-left-open",
         ]);
         for key in keys {
             for language in [Language::Arabic, Language::English] {
