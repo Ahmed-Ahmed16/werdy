@@ -294,7 +294,9 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
             continue;
         }
         let value = match cell.get_value() {
-            DataRef::Empty | DataRef::Error(_) => continue,
+            DataRef::Empty => continue,
+            // An error value is named as a cell werdy can not read.
+            DataRef::Error(error) => Cell::Text(format!("#{error}")),
             DataRef::String(text) | DataRef::DateTimeIso(text) | DataRef::DurationIso(text) => {
                 text_cell(text.clone())
             }
@@ -518,6 +520,7 @@ pub fn fold_name(name: &str) -> String {
         })
         .collect();
     plain
+        .trim_start_matches(['\'', '\u{2019}'])
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -557,7 +560,7 @@ pub fn plan_import(
         // as days most often, nearest the deeds on a tie, so a "Day" or "#"
         // column beside the dates is not taken for them.
         let mut scratch = ImportPlan::default();
-        let Some(&(first_deed, _)) = match_columns(&row.cells, 0, deeds, &mut scratch).first()
+        let Some(&(first_deed, _)) = match_columns(&row.cells, 0, 0, deeds, &mut scratch).first()
         else {
             continue;
         };
@@ -576,7 +579,7 @@ pub fn plan_import(
             })
             .unwrap_or(first_deed - 1);
         let mut scratch = ImportPlan::default();
-        let columns = match_columns(&row.cells, date_column + 1, deeds, &mut scratch);
+        let columns = match_columns(&row.cells, date_column + 1, first_deed, deeds, &mut scratch);
         if !columns.is_empty() {
             plan.unknown_columns = scratch.unknown_columns;
             plan.repeated_columns = scratch.repeated_columns;
@@ -670,6 +673,7 @@ pub fn plan_import(
 fn match_columns<'a>(
     header: &[Cell],
     from: usize,
+    quiet_before: usize,
     deeds: &'a [DeedNames],
     plan: &mut ImportPlan,
 ) -> Vec<(usize, &'a DeedNames)> {
@@ -687,7 +691,8 @@ fn match_columns<'a>(
             Cell::Number(value) => format!("{value}"),
             Cell::Empty | Cell::Date(_) => continue,
         };
-        let only = by_name.get(&fold_name(&title)).and_then(|found| {
+        let named = by_name.get(&fold_name(&title));
+        let only = named.and_then(|found| {
             let mut found: Vec<usize> = found.iter().copied().collect();
             if found.len() > 1 {
                 found.retain(|&index| deeds[index].active);
@@ -697,6 +702,10 @@ fn match_columns<'a>(
         match only {
             Some(index) if seen.insert(index) => columns.push((column, &deeds[index])),
             Some(_) => plan.repeated_columns.push(title),
+            // A helper column such as "Day" between the dates and the deeds
+            // names no deed and is not part of the import, so it is not
+            // reported. A name that fits several deeds always is.
+            None if named.is_none() && column < quiet_before => {}
             None => plan.unknown_columns.push(title),
         }
     }
@@ -721,15 +730,22 @@ pub fn column_letter(mut column: usize) -> String {
     letters.iter().rev().collect()
 }
 
-/// Writes a CSV row, quoting fields that need it.
+/// Writes a CSV row, quoting fields that need it. A field that starts like
+/// a formula (`=`, `+`, `-`, `@`) gets a leading apostrophe, so a
+/// spreadsheet keeps it as text; `fold_name` drops that apostrophe again.
 pub fn csv_row(fields: &[String]) -> String {
     fields
         .iter()
         .map(|field| {
+            let field = if field.starts_with(['=', '+', '-', '@']) {
+                format!("'{field}")
+            } else {
+                field.clone()
+            };
             if field.contains([',', '"', '\n', '\r', ';']) {
                 format!("\"{}\"", field.replace('"', "\"\""))
             } else {
-                field.clone()
+                field
             }
         })
         .collect::<Vec<_>>()
@@ -1403,6 +1419,13 @@ mod tests {
             Some(Mark::Count(3))
         );
         assert_eq!(fit_mark(Mark::Done, false, None), Some(Mark::Done));
+    }
+
+    #[test]
+    fn a_name_that_looks_like_a_formula_stays_text_and_reads_back() {
+        let row = csv_row(&["date".into(), "- no backbiting".into(), "+1 juz".into()]);
+        assert_eq!(row, "date,'- no backbiting,'+1 juz");
+        assert_eq!(fold_name("'- no backbiting"), fold_name("- no backbiting"));
     }
 
     #[test]

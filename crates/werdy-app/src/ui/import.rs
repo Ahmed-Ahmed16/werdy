@@ -277,38 +277,38 @@ fn shown_name(app: &AppState, texts: &Texts, language: Language, id: DeedId) -> 
     }
 }
 
-/// Current deeds whose shown name another current deed also has, each with
-/// a header that carries its id, such as "Quran pages (#12)". The template
-/// writes these headers, so its columns read back one deed each, even after
-/// one of those deeds is archived or deleted: its column then matches no
-/// deed instead of moving to another.
+/// Deeds whose name, in either language, another deed also has, archived
+/// deeds included, each with a header in `language` that carries its id,
+/// such as "Quran pages (#12)". The template writes these headers, so its
+/// columns read back one deed each, even after one of those deeds is
+/// archived or deleted: its column then matches no deed instead of moving.
 fn shared_names(
     app: &AppState,
     texts: &Texts,
     language: Language,
 ) -> std::collections::BTreeMap<DeedId, String> {
-    let mut by_name: std::collections::BTreeMap<String, Vec<(DeedId, String)>> =
+    let mut owners: std::collections::BTreeMap<String, std::collections::BTreeSet<DeedId>> =
         std::collections::BTreeMap::new();
-    for deed in app
-        .data
-        .deeds
-        .iter()
-        .filter(|deed| !deed.is_archived_on(app.today))
-    {
-        if let Some(name) = shown_name(app, texts, language, deed.id) {
-            by_name
-                .entry(crate::import::fold_name(&name))
-                .or_default()
-                .push((deed.id, name));
+    for deed in &app.data.deeds {
+        for other in [Language::Arabic, Language::English] {
+            if let Some(name) = shown_name(app, texts, other, deed.id) {
+                owners
+                    .entry(crate::import::fold_name(&name))
+                    .or_default()
+                    .insert(deed.id);
+            }
         }
     }
-    by_name
+    let clashing: std::collections::BTreeSet<DeedId> = owners
         .into_values()
-        .filter(|deeds| deeds.len() > 1)
-        .flat_map(|deeds| {
-            deeds
-                .into_iter()
-                .map(|(id, name)| (id, format!("{name} (#{})", id.0)))
+        .filter(|ids| ids.len() > 1)
+        .flatten()
+        .collect();
+    clashing
+        .into_iter()
+        .filter_map(|id| {
+            let name = shown_name(app, texts, language, id)?;
+            Some((id, format!("{name} (#{})", id.0)))
         })
         .collect()
 }
@@ -370,6 +370,10 @@ fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
 /// Today by the clock, not the day the app last saw: a page left open past
 /// midnight must not call the new day the future.
 fn current_day(app: &AppState) -> WerdyDay {
+    // Tests run on their own fixed day, not the machine's clock.
+    if cfg!(test) {
+        return app.today;
+    }
     crate::platform::today_with_settings(&app.data.settings)
         .map_or(app.today, |today| today.max(app.today))
 }
@@ -483,6 +487,54 @@ mod tests {
             plan.unknown_columns
         );
         assert!(plan.repeated_columns.is_empty());
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_name_shared_across_languages_or_with_an_archived_deed_reads_back() {
+        let texts = Texts::load();
+        // Deeds made on 1 December, looked at on 12 December.
+        let mut app = AppState::start(
+            &MemoryStore::default(),
+            WerdyDay::new(2026, 12, 1).unwrap(),
+            Vec::new(),
+        );
+        app.data.settings.language = "ar".to_owned();
+        app.toggle_set("five_prayers").unwrap();
+        app.today = WerdyDay::new(2026, 12, 12).unwrap();
+        let i18n = I18n::for_tests(Rc::new(Texts::load()), Language::Arabic);
+        let (first, second, third) = (
+            app.data.deeds[0].id,
+            app.data.deeds[1].id,
+            app.data.deeds[2].id,
+        );
+        // The second deed is named like the first one's English name, and the
+        // third, archived yesterday, like the first one's Arabic name.
+        let english = shown_name(&app, &texts, Language::English, first).unwrap();
+        let arabic = shown_name(&app, &texts, Language::Arabic, first).unwrap();
+        app.data.names.insert(second, DeedName::Text(english));
+        app.data.names.insert(third, DeedName::Text(arabic));
+        app.data.deeds[2]
+            .archive(WerdyDay::new(2026, 12, 10).unwrap())
+            .unwrap();
+        let csv = template_for(&app, &i18n, &texts);
+        let plan = plan_import(
+            &parse_csv(&csv),
+            &app.data,
+            &deed_names(&app, &texts),
+            app.today,
+        )
+        .unwrap();
+        assert!(
+            plan.unknown_columns.is_empty(),
+            "{:?}",
+            plan.unknown_columns
+        );
+        assert!(
+            plan.repeated_columns.is_empty(),
+            "{:?}",
+            plan.repeated_columns
+        );
     }
 
     #[test]
