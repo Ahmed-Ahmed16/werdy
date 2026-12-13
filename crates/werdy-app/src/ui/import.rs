@@ -383,15 +383,24 @@ fn save_file(name: &str, text: &str) {
     let (Ok(name), Ok(text)) = (serde_json::to_string(name), serde_json::to_string(text)) else {
         return;
     };
+    // A Home Screen web app on iPhone may ignore a download link, so there
+    // the share sheet offers the file instead (Save to Files, Mail, ...).
     let script = format!(
         "const blob = new Blob([{text}], {{ type: \"text/csv;charset=utf-8\" }});
-         const link = document.createElement(\"a\");
-         link.href = URL.createObjectURL(blob);
-         link.download = {name};
-         document.body.appendChild(link);
-         link.click();
-         link.remove();
-         setTimeout(() => URL.revokeObjectURL(link.href), 10000);"
+         const file = new File([blob], {name}, {{ type: \"text/csv\" }});
+         const standalone = navigator.standalone === true
+           || matchMedia(\"(display-mode: standalone)\").matches;
+         if (standalone && navigator.canShare && navigator.canShare({{ files: [file] }})) {{
+           navigator.share({{ files: [file] }}).catch(() => {{}});
+         }} else {{
+           const link = document.createElement(\"a\");
+           link.href = URL.createObjectURL(blob);
+           link.download = {name};
+           document.body.appendChild(link);
+           link.click();
+           link.remove();
+           setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+         }}"
     );
     let _ = document::eval(&script);
 }

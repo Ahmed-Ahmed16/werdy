@@ -105,7 +105,8 @@ pub enum ProblemKind {
 /// What an import would do, shown before anything is written.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ImportPlan {
-    /// New marks, in file order.
+    /// New marks, in date order: confirm writes them in this order, which
+    /// keeps the first mark of a week for a once a week deed.
     pub marks: Vec<(DeedId, WerdyDay, Mark)>,
     /// Squares that already had a mark and keep it.
     pub kept: usize,
@@ -131,14 +132,25 @@ pub fn read_table(bytes: &[u8]) -> Result<Table, ImportError> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(ImportError::TooLarge);
     }
-    // A .xlsx file is a zip archive, which starts with "PK".
-    if bytes.starts_with(b"PK") {
+    // A .xlsx file is a zip archive, which starts with a zip signature.
+    if bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06") {
         return read_xlsx(bytes);
     }
-    match std::str::from_utf8(bytes) {
-        Ok(text) => Ok(parse_csv(text)),
-        Err(_) => Ok(parse_csv(&legacy_text(bytes)?)),
+    let table = match std::str::from_utf8(bytes) {
+        Ok(text) => parse_csv(text),
+        Err(_) => parse_csv(&legacy_text(bytes)?),
+    };
+    let cells: usize = table.rows.iter().map(|row| row.cells.len()).sum();
+    let widest = table
+        .rows
+        .iter()
+        .map(|row| row.cells.len())
+        .max()
+        .unwrap_or(0);
+    if cells > MAX_XLSX_CELLS || widest > MAX_XLSX_COLUMN as usize {
+        return Err(ImportError::TooComplex);
     }
+    Ok(table)
 }
 
 /// Excel's plain "CSV (Comma delimited)" writes the Windows code page, which
@@ -266,7 +278,7 @@ const MAX_XLSX_COLUMN: u32 = 256;
 fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
     use calamine::{DataRef, Reader, Xlsx};
 
-    match unzipped_size(bytes) {
+    match unzipped_size(bytes, MAX_UNZIPPED_BYTES) {
         None => return Err(ImportError::Unreadable),
         Some(size) if size > MAX_UNZIPPED_BYTES => return Err(ImportError::TooComplex),
         Some(_) => {}
@@ -359,35 +371,22 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
     })
 }
 
-/// The total unzipped size the zip directory of `bytes` announces, or
-/// `None` when the directory can not be read. Read before the workbook is
-/// opened, so a small file that unzips to gigabytes is refused unopened.
-fn unzipped_size(bytes: &[u8]) -> Option<u64> {
-    let slice = |at: usize, length: usize| bytes.get(at..at.checked_add(length)?);
-    let u16_at = |at: usize| Some(u16::from_le_bytes(slice(at, 2)?.try_into().ok()?));
-    let u32_at = |at: usize| Some(u32::from_le_bytes(slice(at, 4)?.try_into().ok()?));
-    // The end of central directory record sits in the last 64 KiB + 22 bytes.
-    let floor = bytes.len().saturating_sub(65_557);
-    let end = (floor..bytes.len().saturating_sub(21))
-        .rev()
-        .find(|&at| u32_at(at) == Some(0x0605_4b50))?;
-    let entries = usize::from(u16_at(end.checked_add(10)?)?);
-    let mut at = usize::try_from(u32_at(end.checked_add(16)?)?).ok()?;
+/// Unzips every entry of `bytes` into nothing, counting the real bytes and
+/// stopping past `limit`. A zip can announce small sizes and hold gigabytes,
+/// so the announced sizes are not trusted. `None` when the zip can not be
+/// read; otherwise the bytes counted, at most `limit + 1`.
+fn unzipped_size(bytes: &[u8], limit: u64) -> Option<u64> {
+    use std::io::Read;
+
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
     let mut total = 0_u64;
-    for _ in 0..entries {
-        if u32_at(at)? != 0x0201_4b50 {
-            return None;
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index).ok()?;
+        let room = limit.saturating_sub(total).saturating_add(1);
+        total += std::io::copy(&mut entry.take(room), &mut std::io::sink()).ok()?;
+        if total > limit {
+            break;
         }
-        let size = u32_at(at.checked_add(24)?)?;
-        // A zip64 entry hides its size; refuse rather than guess.
-        if size == u32::MAX {
-            return None;
-        }
-        total = total.checked_add(u64::from(size))?;
-        let names = usize::from(u16_at(at.checked_add(28)?)?)
-            + usize::from(u16_at(at.checked_add(30)?)?)
-            + usize::from(u16_at(at.checked_add(32)?)?);
-        at = at.checked_add(46)?.checked_add(names)?;
     }
     Some(total)
 }
@@ -463,8 +462,10 @@ pub fn parse_mark(cell: &Cell, binary: bool, target: Option<u32>) -> Option<Mark
         Cell::Empty | Cell::Date(_) => return None,
     };
     match text.as_str() {
+        // Done stays Done in the plan; confirm turns it into the target
+        // count of the rule in force then (`fit_mark`), as a tap would.
         "done" | "yes" | "true" | "\u{2713}" | "\u{2714}" | "تم" | "نعم" => {
-            return Some(target.map_or(Mark::Done, Mark::Count));
+            return Some(Mark::Done);
         }
         "missed" | "no" | "\u{2717}" | "\u{2718}" | "فات" | "لا" => {
             return Some(Mark::Missed);
@@ -870,6 +871,12 @@ mod tests {
         }
     }
 
+    impl From<()> for Failed {
+        fn from((): ()) -> Self {
+            Self
+        }
+    }
+
     impl From<ImportError> for Failed {
         fn from(_: ImportError) -> Self {
             Self
@@ -936,11 +943,9 @@ mod tests {
         // Congregation: done or missed only.
         assert_eq!(parse_mark(&text("partial"), true, None), None);
         assert_eq!(parse_mark(&text("done"), true, None), Some(Mark::Done));
-        // A counted deed: done is the target, as a tap stores it.
-        assert_eq!(
-            parse_mark(&text("done"), false, Some(10)),
-            Some(Mark::Count(10))
-        );
+        // A counted deed: done stays done until confirm fits it to the rule.
+        assert_eq!(parse_mark(&text("done"), false, Some(10)), Some(Mark::Done));
+        assert_eq!(fit_mark(Mark::Done, false, Some(10)), Some(Mark::Count(10)));
         assert_eq!(
             parse_mark(&text("missed"), false, Some(10)),
             Some(Mark::Missed)
@@ -978,7 +983,7 @@ mod tests {
             plan.marks,
             vec![
                 (DeedId(1), day(1), Mark::Done),
-                (DeedId(2), day(1), Mark::Count(10)),
+                (DeedId(2), day(1), Mark::Done),
                 (DeedId(2), day(2), Mark::Count(3)),
             ]
         );
@@ -999,7 +1004,7 @@ mod tests {
             plan.marks,
             vec![
                 (DeedId(1), day(2), Mark::Partial(Fraction::HALF)),
-                (DeedId(1), day(3), Mark::Count(5)),
+                (DeedId(1), day(3), Mark::Done),
             ]
         );
         assert_eq!(
@@ -1131,7 +1136,9 @@ mod tests {
         assert_eq!(table.rows[0].cells[2], text("Fajr on time"));
         assert_eq!(table.rows[1].cells[1], Cell::Date(day(1)));
         assert_eq!(table.rows[1].cells[3], Cell::Number(10.0));
-        assert!(unzipped_size(bytes).is_some_and(|size| size < MAX_UNZIPPED_BYTES));
+        assert!(
+            unzipped_size(bytes, MAX_UNZIPPED_BYTES).is_some_and(|size| size < MAX_UNZIPPED_BYTES)
+        );
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
         assert_eq!(
             plan.marks,
@@ -1227,38 +1234,37 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_zip_directory_is_unreadable_without_a_panic() {
-        let mut zip = b"PK".to_vec();
-        zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+    fn a_broken_zip_is_unreadable_without_a_panic() {
+        let mut zip = b"PK\x05\x06".to_vec();
         zip.extend_from_slice(&[0; 6]);
         zip.extend_from_slice(&1_u16.to_le_bytes());
         zip.extend_from_slice(&[0; 4]);
         zip.extend_from_slice(&0xFFFF_FFFE_u32.to_le_bytes());
         zip.extend_from_slice(&[0; 2]);
-        assert_eq!(unzipped_size(&zip), None);
+        assert_eq!(unzipped_size(&zip, MAX_UNZIPPED_BYTES), None);
         assert_eq!(read_table(&zip), Err(ImportError::Unreadable));
     }
 
     #[test]
-    fn a_zip_that_announces_a_huge_size_is_refused_unopened() {
-        // One central directory entry claiming 3 GB, then the end record.
-        let mut zip = vec![0_u8; 4];
-        let directory = zip.len();
-        zip.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
-        zip.extend_from_slice(&[0; 20]);
-        zip.extend_from_slice(&3_000_000_000_u32.to_le_bytes());
-        zip.extend_from_slice(&[0; 18]);
-        let end = zip.len();
-        zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
-        zip.extend_from_slice(&[0; 6]);
-        zip.extend_from_slice(&1_u16.to_le_bytes());
-        zip.extend_from_slice(&[0; 4]);
-        zip.extend_from_slice(&u32::try_from(directory).unwrap_or(0).to_le_bytes());
-        zip.extend_from_slice(&[0; 2]);
-        assert_eq!(zip.len(), end + 22);
-        zip[..2].copy_from_slice(b"PK");
-        assert_eq!(unzipped_size(&zip), Some(3_000_000_000));
-        assert_eq!(read_table(&zip), Err(ImportError::TooComplex));
+    fn a_zip_that_unzips_past_the_limit_is_refused_by_its_real_size() -> Result<(), Failed> {
+        use std::io::Write;
+
+        // 48 MB of zeros, a few kilobytes zipped.
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        writer
+            .start_file("xl/sharedStrings.xml", options)
+            .map_err(|_| Failed)?;
+        let block = vec![0_u8; 1024 * 1024];
+        for _ in 0..48 {
+            writer.write_all(&block).map_err(|_| Failed)?;
+        }
+        let bytes = writer.finish().map_err(|_| Failed)?.into_inner();
+        assert!(bytes.len() < MAX_IMPORT_BYTES);
+        assert_eq!(unzipped_size(&bytes, 1024), Some(1025));
+        assert_eq!(read_table(&bytes), Err(ImportError::TooComplex));
+        Ok(())
     }
 
     #[test]
