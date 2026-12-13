@@ -32,7 +32,8 @@ enum Step {
     Reading,
     Failed(ImportError),
     Preview(ImportPlan),
-    Done(usize),
+    /// Marks added, and marks the preview planned.
+    Done(usize, usize),
 }
 
 #[component]
@@ -129,9 +130,13 @@ pub fn ImportSection() -> Element {
             Step::Failed(error) => rsx! {
                 p { class: "status-banner", role: "alert", {i18n.t(error_key(&error))} }
             },
-            Step::Done(count) => rsx! {
+            Step::Done(count, planned) => rsx! {
                 p { class: "status-banner", role: "status",
                     {i18n.t_with("import-done", &[("count", count.into())])}
+                    if planned > count {
+                        " "
+                        {i18n.t_with("import-changed-since", &[("count", (planned - count).into())])}
+                    }
                 }
             },
             Step::Preview(plan) => rsx! {
@@ -142,7 +147,10 @@ pub fn ImportSection() -> Element {
                         let mut added = None;
                         actions.change(|state| added = Some(state.import_marks(&marks)));
                         // No change ran: this view can not write (read only).
-                        step.set(added.map_or(Step::Failed(ImportError::NotSaved), Step::Done));
+                        let planned = marks.len();
+                        step.set(added.map_or(Step::Failed(ImportError::NotSaved), |added| {
+                            Step::Done(added, planned)
+                        }));
                     },
                     on_cancel: move |_| step.set(Step::Ready),
                 }
@@ -462,6 +470,7 @@ mod tests {
             "import-date-column",
             "import-repeated-columns",
             "import-list-separator",
+            "import-changed-since",
         ]);
         for key in keys {
             for language in [Language::Arabic, Language::English] {

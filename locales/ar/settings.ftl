@@ -118,3 +118,4 @@ import-repeated-columns = أعمدة لعمل له عمود قبلها، فتُ�
 import-list-separator = {"، "}
 import-error-not-saved = لم يُضف شيء: تعذّر الحفظ الآن. أعد فتح وِردي وحاول مرة أخرى.
 import-problem-repeated = { $cell }: صف سابق فيه هذا العمل في هذا اليوم، فيُترك هذا
+import-changed-since = تُرك منها { $count } لأن سجلاتك تغيّرت بعد المعاينة.

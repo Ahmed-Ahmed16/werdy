@@ -227,40 +227,88 @@ fn text_cell(text: String) -> Cell {
     }
 }
 
+/// The most cells read from a workbook, and the widest column kept. A
+/// workbook can name a cell far away in a small file; werdy reads cells one
+/// by one instead of building the whole grid, so such a file can not use up
+/// the phone's memory.
+const MAX_XLSX_CELLS: usize = 200_000;
+const MAX_XLSX_COLUMN: u32 = 256;
+
 /// Reads the first sheet of an Excel workbook, keeping each cell's place.
 fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
-    use calamine::{Data, Reader, Xlsx};
+    use calamine::{DataRef, Reader, Xlsx};
 
     let mut workbook: Xlsx<_> =
         Xlsx::new(std::io::Cursor::new(bytes)).map_err(|_| ImportError::Unreadable)?;
-    let range = workbook
-        .worksheet_range_at(0)
-        .ok_or(ImportError::Unreadable)?
+    let name = workbook
+        .sheet_names()
+        .first()
+        .cloned()
+        .ok_or(ImportError::Unreadable)?;
+    let mut reader = workbook
+        .worksheet_cells_reader(&name)
         .map_err(|_| ImportError::Unreadable)?;
-    let (first_row, first_column) = range.start().unwrap_or((0, 0));
-    let rows = range.rows().enumerate().map(|(index, row)| {
-        let cells = row
-            .iter()
-            .map(|cell| match cell {
-                Data::Empty | Data::Error(_) => Cell::Empty,
-                Data::String(text) => text_cell(text.clone()),
-                Data::Float(value) => Cell::Number(*value),
-                Data::Int(value) => Cell::Number(*value as f64),
-                // A checkbox: ticked is done, empty is missed.
-                Data::Bool(true) => Cell::Text("done".to_owned()),
-                Data::Bool(false) => Cell::Text("missed".to_owned()),
-                // The workbook knows its own date system (1900 or 1904).
-                Data::DateTime(date) => {
-                    let (year, month, day, ..) = date.to_ymd_hms_milli();
-                    WerdyDay::new(i32::from(year), month, day).map_or(Cell::Empty, Cell::Date)
+    let mut found: BTreeMap<u32, BTreeMap<u32, Cell>> = BTreeMap::new();
+    let mut count = 0_usize;
+    while let Some(cell) = reader.next_cell().map_err(|_| ImportError::Unreadable)? {
+        let (row, column) = cell.get_position();
+        if column >= MAX_XLSX_COLUMN {
+            continue;
+        }
+        let value = match cell.get_value() {
+            DataRef::Empty | DataRef::Error(_) => continue,
+            DataRef::String(text) | DataRef::DateTimeIso(text) | DataRef::DurationIso(text) => {
+                text_cell(text.clone())
+            }
+            DataRef::SharedString(text) => text_cell((*text).to_owned()),
+            DataRef::Float(value) => Cell::Number(*value),
+            DataRef::Int(value) => Cell::Number(*value as f64),
+            // A ticked checkbox is done. An empty box is no mark: in a once
+            // a week column it must not take the week from a later tick.
+            DataRef::Bool(true) => Cell::Text("done".to_owned()),
+            DataRef::Bool(false) => continue,
+            // The workbook knows its own date system (1900 or 1904).
+            DataRef::DateTime(date) => {
+                let (year, month, day, ..) = date.to_ymd_hms_milli();
+                match WerdyDay::new(i32::from(year), month, day) {
+                    Ok(day) => Cell::Date(day),
+                    Err(_) => continue,
                 }
-                Data::DateTimeIso(text) | Data::DurationIso(text) => text_cell(text.clone()),
-            })
-            .collect::<Vec<_>>();
-        (first_row as usize + index + 1, cells)
-    });
+            }
+        };
+        if value == Cell::Empty {
+            continue;
+        }
+        count += 1;
+        if count > MAX_XLSX_CELLS {
+            return Err(ImportError::TooLarge);
+        }
+        found.entry(row).or_default().insert(column, value);
+    }
+    let first_column = found
+        .values()
+        .filter_map(|cells| cells.keys().next().copied())
+        .min()
+        .unwrap_or(0);
+    let rows = found
+        .into_iter()
+        .map(|(row, cells)| {
+            let width = cells
+                .keys()
+                .next_back()
+                .map_or(0, |last| (last - first_column) as usize + 1);
+            let mut dense = vec![Cell::Empty; width];
+            for (column, value) in cells {
+                dense[(column - first_column) as usize] = value;
+            }
+            Row {
+                number: row as usize + 1,
+                cells: dense,
+            }
+        })
+        .collect();
     Ok(Table {
-        rows: numbered(rows),
+        rows,
         first_column: first_column as usize + 1,
     })
 }
@@ -338,7 +386,7 @@ pub fn parse_mark(cell: &Cell, binary: bool, target: Option<u32>) -> Option<Mark
         "done" | "yes" | "true" | "\u{2713}" | "\u{2714}" | "تم" | "نعم" => {
             return Some(target.map_or(Mark::Done, Mark::Count));
         }
-        "missed" | "no" | "false" | "\u{2717}" | "\u{2718}" | "فات" | "لا" => {
+        "missed" | "no" | "\u{2717}" | "\u{2718}" | "فات" | "لا" => {
             return Some(Mark::Missed);
         }
         "partial" | "half" | "\u{00BD}" | "جزئي" | "جزئيا" | "نصف" => {
@@ -365,6 +413,13 @@ pub fn fit_mark(mark: Mark, binary: bool, target: Option<u32>) -> Option<Mark> {
         (Mark::Partial(_), None) if binary => None,
         (mark, _) => Some(mark),
     }
+}
+
+/// An empty checkbox from Google Sheets (`FALSE`) is no mark, so in a once a
+/// week column it does not take the week from a later tick. A finished day
+/// with no mark still counts as missed in the scores.
+fn is_unticked(cell: &Cell) -> bool {
+    matches!(cell, Cell::Text(text) if text.eq_ignore_ascii_case("false"))
 }
 
 /// Folds a header or a deed name so that case, spacing and common Arabic
@@ -441,7 +496,7 @@ pub fn plan_import(
     for (day, row) in dated {
         for &(index, names) in &columns {
             let cell = row.cells.get(index).unwrap_or(&Cell::Empty);
-            if *cell == Cell::Empty {
+            if *cell == Cell::Empty || is_unticked(cell) {
                 continue;
             }
             let Some(deed) = owner.deeds.iter().find(|deed| deed.id == names.id) else {
@@ -956,6 +1011,27 @@ mod tests {
     }
 
     #[test]
+    fn a_stray_cell_far_away_reads_without_building_the_grid() -> Result<(), Failed> {
+        // Made with openpyxl: a header and one row, and "stray" in CV1000000.
+        // Building the full grid would need about 100 million cells.
+        let bytes = include_bytes!("../tests/fixtures/import-stray-cell.xlsx");
+        let table = read_table(bytes)?;
+        assert_eq!(table.rows.len(), 3);
+        assert_eq!(table.rows[2].number, 1_000_000);
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(1), day(1), Mark::Done)]);
+        assert_eq!(
+            plan.problems,
+            vec![Problem {
+                row: 1_000_000,
+                column: 1,
+                kind: ProblemKind::BadDate
+            }]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn large_or_binary_files_are_refused() {
         assert_eq!(
             read_table(&vec![b'a'; MAX_IMPORT_BYTES + 1]),
@@ -1057,10 +1133,14 @@ mod tests {
     #[test]
     fn google_sheets_checkboxes_and_windows_csv_read() -> Result<(), Failed> {
         assert_eq!(parse_mark(&text("TRUE"), false, None), Some(Mark::Done));
-        assert_eq!(
-            parse_mark(&text("FALSE"), false, Some(10)),
-            Some(Mark::Missed)
-        );
+        assert_eq!(parse_mark(&text("FALSE"), false, Some(10)), None);
+        assert!(is_unticked(&text("FALSE")));
+        // A week of checkboxes: empty Saturday and Sunday, ticked Monday.
+        let week =
+            parse_csv("date,Visit family\n2026-12-05,FALSE\n2026-12-06,FALSE\n2026-12-07,TRUE\n");
+        let plan = plan_import(&week, &owner(), &names(), day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(3), day(7), Mark::Done)]);
+        assert_eq!(plan.problem_count, 0);
         // "date,الفجر في وقتها" then a row, in Windows-1256 as Excel saves it.
         let (bytes, _, _) =
             encoding_rs::WINDOWS_1256.encode("date,الفجر في وقتها\r\n2026-12-01,تم\r\n");

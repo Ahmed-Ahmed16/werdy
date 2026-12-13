@@ -136,3 +136,7 @@ import-repeated-columns = Columns for a deed an earlier column already has, skip
 import-list-separator = {", "}
 import-error-not-saved = Nothing was added: werdy could not save just now. Reload it and try again.
 import-problem-repeated = { $cell }: an earlier row already has this deed on this day, so this one is skipped
+import-changed-since = { $count ->
+    [one] 1 was left out because your records changed since the preview.
+   *[other] { $count } were left out because your records changed since the preview.
+}
