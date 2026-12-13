@@ -141,3 +141,4 @@ import-changed-since = { $count ->
    *[other] { $count } were left out: the deed, its square or its rule changed since the preview.
 }
 import-error-complex = This workbook is too big to read on a phone. Copy just the table into a new sheet, save it, and try again.
+import-error-read-only = Nothing was added: this view can not change your records.

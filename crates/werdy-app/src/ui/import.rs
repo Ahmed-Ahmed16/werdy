@@ -147,18 +147,11 @@ pub fn ImportSection() -> Element {
                         if !matches!(*step.peek(), Step::Preview(_)) {
                             return;
                         }
-                        let marks = plan.marks.clone();
-                        let mut added = None;
-                        actions.change(|state| added = Some(state.import_marks(&marks)));
-                        // A write the store refused is not added.
-                        if state.peek().save_status != crate::state::SaveStatus::Saved {
-                            added = None;
-                        }
-                        // No change ran: this view can not write (read only).
-                        let planned = marks.len();
-                        step.set(added.map_or(Step::Failed(ImportError::NotSaved), |added| {
-                            Step::Done(added, planned)
-                        }));
+                        let planned = plan.marks.len();
+                        step.set(match actions.import_marks(&plan.marks) {
+                            Ok(added) => Step::Done(added, planned),
+                            Err(error) => Step::Failed(error),
+                        });
                     },
                     on_cancel: move |_| step.set(Step::Ready),
                 }
@@ -238,14 +231,13 @@ fn error_key(error: &ImportError) -> &'static str {
         ImportError::NoData => "import-error-empty",
         ImportError::NoKnownDeeds => "import-error-no-deeds",
         ImportError::NotSaved => "import-error-not-saved",
+        ImportError::ReadOnly => "import-error-read-only",
     }
 }
 
 /// Every deed and the names a header may use for it: its name in both
 /// languages, so a template made in Arabic reads in English too.
 fn deed_names(app: &AppState, texts: &Texts) -> Vec<DeedNames> {
-    let shared =
-        [Language::Arabic, Language::English].map(|language| shared_names(app, texts, language));
     app.data
         .deeds
         .iter()
@@ -257,12 +249,14 @@ fn deed_names(app: &AppState, texts: &Texts) -> Vec<DeedNames> {
                 Some(DeedName::Text(text)) => vec![text.clone()],
                 None => Vec::new(),
             };
-            // The numbered header the template gives a shared name.
-            names.extend(
-                shared
-                    .iter()
-                    .filter_map(|names| names.get(&deed.id).cloned()),
-            );
+            // The header with the deed's id, which the template gives a name
+            // two deeds share. It is read for every deed, so a column still
+            // finds its deed after the other one is renamed or deleted.
+            for language in [Language::Arabic, Language::English] {
+                if let Some(name) = shown_name(app, texts, language, deed.id) {
+                    names.push(format!("{name} (#{})", deed.id.0));
+                }
+            }
             DeedNames {
                 id: deed.id,
                 names,
@@ -550,6 +544,61 @@ mod tests {
         );
     }
 
+    /// What a confirm returned, and the two squares as saved afterwards.
+    type Outcome = (Result<usize, ImportError>, Option<Mark>, Option<Mark>);
+
+    thread_local! {
+        static OUTCOME: std::cell::RefCell<Option<Outcome>> = const { std::cell::RefCell::new(None) };
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_confirm_keeps_a_mark_another_tab_saved_and_saves_the_rest() {
+        #[component]
+        fn Harness() -> Element {
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let state = use_signal(|| {
+                let mut app = AppState::start(
+                    store.peek().as_ref(),
+                    WerdyDay::new(2026, 12, 1).unwrap(),
+                    Vec::new(),
+                );
+                app.toggle_set("five_prayers").unwrap();
+                app.save_to(store.peek().as_ref());
+                app
+            });
+            use_hook(move || {
+                let id = state.peek().data.deeds[0].id;
+                let (other, fresh) = (
+                    WerdyDay::new(2026, 12, 2).unwrap(),
+                    WerdyDay::new(2026, 12, 3).unwrap(),
+                );
+                // Another tab logs a miss on the 2nd; this tab has not reloaded.
+                let mut elsewhere = store.peek().load().unwrap().unwrap();
+                elsewhere.set_mark(
+                    id,
+                    other,
+                    Some(MarkEntry::new(Mark::Missed, other)),
+                    u64::MAX / 2,
+                );
+                store.peek().save(&elsewhere).unwrap();
+                let actions = Actions::new(state, store);
+                let result =
+                    actions.import_marks(&[(id, other, Mark::Done), (id, fresh, Mark::Done)]);
+                let saved = store.peek().load().unwrap().unwrap();
+                let mark = |day| saved.marks.get(&(id, day)).map(|entry| entry.mark);
+                OUTCOME.with(|cell| *cell.borrow_mut() = Some((result, mark(other), mark(fresh))));
+            });
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(Harness);
+        dom.rebuild_in_place();
+        let (result, other, fresh) = OUTCOME.with(|cell| cell.borrow_mut().take()).unwrap();
+        assert_eq!(result, Ok(1));
+        assert_eq!(other, Some(Mark::Missed), "the other tab's mark stays");
+        assert_eq!(fresh, Some(Mark::Done));
+    }
+
     #[test]
     #[allow(clippy::unwrap_used)]
     fn importing_writes_new_marks_once_as_entered_today() {
@@ -603,6 +652,7 @@ mod tests {
             ImportError::NoData,
             ImportError::NoKnownDeeds,
             ImportError::NotSaved,
+            ImportError::ReadOnly,
         ]
         .iter()
         .map(error_key)

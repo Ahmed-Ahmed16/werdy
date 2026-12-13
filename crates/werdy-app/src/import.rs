@@ -77,8 +77,11 @@ pub enum ImportError {
     NoData,
     /// No header names a deed of this person.
     NoKnownDeeds,
-    /// The confirm wrote nothing: this view can not change the records.
+    /// The confirm wrote nothing: the save failed, or the records changed
+    /// owner.
     NotSaved,
+    /// This view can not change the records.
+    ReadOnly,
 }
 
 /// A cell the plan skipped, by its place in the sheet: row and column count
@@ -218,9 +221,9 @@ pub fn parse_csv(text: &str) -> Table {
     }
 }
 
-/// Semicolon when the first record has more semicolons than commas outside
-/// quotes (Excel writes semicolons where the comma is the decimal mark),
-/// otherwise comma.
+/// Semicolon when the busiest of the first lines has more semicolons than
+/// commas outside quotes (Excel writes semicolons where the comma is the
+/// decimal mark), otherwise comma.
 fn guess_separator(text: &str) -> char {
     // The busiest of the first lines decides, so a title line above the
     // header does not.
@@ -637,21 +640,36 @@ pub fn plan_import(
     // For a once a week deed filled day by day, "missed" until the day it
     // was done: the last day of each week with a mark better than missed.
     let mut best_day: BTreeMap<(DeedId, WerdyDay), WerdyDay> = BTreeMap::new();
+    let mut first_values = BTreeSet::new();
     for (day, row) in &dated {
         for &(index, names) in &columns {
-            let Some(deed) = owner.deeds.iter().find(|deed| deed.id == names.id) else {
+            let cell = row.cells.get(index).unwrap_or(&Cell::Empty);
+            // Only values the plan will read: up to today, the first for
+            // their square, on a square not logged yet.
+            if *day > today
+                || *cell == Cell::Empty
+                || is_unticked(cell)
+                || !first_values.insert((names.id, *day))
+                || owner.marks.contains_key(&(names.id, *day))
+            {
                 continue;
-            };
-            let Some(rule) = deed.rule_on(*day) else {
+            }
+            let Some(rule) = owner
+                .deeds
+                .iter()
+                .find(|deed| deed.id == names.id)
+                .and_then(|deed| deed.rule_on(*day))
+            else {
                 continue;
             };
             if rule.schedule != werdy_core::Schedule::OnceAWeek {
                 continue;
             }
             let target = rule.target.as_ref().map(werdy_core::Target::amount);
-            let cell = row.cells.get(index).unwrap_or(&Cell::Empty);
-            if parse_mark(cell, names.binary, target).is_some_and(|mark| mark != Mark::Missed) {
-                best_day.insert((deed.id, week_start(*day)), *day);
+            let worth = parse_mark(cell, names.binary, target)
+                .is_some_and(|mark| !matches!(mark, Mark::Missed | Mark::Count(0)));
+            if worth {
+                best_day.insert((names.id, week_start(*day)), *day);
             }
         }
     }
@@ -695,7 +713,7 @@ pub fn plan_import(
             };
             // A missed earlier in the week does not take the week from the
             // day the deed was done.
-            if mark == Mark::Missed
+            if matches!(mark, Mark::Missed | Mark::Count(0))
                 && best_day
                     .get(&(deed.id, week_start(day)))
                     .is_some_and(|best| *best > day)
@@ -1390,6 +1408,16 @@ mod tests {
         assert_eq!(plan.not_on_sheet, 3);
         assert_eq!(week_start(day(11)), day(5));
         assert_eq!(week_start(day(5)), day(5));
+        Ok(())
+    }
+
+    #[test]
+    fn a_future_done_does_not_drop_a_past_missed_of_its_week() -> Result<(), Failed> {
+        // Today is Monday 7; Thursday 10 has not come.
+        let table = parse_csv("date,Visit family\n2026-12-05,missed\n2026-12-10,done\n");
+        let plan = plan_import(&table, &owner(), &names(), day(7))?;
+        assert_eq!(plan.marks, vec![(DeedId(3), day(5), Mark::Missed)]);
+        assert_eq!(plan.problems[0].kind, ProblemKind::Future);
         Ok(())
     }
 
