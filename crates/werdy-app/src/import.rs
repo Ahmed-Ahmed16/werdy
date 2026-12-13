@@ -130,9 +130,10 @@ pub fn read_table(bytes: &[u8]) -> Result<Table, ImportError> {
 }
 
 /// Excel's plain "CSV (Comma delimited)" writes the Windows code page, which
-/// is Windows-1256 on an Arabic system. Its Latin letters match Windows-1252,
-/// so it reads both Arabic and English names; a byte it can not map makes
-/// the file unreadable rather than guessed.
+/// is Windows-1256 on an Arabic system. Its ASCII letters are the same as in
+/// every code page, so English names read too. Windows-1256 maps every byte,
+/// so only a NUL, which no text file holds, refuses the file; any other
+/// wrong file reads as headers that match no deed.
 fn legacy_text(bytes: &[u8]) -> Result<String, ImportError> {
     let (text, _, had_errors) = encoding_rs::WINDOWS_1256.decode(bytes);
     if had_errors || text.contains('\0') {
@@ -165,7 +166,10 @@ pub fn parse_csv(text: &str) -> Table {
             continue;
         }
         match c {
-            '"' if field.is_empty() => quoted = true,
+            '"' if field.trim().is_empty() => {
+                field.clear();
+                quoted = true;
+            }
             c if c == separator => row.push(text_cell(std::mem::take(&mut field))),
             '\r' if chars.peek() == Some(&'\n') => {}
             '\n' | '\r' => {
@@ -281,8 +285,20 @@ pub fn parse_day(cell: &Cell) -> Option<WerdyDay> {
         Cell::Number(serial) => excel_date(*serial),
         Cell::Text(text) => {
             let text = western_digits(text);
-            let date = text.split(['T', ' ']).next()?;
-            let mut parts = date.split(['-', '/']);
+            // Only a time of day may follow the date, as Excel and ISO write it.
+            let (date, rest) = match text.find(['T', ' ']) {
+                Some(at) => (&text[..at], text[at + 1..].trim()),
+                None => (text.as_str(), ""),
+            };
+            if !rest.is_empty()
+                && !rest
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || ":.Z+-".contains(c))
+            {
+                return None;
+            }
+            let separator = if date.contains('-') { '-' } else { '/' };
+            let mut parts = date.split(separator);
             let year = parts.next()?.parse::<i32>().ok()?;
             let month = parts.next()?.parse::<u8>().ok()?;
             let day = parts.next()?.parse::<u8>().ok()?;
@@ -351,9 +367,25 @@ pub fn fit_mark(mark: Mark, binary: bool, target: Option<u32>) -> Option<Mark> {
     }
 }
 
-/// Folds a header or a deed name so that case and spacing do not matter.
+/// Folds a header or a deed name so that case, spacing and common Arabic
+/// spelling variants do not matter: harakat, tatweel and direction marks are
+/// dropped, the alef forms read as plain alef, and alef maqsura as ya.
 pub fn fold_name(name: &str) -> String {
-    name.split_whitespace()
+    let plain: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(c,
+                '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}'
+                | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .map(|c| match c {
+            'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
+            'ى' => 'ي',
+            _ => c,
+        })
+        .collect();
+    plain
+        .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
@@ -405,7 +437,7 @@ pub fn plan_import(
     dated.sort_by_key(|(day, row)| (*day, row.number));
     // Stored marks plus the planned ones, so the sheet rules see both.
     let mut working = owner.marks.clone();
-    let mut planned = BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for (day, row) in dated {
         for &(index, names) in &columns {
             let cell = row.cells.get(index).unwrap_or(&Cell::Empty);
@@ -420,7 +452,8 @@ pub fn plan_import(
                 plan.problem(place.0, place.1, ProblemKind::Future);
                 continue;
             }
-            if planned.contains(&(deed.id, day)) {
+            // Every square counts once, whatever happened to its first value.
+            if !seen.insert((deed.id, day)) {
                 plan.problem(place.0, place.1, ProblemKind::Repeated);
                 continue;
             }
@@ -440,13 +473,13 @@ pub fn plan_import(
                 plan.problem(place.0, place.1, ProblemKind::BadMark);
                 continue;
             };
-            planned.insert((deed.id, day));
             working.insert((deed.id, day), werdy_core::MarkEntry::new(mark, today));
             plan.marks.push((deed.id, day, mark));
         }
     }
     // The preview names the first few in sheet order.
-    plan.problems.sort_by_key(|problem| (problem.row, problem.column));
+    plan.problems
+        .sort_by_key(|problem| (problem.row, problem.column));
     plan.problems.truncate(NAMED_PROBLEMS);
     Ok(plan)
 }
@@ -662,6 +695,9 @@ mod tests {
         // The blank line keeps its place: the last row is row 4.
         let numbers: Vec<usize> = table.rows.iter().map(|row| row.number).collect();
         assert_eq!(numbers, [1, 2, 4]);
+        // A space before an opening quote still opens it.
+        let spaced = parse_csv("date, \"Fajr, on time\"\n2026-12-01,done");
+        assert_eq!(spaced.rows[0].cells[1], text("Fajr, on time"));
         // Separators inside quotes do not count toward the guess.
         let quoted = parse_csv("date,\"Adhkar; morning; evening\"\n2026-12-01,done");
         assert_eq!(quoted.rows[0].cells[1], text("Adhkar; morning; evening"));
@@ -685,6 +721,9 @@ mod tests {
         assert_eq!(parse_day(&text("06/12/2026")), None);
         assert_eq!(parse_day(&text("2026-13-01")), None);
         assert_eq!(parse_day(&text("tomorrow")), None);
+        assert_eq!(parse_day(&text("2026-12-06 (sick)")), None);
+        assert_eq!(parse_day(&text("2026/12-06")), None);
+        assert_eq!(parse_day(&text("2026-12-06 10:30:00")), Some(day(6)));
     }
 
     #[test]
@@ -1028,6 +1067,30 @@ mod tests {
         let table = read_table(&bytes)?;
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
         assert_eq!(plan.marks, vec![(DeedId(1), day(1), Mark::Done)]);
+        Ok(())
+    }
+
+    #[test]
+    fn arabic_spelling_variants_match_the_same_deed() {
+        assert_eq!(fold_name("الفجر فى وقتها"), fold_name("الفجر في وقتها"));
+        assert_eq!(
+            fold_name("\u{200F}الفجـر في وقتِها"),
+            fold_name("الفجر في وقتها")
+        );
+        assert_eq!(fold_name("إحسان"), fold_name("احسان"));
+    }
+
+    #[test]
+    fn a_square_repeated_after_a_kept_one_is_named_once() -> Result<(), Failed> {
+        let mut owner = owner();
+        owner
+            .marks
+            .insert((DeedId(1), day(2)), MarkEntry::new(Mark::Done, day(2)));
+        let table = parse_csv("date,Fajr on time\n2026-12-02,done\n2026-12-02,missed\n");
+        let plan = plan_import(&table, &owner, &names(), day(12))?;
+        assert_eq!(plan.kept, 1);
+        assert_eq!(plan.problem_count, 1);
+        assert_eq!(plan.problems[0].kind, ProblemKind::Repeated);
         Ok(())
     }
 

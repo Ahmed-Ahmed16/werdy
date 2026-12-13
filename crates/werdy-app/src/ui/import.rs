@@ -84,7 +84,12 @@ pub fn ImportSection() -> Element {
                 let next = {
                     let app = state.read();
                     read_table(&bytes).and_then(|table| {
-                        plan_import(&table, &app.data, &deed_names(&app, &texts), app.today)
+                        plan_import(
+                            &table,
+                            &app.data,
+                            &deed_names(&app, &texts),
+                            current_day(&app),
+                        )
                     })
                 };
                 step.set(match next {
@@ -246,7 +251,7 @@ fn deed_names(app: &AppState, texts: &Texts) -> Vec<DeedNames> {
 /// The template for the deeds on today's sheet, in sheet order, for the
 /// last week.
 fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
-    let today = app.today;
+    let today = current_day(app);
     let calendar = &app.data.settings.calendar;
     let mut days: Vec<WerdyDay> = Vec::with_capacity(TEMPLATE_DAYS);
     let mut day = today;
@@ -258,8 +263,9 @@ fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
         }
     }
     days.reverse();
-    // Every deed on the sheet on any of the days, in sheet order of the day
-    // it first shows, so a Monday fast gets its column on a Tuesday too.
+    // Every deed on the sheet on any of the days, so a Monday fast gets its
+    // column on a Tuesday too. Columns follow today's sheet, then the deeds
+    // only earlier days show, newest day first.
     let mut seen = std::collections::BTreeSet::new();
     let mut deeds: Vec<(DeedId, String)> = Vec::new();
     for &day in days.iter().rev() {
@@ -291,6 +297,13 @@ fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
         &i18n.t("import-date-column"),
         i18n.language == Language::Arabic,
     )
+}
+
+/// Today by the clock, not the day the app last saw: a page left open past
+/// midnight must not call the new day the future.
+fn current_day(app: &AppState) -> WerdyDay {
+    crate::platform::today_with_settings(&app.data.settings)
+        .map_or(app.today, |today| today.max(app.today))
 }
 
 /// Hands a text file to the browser as a download.

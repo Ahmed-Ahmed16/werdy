@@ -113,8 +113,8 @@ import-not-on-sheet = { $count ->
 }
 import-unknown-columns = Columns that match none of your deeds, skipped: { $names }
 import-problems = { $count ->
-    [one] 1 square could not be read and is skipped:
-   *[other] { $count } squares could not be read and are skipped:
+    [one] 1 entry is skipped:
+   *[other] { $count } entries are skipped:
 }
 import-problem-date = Row { $row }: the date is not like 2026-12-06. If Excel changed the dates when saving as CSV, save as an Excel workbook (.xlsx) instead.
 import-problem-mark = { $cell }: write done, partial or missed, or a number for a deed with a target
