@@ -198,6 +198,7 @@ fn problem_text(i18n: &I18n, row: usize, column: usize, kind: ProblemKind) -> St
         ProblemKind::BadDate => "import-problem-date",
         ProblemKind::BadMark => "import-problem-mark",
         ProblemKind::Future => "import-problem-future",
+        ProblemKind::Repeated => "import-problem-repeated",
     };
     i18n.t_with(
         key,
@@ -236,6 +237,7 @@ fn deed_names(app: &AppState, texts: &Texts) -> Vec<DeedNames> {
                 id: deed.id,
                 names,
                 binary: app.is_binary_congregation(deed.id),
+                active: !deed.is_archived_on(app.today),
             }
         })
         .collect()
@@ -433,6 +435,7 @@ mod tests {
             "import-problem-date",
             "import-problem-mark",
             "import-problem-future",
+            "import-problem-repeated",
             "import-preview-title",
             "import-will-add",
             "import-kept",

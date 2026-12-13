@@ -86,6 +86,8 @@ pub enum ProblemKind {
     BadMark,
     /// The day is after today.
     Future,
+    /// An earlier row of the file already has this deed on this day.
+    Repeated,
 }
 
 /// What an import would do, shown before anything is written.
@@ -121,8 +123,22 @@ pub fn read_table(bytes: &[u8]) -> Result<Table, ImportError> {
     if bytes.starts_with(b"PK") {
         return read_xlsx(bytes);
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| ImportError::Unreadable)?;
-    Ok(parse_csv(text))
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Ok(parse_csv(text)),
+        Err(_) => Ok(parse_csv(&legacy_text(bytes)?)),
+    }
+}
+
+/// Excel's plain "CSV (Comma delimited)" writes the Windows code page, which
+/// is Windows-1256 on an Arabic system. Its Latin letters match Windows-1252,
+/// so it reads both Arabic and English names; a byte it can not map makes
+/// the file unreadable rather than guessed.
+fn legacy_text(bytes: &[u8]) -> Result<String, ImportError> {
+    let (text, _, had_errors) = encoding_rs::WINDOWS_1256.decode(bytes);
+    if had_errors || text.contains('\0') {
+        return Err(ImportError::Unreadable);
+    }
+    Ok(text.into_owned())
 }
 
 /// Parses CSV text: commas or semicolons (whichever the header uses more),
@@ -303,10 +319,12 @@ pub fn parse_mark(cell: &Cell, binary: bool, target: Option<u32>) -> Option<Mark
         Cell::Empty | Cell::Date(_) => return None,
     };
     match text.as_str() {
-        "done" | "yes" | "\u{2713}" | "\u{2714}" | "تم" | "نعم" => {
+        "done" | "yes" | "true" | "\u{2713}" | "\u{2714}" | "تم" | "نعم" => {
             return Some(target.map_or(Mark::Done, Mark::Count));
         }
-        "missed" | "no" | "\u{2717}" | "\u{2718}" | "فات" | "لا" => return Some(Mark::Missed),
+        "missed" | "no" | "false" | "\u{2717}" | "\u{2718}" | "فات" | "لا" => {
+            return Some(Mark::Missed);
+        }
         "partial" | "half" | "\u{00BD}" | "جزئي" | "جزئيا" | "نصف" => {
             return (!binary && target.is_none()).then_some(Mark::Partial(Fraction::HALF));
         }
@@ -348,6 +366,9 @@ pub struct DeedNames {
     pub names: Vec<String>,
     /// A congregation deed: done or missed only.
     pub binary: bool,
+    /// Not archived today. When an old archived deed shares a name with a
+    /// current one, the header means the current one.
+    pub active: bool,
 }
 
 /// Plans an import of `table` (header first) into `owner`'s records.
@@ -371,14 +392,21 @@ pub fn plan_import(
         return Err(ImportError::NoKnownDeeds);
     }
     let calendar = &owner.settings.calendar;
+    let sheet_column = |index: usize| table.first_column + index;
+    // Days in date order, so a once a week deed keeps the first mark of its
+    // week as a tap would, whatever order the file lists the days in.
+    let mut dated = Vec::with_capacity(rows.len());
+    for row in rows {
+        match row.cells.first().and_then(parse_day) {
+            Some(day) => dated.push((day, row)),
+            None => plan.problem(row.number, sheet_column(0), ProblemKind::BadDate),
+        }
+    }
+    dated.sort_by_key(|(day, row)| (*day, row.number));
     // Stored marks plus the planned ones, so the sheet rules see both.
     let mut working = owner.marks.clone();
-    let sheet_column = |index: usize| table.first_column + index;
-    for row in rows {
-        let Some(day) = row.cells.first().and_then(parse_day) else {
-            plan.problem(row.number, sheet_column(0), ProblemKind::BadDate);
-            continue;
-        };
+    let mut planned = BTreeSet::new();
+    for (day, row) in dated {
         for &(index, names) in &columns {
             let cell = row.cells.get(index).unwrap_or(&Cell::Empty);
             if *cell == Cell::Empty {
@@ -387,19 +415,16 @@ pub fn plan_import(
             let Some(deed) = owner.deeds.iter().find(|deed| deed.id == names.id) else {
                 continue;
             };
-            let target = deed
-                .rule_on(day)
-                .and_then(|rule| rule.target.as_ref())
-                .map(werdy_core::Target::amount);
-            let Some(mark) = parse_mark(cell, names.binary, target) else {
-                plan.problem(row.number, sheet_column(index), ProblemKind::BadMark);
-                continue;
-            };
+            let place = (row.number, sheet_column(index));
             if day > today {
-                plan.problem(row.number, sheet_column(index), ProblemKind::Future);
+                plan.problem(place.0, place.1, ProblemKind::Future);
                 continue;
             }
-            if working.contains_key(&(deed.id, day)) {
+            if planned.contains(&(deed.id, day)) {
+                plan.problem(place.0, place.1, ProblemKind::Repeated);
+                continue;
+            }
+            if owner.marks.contains_key(&(deed.id, day)) {
                 plan.kept += 1;
                 continue;
             }
@@ -407,10 +432,22 @@ pub fn plan_import(
                 plan.not_on_sheet += 1;
                 continue;
             }
+            let target = deed
+                .rule_on(day)
+                .and_then(|rule| rule.target.as_ref())
+                .map(werdy_core::Target::amount);
+            let Some(mark) = parse_mark(cell, names.binary, target) else {
+                plan.problem(place.0, place.1, ProblemKind::BadMark);
+                continue;
+            };
+            planned.insert((deed.id, day));
             working.insert((deed.id, day), werdy_core::MarkEntry::new(mark, today));
             plan.marks.push((deed.id, day, mark));
         }
     }
+    // The preview names the first few in sheet order.
+    plan.problems.sort_by_key(|problem| (problem.row, problem.column));
+    plan.problems.truncate(NAMED_PROBLEMS);
     Ok(plan)
 }
 
@@ -436,10 +473,13 @@ fn match_columns<'a>(
             Cell::Number(value) => format!("{value}"),
             Cell::Empty | Cell::Date(_) => continue,
         };
-        let only = by_name
-            .get(&fold_name(&title))
-            .filter(|found| found.len() == 1)
-            .and_then(|found| found.first().copied());
+        let only = by_name.get(&fold_name(&title)).and_then(|found| {
+            let mut found: Vec<usize> = found.iter().copied().collect();
+            if found.len() > 1 {
+                found.retain(|&index| deeds[index].active);
+            }
+            (found.len() == 1).then(|| found[0])
+        });
         match only {
             Some(index) if seen.insert(index) => columns.push((column, &deeds[index])),
             Some(_) => plan.repeated_columns.push(title),
@@ -452,9 +492,7 @@ fn match_columns<'a>(
 impl ImportPlan {
     fn problem(&mut self, row: usize, column: usize, kind: ProblemKind) {
         self.problem_count += 1;
-        if self.problems.len() < NAMED_PROBLEMS {
-            self.problems.push(Problem { row, column, kind });
-        }
+        self.problems.push(Problem { row, column, kind });
     }
 }
 
@@ -575,16 +613,19 @@ mod tests {
                 id: DeedId(1),
                 names: vec!["Fajr on time".into(), "الفجر في وقتها".into()],
                 binary: false,
+                active: true,
             },
             DeedNames {
                 id: DeedId(2),
                 names: vec!["Quran pages".into()],
                 binary: false,
+                active: true,
             },
             DeedNames {
                 id: DeedId(3),
                 names: vec!["Visit family".into()],
                 binary: false,
+                active: true,
             },
         ]
     }
@@ -775,9 +816,10 @@ mod tests {
         assert_eq!(plan.repeated_columns, ["الفجر في وقتها"]);
         // Before the deed existed.
         assert_eq!(plan.not_on_sheet, 1);
-        // The same square twice in the file keeps the first.
-        assert_eq!(plan.kept, 1);
-        assert_eq!(plan.problem_count, 3);
+        // The same square twice in the file keeps the first and names the
+        // second.
+        assert_eq!(plan.kept, 0);
+        assert_eq!(plan.problem_count, 4);
         // The blank line 4 still counts, so the later rows are 5 and 6.
         assert_eq!(
             plan.problems,
@@ -796,6 +838,11 @@ mod tests {
                     row: 6,
                     column: 2,
                     kind: ProblemKind::BadMark
+                },
+                Problem {
+                    row: 8,
+                    column: 2,
+                    kind: ProblemKind::Repeated
                 },
             ]
         );
@@ -932,6 +979,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_once_a_week_deed_keeps_its_first_mark_whatever_the_row_order() -> Result<(), Failed> {
+        // Newest first: Wednesday 9, then Monday 7, of the same week.
+        let table = parse_csv("date,Visit family\n2026-12-09,missed\n2026-12-07,done\n");
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(3), day(7), Mark::Done)]);
+        assert_eq!(plan.not_on_sheet, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_name_an_archived_deed_shares_means_the_current_deed() -> Result<(), Failed> {
+        let mut deeds = names();
+        deeds.push(DeedNames {
+            id: DeedId(9),
+            names: vec!["Quran pages".into()],
+            binary: false,
+            active: false,
+        });
+        let table = parse_csv("date,Quran pages\n2026-12-01,4");
+        let plan = plan_import(&table, &owner(), &deeds, day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(2), day(1), Mark::Count(4))]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_number_before_the_deed_existed_is_off_the_sheet_not_unreadable() -> Result<(), Failed> {
+        let table = parse_csv("date,Quran pages\n2026-11-20,5");
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(plan.not_on_sheet, 1);
+        assert_eq!(plan.problem_count, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn google_sheets_checkboxes_and_windows_csv_read() -> Result<(), Failed> {
+        assert_eq!(parse_mark(&text("TRUE"), false, None), Some(Mark::Done));
+        assert_eq!(
+            parse_mark(&text("FALSE"), false, Some(10)),
+            Some(Mark::Missed)
+        );
+        // "date,الفجر في وقتها" then a row, in Windows-1256 as Excel saves it.
+        let (bytes, _, _) =
+            encoding_rs::WINDOWS_1256.encode("date,الفجر في وقتها\r\n2026-12-01,تم\r\n");
+        let table = read_table(&bytes)?;
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(1), day(1), Mark::Done)]);
+        Ok(())
     }
 
     #[test]
