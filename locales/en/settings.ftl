@@ -146,3 +146,7 @@ import-left-open = { $count ->
     [one] 1 missed mark for a once a week deed in this week is left open, so it can still be done this week
    *[other] { $count } missed marks for once a week deeds in this week are left open, so they can still be done this week
 }
+import-done-later = { $count ->
+    [one] 1 missed mark for a once a week deed is left out: the file says it was done later that week
+   *[other] { $count } missed marks for once a week deeds are left out: the file says they were done later that week
+}

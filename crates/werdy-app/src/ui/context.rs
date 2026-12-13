@@ -216,7 +216,10 @@ impl Actions {
         }
         // The same day the preview used: the clock, never before the app's day.
         let today = crate::platform::today_with_settings(&staged.data.settings)
-            .map_err(|_| ImportError::NotSaved)?
+            .map_err(|_| {
+                state.save_status = crate::state::SaveStatus::DateFailed;
+                ImportError::NotSaved
+            })?
             .max(staged.today);
         staged.update_today(today);
         let added = staged.import_marks(marks);

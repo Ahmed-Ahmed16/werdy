@@ -118,6 +118,9 @@ pub struct ImportPlan {
     /// Marks for a day the deed is not on the sheet, a second mark in the
     /// same week for a once a week deed included.
     pub not_on_sheet: usize,
+    /// Missed marks for a once a week deed in a week the file says it was
+    /// done later.
+    pub done_later: usize,
     /// Missed marks for a once a week deed in the week that holds today,
     /// left open so the deed can still be done this week.
     pub left_open: usize,
@@ -241,20 +244,31 @@ pub fn parse_csv(text: &str) -> Table {
 /// commas outside quotes (Excel writes semicolons where the comma is the
 /// decimal mark), otherwise comma.
 fn guess_separator(text: &str) -> char {
-    // The busiest of the first lines decides, so a title line above the
-    // header does not.
-    let (mut best, mut commas, mut semicolons, mut quoted, mut lines) =
-        ((0_usize, 0_usize), 0_usize, 0_usize, false, 0_usize);
+    // Each of the first lines votes for the separator it uses more, so one
+    // title line does not decide; the busiest line breaks a tie.
+    let (mut commas, mut semicolons, mut quoted, mut lines) = (0_usize, 0_usize, false, 0_usize);
+    let (mut comma_votes, mut semicolon_votes, mut busiest) =
+        (0_usize, 0_usize, (0_usize, 0_usize));
+    let mut at_field_start = true;
+    let mut vote = |commas: usize, semicolons: usize| {
+        if semicolons > commas {
+            semicolon_votes += 1;
+        } else if commas > semicolons {
+            comma_votes += 1;
+        }
+        if commas + semicolons > busiest.0 + busiest.1 {
+            busiest = (commas, semicolons);
+        }
+    };
     for c in text.chars() {
         match c {
-            '"' => quoted = !quoted,
+            // A quote opens only at the start of a field, as in `parse_csv`.
+            '"' if quoted || at_field_start => quoted = !quoted,
             ',' if !quoted => commas += 1,
             ';' if !quoted => semicolons += 1,
             '\r' if !quoted => {}
             '\n' if !quoted => {
-                if commas + semicolons > best.0 + best.1 {
-                    best = (commas, semicolons);
-                }
+                vote(commas, semicolons);
                 (commas, semicolons) = (0, 0);
                 lines += 1;
                 if lines > HEADER_SEARCH_ROWS {
@@ -263,11 +277,15 @@ fn guess_separator(text: &str) -> char {
             }
             _ => {}
         }
+        at_field_start = !quoted && matches!(c, ',' | ';' | '\n' | '\r');
     }
-    if commas + semicolons > best.0 + best.1 {
-        best = (commas, semicolons);
-    }
-    if best.1 > best.0 { ';' } else { ',' }
+    vote(commas, semicolons);
+    let semicolon = if semicolon_votes == comma_votes {
+        busiest.1 > busiest.0
+    } else {
+        semicolon_votes > comma_votes
+    };
+    if semicolon { ';' } else { ',' }
 }
 
 /// Keeps the rows that hold anything, with their numbers.
@@ -453,7 +471,9 @@ pub fn parse_day(cell: &Cell) -> Option<WerdyDay> {
             let year = parts.next()?.parse::<i32>().ok()?;
             let month = parts.next()?.parse::<u8>().ok()?;
             let day = parts.next()?.parse::<u8>().ok()?;
-            if parts.next().is_some() || !(1000..=9999).contains(&year) {
+            // Before 2000 is no werdy day, and keeps a Hijri date such as
+            // 1448-06-15 from passing for one.
+            if parts.next().is_some() || !(2000..=9999).contains(&year) {
                 return None;
             }
             WerdyDay::new(year, month, day).ok()
@@ -500,6 +520,10 @@ pub fn parse_mark(cell: &Cell, binary: bool, target: Option<u32>) -> Option<Mark
         _ => {}
     }
     target?;
+    // Plain digits only: no sign, no exponent such as 1e3.
+    if !text.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return None;
+    }
     let number: f64 = text.parse().ok()?;
     let whole = number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&number);
     // The range check above makes the cast exact.
@@ -744,7 +768,7 @@ pub fn plan_import(
                     .get(&(deed.id, week_start(day)))
                     .is_some_and(|best| *best > day)
             {
-                plan.not_on_sheet += 1;
+                plan.done_later += 1;
                 continue;
             }
             // The week that holds today is still open: a missed there would
@@ -1437,7 +1461,9 @@ mod tests {
         );
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
         assert_eq!(plan.marks, vec![(DeedId(3), day(9), Mark::Done)]);
-        assert_eq!(plan.not_on_sheet, 3);
+        // Two misses before the done; the one after is off the sheet.
+        assert_eq!(plan.done_later, 2);
+        assert_eq!(plan.not_on_sheet, 1);
         assert_eq!(week_start(day(11)), day(5));
         assert_eq!(week_start(day(5)), day(5));
         Ok(())
@@ -1480,6 +1506,33 @@ mod tests {
             );
         }
         assert_eq!(parse_day(&text("46362")), Some(day(6)));
+    }
+
+    #[test]
+    fn a_hijri_column_beside_the_dates_is_not_a_date() -> Result<(), Failed> {
+        let table = parse_csv("date,hijri,Fajr on time\n2026-12-01,1448-06-10,done\n");
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(1), day(1), Mark::Done)]);
+        Ok(())
+    }
+
+    #[test]
+    fn the_lines_of_the_table_outvote_a_title() {
+        let table = parse_csv("Notes; fajr; quran; family\ndate,Fajr on time\n2026-12-01,done\n");
+        assert_eq!(
+            table.rows[1].cells,
+            vec![text("date"), text("Fajr on time")]
+        );
+    }
+
+    #[test]
+    fn a_count_is_plain_digits() {
+        assert_eq!(parse_mark(&text("1e3"), false, Some(10)), None);
+        assert_eq!(parse_mark(&text("+5"), false, Some(10)), None);
+        assert_eq!(
+            parse_mark(&text("5"), false, Some(10)),
+            Some(Mark::Count(5))
+        );
     }
 
     #[test]

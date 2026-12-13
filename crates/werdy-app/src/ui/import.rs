@@ -172,6 +172,9 @@ fn Preview(plan: ImportPlan, on_confirm: EventHandler, on_cancel: EventHandler) 
                 if plan.kept > 0 {
                     li { {i18n.t_with("import-kept", &[("count", plan.kept.into())])} }
                 }
+                if plan.done_later > 0 {
+                    li { {i18n.t_with("import-done-later", &[("count", plan.done_later.into())])} }
+                }
                 if plan.left_open > 0 {
                     li { {i18n.t_with("import-left-open", &[("count", plan.left_open.into())])} }
                 }
@@ -384,13 +387,13 @@ fn save_file(name: &str, text: &str) {
     let (Ok(name), Ok(text)) = (serde_json::to_string(name), serde_json::to_string(text)) else {
         return;
     };
-    // A Home Screen web app on iPhone may ignore a download link, so there
+    // A Home Screen web app on iPhone (`navigator.standalone`, iOS only) may
+    // ignore a download link, so there
     // the share sheet offers the file instead (Save to Files, Mail, ...).
     let script = format!(
         "const blob = new Blob([{text}], {{ type: \"text/csv;charset=utf-8\" }});
          const file = new File([blob], {name}, {{ type: \"text/csv\" }});
-         const standalone = navigator.standalone === true
-           || matchMedia(\"(display-mode: standalone)\").matches;
+         const standalone = navigator.standalone === true;
          const download = () => {{
            const link = document.createElement(\"a\");
            link.href = URL.createObjectURL(blob);
@@ -684,6 +687,7 @@ mod tests {
             "import-list-separator",
             "import-changed-since",
             "import-left-open",
+            "import-done-later",
         ]);
         for key in keys {
             for language in [Language::Arabic, Language::English] {
