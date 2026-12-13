@@ -204,8 +204,12 @@ pub fn parse_csv(text: &str) -> Table {
             }
             c if c == separator => {
                 row.push(text_cell(std::mem::take(&mut field)));
+                // Fields past the column cap are dropped, as in a workbook.
+                if row.len() > MAX_XLSX_COLUMN as usize {
+                    row.pop();
+                }
                 cells += 1;
-                if cells > MAX_XLSX_CELLS || row.len() > MAX_XLSX_COLUMN as usize {
+                if cells > MAX_XLSX_CELLS {
                     too_complex = true;
                     break;
                 }
@@ -446,7 +450,9 @@ fn excel_date(serial: f64) -> Option<WerdyDay> {
 /// means June to some and December to others.
 pub fn parse_day(cell: &Cell) -> Option<WerdyDay> {
     match cell {
-        Cell::Date(day) => Some(*day),
+        // A time of day or a duration cell reads as 1899; no werdy day is
+        // before 2000.
+        Cell::Date(day) => (day.date_parts().0 >= 2000).then_some(*day),
         Cell::Number(serial) => excel_date(*serial),
         Cell::Text(text) => {
             let text = western_digits(text);
@@ -508,10 +514,10 @@ pub fn parse_mark(cell: &Cell, binary: bool, target: Option<u32>) -> Option<Mark
     match text.as_str() {
         // Done stays Done in the plan; confirm turns it into the target
         // count of the rule in force then (`fit_mark`), as a tap would.
-        "done" | "yes" | "true" | "\u{2713}" | "\u{2714}" | "تم" | "نعم" => {
+        "done" | "yes" | "true" | "\u{2713}" | "\u{2714}" | "\u{2705}" | "تم" | "نعم" => {
             return Some(Mark::Done);
         }
-        "missed" | "no" | "\u{2717}" | "\u{2718}" | "فات" | "لا" => {
+        "missed" | "no" | "\u{2717}" | "\u{2718}" | "\u{274C}" | "فات" | "لا" => {
             return Some(Mark::Missed);
         }
         "partial" | "half" | "\u{00BD}" | "جزئي" | "جزئيا" | "نصف" => {
@@ -575,7 +581,8 @@ pub fn fold_name(name: &str) -> String {
         .filter(|c| {
             !matches!(c,
                 '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}'
-                | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+                | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+                | '\u{FE0E}' | '\u{FE0F}')
         })
         .map(|c| match c {
             'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
@@ -676,6 +683,15 @@ pub fn plan_import(
     // week as a tap would, whatever order the file lists the days in.
     let mut dated = Vec::with_capacity(rows.len());
     for row in rows {
+        // A row with nothing under any deed (a note, a total) is no day.
+        let has_values = columns.iter().any(|&(index, _)| {
+            row.cells
+                .get(index)
+                .is_some_and(|cell| *cell != Cell::Empty && !is_unticked(cell))
+        });
+        if !has_values {
+            continue;
+        }
         match row.cells.get(date_column).and_then(parse_day) {
             Some(day) => dated.push((day, row)),
             None => plan.problem(row.number, sheet_column(date_column), ProblemKind::BadDate),
@@ -1293,14 +1309,8 @@ mod tests {
         assert_eq!(table.rows[2].number, 1_000_000);
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
         assert_eq!(plan.marks, vec![(DeedId(1), day(1), Mark::Done)]);
-        assert_eq!(
-            plan.problems,
-            vec![Problem {
-                row: 1_000_000,
-                column: 1,
-                kind: ProblemKind::BadDate
-            }]
-        );
+        // The stray row has nothing under a deed, so it is a note, not a day.
+        assert_eq!(plan.problem_count, 0);
         Ok(())
     }
 
@@ -1533,6 +1543,41 @@ mod tests {
             parse_mark(&text("5"), false, Some(10)),
             Some(Mark::Count(5))
         );
+    }
+
+    #[test]
+    fn a_time_cell_is_no_day_and_note_rows_are_not_problems() -> Result<(), Failed> {
+        let time = WerdyDay::new(1899, 12, 31)?;
+        assert_eq!(parse_day(&Cell::Date(time)), None);
+        let table = parse_csv("date,Fajr on time\n2026-12-01,done\nRamadan starts\nTotal,\n");
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(1), day(1), Mark::Done)]);
+        assert_eq!(plan.problem_count, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn emoji_marks_read() {
+        for word in ["\u{2714}\u{FE0F}", "\u{2705}"] {
+            assert_eq!(
+                parse_mark(&text(word), false, None),
+                Some(Mark::Done),
+                "{word}"
+            );
+        }
+        assert_eq!(
+            parse_mark(&text("\u{274C}"), false, None),
+            Some(Mark::Missed)
+        );
+    }
+
+    #[test]
+    fn a_wide_csv_drops_columns_past_the_cap() {
+        let mut line = "date,Fajr on time".to_owned();
+        line.push_str(&",".repeat(300));
+        let table = parse_csv(&format!("{line}\n2026-12-01,done\n"));
+        assert!(!table.too_complex);
+        assert!(table.rows[0].cells.len() <= MAX_XLSX_COLUMN as usize + 1);
     }
 
     #[test]

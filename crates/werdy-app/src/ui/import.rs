@@ -31,7 +31,9 @@ enum Step {
     Ready,
     Reading,
     Failed(ImportError),
-    Preview(ImportPlan),
+    /// The plan, and the records it was made for: a preview never lands in
+    /// another account's records after a switch in another tab.
+    Preview(ImportPlan, u64),
     /// Marks added, and marks the preview planned.
     Done(usize, usize),
 }
@@ -93,8 +95,9 @@ pub fn ImportSection() -> Element {
                         )
                     })
                 };
+                let generation = state.read().records_generation;
                 step.set(match next {
-                    Ok(plan) => Step::Preview(plan),
+                    Ok(plan) => Step::Preview(plan, generation),
                     Err(error) => Step::Failed(error),
                 });
             }
@@ -139,12 +142,16 @@ pub fn ImportSection() -> Element {
                     }
                 }
             },
-            Step::Preview(plan) => rsx! {
+            Step::Preview(plan, generation) => rsx! {
                 Preview {
                     plan: plan.clone(),
                     on_confirm: move |_| {
                         // A second click before the page redraws does nothing.
-                        if !matches!(*step.peek(), Step::Preview(_)) {
+                        if !matches!(*step.peek(), Step::Preview(..)) {
+                            return;
+                        }
+                        if state.peek().records_generation != generation {
+                            step.set(Step::Failed(ImportError::NotSaved));
                             return;
                         }
                         let planned = plan.marks.len();
