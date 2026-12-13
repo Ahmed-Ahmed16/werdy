@@ -235,23 +235,74 @@ fn error_key(error: &ImportError) -> &'static str {
 /// Every deed and the names a header may use for it: its name in both
 /// languages, so a template made in Arabic reads in English too.
 fn deed_names(app: &AppState, texts: &Texts) -> Vec<DeedNames> {
+    let shared =
+        [Language::Arabic, Language::English].map(|language| shared_names(app, texts, language));
     app.data
         .deeds
         .iter()
         .map(|deed| {
-            let names = match app.data.names.get(&deed.id) {
+            let mut names = match app.data.names.get(&deed.id) {
                 Some(DeedName::Key(key)) => [Language::Arabic, Language::English]
                     .map(|language| texts.get(language, key, &[]))
                     .into(),
                 Some(DeedName::Text(text)) => vec![text.clone()],
                 None => Vec::new(),
             };
+            // The numbered header the template gives a shared name.
+            names.extend(
+                shared
+                    .iter()
+                    .filter_map(|names| names.get(&deed.id).cloned()),
+            );
             DeedNames {
                 id: deed.id,
                 names,
                 binary: app.is_binary_congregation(deed.id),
                 active: !deed.is_archived_on(app.today),
             }
+        })
+        .collect()
+}
+
+/// The name werdy shows for a deed in `language`.
+fn shown_name(app: &AppState, texts: &Texts, language: Language, id: DeedId) -> Option<String> {
+    match app.data.names.get(&id)? {
+        DeedName::Key(key) => Some(texts.get(language, key, &[])),
+        DeedName::Text(text) => Some(text.clone()),
+    }
+}
+
+/// Current deeds whose shown name another current deed also has, each with
+/// a numbered header such as "Quran pages (2)", in deed order. The template
+/// writes these headers, so its columns read back one deed each.
+fn shared_names(
+    app: &AppState,
+    texts: &Texts,
+    language: Language,
+) -> std::collections::BTreeMap<DeedId, String> {
+    let mut by_name: std::collections::BTreeMap<String, Vec<(DeedId, String)>> =
+        std::collections::BTreeMap::new();
+    for deed in app
+        .data
+        .deeds
+        .iter()
+        .filter(|deed| !deed.is_archived_on(app.today))
+    {
+        if let Some(name) = shown_name(app, texts, language, deed.id) {
+            by_name
+                .entry(crate::import::fold_name(&name))
+                .or_default()
+                .push((deed.id, name));
+        }
+    }
+    by_name
+        .into_values()
+        .filter(|deeds| deeds.len() > 1)
+        .flat_map(|deeds| {
+            deeds
+                .into_iter()
+                .enumerate()
+                .map(|(index, (id, name))| (id, format!("{name} ({})", index + 1)))
         })
         .collect()
 }
@@ -274,6 +325,7 @@ fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
     // Every deed on the sheet on any of the days, so a Monday fast gets its
     // column on a Tuesday too. Columns follow today's sheet, then the deeds
     // only earlier days show, newest day first.
+    let shared = shared_names(app, texts, i18n.language);
     let mut seen = std::collections::BTreeSet::new();
     let mut deeds: Vec<(DeedId, String)> = Vec::new();
     for &day in days.iter().rev() {
@@ -288,10 +340,12 @@ fn template_for(app: &AppState, i18n: &I18n, texts: &Texts) -> String {
             if !seen.insert(row.deed_id) {
                 continue;
             }
-            let name = match app.data.names.get(&row.deed_id) {
-                Some(DeedName::Key(key)) => texts.get(i18n.language, key, &[]),
-                Some(DeedName::Text(text)) => text.clone(),
-                None => continue,
+            let Some(name) = shared
+                .get(&row.deed_id)
+                .cloned()
+                .or_else(|| shown_name(app, texts, i18n.language, row.deed_id))
+            else {
+                continue;
             };
             if !name.is_empty() {
                 deeds.push((row.deed_id, name));
@@ -395,6 +449,34 @@ mod tests {
             assert!(plan.marks.is_empty());
             assert_eq!(plan.kept, 1);
         }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn two_deeds_with_one_name_get_numbered_columns_that_read_back() {
+        let texts = Texts::load();
+        let mut app = app("en");
+        let i18n = I18n::for_tests(Rc::new(Texts::load()), Language::English);
+        // Name a second deed like the first one.
+        let (first, second) = (app.data.deeds[0].id, app.data.deeds[1].id);
+        let name = shown_name(&app, &texts, Language::English, first).unwrap();
+        app.data.names.insert(second, DeedName::Text(name.clone()));
+        let csv = template_for(&app, &i18n, &texts);
+        assert!(csv.contains(&format!("{name} (1)")));
+        assert!(csv.contains(&format!("{name} (2)")));
+        let plan = plan_import(
+            &parse_csv(&csv),
+            &app.data,
+            &deed_names(&app, &texts),
+            app.today,
+        )
+        .unwrap();
+        assert!(
+            plan.unknown_columns.is_empty(),
+            "{:?}",
+            plan.unknown_columns
+        );
+        assert!(plan.repeated_columns.is_empty());
     }
 
     #[test]

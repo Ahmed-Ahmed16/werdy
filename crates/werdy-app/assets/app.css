@@ -5688,6 +5688,7 @@ button.report-dot-button:focus-visible {
 .import-pick {
   position: relative;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .import-pick:focus-within {

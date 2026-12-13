@@ -26,6 +26,12 @@ use werdy_store::OwnerData;
 /// The largest file read, so a wrong pick never freezes the phone.
 pub const MAX_IMPORT_BYTES: usize = 2 * 1024 * 1024;
 
+/// How many top rows may hold a title before the header.
+const HEADER_SEARCH_ROWS: usize = 10;
+
+/// The most bytes a workbook may hold once unzipped.
+const MAX_UNZIPPED_BYTES: u64 = 40 * 1024 * 1024;
+
 /// How many bad cells the preview names one by one.
 const NAMED_PROBLEMS: usize = 5;
 
@@ -238,6 +244,11 @@ const MAX_XLSX_COLUMN: u32 = 256;
 fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
     use calamine::{DataRef, Reader, Xlsx};
 
+    match unzipped_size(bytes) {
+        None => return Err(ImportError::Unreadable),
+        Some(size) if size > MAX_UNZIPPED_BYTES => return Err(ImportError::TooLarge),
+        Some(_) => {}
+    }
     let mut workbook: Xlsx<_> =
         Xlsx::new(std::io::Cursor::new(bytes)).map_err(|_| ImportError::Unreadable)?;
     let name = workbook
@@ -251,6 +262,11 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
     let mut found: BTreeMap<u32, BTreeMap<u32, Cell>> = BTreeMap::new();
     let mut count = 0_usize;
     while let Some(cell) = reader.next_cell().map_err(|_| ImportError::Unreadable)? {
+        // Every cell the reader returns counts, kept or not.
+        count += 1;
+        if count > MAX_XLSX_CELLS {
+            return Err(ImportError::TooLarge);
+        }
         let (row, column) = cell.get_position();
         if column >= MAX_XLSX_COLUMN {
             continue;
@@ -279,27 +295,20 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
         if value == Cell::Empty {
             continue;
         }
-        count += 1;
-        if count > MAX_XLSX_CELLS {
-            return Err(ImportError::TooLarge);
-        }
         found.entry(row).or_default().insert(column, value);
     }
-    let first_column = found
-        .values()
-        .filter_map(|cells| cells.keys().next().copied())
-        .min()
-        .unwrap_or(0);
+    // Rows start at column A, so every cell keeps its sheet column; the plan
+    // finds the date column from the header.
     let rows = found
         .into_iter()
         .map(|(row, cells)| {
             let width = cells
                 .keys()
                 .next_back()
-                .map_or(0, |last| (last - first_column) as usize + 1);
+                .map_or(0, |last| *last as usize + 1);
             let mut dense = vec![Cell::Empty; width];
             for (column, value) in cells {
-                dense[(column - first_column) as usize] = value;
+                dense[column as usize] = value;
             }
             Row {
                 number: row as usize + 1,
@@ -309,8 +318,40 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
         .collect();
     Ok(Table {
         rows,
-        first_column: first_column as usize + 1,
+        first_column: 1,
     })
+}
+
+/// The total unzipped size the zip directory of `bytes` announces, or
+/// `None` when the directory can not be read. Read before the workbook is
+/// opened, so a small file that unzips to gigabytes is refused unopened.
+fn unzipped_size(bytes: &[u8]) -> Option<u64> {
+    let u16_at = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
+    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    // The end of central directory record sits in the last 64 KiB + 22 bytes.
+    let floor = bytes.len().saturating_sub(65_557);
+    let end = (floor..bytes.len().saturating_sub(21))
+        .rev()
+        .find(|&at| u32_at(at) == Some(0x0605_4b50))?;
+    let entries = usize::from(u16_at(end + 10)?);
+    let mut at = usize::try_from(u32_at(end + 16)?).ok()?;
+    let mut total = 0_u64;
+    for _ in 0..entries {
+        if u32_at(at)? != 0x0201_4b50 {
+            return None;
+        }
+        let size = u32_at(at + 24)?;
+        // A zip64 entry hides its size; refuse rather than guess.
+        if size == u32::MAX {
+            return None;
+        }
+        total += u64::from(size);
+        let names = usize::from(u16_at(at + 28)?)
+            + usize::from(u16_at(at + 30)?)
+            + usize::from(u16_at(at + 32)?);
+        at += 46 + names;
+    }
+    Some(total)
 }
 
 /// A plain number in the date column, read as an Excel date serial in the
@@ -469,14 +510,42 @@ pub fn plan_import(
     deeds: &[DeedNames],
     today: WerdyDay,
 ) -> Result<ImportPlan, ImportError> {
-    let (header, rows) = table.rows.split_first().ok_or(ImportError::NoData)?;
-    if rows.is_empty() || header.cells.len() < 2 {
-        return Err(ImportError::NoData);
-    }
+    // The header is the first of the top rows that names a deed after its
+    // first filled cell, which heads the dates. Title rows above it, and
+    // notes left of the date column, are not part of the table.
     let mut plan = ImportPlan::default();
-    let columns = match_columns(&header.cells, deeds, &mut plan);
-    if columns.is_empty() {
-        return Err(ImportError::NoKnownDeeds);
+    let mut found = None;
+    for (position, row) in table.rows.iter().enumerate().take(HEADER_SEARCH_ROWS) {
+        let Some(date_column) = row.cells.iter().position(|cell| *cell != Cell::Empty) else {
+            continue;
+        };
+        let mut scratch = ImportPlan::default();
+        let columns = match_columns(&row.cells, date_column, deeds, &mut scratch);
+        if !columns.is_empty() {
+            plan.unknown_columns = scratch.unknown_columns;
+            plan.repeated_columns = scratch.repeated_columns;
+            found = Some((position, date_column, columns));
+            break;
+        }
+    }
+    let Some((position, date_column, columns)) = found else {
+        let any_table = table.rows.len() > 1
+            && table.rows.iter().any(|row| {
+                row.cells
+                    .iter()
+                    .filter(|cell| **cell != Cell::Empty)
+                    .count()
+                    > 1
+            });
+        return Err(if any_table {
+            ImportError::NoKnownDeeds
+        } else {
+            ImportError::NoData
+        });
+    };
+    let rows = &table.rows[position + 1..];
+    if rows.is_empty() {
+        return Err(ImportError::NoData);
     }
     let calendar = &owner.settings.calendar;
     let sheet_column = |index: usize| table.first_column + index;
@@ -484,9 +553,9 @@ pub fn plan_import(
     // week as a tap would, whatever order the file lists the days in.
     let mut dated = Vec::with_capacity(rows.len());
     for row in rows {
-        match row.cells.first().and_then(parse_day) {
+        match row.cells.get(date_column).and_then(parse_day) {
             Some(day) => dated.push((day, row)),
-            None => plan.problem(row.number, sheet_column(0), ProblemKind::BadDate),
+            None => plan.problem(row.number, sheet_column(date_column), ProblemKind::BadDate),
         }
     }
     dated.sort_by_key(|(day, row)| (*day, row.number));
@@ -544,6 +613,7 @@ pub fn plan_import(
 /// repeated.
 fn match_columns<'a>(
     header: &[Cell],
+    date_column: usize,
     deeds: &'a [DeedNames],
     plan: &mut ImportPlan,
 ) -> Vec<(usize, &'a DeedNames)> {
@@ -555,7 +625,7 @@ fn match_columns<'a>(
     }
     let mut columns = Vec::new();
     let mut seen = BTreeSet::new();
-    for (column, cell) in header.iter().enumerate().skip(1) {
+    for (column, cell) in header.iter().enumerate().skip(date_column + 1) {
         let title = match cell {
             Cell::Text(text) => text.clone(),
             Cell::Number(value) => format!("{value}"),
@@ -983,11 +1053,13 @@ mod tests {
         // bad mark in C7.
         let bytes = include_bytes!("../tests/fixtures/import-sample.xlsx");
         let table = read_table(bytes)?;
-        assert_eq!(table.first_column, 2);
         assert_eq!(table.rows[0].number, 2);
-        assert_eq!(table.rows[0].cells[1], text("Fajr on time"));
-        assert_eq!(table.rows[1].cells[0], Cell::Date(day(1)));
-        assert_eq!(table.rows[1].cells[2], Cell::Number(10.0));
+        // Rows start at column A: the header sits in B2 to D2.
+        assert_eq!(table.rows[0].cells[0], Cell::Empty);
+        assert_eq!(table.rows[0].cells[2], text("Fajr on time"));
+        assert_eq!(table.rows[1].cells[1], Cell::Date(day(1)));
+        assert_eq!(table.rows[1].cells[3], Cell::Number(10.0));
+        assert!(unzipped_size(bytes).is_some_and(|size| size < MAX_UNZIPPED_BYTES));
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
         assert_eq!(
             plan.marks,
@@ -1029,6 +1101,45 @@ mod tests {
             }]
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_title_above_and_a_note_left_of_the_table_are_not_part_of_it() -> Result<(), Failed> {
+        let table = parse_csv(
+            "My werd 2026\n\n,date,Fajr on time\n,2026-12-01,done\nRamadan,2026-12-02,done\n",
+        );
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(
+            plan.marks,
+            vec![
+                (DeedId(1), day(1), Mark::Done),
+                (DeedId(1), day(2), Mark::Done)
+            ]
+        );
+        assert_eq!(plan.problem_count, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_zip_that_announces_a_huge_size_is_refused_unopened() {
+        // One central directory entry claiming 3 GB, then the end record.
+        let mut zip = vec![0_u8; 4];
+        let directory = zip.len();
+        zip.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+        zip.extend_from_slice(&[0; 20]);
+        zip.extend_from_slice(&3_000_000_000_u32.to_le_bytes());
+        zip.extend_from_slice(&[0; 18]);
+        let end = zip.len();
+        zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        zip.extend_from_slice(&[0; 6]);
+        zip.extend_from_slice(&1_u16.to_le_bytes());
+        zip.extend_from_slice(&[0; 4]);
+        zip.extend_from_slice(&u32::try_from(directory).unwrap_or(0).to_le_bytes());
+        zip.extend_from_slice(&[0; 2]);
+        assert_eq!(zip.len(), end + 22);
+        zip[..2].copy_from_slice(b"PK");
+        assert_eq!(unzipped_size(&zip), Some(3_000_000_000));
+        assert_eq!(read_table(&zip), Err(ImportError::TooLarge));
     }
 
     #[test]

@@ -92,7 +92,7 @@ import-summary = Bring in marks from Excel, Google Sheets or a CSV file
 import-intro = Logged your deeds in a spreadsheet before werdy? Bring those marks in.
 import-step-template = Download the template. It has your deeds as columns and the last week as rows.
 import-step-fill = Fill it in Excel or Google Sheets: one row per day, with the date as 2026-12-06. Write done, partial or missed in each square, or a number for a deed with a target.
-import-step-pick = Save it as an Excel workbook (.xlsx), or as CSV UTF-8, and pick the file here. werdy shows what it will add before it adds anything.
+import-step-pick = In Excel or Google Sheets, save or download it as an Excel workbook (.xlsx), and pick the file here. A CSV works too while its dates stay like 2026-12-06. werdy shows what it will add before it adds anything.
 import-download = Download the template
 import-pick = Pick a file
 import-rules = A square that already has a mark keeps it. Imported marks show as added later.
@@ -117,7 +117,7 @@ import-problems = { $count ->
    *[other] { $count } entries are skipped:
 }
 import-problem-date = Row { $row }: the date is not like 2026-12-06. If Excel changed the dates when saving as CSV, save as an Excel workbook (.xlsx) instead.
-import-problem-mark = { $cell }: write done, partial or missed, or a number for a deed with a target
+import-problem-mark = { $cell }: werdy can not read this mark for this deed. Write done or missed; partial for a deed without a target, except congregation prayers; or a number for a deed with a target.
 import-problem-future = { $cell }: this day has not come yet
 import-confirm = { $count ->
     [one] Add 1 mark
