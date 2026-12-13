@@ -137,7 +137,7 @@ import-list-separator = {", "}
 import-error-not-saved = Nothing was added: werdy could not save just now. Reload it and try again.
 import-problem-repeated = { $cell }: an earlier row already has this deed on this day, so this one is skipped
 import-changed-since = { $count ->
-    [one] 1 was left out because your records changed since the preview.
-   *[other] { $count } were left out because your records changed since the preview.
+    [one] 1 was left out: the deed, its square or its rule changed since the preview.
+   *[other] { $count } were left out: the deed, its square or its rule changed since the preview.
 }
 import-error-complex = This workbook is too big to read on a phone. Copy just the table into a new sheet, save it, and try again.

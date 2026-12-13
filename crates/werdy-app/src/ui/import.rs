@@ -150,6 +150,10 @@ pub fn ImportSection() -> Element {
                         let marks = plan.marks.clone();
                         let mut added = None;
                         actions.change(|state| added = Some(state.import_marks(&marks)));
+                        // A write the store refused is not added.
+                        if state.peek().save_status != crate::state::SaveStatus::Saved {
+                            added = None;
+                        }
                         // No change ran: this view can not write (read only).
                         let planned = marks.len();
                         step.set(added.map_or(Step::Failed(ImportError::NotSaved), |added| {

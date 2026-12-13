@@ -503,6 +503,21 @@ fn is_unticked(cell: &Cell) -> bool {
     matches!(cell, Cell::Text(text) if text.eq_ignore_ascii_case("false"))
 }
 
+/// The Saturday that starts the werdy week of `day` (decision 0047).
+fn week_start(day: WerdyDay) -> WerdyDay {
+    let mut start = day;
+    for _ in 0..6 {
+        if start.weekday() == werdy_core::Weekday::Saturday {
+            break;
+        }
+        match start.previous() {
+            Ok(previous) => start = previous,
+            Err(_) => break,
+        }
+    }
+    start
+}
+
 /// Folds a header or a deed name so that case, spacing and common Arabic
 /// spelling variants do not matter: harakat, tatweel and direction marks are
 /// dropped, the alef forms read as plain alef, and alef maqsura as ya.
@@ -619,6 +634,27 @@ pub fn plan_import(
         }
     }
     dated.sort_by_key(|(day, row)| (*day, row.number));
+    // For a once a week deed filled day by day, "missed" until the day it
+    // was done: the last day of each week with a mark better than missed.
+    let mut best_day: BTreeMap<(DeedId, WerdyDay), WerdyDay> = BTreeMap::new();
+    for (day, row) in &dated {
+        for &(index, names) in &columns {
+            let Some(deed) = owner.deeds.iter().find(|deed| deed.id == names.id) else {
+                continue;
+            };
+            let Some(rule) = deed.rule_on(*day) else {
+                continue;
+            };
+            if rule.schedule != werdy_core::Schedule::OnceAWeek {
+                continue;
+            }
+            let target = rule.target.as_ref().map(werdy_core::Target::amount);
+            let cell = row.cells.get(index).unwrap_or(&Cell::Empty);
+            if parse_mark(cell, names.binary, target).is_some_and(|mark| mark != Mark::Missed) {
+                best_day.insert((deed.id, week_start(*day)), *day);
+            }
+        }
+    }
     // Stored marks plus the planned ones, so the sheet rules see both.
     let mut working = owner.marks.clone();
     let mut seen = BTreeSet::new();
@@ -657,6 +693,16 @@ pub fn plan_import(
                 plan.problem(place.0, place.1, ProblemKind::BadMark);
                 continue;
             };
+            // A missed earlier in the week does not take the week from the
+            // day the deed was done.
+            if mark == Mark::Missed
+                && best_day
+                    .get(&(deed.id, week_start(day)))
+                    .is_some_and(|best| *best > day)
+            {
+                plan.not_on_sheet += 1;
+                continue;
+            }
             working.insert((deed.id, day), werdy_core::MarkEntry::new(mark, today));
             plan.marks.push((deed.id, day, mark));
         }
@@ -1022,16 +1068,18 @@ mod tests {
     fn a_once_a_week_deed_gets_one_mark_per_week() -> Result<(), Failed> {
         // Saturday 2026-12-05 to Friday 2026-12-11.
         assert_eq!(day(5).weekday(), Weekday::Saturday);
-        let table =
-            parse_csv("date,Visit family\n2026-12-05,missed\n2026-12-09,done\n2026-12-12,done\n");
+        let table = parse_csv(
+            "date,Visit family\n2026-12-05,done\n2026-12-09,done\n2026-12-12,missed\n2026-12-12,done\n",
+        );
         let plan = plan_import(&table, &owner(), &names(), day(12))?;
-        // The first mark of the week counts; the next one would be dropped by
-        // every score, so it is skipped. Saturday 12 starts a new week.
+        // The first mark of the week counts; a second one would be dropped by
+        // every score, so it is skipped. Saturday 12 starts a new week; its
+        // second value is a repeat.
         assert_eq!(
             plan.marks,
             vec![
-                (DeedId(3), day(5), Mark::Missed),
-                (DeedId(3), day(12), Mark::Done),
+                (DeedId(3), day(5), Mark::Done),
+                (DeedId(3), day(12), Mark::Missed),
             ]
         );
         assert_eq!(plan.not_on_sheet, 1);
@@ -1330,6 +1378,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_once_a_week_deed_filled_day_by_day_keeps_the_done() -> Result<(), Failed> {
+        let table = parse_csv(
+            "date,Visit family\n2026-12-05,missed\n2026-12-06,missed\n2026-12-09,done\n2026-12-10,missed\n",
+        );
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(3), day(9), Mark::Done)]);
+        assert_eq!(plan.not_on_sheet, 3);
+        assert_eq!(week_start(day(11)), day(5));
+        assert_eq!(week_start(day(5)), day(5));
+        Ok(())
     }
 
     #[test]
