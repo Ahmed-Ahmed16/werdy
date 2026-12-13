@@ -143,6 +143,10 @@ pub fn ImportSection() -> Element {
                 Preview {
                     plan: plan.clone(),
                     on_confirm: move |_| {
+                        // A second click before the page redraws does nothing.
+                        if !matches!(*step.peek(), Step::Preview(_)) {
+                            return;
+                        }
                         let marks = plan.marks.clone();
                         let mut added = None;
                         actions.change(|state| added = Some(state.import_marks(&marks)));
@@ -225,6 +229,7 @@ fn problem_text(i18n: &I18n, row: usize, column: usize, kind: ProblemKind) -> St
 fn error_key(error: &ImportError) -> &'static str {
     match error {
         ImportError::TooLarge => "import-error-large",
+        ImportError::TooComplex => "import-error-complex",
         ImportError::Unreadable => "import-error-unreadable",
         ImportError::NoData => "import-error-empty",
         ImportError::NoKnownDeeds => "import-error-no-deeds",
@@ -273,8 +278,10 @@ fn shown_name(app: &AppState, texts: &Texts, language: Language, id: DeedId) -> 
 }
 
 /// Current deeds whose shown name another current deed also has, each with
-/// a numbered header such as "Quran pages (2)", in deed order. The template
-/// writes these headers, so its columns read back one deed each.
+/// a header that carries its id, such as "Quran pages (#12)". The template
+/// writes these headers, so its columns read back one deed each, even after
+/// one of those deeds is archived or deleted: its column then matches no
+/// deed instead of moving to another.
 fn shared_names(
     app: &AppState,
     texts: &Texts,
@@ -301,8 +308,7 @@ fn shared_names(
         .flat_map(|deeds| {
             deeds
                 .into_iter()
-                .enumerate()
-                .map(|(index, (id, name))| (id, format!("{name} ({})", index + 1)))
+                .map(|(id, name)| (id, format!("{name} (#{})", id.0)))
         })
         .collect()
 }
@@ -462,8 +468,8 @@ mod tests {
         let name = shown_name(&app, &texts, Language::English, first).unwrap();
         app.data.names.insert(second, DeedName::Text(name.clone()));
         let csv = template_for(&app, &i18n, &texts);
-        assert!(csv.contains(&format!("{name} (1)")));
-        assert!(csv.contains(&format!("{name} (2)")));
+        assert!(csv.contains(&format!("{name} (#{})", first.0)));
+        assert!(csv.contains(&format!("{name} (#{})", second.0)));
         let plan = plan_import(
             &parse_csv(&csv),
             &app.data,
@@ -527,6 +533,7 @@ mod tests {
         let texts = Texts::load();
         let keys = [
             ImportError::TooLarge,
+            ImportError::TooComplex,
             ImportError::Unreadable,
             ImportError::NoData,
             ImportError::NoKnownDeeds,

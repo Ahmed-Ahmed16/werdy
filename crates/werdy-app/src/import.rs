@@ -65,6 +65,9 @@ pub struct Table {
 pub enum ImportError {
     /// Larger than `MAX_IMPORT_BYTES`.
     TooLarge,
+    /// A workbook with too many cells, or too much inside its zip, to read
+    /// on a phone.
+    TooComplex,
     /// Not text, not a workbook, or a workbook with no sheet.
     Unreadable,
     /// No row under the header, or no column besides the dates.
@@ -204,17 +207,32 @@ pub fn parse_csv(text: &str) -> Table {
 /// quotes (Excel writes semicolons where the comma is the decimal mark),
 /// otherwise comma.
 fn guess_separator(text: &str) -> char {
-    let (mut commas, mut semicolons, mut quoted) = (0_usize, 0_usize, false);
+    // The busiest of the first lines decides, so a title line above the
+    // header does not.
+    let (mut best, mut commas, mut semicolons, mut quoted, mut lines) =
+        ((0_usize, 0_usize), 0_usize, 0_usize, false, 0_usize);
     for c in text.chars() {
         match c {
             '"' => quoted = !quoted,
             ',' if !quoted => commas += 1,
             ';' if !quoted => semicolons += 1,
-            '\n' | '\r' if !quoted => break,
+            '\n' | '\r' if !quoted => {
+                if commas + semicolons > best.0 + best.1 {
+                    best = (commas, semicolons);
+                }
+                (commas, semicolons) = (0, 0);
+                lines += 1;
+                if lines > HEADER_SEARCH_ROWS {
+                    break;
+                }
+            }
             _ => {}
         }
     }
-    if semicolons > commas { ';' } else { ',' }
+    if commas + semicolons > best.0 + best.1 {
+        best = (commas, semicolons);
+    }
+    if best.1 > best.0 { ';' } else { ',' }
 }
 
 /// Keeps the rows that hold anything, with their numbers.
@@ -246,7 +264,7 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
 
     match unzipped_size(bytes) {
         None => return Err(ImportError::Unreadable),
-        Some(size) if size > MAX_UNZIPPED_BYTES => return Err(ImportError::TooLarge),
+        Some(size) if size > MAX_UNZIPPED_BYTES => return Err(ImportError::TooComplex),
         Some(_) => {}
     }
     let mut workbook: Xlsx<_> =
@@ -265,7 +283,7 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
         // Every cell the reader returns counts, kept or not.
         count += 1;
         if count > MAX_XLSX_CELLS {
-            return Err(ImportError::TooLarge);
+            return Err(ImportError::TooComplex);
         }
         let (row, column) = cell.get_position();
         if column >= MAX_XLSX_COLUMN {
@@ -298,7 +316,20 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
         found.entry(row).or_default().insert(column, value);
     }
     // Rows start at column A, so every cell keeps its sheet column; the plan
-    // finds the date column from the header.
+    // finds the date column from the header. The grid this makes is capped
+    // too, since one cell far right in each row widens every row.
+    let slots: usize = found
+        .values()
+        .map(|cells| {
+            cells
+                .keys()
+                .next_back()
+                .map_or(0, |last| *last as usize + 1)
+        })
+        .sum();
+    if slots > MAX_XLSX_CELLS {
+        return Err(ImportError::TooComplex);
+    }
     let rows = found
         .into_iter()
         .map(|(row, cells)| {
@@ -326,30 +357,31 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, ImportError> {
 /// `None` when the directory can not be read. Read before the workbook is
 /// opened, so a small file that unzips to gigabytes is refused unopened.
 fn unzipped_size(bytes: &[u8]) -> Option<u64> {
-    let u16_at = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
-    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let slice = |at: usize, length: usize| bytes.get(at..at.checked_add(length)?);
+    let u16_at = |at: usize| Some(u16::from_le_bytes(slice(at, 2)?.try_into().ok()?));
+    let u32_at = |at: usize| Some(u32::from_le_bytes(slice(at, 4)?.try_into().ok()?));
     // The end of central directory record sits in the last 64 KiB + 22 bytes.
     let floor = bytes.len().saturating_sub(65_557);
     let end = (floor..bytes.len().saturating_sub(21))
         .rev()
         .find(|&at| u32_at(at) == Some(0x0605_4b50))?;
-    let entries = usize::from(u16_at(end + 10)?);
-    let mut at = usize::try_from(u32_at(end + 16)?).ok()?;
+    let entries = usize::from(u16_at(end.checked_add(10)?)?);
+    let mut at = usize::try_from(u32_at(end.checked_add(16)?)?).ok()?;
     let mut total = 0_u64;
     for _ in 0..entries {
         if u32_at(at)? != 0x0201_4b50 {
             return None;
         }
-        let size = u32_at(at + 24)?;
+        let size = u32_at(at.checked_add(24)?)?;
         // A zip64 entry hides its size; refuse rather than guess.
         if size == u32::MAX {
             return None;
         }
-        total += u64::from(size);
-        let names = usize::from(u16_at(at + 28)?)
-            + usize::from(u16_at(at + 30)?)
-            + usize::from(u16_at(at + 32)?);
-        at += 46 + names;
+        total = total.checked_add(u64::from(size))?;
+        let names = usize::from(u16_at(at.checked_add(28)?)?)
+            + usize::from(u16_at(at.checked_add(30)?)?)
+            + usize::from(u16_at(at.checked_add(32)?)?);
+        at = at.checked_add(46)?.checked_add(names)?;
     }
     Some(total)
 }
@@ -516,11 +548,22 @@ pub fn plan_import(
     let mut plan = ImportPlan::default();
     let mut found = None;
     for (position, row) in table.rows.iter().enumerate().take(HEADER_SEARCH_ROWS) {
-        let Some(date_column) = row.cells.iter().position(|cell| *cell != Cell::Empty) else {
+        // The date column is the first filled header cell, or the column
+        // just left of the first deed name when that cell is a deed.
+        let mut scratch = ImportPlan::default();
+        let Some(&(first_deed, _)) = match_columns(&row.cells, 0, deeds, &mut scratch).first()
+        else {
+            continue;
+        };
+        let Some(date_column) = row.cells[..first_deed]
+            .iter()
+            .position(|cell| *cell != Cell::Empty)
+            .or_else(|| first_deed.checked_sub(1))
+        else {
             continue;
         };
         let mut scratch = ImportPlan::default();
-        let columns = match_columns(&row.cells, date_column, deeds, &mut scratch);
+        let columns = match_columns(&row.cells, date_column + 1, deeds, &mut scratch);
         if !columns.is_empty() {
             plan.unknown_columns = scratch.unknown_columns;
             plan.repeated_columns = scratch.repeated_columns;
@@ -613,7 +656,7 @@ pub fn plan_import(
 /// repeated.
 fn match_columns<'a>(
     header: &[Cell],
-    date_column: usize,
+    from: usize,
     deeds: &'a [DeedNames],
     plan: &mut ImportPlan,
 ) -> Vec<(usize, &'a DeedNames)> {
@@ -625,7 +668,7 @@ fn match_columns<'a>(
     }
     let mut columns = Vec::new();
     let mut seen = BTreeSet::new();
-    for (column, cell) in header.iter().enumerate().skip(date_column + 1) {
+    for (column, cell) in header.iter().enumerate().skip(from) {
         let title = match cell {
             Cell::Text(text) => text.clone(),
             Cell::Number(value) => format!("{value}"),
@@ -1121,6 +1164,36 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_top_left_header_still_heads_the_dates() -> Result<(), Failed> {
+        let table = parse_csv(",Fajr on time\n2026-12-01,done\n");
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(plan.marks, vec![(DeedId(1), day(1), Mark::Done)]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_title_line_does_not_decide_the_separator() {
+        let table = parse_csv("My werd log\ndate;Fajr on time\n2026-12-01;done\n");
+        assert_eq!(
+            table.rows[1].cells,
+            vec![text("date"), text("Fajr on time")]
+        );
+    }
+
+    #[test]
+    fn a_broken_zip_directory_is_unreadable_without_a_panic() {
+        let mut zip = b"PK".to_vec();
+        zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        zip.extend_from_slice(&[0; 6]);
+        zip.extend_from_slice(&1_u16.to_le_bytes());
+        zip.extend_from_slice(&[0; 4]);
+        zip.extend_from_slice(&0xFFFF_FFFE_u32.to_le_bytes());
+        zip.extend_from_slice(&[0; 2]);
+        assert_eq!(unzipped_size(&zip), None);
+        assert_eq!(read_table(&zip), Err(ImportError::Unreadable));
+    }
+
+    #[test]
     fn a_zip_that_announces_a_huge_size_is_refused_unopened() {
         // One central directory entry claiming 3 GB, then the end record.
         let mut zip = vec![0_u8; 4];
@@ -1139,7 +1212,7 @@ mod tests {
         assert_eq!(zip.len(), end + 22);
         zip[..2].copy_from_slice(b"PK");
         assert_eq!(unzipped_size(&zip), Some(3_000_000_000));
-        assert_eq!(read_table(&zip), Err(ImportError::TooLarge));
+        assert_eq!(read_table(&zip), Err(ImportError::TooComplex));
     }
 
     #[test]

@@ -140,3 +140,4 @@ import-changed-since = { $count ->
     [one] 1 was left out because your records changed since the preview.
    *[other] { $count } were left out because your records changed since the preview.
 }
+import-error-complex = This workbook is too big to read on a phone. Copy just the table into a new sheet, save it, and try again.
