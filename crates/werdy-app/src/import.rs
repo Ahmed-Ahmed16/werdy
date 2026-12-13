@@ -26,6 +26,9 @@ use werdy_store::OwnerData;
 /// The largest file read, so a wrong pick never freezes the phone.
 pub const MAX_IMPORT_BYTES: usize = 2 * 1024 * 1024;
 
+/// How many rows under the header show which column holds the dates.
+const DATE_SAMPLE_ROWS: usize = 20;
+
 /// How many top rows may hold a title before the header.
 const HEADER_SEARCH_ROWS: usize = 10;
 
@@ -216,7 +219,8 @@ fn guess_separator(text: &str) -> char {
             '"' => quoted = !quoted,
             ',' if !quoted => commas += 1,
             ';' if !quoted => semicolons += 1,
-            '\n' | '\r' if !quoted => {
+            '\r' if !quoted => {}
+            '\n' if !quoted => {
                 if commas + semicolons > best.0 + best.1 {
                     best = (commas, semicolons);
                 }
@@ -389,7 +393,8 @@ fn unzipped_size(bytes: &[u8]) -> Option<u64> {
 /// A plain number in the date column, read as an Excel date serial in the
 /// 1900 date system (days since 1899-12-30). The time of day is dropped.
 fn excel_date(serial: f64) -> Option<WerdyDay> {
-    if !serial.is_finite() || serial < 1.0 {
+    // Before 2000 is no werdy day: a small number is a row count, not a date.
+    if !serial.is_finite() || serial < 36_526.0 {
         return None;
     }
     // 1899-12-30 is 25569 days before 1970-01-01.
@@ -542,26 +547,34 @@ pub fn plan_import(
     deeds: &[DeedNames],
     today: WerdyDay,
 ) -> Result<ImportPlan, ImportError> {
-    // The header is the first of the top rows that names a deed after its
-    // first filled cell, which heads the dates. Title rows above it, and
-    // notes left of the date column, are not part of the table.
+    // The header is the first of the top rows that names a deed with a
+    // column left of it for the dates. Title rows above it, and notes left
+    // of the date column, are not part of the table.
     let mut plan = ImportPlan::default();
     let mut found = None;
     for (position, row) in table.rows.iter().enumerate().take(HEADER_SEARCH_ROWS) {
-        // The date column is the first filled header cell, or the column
-        // just left of the first deed name when that cell is a deed.
+        // The date column is the one left of the first deed whose rows read
+        // as days most often, nearest the deeds on a tie, so a "Day" or "#"
+        // column beside the dates is not taken for them.
         let mut scratch = ImportPlan::default();
         let Some(&(first_deed, _)) = match_columns(&row.cells, 0, deeds, &mut scratch).first()
         else {
             continue;
         };
-        let Some(date_column) = row.cells[..first_deed]
-            .iter()
-            .position(|cell| *cell != Cell::Empty)
-            .or_else(|| first_deed.checked_sub(1))
-        else {
+        if first_deed == 0 {
             continue;
-        };
+        }
+        let below = &table.rows[position + 1..];
+        let date_column = (0..first_deed)
+            .max_by_key(|&column| {
+                let days = below
+                    .iter()
+                    .take(DATE_SAMPLE_ROWS)
+                    .filter(|row| row.cells.get(column).and_then(parse_day).is_some())
+                    .count();
+                (days, column)
+            })
+            .unwrap_or(first_deed - 1);
         let mut scratch = ImportPlan::default();
         let columns = match_columns(&row.cells, date_column + 1, deeds, &mut scratch);
         if !columns.is_empty() {
@@ -1160,6 +1173,23 @@ mod tests {
             ]
         );
         assert_eq!(plan.problem_count, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_day_name_column_beside_the_dates_is_not_the_date_column() -> Result<(), Failed> {
+        let table =
+            parse_csv("Day,Date,Fajr on time\nMonday,2026-12-07,done\nTuesday,2026-12-08,done\n");
+        let plan = plan_import(&table, &owner(), &names(), day(12))?;
+        assert_eq!(
+            plan.marks,
+            vec![
+                (DeedId(1), day(7), Mark::Done),
+                (DeedId(1), day(8), Mark::Done)
+            ]
+        );
+        assert_eq!(plan.problem_count, 0);
+        assert_eq!(parse_day(&Cell::Number(12.0)), None);
         Ok(())
     }
 
