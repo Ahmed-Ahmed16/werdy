@@ -15,7 +15,7 @@ Each PR ran `/code-review` from Claude Code (no Codex in a cloud session), had n
 * #485 (#451): dropped `share_codes`, `cohort_invites`, `cohort_invite_attempts` and `werdy_share_create`; `werdy_account_delete` recreated without `share_codes`; a SQL check that every foreign key from our schemas to `auth.users` cascades or sets null. Deployed (the `migrations` check passed on the merge commit).
 * #486 (#443): badge colours moved from `werdy-core` to `ui/badges.rs`.
 * #488 (#450): `platform/clock.rs`, `platform/dom.rs` and `starter/migrations.rs` split out and exported again from the parent, so no caller changed.
-* #489 (#449): `werdy_sync_pull_page` and a paged client pull with a 404 fallback (see Pending if not yet merged).
+* #489 (#449): `werdy_sync_pull_page` and a paged client pull with a 404 fallback.
 
 ## How things were checked here
 
@@ -32,5 +32,5 @@ Each PR ran `/code-review` from Claude Code (no Codex in a cloud session), had n
 ## Pending
 
 * Owner: add the repository variable `SUPABASE_PROJECT_REF` (Actions settings are not reachable from a cloud session).
-* UI PR for the owner's visual check: a student whose dashboard row fails is listed with "Could not work out this student's numbers" instead of dropped (#449).
+* #490, UI, open for the owner's visual check: a student whose dashboard row fails is listed with "Could not work out this student's numbers" instead of dropped (#449). Its review flagged a pre existing gap: the dashboard rows memo is not keyed on the flag context; look at it with #448.
 * Not started: #448 (split the `AppState` signal, revision keyed caches); #450 `OwnerData` split and `ui/sharing.rs` split; #451 SQL helpers, `werdy_sync_push` through `append_change`, limits table; #452 catalog validated once at startup; #449 cohort ops written once and flag context paging; #445 projection of only the rows a page changed.
