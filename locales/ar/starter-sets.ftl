@@ -54,6 +54,7 @@ set-friday = يوم الجمعة
 set-knowledge-dawah = العلم والدعوة
 set-fasting-seasons = الصيام والمواسم
 set-ramadan = رمضان
+set-quran-students = ورد طالب القرآن
 
 ## The five prayers.
 
@@ -127,6 +128,13 @@ deed-quran-reading = قراءة القرآن
 deed-quran-memorising = حفظ جديد
 deed-quran-review = مراجعة المحفوظ
 deed-quran-listening = السماع
+
+## Quran students.
+
+deed-qs-repetition = تكرار
+deed-qs-reading = قراءة
+deed-qs-listening = استماع
+deed-qs-tafsir-meanings = تفسير ومعاني كلمات
 
 ## Everyday adhkar.
 
