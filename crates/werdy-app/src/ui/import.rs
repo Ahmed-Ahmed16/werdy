@@ -6,7 +6,7 @@ use fluent_bundle::FluentValue;
 use werdy_core::{ImportPreview, ImportRefused};
 
 use super::context::{use_actions, use_i18n};
-use crate::state::AppState;
+use crate::state::{AppState, ImportSource};
 
 /// What the page shows under the paste box.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,7 +30,10 @@ pub fn ImportSettings() -> Element {
     let state = use_context::<Signal<AppState>>();
     let mut text = use_signal(String::new);
     let mut step = use_signal(|| ImportStep::Paste);
+    let mut source = use_signal(ImportSource::default);
+    let mut copied = use_signal(|| None::<bool>);
     let open = state.read().import_window().is_some();
+    let prompt = state.read().import_prompt(i18n.language, source());
     let count = |key: &str, args: &[(&str, usize)]| {
         let args: Vec<(&str, FluentValue<'_>)> = args
             .iter()
@@ -41,10 +44,57 @@ pub fn ImportSettings() -> Element {
 
     rsx! {
         section { class: "settings-card import-card",
-            p { class: "settings-help", {i18n.t("import-help")} }
             if !open {
                 p { class: "settings-help", {i18n.t("import-closed")} }
             } else {
+                h2 { class: "card-title import-step", {i18n.t("import-step-prompt")} }
+                fieldset { class: "import-sources",
+                    legend { class: "import-label", {i18n.t("import-source-title")} }
+                    for choice in ImportSource::ALL {
+                        label { class: if source() == choice { "import-source selected" } else { "import-source" },
+                            input { r#type: "radio", name: "import-source",
+                                checked: source() == choice,
+                                onchange: move |_| {
+                                    source.set(choice);
+                                    copied.set(None);
+                                }
+                            }
+                            span { class: "import-source-text",
+                                strong { {i18n.t(&format!("import-source-{}", choice.key()))} }
+                                small { {i18n.t(&format!("import-source-{}-hint", choice.key()))} }
+                            }
+                        }
+                    }
+                }
+                if let Some(prompt) = prompt.clone() {
+                    p { class: "import-label", {i18n.t("import-prompt-title")} }
+                    textarea { class: "note-text import-text import-prompt", rows: "8",
+                        readonly: true, aria_label: i18n.t("import-prompt-label"),
+                        dir: if i18n.language == crate::i18n::Language::Arabic { "rtl" } else { "ltr" },
+                        value: "{prompt}"
+                    }
+                    p { class: "settings-help", {i18n.t("import-prompt-how")} }
+                    div { class: "import-actions",
+                        button { class: "primary-button",
+                            onclick: move |_| {
+                                let prompt = prompt.clone();
+                                spawn(async move {
+                                    copied.set(Some(super::sharing::copy_code(prompt).await));
+                                });
+                            },
+                            {i18n.t("import-copy")}
+                        }
+                        match copied() {
+                            Some(true) => rsx! { span { class: "import-message", role: "status", {i18n.t("import-copied")} } },
+                            Some(false) => rsx! { span { class: "import-message import-error", role: "alert", {i18n.t("import-copy-failed")} } },
+                            None => rsx! {},
+                        }
+                    }
+                } else {
+                    p { class: "settings-help", {i18n.t("import-nothing-to-fill")} }
+                }
+                h2 { class: "card-title import-step", {i18n.t("import-step-paste")} }
+                p { class: "settings-help", {i18n.t("import-help")} }
                 label { class: "import-label", r#for: "import-text", {i18n.t("import-paste-label")} }
                 textarea { id: "import-text", class: "note-text import-text", rows: "8",
                     dir: "ltr", spellcheck: "false", autocomplete: "off",
