@@ -262,3 +262,39 @@ fn picks_for_unknown_names_add_link_rename_or_drop() -> TestResult {
     assert!(named("Other thing").is_none());
     Ok(())
 }
+
+#[test]
+fn a_conflict_keeps_the_owners_mark_unless_the_import_is_picked() -> TestResult {
+    use super::ImportChoices;
+
+    let mut state = signed_up()?;
+    let [(first, first_name), (second, second_name)] = two_deeds(&state)?;
+    let day = WerdyDay::new(2026, 12, 3)?;
+    state.select_day(day);
+    state.tap(first, Tap::Missed);
+    state.tap(second, Tap::Missed);
+    let text = format!(
+        "WERDY IMPORT 1\n2026-12-03 | {first_name} | done\n2026-12-03 | {second_name} | done\nEND"
+    );
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    assert_eq!(preview.conflicts.len(), 2);
+
+    let mut choices = ImportChoices::default();
+    choices.use_import.insert((second, day));
+    assert_eq!(choices.marks_to_write(&preview), 1);
+    assert_eq!(choices.days_to_write(&preview), 1);
+
+    assert_eq!(state.apply_import_with(&text, &choices)?, (1, 1));
+    let mark = |id| state.data.marks.get(&(id, day)).map(|entry| entry.mark);
+    assert_eq!(mark(first), Some(Mark::Missed), "kept");
+    assert_eq!(mark(second), Some(Mark::Done), "replaced");
+    assert!(
+        state
+            .data
+            .marks
+            .get(&(second, day))
+            .is_some_and(|entry| entry.is_late_for(day)),
+        "a replaced mark shows as added later"
+    );
+    Ok(())
+}

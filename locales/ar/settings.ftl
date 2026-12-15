@@ -111,7 +111,7 @@ import-preview = جاهز للإضافة: { $marks ->
     }.
 import-nothing = لا يوجد جديد للإضافة.
 import-blanks = خانات فارغة ستبقى فارغة ولا تُحسب: { $count }.
-import-left-out = أسطر لم تُضف الآن: { $count }. هي أسماء لا يعرفها وِردي، أو علامات تختلف عما سجلته، أو أسطر لم تُقرأ.
+import-left-out = أسطر لم تُضف الآن: { $count }. هي أسماء لم تختر لها بعد، أو أسطر لم يقرأها وِردي.
 import-confirm = أضف { $marks ->
         [one] علامة واحدة
         [two] علامتين
@@ -179,3 +179,12 @@ import-name-yes-no = أضفه عملًا بنعم أو لا
 import-name-count = أضفه عملًا بعدد
 import-name-drop = احذف أسطره
 import-name-dropped = أسطر أسماء حذفتها ولن تُضاف: { $count }.
+
+## Import: marks that differ from yours (#502)
+import-conflicts-title = علامات تختلف عما سجلته: { $count }
+import-conflicts-help = تبقى علامتك ما لم تختر علامة الاستيراد.
+import-conflict-marks = علامتك: { $mine } · الاستيراد: { $imported }
+import-conflict-keep = أبقِ علامتي
+import-conflict-use = استخدم الاستيراد
+import-conflict-keep-all = أبقِ كل علاماتي
+import-conflict-use-all = استخدم الاستيراد للكل

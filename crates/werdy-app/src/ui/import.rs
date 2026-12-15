@@ -7,7 +7,7 @@ use werdy_core::{ImportPreview, ImportRefused};
 
 use super::context::{use_actions, use_i18n};
 use crate::state::{AppState, ImportChoices, ImportSource, NameChoice};
-use werdy_core::DeedId;
+use werdy_core::{DeedId, Mark, WerdyDay};
 use werdy_store::DeedName;
 
 /// What the page shows under the paste box.
@@ -36,7 +36,6 @@ fn left_out(preview: &ImportPreview, choices: &ImportChoices) -> usize {
         .filter(|(name, _)| !choices.names.contains_key(*name))
         .map(|(_, lines)| lines)
         .sum::<usize>()
-        + preview.conflicts.len()
         + preview.bad.len()
 }
 
@@ -168,8 +167,9 @@ pub fn ImportSettings() -> Element {
                         p { class: "import-message import-error", role: "alert", {i18n.t("import-no-block")} }
                     },
                     ImportStep::Preview { base, current } => {
-                        let marks = current.fills.len();
-                        let days = current.days.len();
+                        let marks = choices.read().marks_to_write(&current);
+                        let days = choices.read().days_to_write(&current);
+                        let conflicts = current.conflicts.clone();
                         let picked = choices.read().clone();
                         let skipped = left_out(&current, &picked);
                         let dropped_lines = dropped(&base, &picked);
@@ -267,6 +267,57 @@ pub fn ImportSettings() -> Element {
                                     }
                                 }
                             }
+                            if !conflicts.is_empty() {
+                                div { class: "import-group",
+                                    h3 { class: "import-group-title", {count("import-conflicts-title", &[("count", conflicts.len())])} }
+                                    p { class: "settings-help", {i18n.t("import-conflicts-help")} }
+                                    if conflicts.len() > 1 {
+                                        {
+                                            let all: Vec<(DeedId, WerdyDay)> = conflicts.iter().map(|conflict| (conflict.deed, conflict.day)).collect();
+                                            let every = all.clone();
+                                            rsx! {
+                                                div { class: "import-choices",
+                                                    button { class: "secondary-button", r#type: "button",
+                                                        onclick: move |_| choices.write().use_import.clear(),
+                                                        {i18n.t("import-conflict-keep-all")}
+                                                    }
+                                                    button { class: "secondary-button", r#type: "button",
+                                                        onclick: move |_| choices.write().use_import.extend(every.iter().copied()),
+                                                        {i18n.t("import-conflict-use-all")}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    for conflict in conflicts {
+                                        {
+                                            let key = (conflict.deed, conflict.day);
+                                            let use_import = picked.use_import.contains(&key);
+                                            let title = format!("{} · {}", deed_label(&state.read(), &i18n, conflict.deed), day_label(&i18n, conflict.day));
+                                            let marks_line = i18n.t_with("import-conflict-marks", &[
+                                                ("mine", FluentValue::from(mark_label(&i18n, conflict.mine))),
+                                                ("imported", FluentValue::from(mark_label(&i18n, conflict.imported))),
+                                            ]);
+                                            rsx! {
+                                                div { key: "{conflict.deed.0}-{conflict.day.days_since_unix_epoch()}", class: "import-row",
+                                                    p { class: "import-row-title", bdi { "{title}" } }
+                                                    p { class: "settings-help", "{marks_line}" }
+                                                    div { class: "import-choices", role: "group",
+                                                        button { class: "choice-chip", r#type: "button", aria_pressed: "{!use_import}",
+                                                            onclick: move |_| { choices.write().use_import.remove(&key); },
+                                                            {i18n.t("import-conflict-keep")}
+                                                        }
+                                                        button { class: "choice-chip", r#type: "button", aria_pressed: "{use_import}",
+                                                            onclick: move |_| { choices.write().use_import.insert(key); },
+                                                            {i18n.t("import-conflict-use")}
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if marks > 0 {
                                 button { class: "primary-button import-confirm",
                                     onclick: move |_| {
@@ -290,6 +341,31 @@ pub fn ImportSettings() -> Element {
     }
 }
 
+/// A mark as the sheet names it, or a count as its number.
+fn mark_label(i18n: &super::context::I18n, mark: Mark) -> String {
+    match mark {
+        Mark::Done => i18n.t("mark-done"),
+        Mark::Partial(_) => i18n.t("mark-partial"),
+        Mark::Missed => i18n.t("mark-missed"),
+        Mark::Count(count) => i18n.num(count),
+    }
+}
+
+/// A day as "3 December".
+fn day_label(i18n: &super::context::I18n, day: WerdyDay) -> String {
+    let (_, month, number) = day.date_parts();
+    i18n.t_with(
+        "reports-history-day",
+        &[
+            ("day", FluentValue::from(i18n.num(number))),
+            (
+                "month",
+                FluentValue::from(i18n.t(&format!("month-{month}"))),
+            ),
+        ],
+    )
+}
+
 /// A deed's name in the app's language.
 fn deed_label(state: &AppState, i18n: &super::context::I18n, deed: DeedId) -> String {
     match state.deed_name(deed) {
@@ -305,7 +381,7 @@ mod tests {
     use werdy_core::{BadLine, BadReason, ImportPreview};
 
     #[test]
-    fn left_out_counts_unknown_lines_conflicts_and_bad_lines() {
+    fn left_out_counts_unpicked_names_and_bad_lines() -> Result<(), werdy_core::Error> {
         let mut preview = ImportPreview::default();
         preview.unknown_names.insert("Tahajjud".into(), 3);
         preview.bad.push(BadLine {
@@ -313,6 +389,13 @@ mod tests {
             text: "x".into(),
             reason: BadReason::NoDate,
         });
+        preview.conflicts.push(werdy_core::ImportConflict {
+            deed: werdy_core::DeedId(1),
+            day: werdy_core::WerdyDay::from_unix_days(20_000)?,
+            mine: werdy_core::Mark::Missed,
+            imported: werdy_core::Mark::Done,
+        });
+        // A conflict is a pick of its own, never left out.
         assert_eq!(left_out(&preview, &ImportChoices::default()), 4);
 
         // A name with a pick is no longer left out; a dropped one is
@@ -321,5 +404,6 @@ mod tests {
         choices.names.insert("Tahajjud".into(), NameChoice::Drop);
         assert_eq!(left_out(&preview, &choices), 1);
         assert_eq!(dropped(&preview, &choices), 3);
+        Ok(())
     }
 }

@@ -39,6 +39,35 @@ pub enum NameChoice {
 pub struct ImportChoices {
     /// Picks for unknown names, by the name as the preview lists it.
     pub names: BTreeMap<String, NameChoice>,
+    /// Days where the import's mark replaces the owner's (#502). Every
+    /// other conflict keeps the owner's mark.
+    pub use_import: std::collections::BTreeSet<(DeedId, WerdyDay)>,
+}
+
+impl ImportChoices {
+    /// How many marks Confirm writes for this preview: its fills, and the
+    /// conflicts where the import's mark wins.
+    pub fn marks_to_write(&self, preview: &ImportPreview) -> usize {
+        preview.fills.len()
+            + preview
+                .conflicts
+                .iter()
+                .filter(|conflict| self.use_import.contains(&(conflict.deed, conflict.day)))
+                .count()
+    }
+
+    /// The days those marks fall on.
+    pub fn days_to_write(&self, preview: &ImportPreview) -> usize {
+        let mut days = preview.days.clone();
+        days.extend(
+            preview
+                .conflicts
+                .iter()
+                .filter(|conflict| self.use_import.contains(&(conflict.deed, conflict.day)))
+                .map(|conflict| conflict.day),
+        );
+        days.len()
+    }
 }
 
 impl AppState {
@@ -104,8 +133,24 @@ impl AppState {
                 .import_preview_aliased(text, &aliases)
                 .and_then(Result::ok)
                 .ok_or(EditorError::RuleChange)?;
-            let days = preview.days.len();
-            Ok((self.apply_import(&preview), days))
+            let days = choices.days_to_write(&preview);
+            let mut written = self.apply_import(&preview);
+            for conflict in &preview.conflicts {
+                if choices.use_import.contains(&(conflict.deed, conflict.day)) {
+                    self.data.set_mark(
+                        conflict.deed,
+                        conflict.day,
+                        Some(MarkEntry::new(conflict.imported, self.today)),
+                        crate::platform::change_time(),
+                    );
+                    written += 1;
+                }
+            }
+            if written > 0 {
+                self.refresh_sign_up_window();
+                self.invalidate_kept_days();
+            }
+            Ok((written, days))
         })();
         if result.is_err() {
             *self = previous;
