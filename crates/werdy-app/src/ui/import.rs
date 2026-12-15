@@ -107,10 +107,15 @@ pub fn ImportSettings() -> Element {
                                 if marks > 0 {
                                     button { class: "primary-button",
                                         onclick: move |_| {
-                                            let mut written = 0;
+                                            // Nothing is written when the change does not run
+                                            // (the date could not be read) or import has
+                                            // closed, so the paste and preview stay.
+                                            let mut written = None;
                                             actions.change(|state| written = state.apply_import(&preview));
-                                            text.set(String::new());
-                                            step.set(ImportStep::Done { marks: written, days });
+                                            if let Some(written) = written {
+                                                text.set(String::new());
+                                                step.set(ImportStep::Done { marks: written.marks, days: written.days });
+                                            }
                                         },
                                         {count("import-confirm", &[("marks", marks)])}
                                     }
