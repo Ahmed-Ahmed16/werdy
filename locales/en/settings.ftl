@@ -105,8 +105,8 @@ import-preview = { $marks ->
 } are ready to add.
 import-nothing = Nothing new to add.
 import-blanks = { $count ->
-    [one] 1 empty box stays empty and does not count.
-   *[other] { $count } empty boxes stay empty and do not count.
+    [one] 1 empty box is skipped, so nothing is added for it.
+   *[other] { $count } empty boxes are skipped, so nothing is added for them.
 }
 import-left-out = { $count ->
     [one] 1 line is left out for now: a name you have not picked for, or a line werdy could not read.
@@ -122,7 +122,7 @@ import-done = { $marks ->
 } on { $days ->
     [one] 1 day
    *[other] { $days } days
-}. They show as added later.
+}. Marks for days more than two days ago show as added later.
 import-no-block = No import found. Check that the reply has the WERDY IMPORT 1 line.
 import-too-large = This text is over 1 MB. Split it into smaller parts.
 import-too-many-lines = This text has more than 20,000 lines. Split it into smaller parts.
@@ -216,3 +216,4 @@ import-bad-unknown-value = The value must be done, partial, missed, a number, or
 import-bad-twice = This day and deed came already on an earlier line.
 import-bad-partial-on-count = This deed counts, so it needs a number, not partial.
 import-bad-not-due = This deed is not on your sheet that day.
+import-bad-same-name = Two of your deeds have this name, so werdy can not tell which one. Rename one of them, then show the preview again.

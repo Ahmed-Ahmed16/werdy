@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use werdy_core::{
     BadReason, DeedId, Error, IMPORT_MAX_BYTES, ImportDeed, ImportRefused, ImportValue, Mark,
-    MarkEntry, WerdyDay, convert, normalise_name, read_import, similar_deed,
+    MarkEntry, WerdyDay, convert, normalise_name, read_import, read_import_daily, similar_deed,
 };
 
 fn day(month: u8, day: u8) -> Result<WerdyDay, Error> {
@@ -350,5 +350,52 @@ fn the_preview_lists_lookalikes_and_the_largest_number_per_unknown_name() -> Res
     assert_eq!(preview.unknown_numbers.get("Duha"), Some(&6));
     assert_eq!(preview.similar.get("ركعتين قيام"), Some(&DeedId(3)));
     assert!(!preview.similar.contains_key("Duha"));
+    Ok(())
+}
+
+#[test]
+fn each_day_reads_with_the_goal_it_had_that_day() -> Result<(), Error> {
+    // Istighfar had no count goal in November and a goal of 100 from
+    // 1 December.
+    let december = day(12, 1)?;
+    let goal_on = |_: DeedId, on: WerdyDay| Some((on >= december).then_some(100));
+    let text = block("2026-11-20 | Istighfar | done\n2026-12-02 | Istighfar | done");
+    let preview = read_import_daily(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &goal_on,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    let marks: Vec<Mark> = preview.fills.iter().map(|fill| fill.mark).collect();
+    assert_eq!(marks, vec![Mark::Done, Mark::Count(100)]);
+    Ok(())
+}
+
+#[test]
+fn a_name_two_deeds_share_is_left_out_for_review() -> Result<(), Error> {
+    let mut deeds = deeds();
+    deeds.push(ImportDeed {
+        id: DeedId(3),
+        names: vec!["Istighfar".into()],
+        goal: None,
+    });
+    // One deed may go by the same name twice; that is not a clash.
+    deeds[0].names.push("fajr  in congregation".into());
+    let text = block("2026-11-01 | Istighfar | 3\n2026-11-01 | Fajr in congregation | done");
+    let preview = read_import(
+        &text,
+        &deeds,
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert_eq!(preview.bad.len(), 1);
+    assert_eq!(preview.bad[0].reason, BadReason::SameName);
+    assert!(preview.unknown_names.is_empty());
+    assert_eq!(preview.fills.len(), 1);
+    assert_eq!(preview.fills[0].deed, DeedId(1));
     Ok(())
 }

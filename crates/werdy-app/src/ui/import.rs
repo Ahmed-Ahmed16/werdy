@@ -90,6 +90,7 @@ fn reason_key(reason: BadReason) -> &'static str {
         BadReason::Twice => "import-bad-twice",
         BadReason::PartialOnCount => "import-bad-partial-on-count",
         BadReason::NotDue => "import-bad-not-due",
+        BadReason::SameName => "import-bad-same-name",
     }
 }
 
@@ -496,10 +497,10 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                                         let mut done = None;
                                         let pasted = text.read().clone();
                                         actions.change(|state| done = state.apply_import_with(&pasted, &picked).ok());
-                                        if let Some((written, days)) = done {
+                                        if let Some(written) = done {
                                             text.set(String::new());
                                             choices.set(ImportChoices::default());
-                                            step.set(ImportStep::Done { marks: written, days });
+                                            step.set(ImportStep::Done { marks: written.marks, days: written.days });
                                             if let Some(on_done) = on_done {
                                                 on_done.call(());
                                             }
