@@ -2832,6 +2832,11 @@ fn finishing_old_setup_preserves_the_friday_prayer_schedule() -> TestResult {
                 .filter(|deed| deed.is_due_on(day, &saved.settings.calendar, &saved.marks))
                 .map(|deed| deed.id)
                 .collect();
+            // An untouched day before setup counts nowhere (#170).
+            if day == last_friday && !marked_history {
+                assert_eq!(due, [], "Friday {day:?}");
+                continue;
+            }
             let expected = if (day == last_friday && marked_history)
                 || (upgrade_day == friday && day <= friday)
             {
@@ -3703,7 +3708,7 @@ fn stale_language_reload_does_not_restore_deleted_starter_key() -> TestResult {
 }
 
 #[test]
-fn finishing_setup_lets_the_week_before_the_finish_day_be_marked() -> TestResult {
+fn finishing_setup_lets_the_days_before_the_finish_day_be_filled() -> TestResult {
     let start = today()?;
     let mut state = AppState::start(&MemoryStore::default(), start, slot_order());
     state.toggle_set("five_prayers")?;
@@ -3728,8 +3733,40 @@ fn finishing_setup_lets_the_week_before_the_finish_day_be_marked() -> TestResult
             .filter(|deed| deed.is_due_on(day, calendar, &state.data.marks))
             .count()
     };
-    assert_eq!(due_on(first), 5);
+    // Untouched, the window counts nowhere; the sheet still shows its deeds.
+    assert_eq!(due_on(first), 0);
     assert_eq!(due_on(first.previous()?), 0);
+    state.select_day(first);
+    let rows: Vec<_> = state
+        .sheet()
+        .slots
+        .iter()
+        .flat_map(|slot| slot.rows.iter().map(|row| row.deed_id))
+        .collect();
+    assert_eq!(rows.len(), 5);
+
+    // One mark fills the day, so every setup deed is due there.
+    state.set_mark(rows[0], Some(Mark::Done));
+    let calendar = &state.data.settings.calendar;
+    let due_on = |day| {
+        state
+            .data
+            .deeds
+            .iter()
+            .filter(|deed| deed.is_due_on(day, calendar, &state.data.marks))
+            .count()
+    };
+    assert_eq!(due_on(first), 5);
+    assert_eq!(due_on(first.next()?), 0);
+
+    // Clearing that mark drops the day out again.
+    state.set_mark(rows[0], None);
+    let calendar = &state.data.settings.calendar;
+    assert!(state.data.deeds.iter().all(|deed| !deed.is_due_on(
+        first,
+        calendar,
+        &state.data.marks
+    )));
     Ok(())
 }
 
@@ -4734,5 +4771,134 @@ fn unsaved_edits_lay_over_a_merge_until_they_are_cleared() -> TestResult {
     state.clear_pending_edits();
     let merged = state.merged_with(OwnerData::default())?;
     assert_eq!(merged.settings, OwnerData::default().settings);
+    Ok(())
+}
+
+#[test]
+fn the_sign_up_window_survives_saving_over_a_stored_setup() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut state = AppState::start(&store, start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.save_to(&store);
+    state.finish_first_run(Screen::Sheet);
+    state.save_to(&store);
+    assert!(state.data.sign_up_window.is_some());
+
+    let mut state = AppState::start(&store, start, slot_order());
+    assert!(state.data.sign_up_window.is_some());
+    state.select_day(start.previous()?);
+    let rows: usize = state.sheet().slots.iter().map(|slot| slot.rows.len()).sum();
+    assert_eq!(rows, 5);
+    Ok(())
+}
+
+#[test]
+fn a_partial_mark_that_opens_a_window_day_still_asks_for_the_note() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut state = AppState::start(&store, start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.finish_first_run(Screen::Sheet);
+    let day = start.previous()?;
+    let deeds: Vec<DeedId> = state.data.deeds.iter().map(|deed| deed.id).collect();
+    let (first, second) = (deeds[0], deeds[1]);
+    // A note left on the second deed after its mark was cleared: the day is
+    // untouched again, so it does not count.
+    state.data.deed_notes.push(werdy_core::DeedNote::new(
+        werdy_core::NoteId(1),
+        day,
+        "travel",
+        ExcuseCredit::None,
+        vec![second],
+        start,
+    )?);
+    state.select_day(day);
+    state.tap(first, Tap::Partial);
+    assert!(
+        state.pending_note_prompt.is_some(),
+        "the mark opened the day, so the note prompt shows"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_tab_saving_older_marks_keeps_the_day_another_tab_filled() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut first = AppState::start(&store, start, slot_order());
+    first.toggle_set("five_prayers")?;
+    first.finish_first_run(Screen::Sheet);
+    first.save_to(&store);
+    let mut second = AppState::start(&store, start, slot_order());
+    let deed = first.data.deeds[0].id;
+    let (older, newer) = (start.previous()?.previous()?, start.previous()?);
+
+    first.select_day(older);
+    first.tap(deed, Tap::Done);
+    first.save_to(&store);
+    second.select_day(newer);
+    second.tap(deed, Tap::Done);
+    second.save_to(&store);
+
+    let after = AppState::start(&store, start, slot_order());
+    let stored = after
+        .data
+        .deeds
+        .iter()
+        .find(|candidate| candidate.id == deed)
+        .ok_or("deed missing")?;
+    for day in [older, newer] {
+        assert!(
+            !stored
+                .past_archives()
+                .iter()
+                .any(|(from, until)| *from <= day && day < *until),
+            "{day:?} was filled in one of the tabs, so it counts"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_window_day_filled_on_another_device_still_counts_after_a_reload() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut state = AppState::start(&store, start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.finish_first_run(Screen::Sheet);
+    let deed = state.data.deeds[0].id;
+    // A history of its own on this device, so the sync settle step does not
+    // save by itself.
+    state.tap(deed, Tap::Done);
+    state.save_to(&store);
+    let day = start.previous()?;
+
+    // The account brings a mark from another device on a window day, with
+    // the periods that device had before it filled the day.
+    let mut synced = OwnerData::clone(&state.data);
+    synced
+        .marks
+        .insert((deed, day), werdy_core::MarkEntry::new(Mark::Done, start));
+    // Not the first sync: the one time starter check, which saves, already ran.
+    state.checked_starter_rules_after_sync = true;
+    // The account writes the synced records as the stored copy first.
+    store.save(&synced)?;
+    state.accept_successful_sync(synced, &store, &BTreeSet::new());
+
+    let reloaded = AppState::start(&store, start, slot_order());
+    let stored = reloaded
+        .data
+        .deeds
+        .iter()
+        .find(|candidate| candidate.id == deed)
+        .ok_or("deed missing")?;
+    assert!(
+        !stored
+            .past_archives()
+            .iter()
+            .any(|(from, until)| *from <= day && day < *until),
+        "the synced mark filled the day, and the saved copy keeps it counting"
+    );
     Ok(())
 }

@@ -361,6 +361,57 @@ impl Deed {
         Ok(())
     }
 
+    /// Leaves the untouched days of a late sign up window out of every
+    /// statistic. The window runs from this deed's creation day up to, but not
+    /// including, `window_end`, the sign up day. Each run of days in it with
+    /// no day in `filled` becomes a closed archive period, so it is not due
+    /// and never Missed, exactly like a day before creation. A filled day is
+    /// due as usual. Archive periods that start on or after `window_end` are
+    /// the owner's own and stay as they are. Calling it again with a new
+    /// `filled` set rebuilds the window, so a day whose marks are all cleared
+    /// drops out again.
+    pub fn leave_out_unfilled_days(&mut self, window_end: WerdyDay, filled: &BTreeSet<WerdyDay>) {
+        let open_in_window = self.archived_from.is_some_and(|start| start < window_end);
+        if open_in_window {
+            // Only the owner can archive, and only from the sign up day on.
+            return;
+        }
+        let mut periods = Vec::new();
+        let mut run_start = None;
+        let mut day = self.created_on();
+        while day < window_end {
+            match (filled.contains(&day), run_start) {
+                (false, None) => run_start = Some(day),
+                (true, Some(start)) => {
+                    periods.push((start, day));
+                    run_start = None;
+                }
+                _ => {}
+            }
+            let Ok(next) = day.next() else { break };
+            day = next;
+        }
+        if let Some(start) = run_start {
+            periods.push((start, window_end.max(start)));
+        }
+        periods.retain(|(start, end)| start < end);
+        periods.extend(
+            self.past_archives
+                .iter()
+                .copied()
+                .filter(|(start, _)| *start >= window_end),
+        );
+        self.past_archives = periods;
+    }
+
+    /// A copy with the late sign up window open, for showing that window's
+    /// sheet before any of its days is filled. Never use it for scores.
+    pub fn with_window_open(&self, window_end: WerdyDay) -> Self {
+        let mut open = self.clone();
+        open.past_archives.retain(|(start, _)| *start >= window_end);
+        open
+    }
+
     /// Returns the rule in force on this day, if the deed existed.
     pub fn rule_on(&self, day: WerdyDay) -> Option<&DeedRule> {
         if day < self.created_on() {

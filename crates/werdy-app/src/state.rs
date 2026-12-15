@@ -22,6 +22,7 @@ mod persistence;
 mod reports;
 mod sets;
 mod settings;
+mod sign_up_window;
 mod starter_rules;
 mod streak;
 

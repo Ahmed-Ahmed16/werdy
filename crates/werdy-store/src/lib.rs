@@ -270,6 +270,15 @@ impl Default for Settings {
     }
 }
 
+/// Setup deeds that start in a late sign up window before the sign up day.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignUpWindow {
+    /// The sign up day. The window ends the day before it.
+    pub end: WerdyDay,
+    /// Setup deeds moved back into the window when setup finished.
+    pub deeds: BTreeSet<DeedId>,
+}
+
 /// Everything the app keeps for one owner, in the shapes core works with.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnerData {
@@ -287,6 +296,9 @@ pub struct OwnerData {
     pub first_run_complete: bool,
     /// Local progress through setup.
     pub first_run: FirstRunProgress,
+    /// The late sign up window, when setup deeds start before the sign up
+    /// day (#170). Days in it count only once marked.
+    pub sign_up_window: Option<SignUpWindow>,
     /// Set keys currently chosen by the owner.
     pub chosen_sets: BTreeSet<String>,
     /// Catalog key of each deed added from a set.
@@ -810,6 +822,10 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
         local.last_seen_version.as_deref(),
     );
     merged.last_deed_id = merged.last_deed_id.max(local.last_deed_id);
+    // The window is set once, at the end of setup; a later copy keeps it.
+    if merged.sign_up_window.is_none() {
+        merged.sign_up_window.clone_from(&local.sign_up_window);
+    }
     merged.deleted_deeds.extend(&local.deleted_deeds);
     merge_live_marks(&mut merged, local);
     merge_clears(&mut merged, local);
@@ -989,6 +1005,8 @@ struct DataFile<S = Settings> {
     first_run_complete: bool,
     #[serde(default)]
     first_run: FirstRunProgress,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sign_up_window: Option<SignUpWindow>,
     #[serde(default)]
     chosen_sets: Vec<String>,
     #[serde(default)]
@@ -1085,6 +1103,7 @@ impl<S> DataFile<S> {
             demo_generation: self.demo_generation,
             first_run_complete: self.first_run_complete,
             first_run: self.first_run,
+            sign_up_window: self.sign_up_window,
             chosen_sets: self.chosen_sets,
             starter_keys: self.starter_keys,
             level_group_move_handled: self.level_group_move_handled,
@@ -1181,6 +1200,8 @@ struct DataFileOut<'a> {
     demo_generation: Option<&'a String>,
     first_run_complete: bool,
     first_run: &'a FirstRunProgress,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_up_window: Option<&'a SignUpWindow>,
     chosen_sets: &'a BTreeSet<String>,
     starter_keys: Rows<'a, StarterKeyEntryOut<'a>>,
     #[serde(skip_serializing_if = "is_empty_set")]
@@ -1228,6 +1249,7 @@ impl<'a> DataFileOut<'a> {
             demo_generation: data.demo_generation.as_ref(),
             first_run_complete: data.first_run_complete,
             first_run: &data.first_run,
+            sign_up_window: data.sign_up_window.as_ref(),
             chosen_sets: &data.chosen_sets,
             starter_keys: Rows::new(
                 data.starter_keys.len(),
@@ -1545,6 +1567,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         demo_generation: file.demo_generation,
         first_run_complete: file.first_run_complete,
         first_run: file.first_run,
+        sign_up_window: file.sign_up_window,
         chosen_sets,
         starter_keys,
         level_group_move_handled: file.level_group_move_handled,

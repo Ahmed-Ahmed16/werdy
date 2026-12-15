@@ -7,12 +7,14 @@ use crate::{Error, HijriDate, HijriOffset};
 pub struct WerdyDay(i32);
 
 /// How many days before the sign up day a person may still mark (#170).
-pub const LATE_SIGN_UP_DAYS: u8 = 7;
+/// The owner widened it from 7 to about three months on 2026-12-15.
+pub const LATE_SIGN_UP_DAYS: u8 = 90;
 
 /// First day a person who signs up on `sign_up` may mark: the
-/// [`LATE_SIGN_UP_DAYS`] days before it. Setup deeds start on this day, so
-/// scoring rule 4 counts that week and nothing before it. Stops at the
-/// earliest supported day instead of failing.
+/// [`LATE_SIGN_UP_DAYS`] days before it. Setup deeds start on this day, but a
+/// day in that window counts only once it has a mark
+/// ([`crate::Deed::leave_out_unfilled_days`]). Stops at the earliest supported
+/// day instead of failing.
 pub fn first_markable_day(sign_up: WerdyDay) -> WerdyDay {
     let mut day = sign_up;
     for _ in 0..LATE_SIGN_UP_DAYS {

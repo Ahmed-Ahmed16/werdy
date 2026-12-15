@@ -76,7 +76,7 @@ impl AppState {
     /// Returns the sheet for the day on screen.
     pub fn sheet(&self) -> DailySheet {
         let mut sheet = daily_sheet(
-            &self.data.deeds,
+            &self.sheet_deeds(),
             &self.data.marks,
             self.viewing,
             &self.slot_order,
