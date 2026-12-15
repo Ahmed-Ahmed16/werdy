@@ -58,33 +58,46 @@ impl AppState {
     }
 
     /// Rebuilds which window days count from the marks, and queues every deed
-    /// whose periods changed for sync. Safe to call at any time.
-    pub(super) fn refresh_sign_up_window(&mut self) {
-        let Some(window) = self.data.sign_up_window.clone() else {
-            return;
-        };
-        let end = window.end;
-        let start = first_markable_day(end);
-        let filled: BTreeSet<WerdyDay> = self
-            .data
-            .marks
-            .keys()
-            .map(|(_, day)| *day)
-            .filter(|day| start <= *day && *day < end)
-            .collect();
-        let mut changed = Vec::new();
-        for deed in &mut self.data.deeds {
-            if !window.deeds.contains(&deed.id) || deed.created_on() >= end {
-                continue;
-            }
-            let before = deed.past_archives().to_vec();
-            deed.leave_out_unfilled_days(end, &filled);
-            if deed.past_archives() != before.as_slice() {
-                changed.push(deed.id);
-            }
-        }
+    /// whose periods changed for sync. Safe to call at any time. Says whether
+    /// any deed changed.
+    pub(super) fn refresh_sign_up_window(&mut self) -> bool {
+        let changed = rebuild_window_archives(&mut self.data);
+        let any = !changed.is_empty();
         for id in changed {
             self.record_upsert(id);
         }
+        any
     }
+}
+
+/// Rebuilds the window deeds' periods from the marks in `data`, and returns
+/// the deeds whose periods changed. A save calls this on the merged copy too,
+/// so a tab that saves with an older set of marks cannot undo another tab's
+/// filled day.
+pub(super) fn rebuild_window_archives(
+    data: &mut werdy_store::OwnerData,
+) -> Vec<werdy_core::DeedId> {
+    let Some(window) = data.sign_up_window.clone() else {
+        return Vec::new();
+    };
+    let end = window.end;
+    let start = first_markable_day(end);
+    let filled: BTreeSet<WerdyDay> = data
+        .marks
+        .keys()
+        .map(|(_, day)| *day)
+        .filter(|day| start <= *day && *day < end)
+        .collect();
+    let mut changed = Vec::new();
+    for deed in &mut data.deeds {
+        if !window.deeds.contains(&deed.id) || deed.created_on() >= end {
+            continue;
+        }
+        let before = deed.past_archives().to_vec();
+        deed.leave_out_unfilled_days(end, &filled);
+        if deed.past_archives() != before.as_slice() {
+            changed.push(deed.id);
+        }
+    }
+    changed
 }
