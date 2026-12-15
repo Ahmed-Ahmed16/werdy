@@ -4859,3 +4859,46 @@ fn a_tab_saving_older_marks_keeps_the_day_another_tab_filled() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_window_day_filled_on_another_device_still_counts_after_a_reload() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut state = AppState::start(&store, start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.finish_first_run(Screen::Sheet);
+    let deed = state.data.deeds[0].id;
+    // A history of its own on this device, so the sync settle step does not
+    // save by itself.
+    state.tap(deed, Tap::Done);
+    state.save_to(&store);
+    let day = start.previous()?;
+
+    // The account brings a mark from another device on a window day, with
+    // the periods that device had before it filled the day.
+    let mut synced = OwnerData::clone(&state.data);
+    synced
+        .marks
+        .insert((deed, day), werdy_core::MarkEntry::new(Mark::Done, start));
+    // Not the first sync: the one time starter check, which saves, already ran.
+    state.checked_starter_rules_after_sync = true;
+    // The account writes the synced records as the stored copy first.
+    store.save(&synced)?;
+    state.accept_successful_sync(synced, &store, &BTreeSet::new());
+
+    let reloaded = AppState::start(&store, start, slot_order());
+    let stored = reloaded
+        .data
+        .deeds
+        .iter()
+        .find(|candidate| candidate.id == deed)
+        .ok_or("deed missing")?;
+    assert!(
+        !stored
+            .past_archives()
+            .iter()
+            .any(|(from, until)| *from <= day && day < *until),
+        "the synced mark filled the day, and the saved copy keeps it counting"
+    );
+    Ok(())
+}
