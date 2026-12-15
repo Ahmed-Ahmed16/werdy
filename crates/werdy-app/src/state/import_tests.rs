@@ -47,7 +47,8 @@ fn an_import_fills_window_days_and_blanks_sit_out() -> TestResult {
     let text = format!("WERDY IMPORT 1\n2026-12-01 | {first_name} | done\nEND");
     let preview = state.import_preview(&text).ok_or("no window")??;
     assert_eq!(preview.fills.len(), 1);
-    assert_eq!(state.apply_import(&preview), 1);
+    let written = state.apply_import(&preview).ok_or("import closed")?;
+    assert_eq!((written.marks, written.days), (1, 1));
 
     let entry = state.data.marks.get(&(first, day)).ok_or("no mark")?;
     assert_eq!(entry.mark, Mark::Done);
@@ -125,7 +126,8 @@ fn import_also_fills_empty_days_since_sign_up_but_not_today() -> TestResult {
         BadReason::OutsideWindow,
         "today does not"
     );
-    assert_eq!(state.apply_import(&preview), 1);
+    let written = state.apply_import(&preview).ok_or("import closed")?;
+    assert_eq!((written.marks, written.days), (1, 1));
     assert_eq!(
         state
             .data
@@ -226,7 +228,8 @@ fn picks_for_unknown_names_add_link_rename_or_drop() -> TestResult {
     );
     assert_eq!(state.data, before, "a trial changes nothing");
 
-    let (written, days) = state.apply_import_with(&text, &choices)?;
+    let written = state.apply_import_with(&text, &choices)?;
+    let (written, days) = (written.marks, written.days);
     assert_eq!((written, days), (4, 2));
     let day = WerdyDay::new(2026, 12, 1)?;
     assert_eq!(
@@ -284,7 +287,8 @@ fn a_conflict_keeps_the_owners_mark_unless_the_import_is_picked() -> TestResult 
     assert_eq!(choices.marks_to_write(&preview), 1);
     assert_eq!(choices.days_to_write(&preview), 1);
 
-    assert_eq!(state.apply_import_with(&text, &choices)?, (1, 1));
+    let written = state.apply_import_with(&text, &choices)?;
+    assert_eq!((written.marks, written.days), (1, 1));
     let mark = |id| state.data.marks.get(&(id, day)).map(|entry| entry.mark);
     assert_eq!(mark(first), Some(Mark::Missed), "kept");
     assert_eq!(mark(second), Some(Mark::Done), "replaced");
@@ -296,5 +300,125 @@ fn a_conflict_keeps_the_owners_mark_unless_the_import_is_picked() -> TestResult 
             .is_some_and(|entry| entry.is_late_for(day)),
         "a replaced mark shows as added later"
     );
+    Ok(())
+}
+
+/// The deed at `index` in sheet order, with its English name.
+fn deed_at(state: &AppState, index: usize) -> Result<(DeedId, String), Box<dyn std::error::Error>> {
+    let deeds = state.import_deeds();
+    let deed = deeds.get(index).ok_or("too few deeds")?;
+    Ok((deed.id, deed.names.last().ok_or("no name")?.clone()))
+}
+
+#[test]
+fn an_imported_day_reads_with_the_goal_the_deed_had_that_day() -> TestResult {
+    let mut state = signed_up()?;
+    let (id, name) = deed_at(&state, 0)?;
+    // Five days after sign up, the deed gets a count goal of 3.
+    let mut later = sign_up()?;
+    for _ in 0..5 {
+        later = later.next()?;
+    }
+    state.today = later;
+    let mut draft = state.draft_for(id).ok_or("no draft")?;
+    draft.target_enabled = true;
+    draft.target_amount = 3;
+    state.save_deed(Some(id), &draft)?;
+    let today_goal = state
+        .data
+        .deeds
+        .iter()
+        .find(|deed| deed.id == id)
+        .and_then(|deed| deed.rule_on(later))
+        .and_then(|rule| rule.target.as_ref())
+        .map(|target| target.amount());
+    assert_eq!(today_goal, Some(3));
+
+    let text = format!("WERDY IMPORT 1\n2026-12-01 | {name} | done\nEND");
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    // On 1 December the deed was a plain yes or no, so done stays a tick
+    // and does not become 3 of 3.
+    assert_eq!(preview.fills.len(), 1);
+    assert_eq!(preview.fills[0].mark, Mark::Done);
+    Ok(())
+}
+
+#[test]
+fn confirm_counts_only_what_it_wrote() -> TestResult {
+    let mut state = signed_up()?;
+    let [(first, first_name), (second, second_name)] = two_deeds(&state)?;
+    let day = WerdyDay::new(2026, 12, 1)?;
+    let text = format!(
+        "WERDY IMPORT 1\n2026-12-01 | {first_name} | done\n2026-12-01 | {second_name} | done\nEND"
+    );
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    assert_eq!(preview.fills.len(), 2);
+    // The owner marks the second deed by hand before confirming.
+    state.select_day(day);
+    state.tap(second, Tap::Missed);
+    let written = state.apply_import(&preview).ok_or("import closed")?;
+    assert_eq!((written.marks, written.days), (1, 1));
+    assert_eq!(
+        state.data.marks.get(&(second, day)).map(|entry| entry.mark),
+        Some(Mark::Missed),
+        "a mark already there is kept"
+    );
+    assert!(state.data.marks.contains_key(&(first, day)));
+    Ok(())
+}
+
+#[test]
+fn confirm_skips_a_deed_archived_since_the_preview() -> TestResult {
+    let mut state = signed_up()?;
+    let [(first, first_name), (second, second_name)] = two_deeds(&state)?;
+    let text = format!(
+        "WERDY IMPORT 1\n2026-12-01 | {first_name} | done\n2026-12-01 | {second_name} | done\nEND"
+    );
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    state.archive_deed(second)?;
+    let written = state.apply_import(&preview).ok_or("import closed")?;
+    assert_eq!(written.marks, 1);
+    let day = WerdyDay::new(2026, 12, 1)?;
+    assert!(state.data.marks.contains_key(&(first, day)));
+    assert!(!state.data.marks.contains_key(&(second, day)));
+    Ok(())
+}
+
+#[test]
+fn confirm_writes_nothing_once_import_has_closed() -> TestResult {
+    let mut state = signed_up()?;
+    let [(_, name), _] = two_deeds(&state)?;
+    let text = format!("WERDY IMPORT 1\n2026-12-01 | {name} | done\nEND");
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    let mut later = sign_up()?;
+    for _ in 0..90 {
+        later = later.next()?;
+    }
+    state.today = later;
+    let before = state.data.clone();
+    assert_eq!(state.apply_import(&preview), None);
+    assert_eq!(state.data.marks, before.marks);
+    assert_eq!(state.data.sign_up_window, before.sign_up_window);
+    Ok(())
+}
+
+#[test]
+fn a_blank_on_a_day_that_already_had_a_mark_still_counts() -> TestResult {
+    let mut state = signed_up()?;
+    let (first, _) = deed_at(&state, 0)?;
+    let (second, _) = deed_at(&state, 1)?;
+    let (third, third_name) = deed_at(&state, 2)?;
+    let day = WerdyDay::new(2026, 12, 1)?;
+    // The day already has one mark of the owner's own.
+    state.select_day(day);
+    state.tap(first, Tap::Done);
+    let text = format!("WERDY IMPORT 1\n2026-12-01 | {third_name} | done\nEND");
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    let written = state.apply_import(&preview).ok_or("import closed")?;
+    assert_eq!(written.marks, 1);
+    assert!(state.data.marks.contains_key(&(third, day)));
+    // The second deed was blank in the import, but the day was not empty
+    // before it, so the blank is not taken out of the count.
+    assert!(due(&state, second, day));
     Ok(())
 }

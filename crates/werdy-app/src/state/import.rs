@@ -4,14 +4,23 @@
 
 use werdy_core::{
     DeedId, ImportDeed, ImportPreview, ImportRefused, LATE_SIGN_UP_DAYS, MarkEntry, WerdyDay,
-    first_markable_day, read_import,
+    first_markable_day, read_import_daily,
 };
 use werdy_store::DeedName;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AppState, EditorDraft, EditorError};
 use crate::i18n::{Language, Texts};
+
+/// What a confirmed import wrote.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ImportWritten {
+    /// Marks written.
+    pub marks: usize,
+    /// The days those marks fall on.
+    pub days: usize,
+}
 
 /// What the owner picked for a name werdy did not know (#501).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -121,11 +130,12 @@ impl AppState {
 
     /// Makes the owner's picks for unknown names, reads the text again and
     /// writes its marks. Returns the marks written and the days they fill.
+    /// Nothing changes on an error, including import having closed.
     pub fn apply_import_with(
         &mut self,
         text: &str,
         choices: &ImportChoices,
-    ) -> Result<(usize, usize), EditorError> {
+    ) -> Result<ImportWritten, EditorError> {
         let previous = self.clone();
         let result = (|| {
             let aliases = self.make_name_choices(choices)?;
@@ -133,24 +143,8 @@ impl AppState {
                 .import_preview_aliased(text, &aliases)
                 .and_then(Result::ok)
                 .ok_or(EditorError::RuleChange)?;
-            let days = choices.days_to_write(&preview);
-            let mut written = self.apply_import(&preview);
-            for conflict in &preview.conflicts {
-                if choices.use_import.contains(&(conflict.deed, conflict.day)) {
-                    self.data.set_mark(
-                        conflict.deed,
-                        conflict.day,
-                        Some(MarkEntry::new(conflict.imported, self.today)),
-                        crate::platform::change_time(),
-                    );
-                    written += 1;
-                }
-            }
-            if written > 0 {
-                self.refresh_sign_up_window();
-                self.invalidate_kept_days();
-            }
-            Ok((written, days))
+            self.write_import(&preview, &choices.use_import)
+                .ok_or(EditorError::RuleChange)
         })();
         if result.is_err() {
             *self = previous;
@@ -213,40 +207,58 @@ impl AppState {
         let calendar = &self.data.settings.calendar;
         let marks = &self.data.marks;
         let window = self.data.sign_up_window.as_ref()?;
-        let due = |id: DeedId, day: WerdyDay| {
-            self.data.deeds.iter().any(|deed| {
-                deed.id == id
-                    && if window.deeds.contains(&id) {
-                        deed.with_window_open(window.end)
-                            .is_due_on(day, calendar, marks)
-                    } else {
-                        deed.is_due_on(day, calendar, marks)
-                    }
+        // A deed in the sign up window reads as open from the window's first
+        // day. Each day takes the goal the deed had on that day, so a goal
+        // changed since then never rescales an old day.
+        let rule = |id: DeedId, day: WerdyDay| {
+            let deed = self.data.deeds.iter().find(|deed| deed.id == id)?;
+            let deed = if window.deeds.contains(&id) {
+                deed.with_window_open(window.end)
+            } else {
+                deed.clone()
+            };
+            deed.is_due_on(day, calendar, marks).then(|| {
+                deed.rule_on(day)
+                    .and_then(|rule| rule.target.as_ref())
+                    .map(|target| target.amount())
             })
         };
-        Some(read_import(text, &deeds, marks, range, &due))
+        Some(read_import_daily(text, &deeds, marks, range, &rule))
     }
 
     /// Writes the preview's marks. Each carries today as its entry day, so
-    /// it shows the "added later" sign. On a day that had no marks before,
-    /// every window deed the import leaves blank sits out that day, so a
-    /// blank never counts as missed. Returns how many marks were written.
-    pub fn apply_import(&mut self, preview: &ImportPreview) -> usize {
-        let Some(mut window) = self.data.sign_up_window.clone() else {
-            return 0;
-        };
-        // Only days before sign up get the sit out rule. Days since sign up
-        // are ordinary days, where a blank already counts as it always has.
-        let empty_before: Vec<WerdyDay> = preview
-            .days
+    /// it shows the "added later" sign when the day is more than two days
+    /// back. On a day that had no marks before, every window deed the import
+    /// leaves blank sits out that day, so a blank never counts as missed.
+    /// A mark already there is kept, and a deed no longer live is skipped.
+    /// `None` when import has closed since the preview was read, and then
+    /// nothing changes.
+    pub fn apply_import(&mut self, preview: &ImportPreview) -> Option<ImportWritten> {
+        self.write_import(preview, &BTreeSet::new())
+    }
+
+    /// Writes the preview's marks, as `apply_import` does, and also the
+    /// conflicts named in `replace`, where the import's mark takes the place
+    /// of the owner's (#502).
+    fn write_import(
+        &mut self,
+        preview: &ImportPreview,
+        replace: &BTreeSet<(DeedId, WerdyDay)>,
+    ) -> Option<ImportWritten> {
+        self.import_window()?;
+        let mut window = self.data.sign_up_window.clone()?;
+        let live: BTreeSet<DeedId> = self
+            .data
+            .deeds
             .iter()
-            .filter(|day| **day < window.end)
-            .filter(|day| !self.data.marks.keys().any(|(_, marked)| marked == *day))
-            .copied()
+            .filter(|deed| deed.archived_from().is_none())
+            .map(|deed| deed.id)
             .collect();
-        let mut written = 0;
+        let marked_days: BTreeSet<WerdyDay> = self.data.marks.keys().map(|(_, day)| *day).collect();
+        let mut marks = 0;
+        let mut days = BTreeSet::new();
         for fill in &preview.fills {
-            if self.data.marks.contains_key(&(fill.deed, fill.day)) {
+            if !live.contains(&fill.deed) || self.data.marks.contains_key(&(fill.deed, fill.day)) {
                 continue;
             }
             self.data.set_mark(
@@ -255,19 +267,44 @@ impl AppState {
                 Some(MarkEntry::new(fill.mark, self.today)),
                 crate::platform::change_time(),
             );
-            written += 1;
+            marks += 1;
+            days.insert(fill.day);
         }
-        for day in empty_before {
+        for conflict in &preview.conflicts {
+            if !live.contains(&conflict.deed) || !replace.contains(&(conflict.deed, conflict.day)) {
+                continue;
+            }
+            self.data.set_mark(
+                conflict.deed,
+                conflict.day,
+                Some(MarkEntry::new(conflict.imported, self.today)),
+                crate::platform::change_time(),
+            );
+            marks += 1;
+            days.insert(conflict.day);
+        }
+        if marks == 0 {
+            return Some(ImportWritten::default());
+        }
+        // Only days before sign up get the sit out rule. Days since sign up
+        // are ordinary days, where a blank already counts as it always has.
+        for day in days
+            .iter()
+            .filter(|day| **day < window.end && !marked_days.contains(day))
+        {
             for id in &window.deeds {
-                if !self.data.marks.contains_key(&(*id, day)) {
-                    window.sit_out.entry(*id).or_default().insert(day);
+                if !self.data.marks.contains_key(&(*id, *day)) {
+                    window.sit_out.entry(*id).or_default().insert(*day);
                 }
             }
         }
         self.data.sign_up_window = Some(window);
         self.refresh_sign_up_window();
         self.invalidate_kept_days();
-        written
+        Some(ImportWritten {
+            marks,
+            days: days.len(),
+        })
     }
 
     /// Each live deed's name in one language, for the prompt: a starter deed
