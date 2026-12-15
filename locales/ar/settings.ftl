@@ -96,12 +96,42 @@ import-closed = الاستيراد متاح لمدة 90 يومًا بعد الت
 import-paste-label = الرد
 import-read = عرض المعاينة
 import-preview-title = المعاينة
-import-preview = جاهز للإضافة: { $marks } علامة في { $days } يوم.
+import-preview = جاهز للإضافة: { $marks ->
+        [one] علامة واحدة
+        [two] علامتان
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    } في { $days ->
+        [one] يوم واحد
+        [two] يومين
+        [few] { $days } أيام
+        [many] { $days } يومًا
+       *[other] { $days } يوم
+    }.
 import-nothing = لا يوجد جديد للإضافة.
 import-blanks = خانات فارغة ستبقى فارغة ولا تُحسب: { $count }.
 import-left-out = أسطر لم تُضف الآن: { $count }. هي أسماء لا يعرفها وِردي، أو علامات تختلف عما سجلته، أو أسطر لم تُقرأ.
-import-confirm = أضف { $marks } علامة
-import-done = تمت إضافة { $marks } علامة في { $days } يوم، وتظهر بعلامة «أضيف لاحقًا».
+import-confirm = أضف { $marks ->
+        [one] علامة واحدة
+        [two] علامتين
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    }
+import-done = تمت إضافة { $marks ->
+        [one] علامة واحدة
+        [two] علامتين
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    } في { $days ->
+        [one] يوم واحد
+        [two] يومين
+        [few] { $days } أيام
+        [many] { $days } يومًا
+       *[other] { $days } يوم
+    }، وتظهر بعلامة «أضيف لاحقًا».
 import-no-block = لم أجد بيانات للاستيراد. تأكد أن الرد فيه سطر WERDY IMPORT 1.
 import-too-large = حجم النص أكبر من 1 ميجابايت. قسّمه إلى أجزاء أصغر.
 import-too-many-lines = النص فيه أكثر من 20,000 سطر. قسّمه إلى أجزاء أصغر.
