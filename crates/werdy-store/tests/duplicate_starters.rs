@@ -500,3 +500,44 @@ fn a_rule_edit_on_the_copy_before_the_kept_deeds_latest_rule_is_left_out() -> Te
     assert_eq!(kept.rule_on(day(29)?), Some(&kept_edit));
     Ok(())
 }
+
+#[test]
+fn a_window_gap_on_the_kept_copy_never_hides_the_other_copys_marks() -> TestResult {
+    let mut records = OwnerData::default();
+    // The account's copy, made on the 2nd, has a mark on the 11th.
+    add(&mut records, 1, day(2)?, "web", "quran_reading");
+    mark(&mut records, 1, day(11)?, Mark::Done, 400);
+    // A new device's copy joined its sign up window: it starts on the 1st,
+    // but the days from sign up (the 10th) to the day it was added (the
+    // 13th) stay out.
+    let joined = Deed::new(DeedId(2), day(13)?, rule())
+        .joined_to_window(day(1)?, day(10)?)
+        .ok_or("did not join")?;
+    records.deeds.push(joined);
+    records
+        .starter_keys
+        .insert(DeedId(2), "quran_reading".to_owned());
+    records.deed_keys.insert(
+        DeedId(2),
+        DeedKey {
+            install: "phone".to_owned(),
+            sequence: 2,
+        },
+    );
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+
+    let kept = records
+        .deeds
+        .iter()
+        .find(|deed| deed.id == DeedId(2))
+        .ok_or("no kept deed")?;
+    assert!(records.deeds.iter().all(|deed| deed.id != DeedId(1)));
+    // The account copy counted the 10th to the 12th, so the kept copy does too.
+    assert!(!kept.is_archived_on(day(11)?));
+    assert!(!kept.is_archived_on(day(10)?));
+    assert_eq!(records.marks[&(DeedId(2), day(11)?)].mark, Mark::Done);
+    // Days before the account copy existed keep the window's own rule.
+    assert_eq!(kept.created_on(), day(1)?);
+    Ok(())
+}

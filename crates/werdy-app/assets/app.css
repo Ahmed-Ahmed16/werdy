@@ -3848,6 +3848,8 @@ button.report-dot-button:focus-visible {
 }
 .set-card.selected { border-color: var(--primary); background: var(--primary-soft); }
 .first-run-set-card { min-width: 0; flex-wrap: wrap; }
+.first-run-levels-title { margin-block: var(--gap-l) 0; font-size: 1.05rem; }
+.first-run-levels-help { margin-block: var(--gap-xs) var(--gap-s); color: var(--text-muted); }
 .first-run-set-card .set-copy { min-width: min(100%, 12rem); overflow-wrap: anywhere; }
 .first-run-set-card .set-copy p + p { margin-block-start: var(--gap-xs); }
 .set-count { color: var(--text-muted); }

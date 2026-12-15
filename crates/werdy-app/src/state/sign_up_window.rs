@@ -32,7 +32,36 @@ impl AppState {
         self.data.sign_up_window = Some(werdy_store::SignUpWindow {
             end: self.today,
             deeds,
+            sit_out: Default::default(),
         });
+        self.refresh_sign_up_window();
+    }
+
+    /// Moves deeds from a set added after sign up into the window, so the
+    /// owner can fill them on the window days too. Days already filled when
+    /// they join keep their score: the new deeds sit out those days until
+    /// the owner marks them there.
+    pub(super) fn join_sign_up_window(&mut self, ids: &[werdy_core::DeedId]) {
+        let Some(mut window) = self.data.sign_up_window.clone() else {
+            return;
+        };
+        let start = first_markable_day(window.end);
+        let filled = filled_window_days(&self.data.marks, start, window.end);
+        for deed in self
+            .data
+            .deeds
+            .iter_mut()
+            .filter(|deed| ids.contains(&deed.id))
+        {
+            if let Some(joined) = deed.joined_to_window(start, window.end) {
+                *deed = joined;
+                window.deeds.insert(deed.id);
+                if !filled.is_empty() {
+                    window.sit_out.insert(deed.id, filled.clone());
+                }
+            }
+        }
+        self.data.sign_up_window = Some(window);
         self.refresh_sign_up_window();
     }
 
@@ -82,22 +111,40 @@ pub(super) fn rebuild_window_archives(
     };
     let end = window.end;
     let start = first_markable_day(end);
-    let filled: BTreeSet<WerdyDay> = data
-        .marks
-        .keys()
-        .map(|(_, day)| *day)
-        .filter(|day| start <= *day && *day < end)
-        .collect();
+    let filled = filled_window_days(&data.marks, start, end);
     let mut changed = Vec::new();
     for deed in &mut data.deeds {
         if !window.deeds.contains(&deed.id) || deed.created_on() >= end {
             continue;
         }
         let before = deed.past_archives().to_vec();
-        deed.leave_out_unfilled_days(end, &filled);
+        match window.sit_out.get(&deed.id) {
+            Some(out) => {
+                let counted = filled
+                    .iter()
+                    .filter(|day| !out.contains(day) || data.marks.contains_key(&(deed.id, **day)))
+                    .copied()
+                    .collect();
+                deed.leave_out_unfilled_days(end, &counted);
+            }
+            None => deed.leave_out_unfilled_days(end, &filled),
+        }
         if deed.past_archives() != before.as_slice() {
             changed.push(deed.id);
         }
     }
     changed
+}
+
+/// Window days with at least one mark.
+fn filled_window_days<V>(
+    marks: &std::collections::BTreeMap<(werdy_core::DeedId, WerdyDay), V>,
+    start: WerdyDay,
+    end: WerdyDay,
+) -> BTreeSet<WerdyDay> {
+    marks
+        .keys()
+        .map(|(_, day)| *day)
+        .filter(|day| start <= *day && *day < end)
+        .collect()
 }

@@ -3343,7 +3343,7 @@ fn first_run_saved_mid_level_resumes_with_its_sets() -> TestResult {
 }
 
 #[test]
-fn first_run_old_extras_save_shows_and_removes_its_level() -> TestResult {
+fn first_run_old_extras_save_shows_its_level_and_can_remove_or_add_it() -> TestResult {
     let store = MemoryStore::default();
     let mut state = AppState::start(&store, today()?, slot_order());
     state.toggle_set("level_1")?;
@@ -3358,10 +3358,9 @@ fn first_run_old_extras_save_shows_and_removes_its_level() -> TestResult {
         resumed.data.chosen_sets,
         BTreeSet::from(["five_prayers".into()])
     );
-    assert_eq!(
-        resumed.toggle_first_run_set("level_1"),
-        Err(EditorError::RuleChange)
-    );
+    // Levels are offered on the sets step again (#496), so it can come back.
+    resumed.toggle_first_run_set("level_1")?;
+    assert!(resumed.data.chosen_sets.contains("level_1"));
     let catalog = werdy_data::builtin()?;
     assert_eq!(
         resumed
@@ -3451,14 +3450,12 @@ fn first_run_sets_step_adds_and_removes_ready_sets() -> TestResult {
 }
 
 #[test]
-fn first_run_sets_step_refuses_levels_unknown_sets_and_other_screens() -> TestResult {
+fn first_run_sets_step_refuses_unknown_sets_and_other_screens() -> TestResult {
     let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
-    for key in ["level_1", "levels_2_3", "level_advanced", "unknown_set"] {
-        assert_eq!(
-            state.toggle_first_run_set(key),
-            Err(EditorError::RuleChange)
-        );
-    }
+    assert_eq!(
+        state.toggle_first_run_set("unknown_set"),
+        Err(EditorError::RuleChange)
+    );
     state.continue_first_run_sets();
     assert_eq!(
         state.toggle_first_run_set("quran"),
@@ -4900,5 +4897,200 @@ fn a_window_day_filled_on_another_device_still_counts_after_a_reload() -> TestRe
             .any(|(from, until)| *from <= day && day < *until),
         "the synced mark filled the day, and the saved copy keeps it counting"
     );
+    Ok(())
+}
+
+/// Finishes setup with the five prayers, so a window exists, on `start`.
+fn finished_with_prayers(start: WerdyDay) -> Result<AppState, Box<dyn std::error::Error>> {
+    let mut state = AppState::start(&MemoryStore::default(), start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.finish_first_run(Screen::Sheet);
+    Ok(state)
+}
+
+/// The deeds of a set, by their starter keys.
+fn deeds_of(
+    state: &AppState,
+    set: &str,
+) -> Result<Vec<werdy_core::DeedId>, Box<dyn std::error::Error>> {
+    let catalog = werdy_data::builtin()?;
+    let keys: BTreeSet<String> = catalog
+        .set(set)
+        .ok_or("no set")?
+        .deeds
+        .iter()
+        .cloned()
+        .collect();
+    Ok(state
+        .data
+        .starter_keys
+        .iter()
+        .filter(|(_, key)| keys.contains(*key))
+        .map(|(id, _)| *id)
+        .collect())
+}
+
+fn is_due(state: &AppState, id: werdy_core::DeedId, day: WerdyDay) -> bool {
+    state.data.deeds.iter().any(|deed| {
+        deed.id == id && deed.is_due_on(day, &state.data.settings.calendar, &state.data.marks)
+    })
+}
+
+#[test]
+fn a_level_added_after_setup_can_be_filled_on_the_window_days() -> TestResult {
+    let start = today()?;
+    let mut state = finished_with_prayers(start)?;
+    state.toggle_set("level_1")?;
+    let level = deeds_of(&state, "level_1")?;
+    assert!(!level.is_empty());
+    let day = start.previous()?.previous()?;
+    // Untouched, the day still counts nowhere, but the sheet shows the level.
+    assert!(level.iter().all(|id| !is_due(&state, *id, day)));
+    state.select_day(day);
+    let rows: BTreeSet<_> = state
+        .sheet()
+        .slots
+        .iter()
+        .flat_map(|slot| slot.rows.iter().map(|row| row.deed_id))
+        .collect();
+    let shown: Vec<_> = level
+        .iter()
+        .copied()
+        .filter(|id| rows.contains(id))
+        .collect();
+    assert!(!shown.is_empty());
+    // One mark fills the day, so the level counts there like the prayers.
+    state.set_mark(shown[0], Some(Mark::Done));
+    assert!(shown.iter().all(|id| is_due(&state, *id, day)));
+    Ok(())
+}
+
+#[test]
+fn a_set_added_after_a_saved_setup_stays_in_the_window_after_saving() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut state = AppState::start(&store, start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.save_to(&store);
+    state.finish_first_run(Screen::Sheet);
+    state.save_to(&store);
+    let filled = start.previous()?;
+    state.select_day(filled);
+    let prayers = deeds_of(&state, "five_prayers")?;
+    state.set_mark(prayers[0], Some(Mark::Done));
+    state.save_to(&store);
+
+    state.toggle_set("quran")?;
+    state.save_to(&store);
+    let quran = deeds_of(&state, "quran")?;
+    let window = state.data.sign_up_window.clone().ok_or("no window")?;
+    assert!(quran.iter().all(|id| window.deeds.contains(id)));
+    assert!(quran.iter().all(|id| window.sit_out.contains_key(id)));
+
+    // After a reload Quran still shows on an untouched window day, and still
+    // sits out the day that was filled before it joined.
+    let mut state = AppState::start(&store, start, slot_order());
+    let window_day = filled.previous()?;
+    state.select_day(window_day);
+    let rows: BTreeSet<_> = state
+        .sheet()
+        .slots
+        .iter()
+        .flat_map(|slot| slot.rows.iter().map(|row| row.deed_id))
+        .collect();
+    assert!(quran.iter().any(|id| rows.contains(id)));
+    assert!(quran.iter().all(|id| !is_due(&state, *id, filled)));
+    Ok(())
+}
+
+#[test]
+fn a_set_added_later_sits_out_the_days_already_filled() -> TestResult {
+    let start = today()?;
+    let mut state = finished_with_prayers(start)?;
+    let prayers = deeds_of(&state, "five_prayers")?;
+    let filled = start.previous()?;
+    state.select_day(filled);
+    state.set_mark(prayers[0], Some(Mark::Done));
+    let due_count = |state: &AppState| {
+        state
+            .data
+            .deeds
+            .iter()
+            .filter(|deed| is_due(state, deed.id, filled))
+            .count()
+    };
+    let before = due_count(&state);
+
+    state.toggle_set("quran")?;
+    let quran = deeds_of(&state, "quran")?;
+    // The filled day keeps its score: Quran is not Missed there.
+    assert!(quran.iter().all(|id| !is_due(&state, *id, filled)));
+    assert_eq!(due_count(&state), before);
+    // Marking Quran on that day counts it there.
+    state.set_mark(quran[0], Some(Mark::Done));
+    assert!(is_due(&state, quran[0], filled));
+    assert!(quran[1..].iter().all(|id| !is_due(&state, *id, filled)));
+
+    // A day filled after joining counts the whole set, as any filled day.
+    let later = filled.previous()?;
+    state.select_day(later);
+    state.set_mark(prayers[0], Some(Mark::Done));
+    assert!(quran.iter().all(|id| is_due(&state, *id, later)));
+    Ok(())
+}
+
+#[test]
+fn a_set_added_days_after_sign_up_skips_the_days_since() -> TestResult {
+    let start = today()?;
+    let mut state = finished_with_prayers(start)?;
+    let added_on = start.next()?.next()?.next()?;
+    state.update_today(added_on);
+    state.toggle_set("quran")?;
+    let quran = deeds_of(&state, "quran")?;
+    // The days since sign up were scored without it, and stay that way.
+    let mut day = start;
+    while day < added_on {
+        assert!(quran.iter().all(|id| !is_due(&state, *id, day)));
+        day = day.next()?;
+    }
+    assert!(quran.iter().any(|id| is_due(&state, *id, added_on)));
+    // The window days before sign up can still be filled.
+    let window_day = start.previous()?;
+    state.select_day(window_day);
+    state.set_mark(quran[0], Some(Mark::Done));
+    assert!(quran.iter().all(|id| is_due(&state, *id, window_day)));
+    Ok(())
+}
+
+#[test]
+fn a_set_added_later_keeps_sitting_out_after_a_reload() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut state = AppState::start(&store, start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.finish_first_run(Screen::Sheet);
+    let prayers = deeds_of(&state, "five_prayers")?;
+    let filled = start.previous()?;
+    state.select_day(filled);
+    state.set_mark(prayers[0], Some(Mark::Done));
+    state.toggle_set("quran")?;
+    state.save_to(&store);
+
+    let mut reloaded = AppState::start(&store, start, slot_order());
+    let quran = deeds_of(&reloaded, "quran")?;
+    assert!(quran.iter().all(|id| !is_due(&reloaded, *id, filled)));
+    // Any later mark rebuilds the window and still keeps it out.
+    reloaded.select_day(filled);
+    reloaded.set_mark(prayers[1], Some(Mark::Done));
+    assert!(quran.iter().all(|id| !is_due(&reloaded, *id, filled)));
+    Ok(())
+}
+
+#[test]
+fn first_run_offers_and_adds_academy_levels_again() -> TestResult {
+    let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
+    state.toggle_first_run_set("level_1")?;
+    assert!(state.data.chosen_sets.contains("level_1"));
+    assert!(!deeds_of(&state, "level_1")?.is_empty());
     Ok(())
 }

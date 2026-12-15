@@ -3,6 +3,8 @@ first-run-lang-toggle = العربية
 first-run-lang-toggle-label = Switch language to Arabic
 first-run-sets-title = What would you like to track?
 first-run-sets-help = Pick one set or more. You can change them later.
+first-run-levels-title = For Academy students
+first-run-levels-help = If you study at the Academy, pick your level.
 first-run-set-count =
     { $count ->
         [one] { $count } deed

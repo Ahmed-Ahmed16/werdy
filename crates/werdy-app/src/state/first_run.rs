@@ -109,17 +109,11 @@ impl AppState {
         self.screen = screen;
     }
 
-    /// Adds or removes one ready set on the first run sets step.
-    /// Academy level sets are not offered there (#422). A level that an
-    /// older first run already added can still be removed.
+    /// Adds or removes one ready set or Academy level on the first run sets
+    /// step. The levels sit apart from the sets there (#496).
     pub fn toggle_first_run_set(&mut self, key: &str) -> Result<(), EditorError> {
         let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
-        let Some(set) = catalog.set(key) else {
-            return Err(EditorError::RuleChange);
-        };
-        if self.screen != Screen::FirstRunSets
-            || (set.level.is_some() && !self.data.chosen_sets.contains(key))
-        {
+        if catalog.set(key).is_none() || self.screen != Screen::FirstRunSets {
             return Err(EditorError::RuleChange);
         }
         self.toggle_set(key)

@@ -272,7 +272,8 @@ fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult 
     let mut updated = old.clone();
     updated.sign_up_window = Some(SignUpWindow {
         end: WerdyDay::new(2026, 12, 15)?,
-        deeds: [DeedId(1), DeedId(2)].into(),
+        deeds: [DeedId(1), DeedId(2), DeedId(3)].into(),
+        sit_out: [(DeedId(3), [WerdyDay::new(2026, 12, 1)?].into())].into(),
     });
     let json = to_json(&updated)?;
     assert_eq!(from_json(&json)?, updated);
@@ -284,6 +285,37 @@ fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult 
     assert_eq!(merged.sign_up_window, updated.sign_up_window);
     let kept = werdy_store::merge_records(&updated, &old)?;
     assert_eq!(kept.sign_up_window, updated.sign_up_window);
+
+    // A set that joined later on one tab survives a save over a stored copy
+    // whose window lacks it, and deeds another tab added stay in too.
+    let mut joined = updated.clone();
+    if let Some(window) = joined.sign_up_window.as_mut() {
+        window.deeds.insert(DeedId(4));
+        window
+            .sit_out
+            .insert(DeedId(4), [WerdyDay::new(2026, 12, 2)?].into());
+        window
+            .sit_out
+            .entry(DeedId(3))
+            .or_default()
+            .insert(WerdyDay::new(2026, 12, 3)?);
+    }
+    let mut other_tab = updated.clone();
+    if let Some(window) = other_tab.sign_up_window.as_mut() {
+        window.deeds.insert(DeedId(5));
+    }
+    let merged = werdy_store::merge_records(&other_tab, &joined)?;
+    let window = merged.sign_up_window.ok_or("no window")?;
+    assert_eq!(window.end, WerdyDay::new(2026, 12, 15)?);
+    assert_eq!(window.deeds, [1, 2, 3, 4, 5].map(DeedId).into());
+    assert_eq!(
+        window.sit_out[&DeedId(4)],
+        [WerdyDay::new(2026, 12, 2)?].into()
+    );
+    assert_eq!(
+        window.sit_out[&DeedId(3)],
+        [WerdyDay::new(2026, 12, 1)?, WerdyDay::new(2026, 12, 3)?].into()
+    );
     Ok(())
 }
 

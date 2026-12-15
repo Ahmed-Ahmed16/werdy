@@ -209,3 +209,32 @@ fn filled_edges_leave_no_empty_period() -> Result<(), Error> {
     assert_eq!(deed.past_archives(), [(start.next()?, last)]);
     Ok(())
 }
+
+#[test]
+fn a_deed_added_after_sign_up_joins_the_window_but_not_the_days_since() -> Result<(), Error> {
+    let end = november(10)?;
+    let start = first_markable_day(end);
+    let added = Deed::new(DeedId(7), november(13)?, daily());
+    let joined = added
+        .joined_to_window(start, end)
+        .ok_or(Error::InvalidDate)?;
+    assert_eq!(joined.created_on(), start);
+    // The days from sign up until it was added stay as they were scored.
+    assert_eq!(joined.past_archives(), &[(end, november(13)?)]);
+    assert!(joined.is_archived_on(november(12)?));
+    assert!(!joined.is_archived_on(november(13)?));
+
+    // Added on the sign up day itself, nothing in between is left out.
+    let same_day = Deed::new(DeedId(8), end, daily()).joined_to_window(start, end);
+    assert_eq!(
+        same_day.map(|deed| deed.past_archives().to_vec()),
+        Some(Vec::new())
+    );
+
+    // A deed already in the window, or archived, does not move.
+    assert!(joined.joined_to_window(start, end).is_none());
+    let mut archived = Deed::new(DeedId(9), november(13)?, daily());
+    archived.archive(november(14)?)?;
+    assert!(archived.joined_to_window(start, end).is_none());
+    Ok(())
+}
