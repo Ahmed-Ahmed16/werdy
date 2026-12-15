@@ -75,6 +75,15 @@ pub fn settings_rows(installable: bool) -> Vec<SettingsRow> {
             line::PIN,
         ),
     ];
+    if super::import::IMPORT_AVAILABLE {
+        rows.push(row(
+            SettingsPage::Import,
+            SettingsGroup::App,
+            "import-title",
+            "import-summary",
+            line::SHEET,
+        ));
+    }
     if installable {
         rows.push(row(
             SettingsPage::Install,
@@ -258,6 +267,7 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
         SettingsPage::Notifications => notifications,
         SettingsPage::Appearance => rsx! { AppearanceSettings {} },
         SettingsPage::Location => rsx! { LocationSettings {} },
+        SettingsPage::Import => rsx! { super::import::ImportSection {} },
         SettingsPage::Install => install,
         SettingsPage::Account => rsx! { super::account::AccountSection {} },
     };
@@ -634,10 +644,20 @@ mod tests {
     #[test]
     fn settings_home_lists_each_page_once_in_order() {
         use SettingsPage::*;
-        assert_eq!(pages(false), [Notifications, Appearance, Location, Account]);
+        assert_eq!(
+            pages(false),
+            [Notifications, Appearance, Location, Import, Account]
+        );
         assert_eq!(
             pages(true),
-            [Notifications, Appearance, Location, Install, Account]
+            [
+                Notifications,
+                Appearance,
+                Location,
+                Import,
+                Install,
+                Account
+            ]
         );
     }
 

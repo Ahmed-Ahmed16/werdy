@@ -12,6 +12,7 @@ mod first_run;
 mod flag_warnings;
 mod header;
 pub(crate) mod icons;
+mod import;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod install;
 mod logged_on_time;

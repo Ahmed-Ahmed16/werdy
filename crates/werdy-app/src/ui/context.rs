@@ -189,6 +189,50 @@ impl Actions {
         Ok(())
     }
 
+    /// Writes the marks of an import plan (issue 171) on a fresh copy of the
+    /// stored records, so a mark logged in another tab since this one loaded
+    /// is seen and kept, and keeps the result only when it is saved. Returns
+    /// how many marks were added.
+    pub fn import_marks(
+        self,
+        marks: &[(DeedId, WerdyDay, werdy_core::Mark)],
+    ) -> Result<usize, crate::import::ImportError> {
+        use crate::import::ImportError;
+
+        if self.read_only {
+            return Err(ImportError::ReadOnly);
+        }
+        let store = self.store.read().clone();
+        let mut state = self.state;
+        let mut state = state.write();
+        let mut staged = state.clone();
+        staged.reload_from(store.as_ref());
+        if state.owner_changed(store.as_ref()) {
+            *state = staged;
+            return Err(ImportError::NotSaved);
+        }
+        if staged.save_status == crate::state::SaveStatus::LoadFailed {
+            return Err(ImportError::NotSaved);
+        }
+        // The same day the preview used: the clock, never before the app's day.
+        let today = crate::platform::today_with_settings(&staged.data.settings)
+            .map_err(|_| {
+                state.save_status = crate::state::SaveStatus::DateFailed;
+                ImportError::NotSaved
+            })?
+            .max(staged.today);
+        staged.update_today(today);
+        let added = staged.import_marks(marks);
+        if added > 0 {
+            staged.save_to(store.as_ref());
+            if staged.save_status != crate::state::SaveStatus::Saved {
+                return Err(ImportError::NotSaved);
+            }
+        }
+        *state = staged;
+        Ok(added)
+    }
+
     /// Validates and saves a note for the chosen day.
     pub fn save_note(
         self,

@@ -87,3 +87,66 @@ update-error = Could not refresh the app cache. Your cached app and records were
 update-dismiss = Dismiss update notice
 settings-glass = Glass look
 settings-glass-help = The bars and sheets look like frosted glass. Turn it off if the app feels slow on this device. This choice stays on this device only.
+import-title = Import marks
+import-summary = Bring in marks from Excel, Google Sheets or a CSV file
+import-intro = Logged your deeds in a spreadsheet before werdy? Bring those marks in.
+import-step-template = Download the template. It has your deeds as columns and the last week as rows.
+import-step-fill = Fill it in Excel or Google Sheets: one row per day, with the date as 2026-12-06. Write done, partial or missed in each square, or a number for a deed with a target.
+import-step-pick = In Excel or Google Sheets, save or download it as an Excel workbook (.xlsx), and pick the file here. A CSV works too while its dates stay like 2026-12-06. werdy shows what it will add before it adds anything.
+import-download = Download the template
+import-pick = Pick a file
+import-rules = A square that already has a mark keeps it. Imported marks show as added later.
+import-date-column = date
+import-reading = Reading the file…
+import-preview-title = Before importing
+import-will-add = { $count ->
+    [one] 1 new mark
+   *[other] { $count } new marks
+}
+import-kept = { $count ->
+    [one] 1 square already has a mark and keeps it
+   *[other] { $count } squares already have a mark and keep it
+}
+import-not-on-sheet = { $count ->
+    [one] 1 mark is for a day the deed was not on your sheet, so it is skipped
+   *[other] { $count } marks are for days the deed was not on your sheet, so they are skipped
+}
+import-unknown-columns = Columns that match none of your deeds, skipped: { $names }
+import-problems = { $count ->
+    [one] 1 entry is skipped:
+   *[other] { $count } entries are skipped:
+}
+import-problem-date = Row { $row }: the date is not like 2026-12-06. If Excel changed the dates when saving as CSV, save as an Excel workbook (.xlsx) instead.
+import-problem-mark = { $cell }: werdy can not read this mark for this deed. Write done or missed; partial for a deed without a target, except congregation prayers; or a number for a deed with a target.
+import-problem-future = { $cell }: this day has not come yet
+import-confirm = { $count ->
+    [one] Add 1 mark
+   *[other] Add { $count } marks
+}
+import-cancel = Cancel
+import-done = { $count ->
+    [one] Added 1 mark.
+   *[other] Added { $count } marks.
+}
+import-error-large = This file is larger than 2 MB. Pick a smaller one.
+import-error-unreadable = werdy can not read this file. Save it as Excel (.xlsx) or CSV and try again.
+import-error-empty = This file has no days to import: no rows with dates under the header row.
+import-error-no-deeds = No column matches one of your deeds. Name each column exactly as the deed is named in werdy, or start from the template.
+import-repeated-columns = Columns for a deed an earlier column already has, skipped: { $names }
+import-list-separator = {", "}
+import-error-not-saved = Nothing was added: werdy could not save just now. Reload it and try again.
+import-problem-repeated = { $cell }: an earlier row already has this deed on this day, so this one is skipped
+import-changed-since = { $count ->
+    [one] 1 was left out: the deed, its square or its rule changed since the preview.
+   *[other] { $count } were left out: the deed, its square or its rule changed since the preview.
+}
+import-error-complex = This file is too big to read on a phone. Copy just the table into a new sheet, save it, and try again.
+import-error-read-only = Nothing was added: this view can not change your records.
+import-left-open = { $count ->
+    [one] 1 missed mark for a once a week deed in this week is left open, so it can still be done this week
+   *[other] { $count } missed marks for once a week deeds in this week are left open, so they can still be done this week
+}
+import-done-later = { $count ->
+    [one] 1 missed mark for a once a week deed is left out: the file says it was done later that week
+   *[other] { $count } missed marks for once a week deeds are left out: the file says they were done later that week
+}

@@ -38,6 +38,7 @@ pub enum SettingsPage {
     Notifications,
     Appearance,
     Location,
+    Import,
     Install,
     Account,
 }
