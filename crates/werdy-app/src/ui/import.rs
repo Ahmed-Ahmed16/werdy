@@ -6,21 +6,47 @@ use fluent_bundle::FluentValue;
 use werdy_core::{ImportPreview, ImportRefused};
 
 use super::context::{use_actions, use_i18n};
-use crate::state::{AppState, ImportSource};
+use crate::state::{AppState, ImportChoices, ImportSource, NameChoice};
+use werdy_core::DeedId;
+use werdy_store::DeedName;
 
 /// What the page shows under the paste box.
 #[derive(Clone, Debug, PartialEq)]
 enum ImportStep {
     Paste,
-    Preview(ImportPreview),
+    /// The preview as read, and as it stands with the owner's picks.
+    Preview {
+        base: Box<ImportPreview>,
+        current: Box<ImportPreview>,
+    },
     Refused(ImportRefused),
-    Done { marks: usize, days: usize },
+    Done {
+        marks: usize,
+        days: usize,
+    },
 }
 
-/// How many lines the preview leaves out for now: names werdy does not know,
-/// marks that differ from the owner's, and lines it could not read.
-fn left_out(preview: &ImportPreview) -> usize {
-    preview.unknown_names.values().sum::<usize>() + preview.conflicts.len() + preview.bad.len()
+/// How many lines the preview leaves out for now: names werdy does not know
+/// and the owner has not picked for, marks that differ from the owner's, and
+/// lines it could not read.
+fn left_out(preview: &ImportPreview, choices: &ImportChoices) -> usize {
+    preview
+        .unknown_names
+        .iter()
+        .filter(|(name, _)| !choices.names.contains_key(*name))
+        .map(|(_, lines)| lines)
+        .sum::<usize>()
+        + preview.conflicts.len()
+        + preview.bad.len()
+}
+
+/// Lines of names the owner chose to drop.
+fn dropped(base: &ImportPreview, choices: &ImportChoices) -> usize {
+    base.unknown_names
+        .iter()
+        .filter(|(name, _)| choices.names.get(*name) == Some(&NameChoice::Drop))
+        .map(|(_, lines)| lines)
+        .sum()
 }
 
 #[component]
@@ -32,6 +58,7 @@ pub fn ImportSettings() -> Element {
     let mut step = use_signal(|| ImportStep::Paste);
     let mut source = use_signal(ImportSource::default);
     let mut copied = use_signal(|| None::<bool>);
+    let mut choices = use_signal(ImportChoices::default);
     let open = state.read().import_window().is_some();
     let prompt = state.read().import_prompt(i18n.language, source());
     let count = |key: &str, args: &[(&str, usize)]| {
@@ -101,15 +128,20 @@ pub fn ImportSettings() -> Element {
                     value: "{text}",
                     oninput: move |event| {
                         text.set(event.value());
+                        choices.set(ImportChoices::default());
                         step.set(ImportStep::Paste);
                     }
                 }
                 div { class: "import-actions",
                     button { class: "secondary-button", disabled: text.read().trim().is_empty(),
                         onclick: move |_| {
+                            choices.set(ImportChoices::default());
                             let read = state.read().import_preview(&text.read());
                             step.set(match read {
-                                Some(Ok(preview)) => ImportStep::Preview(preview),
+                                Some(Ok(preview)) => ImportStep::Preview {
+                                    base: Box::new(preview.clone()),
+                                    current: Box::new(preview),
+                                },
                                 Some(Err(refused)) => ImportStep::Refused(refused),
                                 None => ImportStep::Paste,
                             });
@@ -132,14 +164,34 @@ pub fn ImportSettings() -> Element {
                             {count("import-done", &[("marks", marks), ("days", days)])}
                         }
                     },
-                    ImportStep::Preview(preview) if !preview.found_block => rsx! {
+                    ImportStep::Preview { current, .. } if !current.found_block => rsx! {
                         p { class: "import-message import-error", role: "alert", {i18n.t("import-no-block")} }
                     },
-                    ImportStep::Preview(preview) => {
-                        let marks = preview.fills.len();
-                        let days = preview.days.len();
-                        let skipped = left_out(&preview);
-                        let blanks = preview.blanks;
+                    ImportStep::Preview { base, current } => {
+                        let marks = current.fills.len();
+                        let days = current.days.len();
+                        let picked = choices.read().clone();
+                        let skipped = left_out(&current, &picked);
+                        let dropped_lines = dropped(&base, &picked);
+                        let blanks = current.blanks;
+                        let names: Vec<(String, usize)> = base
+                            .unknown_names
+                            .iter()
+                            .map(|(name, lines)| (name.clone(), *lines))
+                            .collect();
+                        let mut pick = move |name: String, choice: NameChoice| {
+                            let mut next = choices.read().clone();
+                            next.names.insert(name, choice);
+                            let read = state.read().import_preview_with(&text.read(), &next);
+                            let now = step.read().clone();
+                            if let (Some(Ok(current)), ImportStep::Preview { base, .. }) = (read, now) {
+                                choices.set(next);
+                                step.set(ImportStep::Preview {
+                                    base,
+                                    current: Box::new(current),
+                                });
+                            }
+                        };
                         rsx! {
                             div { class: "import-preview", role: "status",
                                 h2 { class: "card-title", {i18n.t("import-preview-title")} }
@@ -154,16 +206,80 @@ pub fn ImportSettings() -> Element {
                                 if skipped > 0 {
                                     p { class: "settings-help", {count("import-left-out", &[("count", skipped)])} }
                                 }
-                                if marks > 0 {
-                                    button { class: "primary-button",
-                                        onclick: move |_| {
-                                            let mut written = 0;
-                                            actions.change(|state| written = state.apply_import(&preview));
-                                            text.set(String::new());
-                                            step.set(ImportStep::Done { marks: written, days });
-                                        },
-                                        {count("import-confirm", &[("marks", marks)])}
+                                if dropped_lines > 0 {
+                                    p { class: "settings-help", {count("import-name-dropped", &[("count", dropped_lines)])} }
+                                }
+                            }
+                            if !names.is_empty() {
+                                div { class: "import-group",
+                                    h3 { class: "import-group-title", {count("import-names-title", &[("count", names.len())])} }
+                                    p { class: "settings-help", {i18n.t("import-names-help")} }
+                                    for (name, lines) in names {
+                                        {
+                                            let similar = base.similar.get(&name).copied();
+                                            let goal = base.unknown_numbers.get(&name).copied().filter(|most| *most > 1);
+                                            let current_pick = picked.names.get(&name).copied();
+                                            let looks_like = similar.map(|deed| deed_label(&state.read(), &i18n, deed));
+                                            let options: Vec<(&'static str, NameChoice)> = match similar {
+                                                Some(deed) => vec![
+                                                    ("import-name-keep", NameChoice::SameAs { deed, rename: false }),
+                                                    ("import-name-rename", NameChoice::SameAs { deed, rename: true }),
+                                                    ("import-name-new", NameChoice::NewDeed { goal }),
+                                                    ("import-name-drop", NameChoice::Drop),
+                                                ],
+                                                None => vec![
+                                                    ("import-name-yes-no", NameChoice::NewDeed { goal: None }),
+                                                    ("import-name-count", NameChoice::NewDeed { goal: Some(goal.unwrap_or(1)) }),
+                                                    ("import-name-drop", NameChoice::Drop),
+                                                ],
+                                            };
+                                            rsx! {
+                                                div { key: "{name}", class: "import-row",
+                                                    p { class: "import-row-title",
+                                                        bdi { "{name}" }
+                                                        span { class: "import-row-meta", {count("import-name-lines", &[("count", lines)])} }
+                                                    }
+                                                    if let Some(deed) = looks_like {
+                                                        p { class: "settings-help",
+                                                            {i18n.t_with("import-name-looks-like", &[("deed", FluentValue::from(deed))])}
+                                                        }
+                                                    }
+                                                    div { class: "import-choices", role: "group",
+                                                        for (key, choice) in options {
+                                                            {
+                                                                let name = name.clone();
+                                                                let on = current_pick == Some(choice);
+                                                                rsx! {
+                                                                    button { key: "{key}",
+                                                                        class: "choice-chip",
+                                                                        r#type: "button",
+                                                                        aria_pressed: "{on}",
+                                                                        onclick: move |_| pick(name.clone(), choice),
+                                                                        {i18n.t(key)}
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
+                                }
+                            }
+                            if marks > 0 {
+                                button { class: "primary-button import-confirm",
+                                    onclick: move |_| {
+                                        let mut done = None;
+                                        let pasted = text.read().clone();
+                                        actions.change(|state| done = state.apply_import_with(&pasted, &picked).ok());
+                                        if let Some((written, days)) = done {
+                                            text.set(String::new());
+                                            choices.set(ImportChoices::default());
+                                            step.set(ImportStep::Done { marks: written, days });
+                                        }
+                                    },
+                                    {count("import-confirm", &[("marks", marks)])}
                                 }
                             }
                         }
@@ -174,9 +290,18 @@ pub fn ImportSettings() -> Element {
     }
 }
 
+/// A deed's name in the app's language.
+fn deed_label(state: &AppState, i18n: &super::context::I18n, deed: DeedId) -> String {
+    match state.deed_name(deed) {
+        Some(DeedName::Key(key)) => i18n.t(key),
+        Some(DeedName::Text(text)) => text.clone(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::left_out;
+    use super::{ImportChoices, NameChoice, dropped, left_out};
     use werdy_core::{BadLine, BadReason, ImportPreview};
 
     #[test]
@@ -188,6 +313,13 @@ mod tests {
             text: "x".into(),
             reason: BadReason::NoDate,
         });
-        assert_eq!(left_out(&preview), 4);
+        assert_eq!(left_out(&preview, &ImportChoices::default()), 4);
+
+        // A name with a pick is no longer left out; a dropped one is
+        // counted on its own.
+        let mut choices = ImportChoices::default();
+        choices.names.insert("Tahajjud".into(), NameChoice::Drop);
+        assert_eq!(left_out(&preview, &choices), 1);
+        assert_eq!(dropped(&preview, &choices), 3);
     }
 }

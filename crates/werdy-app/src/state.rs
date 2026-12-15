@@ -15,7 +15,7 @@ use derived::{Memo, Versioned};
 mod editor;
 mod first_run;
 mod import;
-pub use import::ImportSource;
+pub use import::{ImportChoices, ImportSource, NameChoice};
 mod location;
 mod marks;
 mod navigation;

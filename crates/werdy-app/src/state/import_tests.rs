@@ -170,3 +170,95 @@ fn the_prompt_names_the_deeds_the_days_and_the_source() -> TestResult {
     assert!(!arabic.contains(&english), "Arabic names only");
     Ok(())
 }
+
+#[test]
+fn picks_for_unknown_names_add_link_rename_or_drop() -> TestResult {
+    use super::{ImportChoices, NameChoice};
+    use werdy_store::DeedName;
+
+    let mut state = signed_up()?;
+    let [(first, first_name), (second, _)] = two_deeds(&state)?;
+    let text = format!(
+        "WERDY IMPORT 1\n\
+         2026-12-01 | Duha | done\n\
+         2026-12-01 | Quran pages | 4\n\
+         2026-12-01 | My {first_name} | done\n\
+         2026-12-02 | Other thing | done\n\
+         2026-12-02 | Renamed | done\n\
+         END"
+    );
+    let base = state.import_preview(&text).ok_or("no window")??;
+    assert_eq!(base.unknown_names.len(), 5);
+    assert_eq!(base.similar.get(&format!("My {first_name}")), Some(&first));
+
+    let mut choices = ImportChoices::default();
+    choices
+        .names
+        .insert("Duha".into(), NameChoice::NewDeed { goal: None });
+    choices
+        .names
+        .insert("Quran pages".into(), NameChoice::NewDeed { goal: Some(4) });
+    choices.names.insert(
+        format!("My {first_name}"),
+        NameChoice::SameAs {
+            deed: first,
+            rename: false,
+        },
+    );
+    choices.names.insert("Other thing".into(), NameChoice::Drop);
+    choices.names.insert(
+        "Renamed".into(),
+        NameChoice::SameAs {
+            deed: second,
+            rename: true,
+        },
+    );
+
+    let before = state.data.clone();
+    let trial = state
+        .import_preview_with(&text, &choices)
+        .ok_or("no window")??;
+    assert_eq!(trial.fills.len(), 4, "all but the dropped name");
+    assert_eq!(
+        trial.unknown_names.len(),
+        1,
+        "only the dropped name stays unknown"
+    );
+    assert_eq!(state.data, before, "a trial changes nothing");
+
+    let (written, days) = state.apply_import_with(&text, &choices)?;
+    assert_eq!((written, days), (4, 2));
+    let day = WerdyDay::new(2026, 12, 1)?;
+    assert_eq!(
+        state.data.marks.get(&(first, day)).map(|entry| entry.mark),
+        Some(Mark::Done)
+    );
+    assert_eq!(
+        state.data.names.get(&second),
+        Some(&DeedName::Text("Renamed".into()))
+    );
+    let named = |name: &str| {
+        state
+            .data
+            .names
+            .iter()
+            .find(|(_, stored)| **stored == DeedName::Text(name.into()))
+            .map(|(id, _)| *id)
+    };
+    let duha = named("Duha").ok_or("Duha was not added")?;
+    let pages = named("Quran pages").ok_or("Quran pages was not added")?;
+    assert_eq!(
+        state.data.marks.get(&(duha, day)).map(|entry| entry.mark),
+        Some(Mark::Done)
+    );
+    assert_eq!(
+        state.data.marks.get(&(pages, day)).map(|entry| entry.mark),
+        Some(Mark::Count(4))
+    );
+    assert!(
+        due(&state, duha, day),
+        "a new deed counts on the day it filled"
+    );
+    assert!(named("Other thing").is_none());
+    Ok(())
+}

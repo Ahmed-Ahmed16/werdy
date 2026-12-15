@@ -157,3 +157,25 @@ import-prompt-days = Only include days from { $first } to { $last }. Leave out e
 import-prompt-dates = Write dates as YYYY-MM-DD in the Gregorian calendar. If the record uses Hijri dates, convert them. If it shows only day numbers or no year or month, stop and ask me for the month, the year and the first day before you answer.
 import-prompt-lines = For each day and deed write one line: date | deed name | value. The value is done, partial, missed, a whole number, or nothing at all when the box is empty. Do not guess a value for an empty box.
 import-prompt-wrap = Start your answer with the line WERDY IMPORT 1 and end it with the line END. Put nothing between them but those lines.
+
+## Import: names werdy does not know (#501)
+import-names-title = { $count ->
+    [one] 1 name werdy does not know
+   *[other] { $count } names werdy does not know
+}
+import-names-help = Pick what each one is. Until you pick, its lines are left out. A new deed goes in the any time slot, and you can change it later in My deeds.
+import-name-lines = { $count ->
+    [one] 1 line
+   *[other] { $count } lines
+}
+import-name-looks-like = Looks like { $deed }
+import-name-keep = Same deed, keep my name
+import-name-rename = Same deed, use this name
+import-name-new = New deed
+import-name-yes-no = Add as yes or no
+import-name-count = Add with a count
+import-name-drop = Drop its lines
+import-name-dropped = { $count ->
+    [one] 1 line of names you dropped is left out.
+   *[other] { $count } lines of names you dropped are left out.
+}

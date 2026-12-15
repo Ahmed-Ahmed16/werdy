@@ -8,8 +8,38 @@ use werdy_core::{
 };
 use werdy_store::DeedName;
 
-use super::AppState;
+use std::collections::BTreeMap;
+
+use super::{AppState, EditorDraft, EditorError};
 use crate::i18n::{Language, Texts};
+
+/// What the owner picked for a name werdy did not know (#501).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NameChoice {
+    /// Leave its lines out.
+    Drop,
+    /// Add it as a new deed in the any time slot, with a count goal when
+    /// `goal` is set.
+    NewDeed {
+        /// The count goal, or `None` for a yes or no deed.
+        goal: Option<u32>,
+    },
+    /// It is one of the owner's deeds. `rename` gives that deed the import's
+    /// name; otherwise the deed keeps its own name.
+    SameAs {
+        /// The deed it means.
+        deed: DeedId,
+        /// Whether that deed takes the import's name.
+        rename: bool,
+    },
+}
+
+/// Every pick the owner made on the preview.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ImportChoices {
+    /// Picks for unknown names, by the name as the preview lists it.
+    pub names: BTreeMap<String, NameChoice>,
+}
 
 impl AppState {
     /// The days an import can fill: from the first window day before sign
@@ -41,8 +71,100 @@ impl AppState {
     /// Reads pasted text into a preview against this owner's deeds and
     /// marks. Nothing changes.
     pub fn import_preview(&self, text: &str) -> Option<Result<ImportPreview, ImportRefused>> {
+        self.import_preview_aliased(text, &BTreeMap::new())
+    }
+
+    /// The preview as it would be once the owner's picks for unknown names
+    /// are made (#501). It works on a copy, so nothing changes. `None` when
+    /// import is closed or a pick can not be made.
+    pub fn import_preview_with(
+        &self,
+        text: &str,
+        choices: &ImportChoices,
+    ) -> Option<Result<ImportPreview, ImportRefused>> {
+        if choices.names.is_empty() {
+            return self.import_preview(text);
+        }
+        let mut trial = self.clone();
+        let aliases = trial.make_name_choices(choices).ok()?;
+        trial.import_preview_aliased(text, &aliases)
+    }
+
+    /// Makes the owner's picks for unknown names, reads the text again and
+    /// writes its marks. Returns the marks written and the days they fill.
+    pub fn apply_import_with(
+        &mut self,
+        text: &str,
+        choices: &ImportChoices,
+    ) -> Result<(usize, usize), EditorError> {
+        let previous = self.clone();
+        let result = (|| {
+            let aliases = self.make_name_choices(choices)?;
+            let preview = self
+                .import_preview_aliased(text, &aliases)
+                .and_then(Result::ok)
+                .ok_or(EditorError::RuleChange)?;
+            let days = preview.days.len();
+            Ok((self.apply_import(&preview), days))
+        })();
+        if result.is_err() {
+            *self = previous;
+        }
+        result
+    }
+
+    /// Adds, renames or links deeds as the picks say, and returns the extra
+    /// names each kept deed answers to in this import.
+    fn make_name_choices(
+        &mut self,
+        choices: &ImportChoices,
+    ) -> Result<BTreeMap<DeedId, Vec<String>>, EditorError> {
+        let mut aliases: BTreeMap<DeedId, Vec<String>> = BTreeMap::new();
+        let mut added = Vec::new();
+        for (name, choice) in &choices.names {
+            match *choice {
+                NameChoice::Drop => {}
+                NameChoice::SameAs {
+                    deed,
+                    rename: false,
+                } => {
+                    aliases.entry(deed).or_default().push(name.clone());
+                }
+                NameChoice::SameAs { deed, rename: true } => {
+                    let mut draft = self.draft_for(deed).ok_or(EditorError::MissingDeed)?;
+                    draft.name = name.clone();
+                    draft.original_name = None;
+                    self.save_deed(Some(deed), &draft)?;
+                }
+                NameChoice::NewDeed { goal } => {
+                    let draft = EditorDraft {
+                        name: name.clone(),
+                        target_enabled: goal.is_some(),
+                        target_amount: goal.unwrap_or(1).max(1),
+                        ..EditorDraft::default()
+                    };
+                    added.push(self.save_deed(None, &draft)?);
+                }
+            }
+        }
+        // A deed added here joins the sign up window, so it can be filled
+        // on the days before sign up, like a set added later (#496).
+        self.join_sign_up_window(&added);
+        Ok(aliases)
+    }
+
+    fn import_preview_aliased(
+        &self,
+        text: &str,
+        aliases: &BTreeMap<DeedId, Vec<String>>,
+    ) -> Option<Result<ImportPreview, ImportRefused>> {
         let range = self.import_window()?;
-        let deeds = self.import_deeds();
+        let mut deeds = self.import_deeds();
+        for deed in &mut deeds {
+            if let Some(extra) = aliases.get(&deed.id) {
+                deed.names.extend(extra.iter().cloned());
+            }
+        }
         let calendar = &self.data.settings.calendar;
         let marks = &self.data.marks;
         let window = self.data.sign_up_window.as_ref()?;

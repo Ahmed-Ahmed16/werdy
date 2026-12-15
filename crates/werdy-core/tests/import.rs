@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use werdy_core::{
     BadReason, DeedId, Error, IMPORT_MAX_BYTES, ImportDeed, ImportRefused, ImportValue, Mark,
-    MarkEntry, WerdyDay, convert, normalise_name, read_import,
+    MarkEntry, WerdyDay, convert, normalise_name, read_import, similar_deed,
 };
 
 fn day(month: u8, day: u8) -> Result<WerdyDay, Error> {
@@ -132,8 +132,9 @@ fn blanks_never_count_and_unknown_names_are_grouped() -> Result<(), Error> {
     .map_err(|_| Error::InvalidDate)?;
     assert!(preview.fills.is_empty());
     assert_eq!(preview.blanks, 1);
-    assert_eq!(preview.unknown_names.get("Tahajjud"), Some(&1));
-    assert_eq!(preview.unknown_names.get("tahajjud"), Some(&1));
+    // Both spellings are one name, under the first one written (#501).
+    assert_eq!(preview.unknown_names.get("Tahajjud"), Some(&2));
+    assert_eq!(preview.unknown_names.get("tahajjud"), None);
     Ok(())
 }
 
@@ -280,5 +281,74 @@ fn refuses_text_over_the_limits() -> Result<(), Error> {
         ),
         Err(ImportRefused::TooManyLines)
     );
+    Ok(())
+}
+
+fn witr() -> Vec<ImportDeed> {
+    let mut list = deeds();
+    list.push(ImportDeed {
+        id: DeedId(3),
+        names: vec!["ركعتان قيام".into(), "Two rakahs of qiyam".into()],
+        goal: None,
+    });
+    list.push(ImportDeed {
+        id: DeedId(4),
+        names: vec!["الوتر".into(), "Witr".into()],
+        goal: None,
+    });
+    list
+}
+
+#[test]
+fn a_typo_or_a_longer_name_points_to_the_deed_it_likely_means() {
+    let list = witr();
+    assert_eq!(similar_deed("ركعتين قيام", &list), Some(DeedId(3)));
+    assert_eq!(similar_deed("Istighfaar", &list), Some(DeedId(2)));
+    assert_eq!(similar_deed("صلاة الوتر", &list), Some(DeedId(4)));
+    assert_eq!(similar_deed("Witr prayer", &list), Some(DeedId(4)));
+}
+
+#[test]
+fn a_different_deed_or_a_tie_points_nowhere() {
+    let list = witr();
+    assert_eq!(similar_deed("صيام الاثنين", &list), None);
+    assert_eq!(similar_deed("Duha", &list), None);
+    assert_eq!(similar_deed("ab", &list), None, "too short to judge");
+    let twins = vec![
+        ImportDeed {
+            id: DeedId(1),
+            names: vec!["Witr one".into()],
+            goal: None,
+        },
+        ImportDeed {
+            id: DeedId(2),
+            names: vec!["Witr two".into()],
+            goal: None,
+        },
+    ];
+    assert_eq!(similar_deed("Witr", &twins), None);
+}
+
+#[test]
+fn the_preview_lists_lookalikes_and_the_largest_number_per_unknown_name() -> Result<(), Error> {
+    let text = block(
+        "2026-11-01 | ركعتين قيام | done\n2026-11-01 | Duha | 4\n2026-11-02 | duha | 6\n2026-11-03 | Duha |",
+    );
+    let preview = read_import(
+        &text,
+        &witr(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert_eq!(
+        preview.unknown_names.get("Duha"),
+        Some(&2),
+        "one name in any case"
+    );
+    assert_eq!(preview.unknown_numbers.get("Duha"), Some(&6));
+    assert_eq!(preview.similar.get("ركعتين قيام"), Some(&DeedId(3)));
+    assert!(!preview.similar.contains_key("Duha"));
     Ok(())
 }

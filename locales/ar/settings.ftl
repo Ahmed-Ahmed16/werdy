@@ -166,3 +166,16 @@ import-prompt-days = اكتب فقط الأيام من { $first } إلى { $last
 import-prompt-dates = اكتب التاريخ بالميلادي بصيغة YYYY-MM-DD. إن كان السجل بالتاريخ الهجري فحوّله. وإن كان فيه أرقام الأيام فقط أو لا يذكر الشهر أو السنة، فتوقف واسألني عن الشهر والسنة وأول يوم قبل أن تجيب.
 import-prompt-lines = لكل يوم وعمل اكتب سطرًا واحدًا: التاريخ | اسم العمل | القيمة. القيمة هي done أو partial أو missed أو رقم صحيح، أو لا شيء إذا كانت الخانة فارغة. لا تخمّن قيمة لخانة فارغة.
 import-prompt-wrap = ابدأ إجابتك بسطر WERDY IMPORT 1 واختمها بسطر END، ولا تكتب بينهما غير هذه الأسطر.
+
+## Import: names werdy does not know (#501)
+import-names-title = أسماء لا يعرفها وِردي: { $count }
+import-names-help = اختر ما يعنيه كل اسم. حتى تختار، تبقى أسطره خارج الاستيراد. العمل الجديد يوضع في «أي وقت»، ويمكنك تغييره لاحقًا من «أعمالي».
+import-name-lines = الأسطر: { $count }
+import-name-looks-like = يشبه «{ $deed }»
+import-name-keep = العمل نفسه، أبقِ اسمي
+import-name-rename = العمل نفسه، استخدم هذا الاسم
+import-name-new = عمل جديد
+import-name-yes-no = أضفه عملًا بنعم أو لا
+import-name-count = أضفه عملًا بعدد
+import-name-drop = احذف أسطره
+import-name-dropped = أسطر أسماء حذفتها ولن تُضاف: { $count }.

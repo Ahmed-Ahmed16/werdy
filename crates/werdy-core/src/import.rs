@@ -116,6 +116,12 @@ pub struct ImportPreview {
     pub bad: Vec<BadLine>,
     /// Blank entries, which change nothing.
     pub blanks: usize,
+    /// Unknown names that look like one of the owner's deeds (#501), by
+    /// the name as first written.
+    pub similar: BTreeMap<String, DeedId>,
+    /// The largest number on an unknown name's lines, a hint for a count
+    /// goal when the owner adds it as a deed (#501).
+    pub unknown_numbers: BTreeMap<String, u32>,
 }
 
 /// Why a whole import was refused.
@@ -203,7 +209,12 @@ pub fn read_import(
             if !seen_names.insert((normalise_name(name), day)) {
                 preview.bad.push(bad(BadReason::Twice));
             } else if value != ImportValue::Blank {
-                *preview.unknown_names.entry((*name).to_owned()).or_default() += 1;
+                let key = first_spelling(&preview.unknown_names, name);
+                *preview.unknown_names.entry(key.clone()).or_default() += 1;
+                if let ImportValue::Number(number) = value {
+                    let most = preview.unknown_numbers.entry(key).or_default();
+                    *most = (*most).max(number);
+                }
             }
             continue;
         };
@@ -241,7 +252,97 @@ pub fn read_import(
             }
         }
     }
+    for name in preview.unknown_names.keys() {
+        if let Some(id) = similar_deed(name, deeds) {
+            preview.similar.insert(name.clone(), id);
+        }
+    }
     Ok(preview)
+}
+
+/// The spelling a name was first written with, so `Witr` and `witr` are one
+/// unknown name.
+fn first_spelling(names: &BTreeMap<String, usize>, name: &str) -> String {
+    let wanted = normalise_name(name);
+    names
+        .keys()
+        .find(|known| normalise_name(known) == wanted)
+        .cloned()
+        .unwrap_or_else(|| name.to_owned())
+}
+
+/// The deed an unknown name most likely means (#501): the closest name after
+/// [`normalise_name`], when it differs by a small typo (one letter in five,
+/// at least one) or one name holds the other as whole words. `None` when
+/// nothing is that close, or when two deeds are equally close.
+pub fn similar_deed(name: &str, deeds: &[ImportDeed]) -> Option<DeedId> {
+    let wanted = normalise_name(name);
+    let length = wanted.chars().count();
+    if length < 3 {
+        return None;
+    }
+    let mut best: Option<(usize, DeedId)> = None;
+    let mut tie = false;
+    for deed in deeds {
+        let closest = deed
+            .names
+            .iter()
+            .filter_map(|known| {
+                let known = normalise_name(known);
+                let distance = edit_distance(&wanted, &known);
+                let limit = (length.max(known.chars().count()) / 5).max(1);
+                if distance <= limit {
+                    Some(distance)
+                } else if holds_words(&wanted, &known) || holds_words(&known, &wanted) {
+                    Some(limit + 1)
+                } else {
+                    None
+                }
+            })
+            .min();
+        let Some(distance) = closest else { continue };
+        match best {
+            Some((current, id)) if distance == current && id != deed.id => tie = true,
+            Some((current, _)) if distance >= current => {}
+            _ => {
+                best = Some((distance, deed.id));
+                tie = false;
+            }
+        }
+    }
+    if tie { None } else { best.map(|(_, id)| id) }
+}
+
+/// Whether `outer` holds every word of `inner`, in order, as whole words,
+/// and `inner` has at least three letters.
+fn holds_words(outer: &str, inner: &str) -> bool {
+    inner.chars().count() >= 3
+        && outer != inner
+        && outer
+            .split(' ')
+            .collect::<Vec<_>>()
+            .windows(inner.split(' ').count())
+            .any(|window| window.join(" ") == inner)
+}
+
+/// Letters to add, remove or change to turn one text into the other.
+fn edit_distance(left: &str, right: &str) -> usize {
+    let right: Vec<char> = right.chars().collect();
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (i, a) in left.chars().enumerate() {
+        let mut previous = row[0];
+        row[0] = i + 1;
+        for (j, b) in right.iter().enumerate() {
+            let current = row[j + 1];
+            row[j + 1] = if a == *b {
+                previous
+            } else {
+                1 + previous.min(row[j]).min(current)
+            };
+            previous = current;
+        }
+    }
+    row[right.len()]
 }
 
 /// Turns an import value into a mark for a deed with this goal (owner, Q7).

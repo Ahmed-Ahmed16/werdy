@@ -5686,4 +5686,14 @@ button.report-dot-button:focus-visible {
 .import-source-text { display: grid; gap: 2px; }
 .import-source-text small { color: var(--text-muted); font-size: var(--size-caption); }
 .import-prompt { font-size: 16px; line-height: 1.6; }
+.import-group { margin-block-start: var(--gap-m); padding-block-start: var(--gap-s); border-block-start: var(--stroke-thin) solid var(--border); }
+.import-group-title { margin: 0 0 var(--gap-xs); font-size: var(--size-label); font-weight: var(--weight-semibold); }
+.import-row { padding-block: var(--gap-s); border-block-end: var(--stroke-thin) solid var(--border); }
+.import-row:last-child { border-block-end: 0; }
+.import-row-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--gap-xs) var(--gap-s); margin: 0; font-weight: var(--weight-semibold); }
+.import-row-meta { color: var(--text-muted); font-size: var(--size-caption); font-weight: normal; }
+.import-row .settings-help { margin-block: var(--gap-xs) 0; }
+.import-choices { display: flex; flex-wrap: wrap; gap: var(--gap-xs); margin-block-start: var(--gap-s); }
+.import-choices .choice-chip { max-width: 100%; overflow-wrap: anywhere; touch-action: manipulation; }
+.import-confirm { margin-block-start: var(--gap-m); }
 .import-count { font-weight: var(--weight-semibold); }
