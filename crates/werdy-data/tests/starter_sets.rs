@@ -1483,7 +1483,7 @@ fn other_sunnah_prayers_use_known_deeds() {
 /// The Quran students' set the owner asked for on 2026-12-14, for a Quran
 /// teacher to hand to his students: last in the list, five deeds in his order.
 #[test]
-fn quran_students_set_comes_last_with_the_teachers_five_deeds() {
+fn quran_students_set_comes_last_with_the_teachers_six_deeds() {
     let catalog = builtin().expect("the shipped starter sets load");
     let last = catalog.sets.last().expect("there are sets");
     assert_eq!(last.key, "quran_students");
@@ -1506,11 +1506,17 @@ fn quran_students_set_comes_last_with_the_teachers_five_deeds() {
             ("qs_listening", Some((10, "times"))),
             ("qs_tafsir_meanings", None),
             ("quran_review", None),
+            ("qs_recitation", None),
         ]
     );
     for deed in catalog.deeds_in(last) {
         assert_eq!(deed.category, "quran", "{}", deed.key);
         assert_eq!(deed.place(), "any_time", "{}", deed.key);
-        assert_eq!(deed.schedule, Schedule::EveryDay, "{}", deed.key);
+        let expected = if deed.key == "qs_recitation" {
+            Schedule::Weekdays(vec![Weekday::Friday, Weekday::Saturday])
+        } else {
+            Schedule::EveryDay
+        };
+        assert_eq!(deed.schedule, expected, "{}", deed.key);
     }
 }
