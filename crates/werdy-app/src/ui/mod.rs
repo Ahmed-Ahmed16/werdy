@@ -1157,6 +1157,9 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     if sharing.read().selected.is_some() {
         return rsx! { sharing::WatchedScreen {} };
     }
+    // The rail and tab bar stay hidden through setup, its import step included (#504).
+    let in_app =
+        state.read().data.first_run_complete && state.read().screen != Screen::FirstRunImport;
     let demo_banner = texts.get(language, "demo-banner", &[]);
     let demo_reset = texts.get(language, "demo-reset", &[]);
     let demo_leave = texts.get(language, "demo-leave", &[]);
@@ -1169,7 +1172,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             "data-theme": theme.code(),
             "data-palette": palette.code(),
             "data-surface": surface.current.read().code(),
-            if state.read().data.first_run_complete { rail::Rail {} }
+            if in_app { rail::Rail {} }
             // The badge moment hands focus here when the control that had it
             // is gone.
             main { id: badges::FOCUS_FALLBACK, tabindex: "-1", class: match state.read().screen {
@@ -1226,7 +1229,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::Streak => rsx! { streak::StreakScreen {} },
                 }
             }
-            if state.read().data.first_run_complete { rail::BottomNav {} }
+            if in_app { rail::BottomNav {} }
             if let Some(open) = note_open().filter(|open| open.records_generation == records_generation) {
                 note::NoteDialog {
                     key: "{open:?}",
