@@ -110,7 +110,7 @@ import-preview = جاهز للإضافة: { $marks ->
        *[other] { $days } يوم
     }.
 import-nothing = لا يوجد جديد للإضافة.
-import-blanks = خانات فارغة ستبقى فارغة ولا تُحسب: { $count }.
+import-blanks = خانات فارغة لن يُضاف لها شيء: { $count }.
 import-left-out = أسطر لم تُضف الآن: { $count }. هي أسماء لم تختر لها بعد، أو أسطر لم يقرأها وِردي.
 import-confirm = أضف { $marks ->
         [one] علامة واحدة
@@ -131,7 +131,7 @@ import-done = تمت إضافة { $marks ->
         [few] { $days } أيام
         [many] { $days } يومًا
        *[other] { $days } يوم
-    }، وتظهر بعلامة «أضيف لاحقًا».
+    }. علامات الأيام التي مضى عليها أكثر من يومين تظهر بعلامة «أضيف لاحقًا».
 import-no-block = لم أجد بيانات للاستيراد. تأكد أن الرد فيه سطر WERDY IMPORT 1.
 import-too-large = حجم النص أكبر من 1 ميجابايت. قسّمه إلى أجزاء أصغر.
 import-too-many-lines = النص فيه أكثر من 20,000 سطر. قسّمه إلى أجزاء أصغر.
@@ -207,3 +207,4 @@ import-bad-unknown-value = القيمة يجب أن تكون done أو partial �
 import-bad-twice = هذا اليوم وهذا العمل جاءا في سطر سابق.
 import-bad-partial-on-count = هذا العمل بعدد، فيحتاج رقمًا لا partial.
 import-bad-not-due = هذا العمل ليس في ورقتك في ذلك اليوم.
+import-bad-same-name = عملان من أعمالك بهذا الاسم، فلا يعرف وِردي أيهما المقصود. غيّر اسم أحدهما، ثم اعرض المعاينة من جديد.

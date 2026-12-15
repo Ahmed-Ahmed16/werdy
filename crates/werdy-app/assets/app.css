@@ -5671,7 +5671,7 @@ button.report-dot-button:focus-visible {
 
 /* Import past history, issue 171 */
 .import-label { display: block; margin-block: var(--gap-s) var(--gap-xs); font-weight: var(--weight-semibold); }
-.import-text { width: 100%; font-family: inherit; font-size: 16px; }
+.import-text { width: 100%; font-family: inherit; font-size: max(16px, var(--size-body)); }
 .import-actions { display: flex; gap: var(--gap-s); margin-block: var(--gap-s); }
 .import-message { margin-block: var(--gap-s) 0; }
 .import-error { color: var(--danger); }

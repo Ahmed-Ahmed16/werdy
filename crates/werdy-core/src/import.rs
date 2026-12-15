@@ -61,6 +61,9 @@ pub enum BadReason {
     PartialOnCount,
     /// The deed is not due on that day, such as a Friday deed on a Tuesday.
     NotDue,
+    /// The name belongs to two or more of the owner's deeds, so werdy can
+    /// not tell which one the line means.
+    SameName,
 }
 
 /// A line werdy could not read, with its number in the pasted text.
@@ -146,13 +149,31 @@ impl std::error::Error for ImportRefused {}
 
 /// Reads pasted text into a preview. `first` and `end` bound the days the
 /// window can fill (`end` itself is outside), and `due` says whether a deed
-/// is due on a day.
+/// is due on a day. Each deed's count goal is its `goal`, the same on every
+/// day; `read_import_daily` takes a goal for each day instead.
 pub fn read_import(
     text: &str,
     deeds: &[ImportDeed],
     marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
-    (first, end): (WerdyDay, WerdyDay),
+    range: (WerdyDay, WerdyDay),
     due: &dyn Fn(DeedId, WerdyDay) -> bool,
+) -> Result<ImportPreview, ImportRefused> {
+    let goals: BTreeMap<DeedId, Option<u32>> =
+        deeds.iter().map(|deed| (deed.id, deed.goal)).collect();
+    let rule = |id: DeedId, day: WerdyDay| due(id, day).then(|| goals.get(&id).copied().flatten());
+    read_import_daily(text, deeds, marks, range, &rule)
+}
+
+/// Reads pasted text into a preview, like `read_import`, but asks `rule` how
+/// each deed stands on each day: `None` when the deed is not due that day,
+/// otherwise the count goal it had that day (`Some(None)` for a yes or no
+/// deed). A goal changed later never changes what an old day meant.
+pub fn read_import_daily(
+    text: &str,
+    deeds: &[ImportDeed],
+    marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
+    (first, end): (WerdyDay, WerdyDay),
+    rule: &dyn Fn(DeedId, WerdyDay) -> Option<Option<u32>>,
 ) -> Result<ImportPreview, ImportRefused> {
     if text.len() > IMPORT_MAX_BYTES {
         return Err(ImportRefused::TooLarge);
@@ -205,33 +226,40 @@ pub fn read_import(
             preview.bad.push(bad(BadReason::UnknownValue));
             continue;
         };
-        let Some(deed) = index.find(name) else {
-            if !seen_names.insert((normalise_name(name), day)) {
-                preview.bad.push(bad(BadReason::Twice));
-            } else if value != ImportValue::Blank {
-                let key = first_spelling(&preview.unknown_names, name);
-                *preview.unknown_names.entry(key.clone()).or_default() += 1;
-                if let ImportValue::Number(number) = value {
-                    let most = preview.unknown_numbers.entry(key).or_default();
-                    *most = (*most).max(number);
-                }
+        let deed = match index.find(name) {
+            Found::One(deed) => deed,
+            Found::Several => {
+                preview.bad.push(bad(BadReason::SameName));
+                continue;
             }
-            continue;
+            Found::None => {
+                if !seen_names.insert((normalise_name(name), day)) {
+                    preview.bad.push(bad(BadReason::Twice));
+                } else if value != ImportValue::Blank {
+                    let key = first_spelling(&preview.unknown_names, name);
+                    *preview.unknown_names.entry(key.clone()).or_default() += 1;
+                    if let ImportValue::Number(number) = value {
+                        let most = preview.unknown_numbers.entry(key).or_default();
+                        *most = (*most).max(number);
+                    }
+                }
+                continue;
+            }
         };
         if !seen_deeds.insert((deed.id, day)) {
             preview.bad.push(bad(BadReason::Twice));
             continue;
         }
-        if value != ImportValue::Blank && !due(deed.id, day) {
-            preview.bad.push(bad(BadReason::NotDue));
+        if value == ImportValue::Blank {
+            preview.blanks += 1;
             continue;
         }
-        let Some(mark) = convert(value, deed.goal) else {
-            if value == ImportValue::Blank {
-                preview.blanks += 1;
-            } else {
-                preview.bad.push(bad(BadReason::PartialOnCount));
-            }
+        let Some(goal) = rule(deed.id, day) else {
+            preview.bad.push(bad(BadReason::NotDue));
+            continue;
+        };
+        let Some(mark) = convert(value, goal) else {
+            preview.bad.push(bad(BadReason::PartialOnCount));
             continue;
         };
         match marks.get(&(deed.id, day)) {
@@ -389,23 +417,50 @@ pub fn normalise_name(name: &str) -> String {
     out
 }
 
+/// What a name finds among the owner's deeds.
+enum Found<'a> {
+    /// No deed goes by it.
+    None,
+    /// Exactly one deed goes by it, under one name or more.
+    One(&'a ImportDeed),
+    /// Two or more deeds go by it, so the line is left out for review.
+    Several,
+}
+
 struct NameIndex<'a> {
     by_name: BTreeMap<String, &'a ImportDeed>,
+    shared: BTreeSet<String>,
 }
 
 impl<'a> NameIndex<'a> {
     fn new(deeds: &'a [ImportDeed]) -> Self {
-        let mut by_name = BTreeMap::new();
+        let mut by_name: BTreeMap<String, &'a ImportDeed> = BTreeMap::new();
+        let mut shared = BTreeSet::new();
         for deed in deeds {
             for name in &deed.names {
-                by_name.entry(normalise_name(name)).or_insert(deed);
+                let key = normalise_name(name);
+                match by_name.get(&key) {
+                    Some(other) if other.id != deed.id => {
+                        shared.insert(key);
+                    }
+                    Some(_) => {}
+                    None => {
+                        by_name.insert(key, deed);
+                    }
+                }
             }
         }
-        Self { by_name }
+        Self { by_name, shared }
     }
 
-    fn find(&self, name: &str) -> Option<&'a ImportDeed> {
-        self.by_name.get(&normalise_name(name)).copied()
+    fn find(&self, name: &str) -> Found<'a> {
+        let key = normalise_name(name);
+        if self.shared.contains(&key) {
+            return Found::Several;
+        }
+        self.by_name
+            .get(&key)
+            .map_or(Found::None, |deed| Found::One(deed))
     }
 }
 
