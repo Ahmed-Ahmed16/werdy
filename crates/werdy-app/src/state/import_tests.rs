@@ -298,3 +298,25 @@ fn a_conflict_keeps_the_owners_mark_unless_the_import_is_picked() -> TestResult 
     );
     Ok(())
 }
+
+#[test]
+fn picks_for_names_lines_and_conflicts_that_are_gone_are_forgotten() -> TestResult {
+    use super::{ImportChoices, NameChoice};
+
+    let state = signed_up()?;
+    let mut choices = ImportChoices::default();
+    choices
+        .names
+        .insert("Duha".into(), NameChoice::NewDeed { goal: None });
+    choices
+        .names
+        .insert("Gone".into(), NameChoice::NewDeed { goal: None });
+    choices.skipped_lines.insert(2);
+    choices.skipped_lines.insert(9);
+    let text = "WERDY IMPORT 1\n2026-13-01 | Duha | done\n2026-12-01 | Duha | done\nEND";
+    let preview = state.import_preview(text).ok_or("no window")??;
+    choices.keep_only(&preview);
+    assert_eq!(choices.names.keys().collect::<Vec<_>>(), ["Duha"]);
+    assert_eq!(choices.skipped_lines.iter().collect::<Vec<_>>(), [&2]);
+    Ok(())
+}

@@ -17,6 +17,8 @@ Update (2026-12-15, #501): a name werdy does not know gets a pick on the preview
 
 Update (2026-12-15, #502): a mark that differs from the person's own is a pick on the preview, one row per day and deed, showing both marks. The person's mark stays unless they pick the import's, one row at a time or all at once. A replaced mark carries today as its entry day, so it shows "added later" like any imported mark.
 
+Update (2026-12-15, #503): each line werdy could not read is a row on the preview with its line number, its reason in plain words, a box holding the line, Fix (reads the text again with the corrected line) and Skip. A skipped line is not added, and the preview counts it apart from lines still left out. Picks for names, conflicts and lines that are gone after a fix are forgotten, so a pick never adds a deed the text no longer names. The reply can also come from a .txt or .md file, under the same 1 MB and 20,000 line limits.
+
 ## 0074 (2026-12-15): A late sign up may fill three months, and only filled days count
 This replaces the week in 0050. When a person finishes first run, their setup deeds start 90 days before that day (`LATE_SIGN_UP_DAYS`), so they can fill in up to three months. A day in that window counts only once they mark at least one deed on it. Then the whole day counts like any other day, so a deed left blank that day is Missed. A day they never touch counts nowhere: not in reports, streaks, strips, a watcher's view or a cohort. Clearing every mark on a day takes it out again.
 

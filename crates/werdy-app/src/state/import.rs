@@ -42,6 +42,27 @@ pub struct ImportChoices {
     /// Days where the import's mark replaces the owner's (#502). Every
     /// other conflict keeps the owner's mark.
     pub use_import: std::collections::BTreeSet<(DeedId, WerdyDay)>,
+    /// Bad lines the owner chose to skip, by line number (#503). They stay
+    /// out of the import either way; skipping only says they were seen.
+    pub skipped_lines: std::collections::BTreeSet<usize>,
+}
+
+impl ImportChoices {
+    /// Forgets picks for names and lines that are no longer in `preview`,
+    /// after the text changed, so a pick never adds a deed the text no
+    /// longer names.
+    pub fn keep_only(&mut self, preview: &ImportPreview) {
+        self.names
+            .retain(|name, _| preview.unknown_names.contains_key(name));
+        self.use_import.retain(|key| {
+            preview
+                .conflicts
+                .iter()
+                .any(|conflict| (conflict.deed, conflict.day) == *key)
+        });
+        self.skipped_lines
+            .retain(|line| preview.bad.iter().any(|bad| bad.line == *line));
+    }
 }
 
 impl ImportChoices {

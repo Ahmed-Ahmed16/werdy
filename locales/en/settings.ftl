@@ -191,3 +191,28 @@ import-conflict-keep = Keep mine
 import-conflict-use = Use import
 import-conflict-keep-all = Keep all mine
 import-conflict-use-all = Use import for all
+
+## Import: lines werdy could not read, and upload (#503)
+import-upload = Upload a .txt or .md file
+import-upload-type = Pick a .txt or .md file. Save the reply as a text file first.
+import-upload-failed = Could not read that file. Try again, or paste the reply instead.
+import-bad-title = { $count ->
+    [one] 1 line werdy could not read
+   *[other] { $count } lines werdy could not read
+}
+import-bad-help = Fix a line in its box and tap Fix to read it again, or skip it. A skipped line is not added.
+import-bad-line = Line { $line }
+import-bad-fix = Fix
+import-bad-skip = Skip
+import-bad-skipped = { $count ->
+    [one] You skipped 1 line.
+   *[other] You skipped { $count } lines.
+}
+import-bad-not-three-fields = It needs three parts: date | deed | value.
+import-bad-no-date = The date is not a real YYYY-MM-DD date.
+import-bad-outside-window = The day is outside the days you can import.
+import-bad-no-deed = The deed name is missing.
+import-bad-unknown-value = The value must be done, partial, missed, a number, or empty.
+import-bad-twice = This day and deed came already on an earlier line.
+import-bad-partial-on-count = This deed counts, so it needs a number, not partial.
+import-bad-not-due = This deed is not on your sheet that day.
