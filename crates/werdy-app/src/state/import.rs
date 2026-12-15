@@ -233,6 +233,7 @@ impl AppState {
     /// A mark already there is kept, and a deed no longer live is skipped.
     /// `None` when import has closed since the preview was read, and then
     /// nothing changes.
+    #[cfg(test)]
     pub fn apply_import(&mut self, preview: &ImportPreview) -> Option<ImportWritten> {
         self.write_import(preview, &BTreeSet::new())
     }
