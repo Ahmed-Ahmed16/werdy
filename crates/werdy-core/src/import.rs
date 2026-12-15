@@ -1,0 +1,343 @@
+//! Reading an import of past history (#171, decision 0075). The user runs a
+//! ready prompt in an AI chat of their own with their old record, and pastes
+//! the answer here. This module reads that answer into a preview. It is pure:
+//! the app shows the preview and saves only what the owner confirms.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::{DeedId, Mark, MarkEntry, WerdyDay};
+
+/// The line that starts an import block, version 1.
+pub const IMPORT_START: &str = "WERDY IMPORT 1";
+/// The line that ends an import block.
+pub const IMPORT_END: &str = "END";
+/// The most text an import may hold.
+pub const IMPORT_MAX_BYTES: usize = 1_000_000;
+/// The most lines an import may hold.
+pub const IMPORT_MAX_LINES: usize = 20_000;
+
+/// One of the owner's deeds, as the import sees it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ImportDeed {
+    /// The deed.
+    pub id: DeedId,
+    /// Every name it goes by: Arabic, English or the text the owner typed.
+    pub names: Vec<String>,
+    /// The count goal, when the deed counts toward one.
+    pub goal: Option<u32>,
+}
+
+/// A value as the import writes it, before it meets a deed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImportValue {
+    /// `done`, a tick.
+    Done,
+    /// `partial`.
+    Partial,
+    /// `missed`, a cross.
+    Missed,
+    /// A whole number.
+    Number(u32),
+    /// An empty box. It never counts.
+    Blank,
+}
+
+/// Why a line could not be read.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum BadReason {
+    /// The line does not have three fields split by `|`.
+    NotThreeFields,
+    /// The date is not a Gregorian `YYYY-MM-DD`.
+    NoDate,
+    /// The date is outside the days the window can fill.
+    OutsideWindow,
+    /// The deed name is empty.
+    NoDeed,
+    /// The value is not one werdy reads.
+    UnknownValue,
+    /// The same day and deed appear twice, under one name or two.
+    Twice,
+    /// `partial` on a deed with a count goal, which needs a number (0011).
+    PartialOnCount,
+    /// The deed is not due on that day, such as a Friday deed on a Tuesday.
+    NotDue,
+}
+
+/// A line werdy could not read, with its number in the pasted text.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BadLine {
+    /// Line number in the pasted text, from 1.
+    pub line: usize,
+    /// The line as pasted.
+    pub text: String,
+    /// Why it was not read.
+    pub reason: BadReason,
+}
+
+/// A mark the import would write.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImportFill {
+    /// The deed.
+    pub deed: DeedId,
+    /// The day.
+    pub day: WerdyDay,
+    /// The mark.
+    pub mark: Mark,
+}
+
+/// A day and deed where the import and werdy hold different marks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImportConflict {
+    /// The deed.
+    pub deed: DeedId,
+    /// The day.
+    pub day: WerdyDay,
+    /// The mark already in werdy.
+    pub mine: Mark,
+    /// The mark the import holds.
+    pub imported: Mark,
+}
+
+/// What reading an import found. Every number shown comes from here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImportPreview {
+    /// Whether the text held a start line at all.
+    pub found_block: bool,
+    /// Marks to write: matched deeds, no conflict, not blank.
+    pub fills: Vec<ImportFill>,
+    /// Days that get at least one mark.
+    pub days: BTreeSet<WerdyDay>,
+    /// Lines whose deed name matches no deed, by the name as first written,
+    /// with how many lines carry it.
+    pub unknown_names: BTreeMap<String, usize>,
+    /// Marks that differ from one already in werdy.
+    pub conflicts: Vec<ImportConflict>,
+    /// Lines that could not be read.
+    pub bad: Vec<BadLine>,
+    /// Blank entries, which change nothing.
+    pub blanks: usize,
+}
+
+/// Why a whole import was refused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImportRefused {
+    /// More than `IMPORT_MAX_BYTES`.
+    TooLarge,
+    /// More than `IMPORT_MAX_LINES` lines.
+    TooManyLines,
+}
+
+impl std::fmt::Display for ImportRefused {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::TooLarge => "the import is larger than 1 MB",
+            Self::TooManyLines => "the import has more than 20,000 lines",
+        })
+    }
+}
+
+impl std::error::Error for ImportRefused {}
+
+/// Reads pasted text into a preview. `first` and `end` bound the days the
+/// window can fill (`end` itself is outside), and `due` says whether a deed
+/// is due on a day.
+pub fn read_import(
+    text: &str,
+    deeds: &[ImportDeed],
+    marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
+    (first, end): (WerdyDay, WerdyDay),
+    due: &dyn Fn(DeedId, WerdyDay) -> bool,
+) -> Result<ImportPreview, ImportRefused> {
+    if text.len() > IMPORT_MAX_BYTES {
+        return Err(ImportRefused::TooLarge);
+    }
+    if text.lines().count() > IMPORT_MAX_LINES {
+        return Err(ImportRefused::TooManyLines);
+    }
+    let index = NameIndex::new(deeds);
+    let mut preview = ImportPreview::default();
+    let mut seen_names: BTreeSet<(String, WerdyDay)> = BTreeSet::new();
+    let mut seen_deeds: BTreeSet<(DeedId, WerdyDay)> = BTreeSet::new();
+    let mut inside = false;
+    for (number, raw) in text.lines().enumerate() {
+        let line = raw.trim().trim_start_matches('\u{feff}');
+        if !inside {
+            inside = line.eq_ignore_ascii_case(IMPORT_START);
+            preview.found_block |= inside;
+            continue;
+        }
+        if line.eq_ignore_ascii_case(IMPORT_END) {
+            inside = false;
+            continue;
+        }
+        if line.is_empty() || line.starts_with("```") {
+            continue;
+        }
+        let bad = |reason| BadLine {
+            line: number + 1,
+            text: raw.trim().to_owned(),
+            reason,
+        };
+        let fields: Vec<&str> = line.split('|').map(str::trim).collect();
+        let [date, name, value] = fields.as_slice() else {
+            preview.bad.push(bad(BadReason::NotThreeFields));
+            continue;
+        };
+        let Some(day) = parse_date(date) else {
+            preview.bad.push(bad(BadReason::NoDate));
+            continue;
+        };
+        if day < first || day >= end {
+            preview.bad.push(bad(BadReason::OutsideWindow));
+            continue;
+        }
+        if name.is_empty() {
+            preview.bad.push(bad(BadReason::NoDeed));
+            continue;
+        }
+        let Some(value) = parse_value(value) else {
+            preview.bad.push(bad(BadReason::UnknownValue));
+            continue;
+        };
+        let Some(deed) = index.find(name) else {
+            if !seen_names.insert((normalise_name(name), day)) {
+                preview.bad.push(bad(BadReason::Twice));
+            } else if value != ImportValue::Blank {
+                *preview.unknown_names.entry((*name).to_owned()).or_default() += 1;
+            }
+            continue;
+        };
+        if !seen_deeds.insert((deed.id, day)) {
+            preview.bad.push(bad(BadReason::Twice));
+            continue;
+        }
+        if value != ImportValue::Blank && !due(deed.id, day) {
+            preview.bad.push(bad(BadReason::NotDue));
+            continue;
+        }
+        let Some(mark) = convert(value, deed.goal) else {
+            if value == ImportValue::Blank {
+                preview.blanks += 1;
+            } else {
+                preview.bad.push(bad(BadReason::PartialOnCount));
+            }
+            continue;
+        };
+        match marks.get(&(deed.id, day)) {
+            Some(entry) if entry.mark == mark => {}
+            Some(entry) => preview.conflicts.push(ImportConflict {
+                deed: deed.id,
+                day,
+                mine: entry.mark,
+                imported: mark,
+            }),
+            None => {
+                preview.days.insert(day);
+                preview.fills.push(ImportFill {
+                    deed: deed.id,
+                    day,
+                    mark,
+                });
+            }
+        }
+    }
+    Ok(preview)
+}
+
+/// Turns an import value into a mark for a deed with this goal (owner, Q7).
+/// `None` for a blank, and for `partial` on a deed with a count goal.
+pub fn convert(value: ImportValue, goal: Option<u32>) -> Option<Mark> {
+    match (value, goal) {
+        (ImportValue::Blank, _) => None,
+        (ImportValue::Missed | ImportValue::Number(0), _) => Some(Mark::Missed),
+        (ImportValue::Done, None) | (ImportValue::Number(_), None) => Some(Mark::Done),
+        (ImportValue::Partial, None) => Some(Mark::partial_without_target()),
+        (ImportValue::Partial, Some(_)) => None,
+        (ImportValue::Done, Some(goal)) => Some(Mark::Count(goal)),
+        (ImportValue::Number(count), Some(_)) => Some(Mark::Count(count)),
+    }
+}
+
+/// A name as matching compares it: trimmed, inner spaces collapsed, lower
+/// case, Arabic diacritics and kashida removed, and the letter forms people
+/// swap read as one.
+pub fn normalise_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut space = false;
+    for ch in name.trim().chars().flat_map(char::to_lowercase) {
+        let ch = match ch {
+            'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
+            'ى' => 'ي',
+            'ة' => 'ه',
+            'ؤ' => 'و',
+            'ئ' => 'ي',
+            // Diacritics, the dagger alef and kashida.
+            '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' => continue,
+            _ => ch,
+        };
+        if ch.is_whitespace() {
+            space = !out.is_empty();
+            continue;
+        }
+        if space {
+            out.push(' ');
+            space = false;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+struct NameIndex<'a> {
+    by_name: BTreeMap<String, &'a ImportDeed>,
+}
+
+impl<'a> NameIndex<'a> {
+    fn new(deeds: &'a [ImportDeed]) -> Self {
+        let mut by_name = BTreeMap::new();
+        for deed in deeds {
+            for name in &deed.names {
+                by_name.entry(normalise_name(name)).or_insert(deed);
+            }
+        }
+        Self { by_name }
+    }
+
+    fn find(&self, name: &str) -> Option<&'a ImportDeed> {
+        self.by_name.get(&normalise_name(name)).copied()
+    }
+}
+
+/// Reads `YYYY-MM-DD`, with Arabic or Persian digits too.
+fn parse_date(text: &str) -> Option<WerdyDay> {
+    let digits = western_digits(text);
+    let mut parts = digits.split('-');
+    let year = parts.next()?.parse().ok()?;
+    let month = parts.next()?.parse().ok()?;
+    let day = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    WerdyDay::new(year, month, day).ok()
+}
+
+fn parse_value(text: &str) -> Option<ImportValue> {
+    let value = western_digits(text).to_lowercase();
+    match value.as_str() {
+        "" => Some(ImportValue::Blank),
+        "done" => Some(ImportValue::Done),
+        "partial" => Some(ImportValue::Partial),
+        "missed" => Some(ImportValue::Missed),
+        number => number.parse().ok().map(ImportValue::Number),
+    }
+}
+
+fn western_digits(text: &str) -> String {
+    text.chars()
+        .map(|ch| match ch {
+            '\u{0660}'..='\u{0669}' => char::from(b'0' + (ch as u32 - 0x0660) as u8),
+            '\u{06F0}'..='\u{06F9}' => char::from(b'0' + (ch as u32 - 0x06F0) as u8),
+            _ => ch,
+        })
+        .collect()
+}

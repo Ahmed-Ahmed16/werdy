@@ -43,8 +43,9 @@ pub struct SettingsRow {
 }
 
 /// The rows of the Settings home, in order. Install shows only while werdy
-/// can still be installed. Support has no row: it lives in the bottom bar.
-pub fn settings_rows(installable: bool) -> Vec<SettingsRow> {
+/// can still be installed, and Import only while the sign up window can
+/// still take an import. Support has no row: it lives in the bottom bar.
+pub fn settings_rows(installable: bool, importable: bool) -> Vec<SettingsRow> {
     let row = |page, group, title, summary, icon| SettingsRow {
         page,
         group,
@@ -75,6 +76,15 @@ pub fn settings_rows(installable: bool) -> Vec<SettingsRow> {
             line::PIN,
         ),
     ];
+    if importable {
+        rows.push(row(
+            SettingsPage::Import,
+            SettingsGroup::App,
+            "settings-import",
+            "settings-import-summary",
+            line::IMPORT,
+        ));
+    }
     if installable {
         rows.push(row(
             SettingsPage::Install,
@@ -111,7 +121,11 @@ fn installable() -> bool {
 pub fn SettingsScreen() -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
-    let rows = settings_rows(installable());
+    let importable = use_context::<Signal<AppState>>()
+        .read()
+        .import_window()
+        .is_some();
+    let rows = settings_rows(installable(), importable);
     let account = {
         let enabled = try_use_context::<crate::account::runtime::AccountHandle>()
             .is_some_and(|handle| handle.0.enabled);
@@ -232,7 +246,7 @@ fn project_link_events(_url: &'static str) -> Vec<Attribute> {
 pub fn SettingsPageScreen(page: SettingsPage) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
-    let (title, icon) = settings_rows(true)
+    let (title, icon) = settings_rows(true, true)
         .into_iter()
         .find(|row| row.page == page)
         .map_or(("nav-settings", line::GEAR), |row| (row.title, row.icon));
@@ -259,6 +273,7 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
         SettingsPage::Appearance => rsx! { AppearanceSettings {} },
         SettingsPage::Location => rsx! { LocationSettings {} },
         SettingsPage::Install => install,
+        SettingsPage::Import => rsx! { super::import::ImportSettings {} },
         SettingsPage::Account => rsx! { super::account::AccountSection {} },
     };
 
@@ -625,7 +640,7 @@ mod tests {
     }
 
     fn pages(installable: bool) -> Vec<SettingsPage> {
-        settings_rows(installable)
+        settings_rows(installable, false)
             .iter()
             .map(|row| row.page)
             .collect()
@@ -639,11 +654,29 @@ mod tests {
             pages(true),
             [Notifications, Appearance, Location, Install, Account]
         );
+        let with_import: Vec<SettingsPage> = settings_rows(true, true)
+            .iter()
+            .map(|row| row.page)
+            .collect();
+        assert_eq!(
+            with_import,
+            [
+                Notifications,
+                Appearance,
+                Location,
+                Import,
+                Install,
+                Account
+            ]
+        );
     }
 
     #[test]
     fn rows_are_grouped_app_then_account() {
-        let groups: Vec<SettingsGroup> = settings_rows(true).iter().map(|row| row.group).collect();
+        let groups: Vec<SettingsGroup> = settings_rows(true, true)
+            .iter()
+            .map(|row| row.group)
+            .collect();
         let mut sorted = groups.clone();
         sorted.sort();
         assert_eq!(groups, sorted, "a group is split or out of order");
@@ -652,7 +685,7 @@ mod tests {
     #[test]
     fn every_row_has_text_in_both_languages_and_its_own_icon() {
         let texts = Texts::load();
-        let rows = settings_rows(true);
+        let rows = settings_rows(true, true);
         for (index, row) in rows.iter().enumerate() {
             for key in [row.title, row.summary, row.group.label()] {
                 for language in [Language::Arabic, Language::English] {

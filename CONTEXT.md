@@ -100,6 +100,14 @@ _Avoid_: check, tick, status
 A mark entered more than 2 days after its werdy day. It counts like any mark and carries an "added later" sign.
 _Avoid_: backfill, edit
 
+**Sign up window**:
+The 90 days before the day a person finished first run. They may fill those days, and a day there counts only once it has a mark (0074).
+_Avoid_: backfill period, grace window
+
+**Import**:
+Marks for the sign up window brought in at once from a pasted reply in the fixed `WERDY IMPORT 1` format, after a preview and a confirm (0075). An imported mark is a late mark when its day is more than 2 days back.
+_Avoid_: sync, restore, upload
+
 **Missed**:
 A mark worth 0. A due deed still unmarked when its werdy day ends is Missed. A once a week deed is only Missed this way at the end of Friday, and a when it comes up deed never is.
 _Avoid_: failed, skipped

@@ -1,0 +1,284 @@
+//! Reading a pasted import of past history (#171, #499, decision 0075).
+
+use std::collections::BTreeMap;
+
+use werdy_core::{
+    BadReason, DeedId, Error, IMPORT_MAX_BYTES, ImportDeed, ImportRefused, ImportValue, Mark,
+    MarkEntry, WerdyDay, convert, normalise_name, read_import,
+};
+
+fn day(month: u8, day: u8) -> Result<WerdyDay, Error> {
+    WerdyDay::new(2026, month, day)
+}
+
+fn deeds() -> Vec<ImportDeed> {
+    vec![
+        ImportDeed {
+            id: DeedId(1),
+            names: vec!["صلاة الفجر في جماعة".into(), "Fajr in congregation".into()],
+            goal: None,
+        },
+        ImportDeed {
+            id: DeedId(2),
+            names: vec!["الاستغفار".into(), "Istighfar".into()],
+            goal: Some(100),
+        },
+    ]
+}
+
+fn block(lines: &str) -> String {
+    format!("Here is your record:\n```\nWERDY IMPORT 1\n{lines}\nEND\n```\nThanks")
+}
+
+type Marks = BTreeMap<(DeedId, WerdyDay), MarkEntry>;
+
+fn always(_: DeedId, _: WerdyDay) -> bool {
+    true
+}
+
+#[test]
+fn a_mark_on_a_day_the_deed_is_not_due_is_a_bad_line() -> Result<(), Error> {
+    let not_on_the_first = |id: DeedId, on: WerdyDay| -> bool {
+        !(id == DeedId(2) && day(11, 1).is_ok_and(|first| first == on))
+    };
+    let text = block("2026-11-01 | Istighfar | 3\n2026-11-02 | Istighfar | 3");
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &not_on_the_first,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert_eq!(preview.fills.len(), 1);
+    assert_eq!(preview.bad[0].reason, BadReason::NotDue);
+    Ok(())
+}
+
+#[test]
+fn reads_marks_for_known_deeds_in_either_language() -> Result<(), Error> {
+    let text = block(
+        "2026-11-01 | صلاة الفجر في جماعة | done\n\
+         2026-11-01 | istighfar | 70\n\
+         2026-11-02 | Fajr in congregation | missed",
+    );
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert!(preview.found_block);
+    assert_eq!(preview.fills.len(), 3);
+    assert_eq!(preview.days.len(), 2);
+    assert_eq!(preview.fills[1].deed, DeedId(2));
+    assert_eq!(preview.fills[1].mark, Mark::Count(70));
+    assert_eq!(preview.fills[2].mark, Mark::Missed);
+    assert!(preview.bad.is_empty() && preview.unknown_names.is_empty());
+    Ok(())
+}
+
+#[test]
+fn names_match_without_diacritics_letter_forms_or_extra_spaces() {
+    assert_eq!(
+        normalise_name("  صَلاةُ   الفجر  في جَماعة "),
+        normalise_name("صلاه الفجر في جماعه")
+    );
+    assert_eq!(normalise_name("إستغفار"), normalise_name("استغفار"));
+    assert_eq!(
+        normalise_name("FAJR  In Congregation"),
+        "fajr in congregation"
+    );
+}
+
+#[test]
+fn converts_values_by_the_deed_goal() {
+    assert_eq!(convert(ImportValue::Done, None), Some(Mark::Done));
+    assert_eq!(
+        convert(ImportValue::Done, Some(100)),
+        Some(Mark::Count(100))
+    );
+    assert_eq!(convert(ImportValue::Number(3), None), Some(Mark::Done));
+    assert_eq!(convert(ImportValue::Number(0), None), Some(Mark::Missed));
+    assert_eq!(
+        convert(ImportValue::Number(0), Some(100)),
+        Some(Mark::Missed)
+    );
+    assert_eq!(
+        convert(ImportValue::Partial, None),
+        Some(Mark::partial_without_target())
+    );
+    assert_eq!(convert(ImportValue::Partial, Some(100)), None);
+    assert_eq!(convert(ImportValue::Blank, None), None);
+}
+
+#[test]
+fn blanks_never_count_and_unknown_names_are_grouped() -> Result<(), Error> {
+    let text = block(
+        "2026-11-01 | صلاة الفجر في جماعة |\n\
+         2026-11-01 | Tahajjud | done\n\
+         2026-11-02 | tahajjud | done\n\
+         2026-11-03 | Tahajjud |",
+    );
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert!(preview.fills.is_empty());
+    assert_eq!(preview.blanks, 1);
+    assert_eq!(preview.unknown_names.get("Tahajjud"), Some(&1));
+    assert_eq!(preview.unknown_names.get("tahajjud"), Some(&1));
+    Ok(())
+}
+
+#[test]
+fn lists_bad_lines_with_their_reason() -> Result<(), Error> {
+    let text = block(
+        "2026-11-01 | Istighfar\n\
+         1 Nov | Istighfar | 3\n\
+         2026-08-01 | Istighfar | 3\n\
+         2026-12-15 | Istighfar | 3\n\
+         2026-11-01 |  | done\n\
+         2026-11-01 | Istighfar | lots\n\
+         2026-11-01 | Istighfar | 3\n\
+         2026-11-01 | الاستغفار | 4\n\
+         2026-11-02 | Istighfar | partial",
+    );
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    let reasons: Vec<BadReason> = preview.bad.iter().map(|bad| bad.reason).collect();
+    assert_eq!(
+        reasons,
+        vec![
+            BadReason::NotThreeFields,
+            BadReason::NoDate,
+            BadReason::OutsideWindow,
+            BadReason::OutsideWindow,
+            BadReason::NoDeed,
+            BadReason::UnknownValue,
+            BadReason::Twice,
+            BadReason::PartialOnCount,
+        ]
+    );
+    // The same deed on the same day under its Arabic name is the same deed,
+    // so the second line is read as twice and only the first fills.
+    assert_eq!(preview.fills.len(), 1);
+    assert_eq!(preview.bad[0].line, 4);
+    Ok(())
+}
+
+#[test]
+fn the_same_day_and_deed_name_twice_is_a_bad_line() -> Result<(), Error> {
+    let text = block("2026-11-01 | Istighfar | 3\n2026-11-01 | istighfar | 5");
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert_eq!(preview.fills.len(), 1);
+    assert_eq!(preview.bad[0].reason, BadReason::Twice);
+    Ok(())
+}
+
+#[test]
+fn a_mark_already_in_werdy_is_a_conflict_unless_it_agrees() -> Result<(), Error> {
+    let mut marks = Marks::new();
+    marks.insert(
+        (DeedId(1), day(11, 1)?),
+        MarkEntry::new(Mark::Done, day(11, 1)?),
+    );
+    marks.insert(
+        (DeedId(1), day(11, 2)?),
+        MarkEntry::new(Mark::Done, day(11, 2)?),
+    );
+    let text = block(
+        "2026-11-01 | Fajr in congregation | done\n\
+         2026-11-02 | Fajr in congregation | missed",
+    );
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &marks,
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert!(preview.fills.is_empty());
+    assert_eq!(preview.conflicts.len(), 1);
+    assert_eq!(preview.conflicts[0].mine, Mark::Done);
+    assert_eq!(preview.conflicts[0].imported, Mark::Missed);
+    Ok(())
+}
+
+#[test]
+fn reads_arabic_digits_and_ignores_text_outside_the_block() -> Result<(), Error> {
+    let text = "WERDY IMPORT 1\n٢٠٢٦-١١-٠١ | Istighfar | ٤٠\nEND\n2026-11-02 | Istighfar | 9";
+    let preview = read_import(
+        text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert_eq!(preview.fills.len(), 1);
+    assert_eq!(preview.fills[0].mark, Mark::Count(40));
+    Ok(())
+}
+
+#[test]
+fn text_with_no_block_reads_as_nothing_found() -> Result<(), Error> {
+    let preview = read_import(
+        "2026-11-01 | Istighfar | 3",
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert!(!preview.found_block);
+    assert!(preview.fills.is_empty());
+    Ok(())
+}
+
+#[test]
+fn refuses_text_over_the_limits() -> Result<(), Error> {
+    let big = "x".repeat(IMPORT_MAX_BYTES + 1);
+    assert_eq!(
+        read_import(
+            &big,
+            &deeds(),
+            &Marks::new(),
+            (day(9, 20)?, day(12, 15)?),
+            &always
+        ),
+        Err(ImportRefused::TooLarge)
+    );
+    let many = "\n".repeat(20_001);
+    assert_eq!(
+        read_import(
+            &many,
+            &deeds(),
+            &Marks::new(),
+            (day(9, 20)?, day(12, 15)?),
+            &always
+        ),
+        Err(ImportRefused::TooManyLines)
+    );
+    Ok(())
+}
