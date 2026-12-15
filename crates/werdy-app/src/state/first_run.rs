@@ -109,6 +109,31 @@ impl AppState {
         self.screen = screen;
     }
 
+    /// Ends setup from its summary. While the sign up window can still be
+    /// filled, the import step opens before the sheet (#504). Setup is saved
+    /// as complete first, so the window is open and the prompt lists the
+    /// right days and deeds, and a reload on this step opens the sheet.
+    pub fn finish_first_run_with_import(&mut self) {
+        self.finish_first_run(Screen::Sheet);
+        if self.import_window().is_some() {
+            self.screen = Screen::FirstRunImport;
+        }
+    }
+
+    /// Whether ending setup now would open the import step, so the summary
+    /// can say Next instead of Open today's sheet.
+    pub fn first_run_import_follows(&self) -> bool {
+        let mut trial = self.clone();
+        trial.finish_first_run_with_import();
+        trial.screen == Screen::FirstRunImport
+    }
+
+    /// Leaves the import step for the sheet, whether or not anything was
+    /// imported. Skip changes nothing else.
+    pub fn leave_first_run_import(&mut self) {
+        self.show_screen(Screen::Sheet);
+    }
+
     /// Adds or removes one ready set or Academy level on the first run sets
     /// step. The levels sit apart from the sets there (#496).
     pub fn toggle_first_run_set(&mut self, key: &str) -> Result<(), EditorError> {

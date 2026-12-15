@@ -269,6 +269,7 @@ pub fn SummaryStep() -> Element {
         return rsx! { p { class: "editor-error", role: "alert", {i18n.t("sets-data-error")} } };
     };
     let total = rows.iter().map(|row| row.1).sum::<usize>();
+    let import_next = state.read().first_run_import_follows();
     rsx! {
         section { class: "first-run-screen",
             header { class: "first-run-header",
@@ -290,7 +291,7 @@ pub fn SummaryStep() -> Element {
                 }
             }
             footer { class: "first-run-footer",
-                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.finish_first_run(Screen::Sheet)), {i18n.t("first-run-summary-open")} }
+                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.finish_first_run_with_import()), {i18n.t(if import_next { "first-run-next" } else { "first-run-summary-open" })} }
                 div { class: "first-run-secondary-links",
                     button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_summary(watcher_step)), {i18n.t("first-run-back")} }
                 }
@@ -651,5 +652,33 @@ mod tests {
         assert!(quran_at < title_at && title_at < level_at);
         assert!(html.contains(&texts.get(Language::Arabic, "set-levels-2-3", &[])));
         assert!(html.contains(&texts.get(Language::Arabic, "set-level-advanced", &[])));
+    }
+}
+
+/// The last step of setup (#504): fill past days from another app, or skip.
+/// It is the same import as in Settings.
+#[component]
+pub fn FirstRunImportStep() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let mut imported = use_signal(|| false);
+    rsx! {
+        section { class: "first-run-screen",
+            header { class: "first-run-header",
+                span { class: "rail-brand", {i18n.t("app-name")} }
+                h1 { {i18n.t("first-run-import-title")} }
+                p { {i18n.t("first-run-import-help")} }
+            }
+            super::import::ImportSettings { on_done: move |_| imported.set(true) }
+            footer { class: "first-run-footer",
+                if imported() {
+                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.leave_first_run_import()), {i18n.t("first-run-summary-open")} }
+                } else {
+                    div { class: "first-run-secondary-links",
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.leave_first_run_import()), {i18n.t("first-run-import-skip")} }
+                    }
+                }
+            }
+        }
     }
 }

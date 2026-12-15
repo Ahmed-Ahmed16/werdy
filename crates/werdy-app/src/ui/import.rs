@@ -152,8 +152,10 @@ fn dropped(base: &ImportPreview, choices: &ImportChoices) -> usize {
         .sum()
 }
 
+/// The import page. `on_done` hears of each import that wrote marks, so the
+/// setup step can swap Skip for Open today's sheet (#504).
 #[component]
-pub fn ImportSettings() -> Element {
+pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
@@ -498,6 +500,9 @@ pub fn ImportSettings() -> Element {
                                             text.set(String::new());
                                             choices.set(ImportChoices::default());
                                             step.set(ImportStep::Done { marks: written, days });
+                                            if let Some(on_done) = on_done {
+                                                on_done.call(());
+                                            }
                                         }
                                     },
                                     {count("import-confirm", &[("marks", marks)])}

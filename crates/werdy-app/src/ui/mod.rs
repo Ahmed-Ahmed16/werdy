@@ -1173,7 +1173,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             // The badge moment hands focus here when the control that had it
             // is gone.
             main { id: badges::FOCUS_FALLBACK, tabindex: "-1", class: match state.read().screen {
-                Screen::FirstRunSets | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::SetPicker => "onboarding-content",
+                Screen::FirstRunSets | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::FirstRunImport | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
                 Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard | Screen::Streak => "page-content",
@@ -1206,6 +1206,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::FirstRunLocation => rsx! { first_run::LocationStep {} },
                     Screen::FirstRunWatcher => rsx! { first_run::WatcherStep {} },
                     Screen::FirstRunSummary => rsx! { first_run::SummaryStep {} },
+                    Screen::FirstRunImport => rsx! { first_run::FirstRunImportStep {} },
                     Screen::SetPicker => rsx! { first_run::SetPicker {} },
                     Screen::Sheet => rsx! {
                         header::DayHeader {}
