@@ -601,3 +601,70 @@ fn the_cohort_prayers_card_is_kept_per_period() -> Result {
     assert_eq!(builds, 2);
     Ok(())
 }
+
+fn draft(name: &str) -> super::CustomDeedDraft {
+    super::CustomDeedDraft {
+        name: name.into(),
+        weekdays: None,
+        goal: None,
+    }
+}
+
+#[test]
+fn a_custom_deed_with_no_choices_is_daily_without_a_goal() -> Result {
+    let deed = draft("  درس الأسبوع ")
+        .deed()
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(deed.name, werdy_store::DeedName::Text("درس الأسبوع".into()));
+    assert_eq!(deed.rule.schedule, werdy_core::Schedule::EveryDay);
+    assert_eq!(deed.rule.target, None);
+    assert_eq!(deed.starter_key, None);
+    Ok(())
+}
+
+#[test]
+fn a_custom_deed_keeps_its_days_and_count_goal() -> Result {
+    use werdy_core::Weekday;
+    let mut wanted = draft("تكرار");
+    wanted.weekdays = Some([Weekday::Friday, Weekday::Saturday].into_iter().collect());
+    wanted.goal = Some((10, "times".into()));
+    let deed = wanted.deed().map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        deed.rule.schedule,
+        werdy_core::Schedule::Weekdays([Weekday::Friday, Weekday::Saturday].into_iter().collect())
+    );
+    assert_eq!(
+        deed.rule.target,
+        Some(werdy_core::Target::new(10, "times")?)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_custom_deed_needs_a_name_a_day_and_a_real_goal() {
+    use super::CustomDeedError;
+    assert_eq!(draft("   ").deed(), Err(CustomDeedError::EmptyName));
+    let mut no_day = draft("تكرار");
+    no_day.weekdays = Some(Default::default());
+    assert_eq!(no_day.deed(), Err(CustomDeedError::NoWeekday));
+    let mut zero = draft("تكرار");
+    zero.goal = Some((0, "times".into()));
+    assert_eq!(zero.deed(), Err(CustomDeedError::InvalidGoal));
+}
+
+#[test]
+fn a_cohort_deed_with_a_count_goal_reaches_every_student_with_its_goal() -> Result {
+    let mut source = demo()?;
+    let mut wanted = draft("تكرار");
+    wanted.goal = Some((10, "times".into()));
+    let deed = wanted.deed().map_err(|e| format!("{e:?}"))?;
+    source
+        .add_deed(&DeedScope::Cohort("cohort-1".into()), deed, today()?)
+        .map_err(|error| format!("{error:?}"))?;
+    for student in source.students("cohort-1") {
+        let newest = student.records.deeds.last().ok_or("no deed")?;
+        let rule = newest.rule_on(today()?).ok_or("no rule")?;
+        assert_eq!(rule.target, Some(werdy_core::Target::new(10, "times")?));
+    }
+    Ok(())
+}

@@ -7,18 +7,16 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{
-    CategoryKey, DeedId, DeedRule, FlagState, PrayerPeriod, Schedule, SlotKey, Weekday, WerdyDay,
-};
+use werdy_core::{DeedId, FlagState, PrayerPeriod, Weekday, WerdyDay};
 use werdy_store::DeedName;
 
 use super::context::{I18n, use_i18n};
 use super::icons::{CheckIcon, CrossIcon, HalfIcon, LineIcon, line};
 use super::prayer_icon::PrayerIcon;
 use crate::cohort::{
-    BlockMemo, CalendarDay, CohortInfo, CohortSource, CohortSummary, DeedRow, DeedScope, MarkKind,
-    NewDeed, PrayerBlock, RowsMemo, StudentInfo, StudentRow, Tone, cohort_summary, dashboard_rows,
-    deed_rows, month_calendar, prayer_block,
+    BlockMemo, CalendarDay, CohortInfo, CohortSource, CohortSummary, CustomDeedDraft,
+    CustomDeedError, DeedRow, DeedScope, MarkKind, NewDeed, PrayerBlock, RowsMemo, StudentInfo,
+    StudentRow, Tone, cohort_summary, dashboard_rows, deed_rows, month_calendar, prayer_block,
 };
 use crate::{account::runtime::AccountView, state::AppState};
 
@@ -1099,7 +1097,22 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentChoice>) -> Element {
             .map(crate::cohort::support_picks)
             .unwrap_or_default()
     });
-    let mut mon_thu = use_signal(|| false);
+    let mut weekdays = use_signal(|| None::<BTreeSet<Weekday>>);
+    let mut goal_on = use_signal(|| false);
+    let mut goal_amount = use_signal(|| 1_u32);
+    let mut goal_unit = use_signal(|| "times".to_owned());
+    let units = use_hook(|| {
+        crate::editor_data::catalog()
+            .ok()
+            .map(|catalog| {
+                catalog
+                    .units
+                    .iter()
+                    .map(|unit| unit.key.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    });
     let mut message = use_signal(|| None::<&'static str>);
     let target = move || {
         if whole() {
@@ -1185,23 +1198,60 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentChoice>) -> Element {
                 form { id: "support-add-custom", class: "cohort-custom",
                     onsubmit: {let add = add.clone(); move |event: FormEvent| {
                         event.prevent_default();
-                        let text = name().trim().to_owned();
-                        if text.is_empty() { message.set(Some("support-error-name")); return; }
-                        let schedule = if mon_thu() {
-                            Schedule::Weekdays([Weekday::Monday, Weekday::Thursday].into_iter().collect())
-                        } else { Schedule::EveryDay };
-                        add(NewDeed {
-                            name: DeedName::Text(text),
-                            rule: DeedRule { schedule, target: None, category: CategoryKey::new("other"), slot: SlotKey::new("any_time") },
-                            starter_key: None,
-                        });
+                        let draft = CustomDeedDraft {
+                            name: name(),
+                            weekdays: weekdays(),
+                            goal: goal_on().then(|| (goal_amount(), goal_unit())),
+                        };
+                        match draft.deed() {
+                            Ok(deed) => add(deed),
+                            Err(CustomDeedError::EmptyName) => message.set(Some("support-error-name")),
+                            Err(CustomDeedError::NoWeekday) => message.set(Some("editor-error-no-weekday")),
+                            Err(CustomDeedError::InvalidGoal) => message.set(Some("editor-error-invalid-target")),
+                        }
                     }},
                     label { class: "editor-label", r#for: "support-add-name", {i18n.t("support-add-name")} }
                     input { id: "support-add-name", class: "editor-input", value: "{name}",
                         oninput: move |event| name.set(event.value()) }
-                    label { class: "cohort-check",
-                        input { r#type: "checkbox", checked: mon_thu(), onchange: move |event| mon_thu.set(event.checked()) }
-                        {i18n.t("support-add-mon-thu")}
+                    fieldset { class: "editor-field",
+                        legend { {i18n.t("support-add-schedule")} }
+                        div { class: "chip-list",
+                            button { class: "choice-chip", r#type: "button", aria_pressed: "{weekdays().is_none()}",
+                                onclick: move |_| weekdays.set(None), {i18n.t("support-add-every-day")} }
+                            button { class: "choice-chip", r#type: "button", aria_pressed: "{weekdays().is_some()}",
+                                onclick: move |_| if weekdays().is_none() { weekdays.set(Some(BTreeSet::new())) },
+                                {i18n.t("editor-weekdays")} }
+                        }
+                        if let Some(days) = weekdays() {
+                            div { class: "weekday-list",
+                                for day in crate::i18n::WEEKDAY_ORDER {
+                                    button { class: "weekday-chip", r#type: "button", aria_pressed: "{days.contains(&day)}",
+                                        onclick: move |_| {
+                                            let mut days = weekdays().unwrap_or_default();
+                                            if !days.remove(&day) { days.insert(day); }
+                                            weekdays.set(Some(days));
+                                        },
+                                        {i18n.t(crate::i18n::weekday_key(day))} }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "target-card",
+                        label { class: "target-toggle",
+                            input { r#type: "checkbox", checked: goal_on(), onchange: move |event| goal_on.set(event.checked()) }
+                            span { {i18n.t("editor-target")} }
+                        }
+                        if goal_on() {
+                            div { class: "target-controls",
+                                button { class: "step-button", r#type: "button", aria_label: i18n.t("editor-target-minus"),
+                                    onclick: move |_| goal_amount.set(werdy_core::decrease_target_amount(goal_amount())), "−" }
+                                output { {i18n.num(goal_amount())} }
+                                button { class: "step-button", r#type: "button", aria_label: i18n.t("editor-target-plus"),
+                                    onclick: move |_| goal_amount.set(werdy_core::increase_target_amount(goal_amount())), "+" }
+                                label { class: "editor-label", r#for: "target-unit", {i18n.t("editor-unit")} }
+                                super::deeds::UnitSelect { units: units.clone(), chosen: goal_unit(), onchange: move |unit| goal_unit.set(unit) }
+                            }
+                        }
                     }
                     button { class: "primary-button", r#type: "submit", {i18n.t("support-add-submit")} }
                 }
@@ -1267,6 +1317,7 @@ fn LockIcon() -> Element {
 mod tests {
     use super::*;
     use dioxus::dioxus_core::Mutation;
+    use werdy_core::SlotKey;
     use werdy_store::MemoryStore;
 
     /// A reload can add or remove cohorts while the dashboard opens; the one
