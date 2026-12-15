@@ -10,9 +10,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use werdy_core::{
-    Band, CalendarSettings, DeedId, DeedRule, Error, FlagSettings, FlagState, Mark, PrayerPeriod,
-    Report, Score, ScoreBands, SeriesEntry, SlotKey, WerdyDay, build_report, flag_progress,
-    pooled_score, prayers_score, sunnah_score,
+    Band, CalendarSettings, CategoryKey, DeedId, DeedRule, Error, FlagSettings, FlagState, Mark,
+    PrayerPeriod, Report, Schedule, Score, ScoreBands, SeriesEntry, SlotKey, Target, Weekday,
+    WerdyDay, build_report, flag_progress, pooled_score, prayers_score, sunnah_score,
 };
 use werdy_store::{DeedName, OwnerData};
 use werdy_sync::CohortFlagContext;
@@ -54,6 +54,57 @@ pub struct NewDeed {
     pub rule: DeedRule,
     /// The catalog key when it comes from a starter deed.
     pub starter_key: Option<String>,
+}
+
+/// What a Support person filled in on the "deed with the name and schedule
+/// you want" form, before it becomes a [`NewDeed`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CustomDeedDraft {
+    pub name: String,
+    /// `None` for every day; otherwise the days it is due.
+    pub weekdays: Option<BTreeSet<Weekday>>,
+    /// The daily count goal and its unit key, when the deed counts.
+    pub goal: Option<(u32, String)>,
+}
+
+/// Why the custom deed form can not add its deed yet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CustomDeedError {
+    EmptyName,
+    NoWeekday,
+    InvalidGoal,
+}
+
+impl CustomDeedDraft {
+    /// The deed to add: any time, in the "other" category, with the chosen
+    /// days and count goal.
+    pub fn deed(&self) -> Result<NewDeed, CustomDeedError> {
+        let name = self.name.trim();
+        if name.is_empty() {
+            return Err(CustomDeedError::EmptyName);
+        }
+        let schedule = match &self.weekdays {
+            None => Schedule::EveryDay,
+            Some(days) if days.is_empty() => return Err(CustomDeedError::NoWeekday),
+            Some(days) => Schedule::Weekdays(days.clone()),
+        };
+        let target = self
+            .goal
+            .as_ref()
+            .map(|(amount, unit)| Target::new(*amount, unit))
+            .transpose()
+            .map_err(|_| CustomDeedError::InvalidGoal)?;
+        Ok(NewDeed {
+            name: DeedName::Text(name.to_owned()),
+            rule: DeedRule {
+                schedule,
+                target,
+                category: CategoryKey::new("other"),
+                slot: SlotKey::new("any_time"),
+            },
+            starter_key: None,
+        })
+    }
 }
 
 /// Why a Support change did not happen.

@@ -5050,7 +5050,6 @@ button.report-dot-button:focus-visible {
 }
 .cohort-scope-options small { color: var(--text-muted); }
 .cohort-custom { display: flex; flex-direction: column; gap: var(--gap-s); }
-.cohort-check { display: flex; align-items: center; gap: var(--gap-s); min-height: var(--touch-min); }
 .cohort-note { display: flex; align-items: center; gap: var(--gap-xs); }
 
 /* Support screens as drawn on the design canvas. */
