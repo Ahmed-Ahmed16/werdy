@@ -624,6 +624,7 @@ impl OwnerData {
     ) {
         self.fold_marks(copy, kept, unsent);
         self.fold_rule_edits(copy, kept);
+        self.fold_active_days(copy, kept);
         self.fold_live_state(copy, kept);
         self.keep_starter_deed_alias(copy, kept);
         // A name the owner typed on the copy beats a starter name.
@@ -702,6 +703,17 @@ impl OwnerData {
 
     /// Replays rule edits made on the copy. An edit dated before the kept
     /// deed's latest rule leaves the kept history in place.
+    /// The kept deed counts every day the copy counted, so a sign up window
+    /// gap on one copy never hides the other copy's marks.
+    fn fold_active_days(&mut self, copy: DeedId, kept: DeedId) {
+        let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
+            return;
+        };
+        if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept) {
+            kept_deed.reopen_days_active_in(&copy_deed);
+        }
+    }
+
     fn fold_rule_edits(&mut self, copy: DeedId, kept: DeedId) {
         let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
             return;
@@ -828,9 +840,17 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
         local.last_seen_version.as_deref(),
     );
     merged.last_deed_id = merged.last_deed_id.max(local.last_deed_id);
-    // The window is set once, at the end of setup; a later copy keeps it.
-    if merged.sign_up_window.is_none() {
-        merged.sign_up_window.clone_from(&local.sign_up_window);
+    // The window is set once, at the end of setup; a later copy keeps its
+    // end. Deeds that joined it later, on this tab or another, all stay in.
+    match (&mut merged.sign_up_window, &local.sign_up_window) {
+        (None, local_window) => merged.sign_up_window.clone_from(local_window),
+        (Some(stored), Some(local_window)) if stored.end == local_window.end => {
+            stored.deeds.extend(&local_window.deeds);
+            for (deed, days) in &local_window.sit_out {
+                stored.sit_out.entry(*deed).or_default().extend(days);
+            }
+        }
+        _ => {}
     }
     merged.deleted_deeds.extend(&local.deleted_deeds);
     merge_live_marks(&mut merged, local);

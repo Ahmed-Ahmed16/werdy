@@ -426,6 +426,35 @@ impl Deed {
         Some(joined)
     }
 
+    /// Reopens the days in this deed's past periods on which `other` was
+    /// active. Two copies of one deed that sync merges into this one keep
+    /// every day either copy counted, so a gap that only one copy had never
+    /// hides the other copy's history.
+    pub fn reopen_days_active_in(&mut self, other: &Deed) {
+        let mut periods = Vec::new();
+        for &(start, end) in &self.past_archives {
+            let mut run_start = None;
+            let mut day = start;
+            while day < end {
+                let other_active = day >= other.created_on() && !other.is_archived_on(day);
+                match (other_active, run_start) {
+                    (false, None) => run_start = Some(day),
+                    (true, Some(from)) => {
+                        periods.push((from, day));
+                        run_start = None;
+                    }
+                    _ => {}
+                }
+                let Ok(next) = day.next() else { break };
+                day = next;
+            }
+            if let Some(from) = run_start {
+                periods.push((from, end));
+            }
+        }
+        self.past_archives = periods;
+    }
+
     /// A copy with the late sign up window open, for showing that window's
     /// sheet before any of its days is filled. Never use it for scores.
     pub fn with_window_open(&self, window_end: WerdyDay) -> Self {

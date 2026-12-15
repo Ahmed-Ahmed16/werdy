@@ -4966,6 +4966,44 @@ fn a_level_added_after_setup_can_be_filled_on_the_window_days() -> TestResult {
 }
 
 #[test]
+fn a_set_added_after_a_saved_setup_stays_in_the_window_after_saving() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut state = AppState::start(&store, start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.save_to(&store);
+    state.finish_first_run(Screen::Sheet);
+    state.save_to(&store);
+    let filled = start.previous()?;
+    state.select_day(filled);
+    let prayers = deeds_of(&state, "five_prayers")?;
+    state.set_mark(prayers[0], Some(Mark::Done));
+    state.save_to(&store);
+
+    state.toggle_set("quran")?;
+    state.save_to(&store);
+    let quran = deeds_of(&state, "quran")?;
+    let window = state.data.sign_up_window.clone().ok_or("no window")?;
+    assert!(quran.iter().all(|id| window.deeds.contains(id)));
+    assert!(quran.iter().all(|id| window.sit_out.contains_key(id)));
+
+    // After a reload Quran still shows on an untouched window day, and still
+    // sits out the day that was filled before it joined.
+    let mut state = AppState::start(&store, start, slot_order());
+    let window_day = filled.previous()?;
+    state.select_day(window_day);
+    let rows: BTreeSet<_> = state
+        .sheet()
+        .slots
+        .iter()
+        .flat_map(|slot| slot.rows.iter().map(|row| row.deed_id))
+        .collect();
+    assert!(quran.iter().any(|id| rows.contains(id)));
+    assert!(quran.iter().all(|id| !is_due(&state, *id, filled)));
+    Ok(())
+}
+
+#[test]
 fn a_set_added_later_sits_out_the_days_already_filled() -> TestResult {
     let start = today()?;
     let mut state = finished_with_prayers(start)?;
