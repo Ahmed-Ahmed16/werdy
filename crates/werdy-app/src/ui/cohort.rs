@@ -18,7 +18,7 @@ use super::prayer_icon::PrayerIcon;
 use crate::cohort::{
     BlockMemo, CalendarDay, CohortInfo, CohortSource, CohortSummary, DeedRow, DeedScope, MarkKind,
     NewDeed, PrayerBlock, RowsMemo, StudentInfo, StudentRow, Tone, cohort_summary, dashboard_rows,
-    deed_rows, month_calendar, prayer_block,
+    deed_rows, month_calendar, prayer_block, students_without_rows,
 };
 use crate::{account::runtime::AccountView, state::AppState};
 
@@ -675,6 +675,7 @@ pub fn CohortDashboard() -> Element {
         .as_ref()
         .and_then(|live| live.snapshot.flag_context.as_ref());
     let rows = handle.dashboard_rows(&students, today, flag_context);
+    let failed = students_without_rows(&students, &rows);
     let summary = if unavailable.is_empty() && rows.len() == students.len() {
         cohort_summary(&rows).ok()
     } else {
@@ -695,7 +696,8 @@ pub fn CohortDashboard() -> Element {
         })
         .collect();
     let flagged_count = flagged.len();
-    let nobody = others.is_empty() && flagged.is_empty() && unavailable.is_empty();
+    let nobody =
+        others.is_empty() && flagged.is_empty() && unavailable.is_empty() && failed.is_empty();
     rsx! {
         div { class: "cohort-screen",
             header { class: "cohort-header",
@@ -732,7 +734,7 @@ pub fn CohortDashboard() -> Element {
                     }
                 }
             }
-            if !others.is_empty() || !unavailable.is_empty() || nobody {
+            if !others.is_empty() || !unavailable.is_empty() || !failed.is_empty() || nobody {
                 section { class: "cohort-students", aria_labelledby: "support-students-title",
                     div { class: "cohort-students-head",
                         h2 { id: "support-students-title", class: "cohort-card-title cohort-title-icon",
@@ -751,6 +753,15 @@ pub fn CohortDashboard() -> Element {
                                 span { class: "cohort-student-name", "{name}" }
                                 small { class: "cohort-caption", {i18n.t("support-student-unavailable")} }
                             }
+                        }
+                    }
+                    if !failed.is_empty() {
+                        p { class: "cohort-caption", role: "status", {i18n.t("support-students-row-errors")} }
+                    }
+                    for (id, name) in failed {
+                        div { key: "{id}", class: "cohort-student",
+                            span { class: "cohort-student-name", "{name}" }
+                            small { class: "cohort-caption", {i18n.t("support-student-row-error")} }
                         }
                     }
                     for row in others {

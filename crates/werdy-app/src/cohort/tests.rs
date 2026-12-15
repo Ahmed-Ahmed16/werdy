@@ -601,3 +601,23 @@ fn the_cohort_prayers_card_is_kept_per_period() -> Result {
     assert_eq!(builds, 2);
     Ok(())
 }
+
+#[test]
+fn a_student_without_a_row_is_named_not_dropped() -> Result {
+    let source = demo()?;
+    let students = source.students("cohort-1");
+    let today = today()?;
+    let mut rows = super::dashboard_rows(&students, today, None);
+    assert_eq!(rows.len(), students.len());
+    assert!(super::students_without_rows(&students, &rows).is_empty());
+
+    let missing = rows.remove(1);
+    let named = super::students_without_rows(&students, &rows);
+    let student = students
+        .iter()
+        .find(|student| student.id == missing.id)
+        .ok_or("student missing")?;
+    assert_eq!(named, vec![(student.id.clone(), student.name.clone())]);
+    assert!(super::students_without_rows(&students, &[]).len() == students.len());
+    Ok(())
+}
