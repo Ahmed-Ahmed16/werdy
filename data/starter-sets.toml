@@ -825,6 +825,14 @@ slot = "any_time"
 category = "quran"
 schedule = "every_day"
 
+# Recitation from memory to the teacher, on his two days (owner, 2026-12-15).
+[[deeds]]
+key = "qs_recitation"
+name = "deed-qs-recitation"
+slot = "any_time"
+category = "quran"
+schedule = { weekdays = ["friday", "saturday"] }
+
 # Level sets: deeds from the instructors' sheets (#106), in sheet order.
 # Keys start with "lv_". A deed shared by two levels has one key when the
 # sheets word it the same (spelling aside), so moving up a level keeps its
@@ -2327,4 +2335,4 @@ deeds = [
 [[sets]]
 key = "quran_students"
 name = "set-quran-students"
-deeds = ["qs_repetition", "qs_reading", "qs_listening", "qs_tafsir_meanings", "quran_review"]
+deeds = ["qs_repetition", "qs_reading", "qs_listening", "qs_tafsir_meanings", "quran_review", "qs_recitation"]

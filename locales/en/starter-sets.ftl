@@ -119,6 +119,7 @@ deed-qs-repetition = Repetition
 deed-qs-reading = Reading
 deed-qs-listening = Listening
 deed-qs-tafsir-meanings = Tafsir and word meanings
+deed-qs-recitation = Recitation to the teacher (Friday and Saturday)
 
 ## Everyday adhkar.
 
