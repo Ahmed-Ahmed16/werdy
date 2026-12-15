@@ -99,8 +99,9 @@ impl AppState {
 
     pub fn finish_first_run(&mut self, screen: Screen) {
         if !self.data.first_run_complete {
-            // A late sign up may still mark the week before today (#170).
+            // A late sign up may still fill the days before today (#170).
             self.redate_setup_deeds(werdy_core::first_markable_day(self.today), self.today);
+            self.open_sign_up_window();
         }
         self.data.first_run_complete = true;
         self.data.first_run = Default::default();

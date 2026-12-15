@@ -6,8 +6,8 @@ use werdy_core::{
     build_report,
 };
 use werdy_store::{
-    DeedName, Digits, MemoryStore, OwnerData, SCHEMA_VERSION, Settings, Store, StoreError, Theme,
-    from_json, to_json,
+    DeedName, Digits, MemoryStore, OwnerData, SCHEMA_VERSION, Settings, SignUpWindow, Store,
+    StoreError, Theme, from_json, to_json,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -84,6 +84,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
         level_group_move_handled: Default::default(),
         friday_upgrade_handled: Default::default(),
+        sign_up_window: None,
         deeds: vec![fajr, quran],
         last_deed_id: 2,
         deleted_deeds: Default::default(),
@@ -262,6 +263,21 @@ fn starter_upgrade_markers_round_trip_and_old_saves_load() -> TestResult {
         assert!(fields.remove(name).is_some());
     }
     assert_eq!(from_json(&legacy.to_string())?, old);
+    Ok(())
+}
+
+#[test]
+fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult {
+    let old = sample()?;
+    let mut updated = old.clone();
+    updated.sign_up_window = Some(SignUpWindow {
+        end: WerdyDay::new(2026, 12, 15)?,
+        deeds: [DeedId(1), DeedId(2)].into(),
+    });
+    let json = to_json(&updated)?;
+    assert_eq!(from_json(&json)?, updated);
+    assert!(!to_json(&old)?.contains("sign_up_window"));
+    assert_eq!(from_json(&to_json(&old)?)?, old);
     Ok(())
 }
 

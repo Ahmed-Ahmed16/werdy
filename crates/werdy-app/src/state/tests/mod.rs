@@ -2832,6 +2832,11 @@ fn finishing_old_setup_preserves_the_friday_prayer_schedule() -> TestResult {
                 .filter(|deed| deed.is_due_on(day, &saved.settings.calendar, &saved.marks))
                 .map(|deed| deed.id)
                 .collect();
+            // An untouched day before setup counts nowhere (#170).
+            if day == last_friday && !marked_history {
+                assert_eq!(due, [], "Friday {day:?}");
+                continue;
+            }
             let expected = if (day == last_friday && marked_history)
                 || (upgrade_day == friday && day <= friday)
             {
@@ -3703,7 +3708,7 @@ fn stale_language_reload_does_not_restore_deleted_starter_key() -> TestResult {
 }
 
 #[test]
-fn finishing_setup_lets_the_week_before_the_finish_day_be_marked() -> TestResult {
+fn finishing_setup_lets_the_days_before_the_finish_day_be_filled() -> TestResult {
     let start = today()?;
     let mut state = AppState::start(&MemoryStore::default(), start, slot_order());
     state.toggle_set("five_prayers")?;
@@ -3728,8 +3733,40 @@ fn finishing_setup_lets_the_week_before_the_finish_day_be_marked() -> TestResult
             .filter(|deed| deed.is_due_on(day, calendar, &state.data.marks))
             .count()
     };
-    assert_eq!(due_on(first), 5);
+    // Untouched, the window counts nowhere; the sheet still shows its deeds.
+    assert_eq!(due_on(first), 0);
     assert_eq!(due_on(first.previous()?), 0);
+    state.select_day(first);
+    let rows: Vec<_> = state
+        .sheet()
+        .slots
+        .iter()
+        .flat_map(|slot| slot.rows.iter().map(|row| row.deed_id))
+        .collect();
+    assert_eq!(rows.len(), 5);
+
+    // One mark fills the day, so every setup deed is due there.
+    state.set_mark(rows[0], Some(Mark::Done));
+    let calendar = &state.data.settings.calendar;
+    let due_on = |day| {
+        state
+            .data
+            .deeds
+            .iter()
+            .filter(|deed| deed.is_due_on(day, calendar, &state.data.marks))
+            .count()
+    };
+    assert_eq!(due_on(first), 5);
+    assert_eq!(due_on(first.next()?), 0);
+
+    // Clearing that mark drops the day out again.
+    state.set_mark(rows[0], None);
+    let calendar = &state.data.settings.calendar;
+    assert!(state.data.deeds.iter().all(|deed| !deed.is_due_on(
+        first,
+        calendar,
+        &state.data.marks
+    )));
     Ok(())
 }
 

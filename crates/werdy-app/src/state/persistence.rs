@@ -114,6 +114,8 @@ impl AppState {
             self.move_level_deeds_to_groups(store, held_deed_ids);
         }
         self.apply_friday_jumuah(store, held_deed_ids);
+        // Marks from another device can fill a window day.
+        self.refresh_sign_up_window();
         self.settle_arrived_and_save(had_history, store);
     }
 
