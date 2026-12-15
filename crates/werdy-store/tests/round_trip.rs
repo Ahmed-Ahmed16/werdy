@@ -278,6 +278,12 @@ fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult 
     assert_eq!(from_json(&json)?, updated);
     assert!(!to_json(&old)?.contains("sign_up_window"));
     assert_eq!(from_json(&to_json(&old)?)?, old);
+
+    // A save over a copy stored before setup ended keeps the window.
+    let merged = werdy_store::merge_records(&old, &updated)?;
+    assert_eq!(merged.sign_up_window, updated.sign_up_window);
+    let kept = werdy_store::merge_records(&updated, &old)?;
+    assert_eq!(kept.sign_up_window, updated.sign_up_window);
     Ok(())
 }
 

@@ -822,6 +822,10 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
         local.last_seen_version.as_deref(),
     );
     merged.last_deed_id = merged.last_deed_id.max(local.last_deed_id);
+    // The window is set once, at the end of setup; a later copy keeps it.
+    if merged.sign_up_window.is_none() {
+        merged.sign_up_window.clone_from(&local.sign_up_window);
+    }
     merged.deleted_deeds.extend(&local.deleted_deeds);
     merge_live_marks(&mut merged, local);
     merge_clears(&mut merged, local);

@@ -242,6 +242,11 @@ impl AppState {
         if own_moved || setup_moved {
             self.first_run_dirty = true;
         }
+        if let Some(window) = &mut self.data.sign_up_window
+            && window.deeds.remove(&old_id)
+        {
+            window.deeds.insert(new_id);
+        }
         if let Some(key) = self.data.deed_keys.remove(&old_id) {
             self.data.deed_keys.insert(new_id, key);
         }

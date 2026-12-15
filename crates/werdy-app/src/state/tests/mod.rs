@@ -4773,3 +4773,22 @@ fn unsaved_edits_lay_over_a_merge_until_they_are_cleared() -> TestResult {
     assert_eq!(merged.settings, OwnerData::default().settings);
     Ok(())
 }
+
+#[test]
+fn the_sign_up_window_survives_saving_over_a_stored_setup() -> TestResult {
+    let start = today()?;
+    let store = MemoryStore::default();
+    let mut state = AppState::start(&store, start, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.save_to(&store);
+    state.finish_first_run(Screen::Sheet);
+    state.save_to(&store);
+    assert!(state.data.sign_up_window.is_some());
+
+    let mut state = AppState::start(&store, start, slot_order());
+    assert!(state.data.sign_up_window.is_some());
+    state.select_day(start.previous()?);
+    let rows: usize = state.sheet().slots.iter().map(|slot| slot.rows.len()).sum();
+    assert_eq!(rows, 5);
+    Ok(())
+}
