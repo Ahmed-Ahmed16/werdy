@@ -404,6 +404,28 @@ impl Deed {
         self.past_archives = periods;
     }
 
+    /// A copy that starts on `window_start`, for a deed added after sign up
+    /// that joins the late sign up window. The finished days from
+    /// `window_end` up to the day it was added stay out, since they were
+    /// already scored without it (0020). `None` when the deed is archived,
+    /// has past periods, or already starts before `window_end`.
+    pub fn joined_to_window(&self, window_start: WerdyDay, window_end: WerdyDay) -> Option<Self> {
+        let added_on = self.created_on();
+        if self.archived_from.is_some()
+            || !self.past_archives.is_empty()
+            || added_on < window_end
+            || window_start >= window_end
+        {
+            return None;
+        }
+        let mut joined = self.clone();
+        joined.first_rule.from_day = window_start;
+        if window_end < added_on {
+            joined.past_archives.push((window_end, added_on));
+        }
+        Some(joined)
+    }
+
     /// A copy with the late sign up window open, for showing that window's
     /// sheet before any of its days is filled. Never use it for scores.
     pub fn with_window_open(&self, window_end: WerdyDay) -> Self {

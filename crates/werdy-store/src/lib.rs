@@ -275,8 +275,14 @@ impl Default for Settings {
 pub struct SignUpWindow {
     /// The sign up day. The window ends the day before it.
     pub end: WerdyDay,
-    /// Setup deeds moved back into the window when setup finished.
+    /// Setup deeds moved back into the window when setup finished, and
+    /// deeds from sets added later that joined it.
     pub deeds: BTreeSet<DeedId>,
+    /// Window days each deed sits out unless it gets a mark of its own: the
+    /// days already filled when a set added later joined the window, so
+    /// joining never turns a filled day's score into Missed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sit_out: BTreeMap<DeedId, BTreeSet<WerdyDay>>,
 }
 
 /// Everything the app keeps for one owner, in the shapes core works with.

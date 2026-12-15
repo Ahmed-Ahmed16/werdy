@@ -272,7 +272,8 @@ fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult 
     let mut updated = old.clone();
     updated.sign_up_window = Some(SignUpWindow {
         end: WerdyDay::new(2026, 12, 15)?,
-        deeds: [DeedId(1), DeedId(2)].into(),
+        deeds: [DeedId(1), DeedId(2), DeedId(3)].into(),
+        sit_out: [(DeedId(3), [WerdyDay::new(2026, 12, 1)?].into())].into(),
     });
     let json = to_json(&updated)?;
     assert_eq!(from_json(&json)?, updated);

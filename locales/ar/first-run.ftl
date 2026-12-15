@@ -3,6 +3,8 @@ first-run-lang-toggle = English
 first-run-lang-toggle-label = التبديل إلى الإنجليزية
 first-run-sets-title = ماذا تريد أن تتابع؟
 first-run-sets-help = اختر مجموعة أو أكثر. يمكنك تغييرها لاحقًا.
+first-run-levels-title = لطلاب الأكاديمية
+first-run-levels-help = إن كنت من طلاب الأكاديمية، اختر مستواك.
 first-run-set-count =
     { $count ->
         [zero] لا أعمال
