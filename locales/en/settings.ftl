@@ -96,13 +96,13 @@ import-closed = Import is open for 90 days after you sign up, and that time has 
 import-paste-label = The reply
 import-read = Show preview
 import-preview-title = Preview
-import-preview = { $marks ->
+import-preview = Ready to add: { $marks ->
     [one] 1 mark
    *[other] { $marks } marks
 } on { $days ->
     [one] 1 day
    *[other] { $days } days
-} are ready to add.
+}.
 import-nothing = Nothing new to add.
 import-blanks = { $count ->
     [one] 1 empty box is skipped, so nothing is added for it.
