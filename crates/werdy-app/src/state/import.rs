@@ -48,6 +48,35 @@ pub enum NameChoice {
 pub struct ImportChoices {
     /// Picks for unknown names, by the name as the preview lists it.
     pub names: BTreeMap<String, NameChoice>,
+    /// Days where the import's mark replaces the owner's (#502). Every
+    /// other conflict keeps the owner's mark.
+    pub use_import: std::collections::BTreeSet<(DeedId, WerdyDay)>,
+}
+
+impl ImportChoices {
+    /// How many marks Confirm writes for this preview: its fills, and the
+    /// conflicts where the import's mark wins.
+    pub fn marks_to_write(&self, preview: &ImportPreview) -> usize {
+        preview.fills.len()
+            + preview
+                .conflicts
+                .iter()
+                .filter(|conflict| self.use_import.contains(&(conflict.deed, conflict.day)))
+                .count()
+    }
+
+    /// The days those marks fall on.
+    pub fn days_to_write(&self, preview: &ImportPreview) -> usize {
+        let mut days = preview.days.clone();
+        days.extend(
+            preview
+                .conflicts
+                .iter()
+                .filter(|conflict| self.use_import.contains(&(conflict.deed, conflict.day)))
+                .map(|conflict| conflict.day),
+        );
+        days.len()
+    }
 }
 
 impl AppState {
@@ -116,7 +145,7 @@ impl AppState {
                 .ok_or(EditorError::RuleChange)?;
             // A confirm that would write nothing, because the marks changed
             // since the preview, keeps no deeds or renames either.
-            self.apply_import(&preview)
+            self.write_import(&preview, &choices.use_import)
                 .filter(|written| written.marks > 0)
                 .ok_or(EditorError::RuleChange)
         })();
@@ -224,7 +253,19 @@ impl AppState {
     /// A mark already there is kept, and a deed no longer live is skipped.
     /// `None` when import has closed since the preview was read, and then
     /// nothing changes.
+    #[cfg(test)]
     pub fn apply_import(&mut self, preview: &ImportPreview) -> Option<ImportWritten> {
+        self.write_import(preview, &BTreeSet::new())
+    }
+
+    /// Writes the preview's marks, as `apply_import` does, and also the
+    /// conflicts named in `replace`, where the import's mark takes the place
+    /// of the owner's (#502).
+    fn write_import(
+        &mut self,
+        preview: &ImportPreview,
+        replace: &BTreeSet<(DeedId, WerdyDay)>,
+    ) -> Option<ImportWritten> {
         self.import_window()?;
         let mut window = self.data.sign_up_window.clone()?;
         let live: BTreeSet<DeedId> = self
@@ -249,6 +290,19 @@ impl AppState {
             );
             marks += 1;
             days.insert(fill.day);
+        }
+        for conflict in &preview.conflicts {
+            if !live.contains(&conflict.deed) || !replace.contains(&(conflict.deed, conflict.day)) {
+                continue;
+            }
+            self.data.set_mark(
+                conflict.deed,
+                conflict.day,
+                Some(MarkEntry::new(conflict.imported, self.today)),
+                crate::platform::change_time(),
+            );
+            marks += 1;
+            days.insert(conflict.day);
         }
         if marks == 0 {
             return Some(ImportWritten::default());

@@ -109,8 +109,8 @@ import-blanks = { $count ->
    *[other] { $count } empty boxes are skipped, so nothing is added for them.
 }
 import-left-out = { $count ->
-    [one] 1 line is left out for now: a name werdy does not know, a mark that differs from yours, or a line it could not read.
-   *[other] { $count } lines are left out for now: names werdy does not know, marks that differ from yours, or lines it could not read.
+    [one] 1 line is left out for now: a name you have not picked for, or a line werdy could not read.
+   *[other] { $count } lines are left out for now: names you have not picked for, or lines werdy could not read.
 }
 import-confirm = { $marks ->
     [one] Add 1 mark
@@ -181,3 +181,15 @@ import-name-dropped = { $count ->
     [one] 1 line of names you dropped is left out.
    *[other] { $count } lines of names you dropped are left out.
 }
+
+## Import: marks that differ from yours (#502)
+import-conflicts-title = { $count ->
+    [one] 1 mark differs from yours
+   *[other] { $count } marks differ from yours
+}
+import-conflicts-help = Your mark stays unless you pick the import's.
+import-conflict-marks = Yours: { $mine } · Import: { $imported }
+import-conflict-keep = Keep mine
+import-conflict-use = Use import
+import-conflict-keep-all = Keep all mine
+import-conflict-use-all = Use import for all
