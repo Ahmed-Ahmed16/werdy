@@ -3,6 +3,7 @@
 //! the answer here. This module reads that answer into a preview. It is pure:
 //! the app shows the preview and saves only what the owner confirms.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{DeedId, Mark, MarkEntry, WerdyDay};
@@ -61,6 +62,9 @@ pub enum BadReason {
     PartialOnCount,
     /// The deed is not due on that day, such as a Friday deed on a Tuesday.
     NotDue,
+    /// A once a week deed already has a better mark that week, or an equal
+    /// one on an earlier day.
+    WeekTaken,
     /// The name belongs to two or more of the owner's deeds, so werdy can
     /// not tell which one the line means.
     SameName,
@@ -194,9 +198,9 @@ pub fn read_import_daily(
     let mut preview = ImportPreview::default();
     let mut seen_names: BTreeSet<(String, WerdyDay)> = BTreeSet::new();
     let mut seen_deeds: BTreeSet<(DeedId, WerdyDay)> = BTreeSet::new();
-    // Weeks a once a week deed already has a mark in, by the Saturday that
-    // starts the week.
-    let mut weeks_taken: BTreeSet<(DeedId, i64)> = BTreeSet::new();
+    // The best mark so far for each once a week deed in each week, by the
+    // Saturday that starts the week.
+    let mut week_best: BTreeMap<(DeedId, i64), WeekPick> = BTreeMap::new();
     let mut inside = false;
     for (number, raw) in text.lines().enumerate() {
         // Replies from AI chats often carry invisible direction marks
@@ -261,10 +265,6 @@ pub fn read_import_daily(
                 continue;
             }
         };
-        if !seen_deeds.insert((deed.id, day)) {
-            preview.bad.push(bad(BadReason::Twice));
-            continue;
-        }
         if value == ImportValue::Blank {
             preview.blanks += 1;
             continue;
@@ -277,32 +277,100 @@ pub fn read_import_daily(
             preview.bad.push(bad(BadReason::PartialOnCount));
             continue;
         };
-        // Only a line that reads takes the week, so a refused line never
-        // keeps a later good one out.
-        let week = day.days_since_unix_epoch() - day.days_since_saturday();
-        if on_day.once_a_week && !weeks_taken.insert((deed.id, week)) {
-            preview.bad.push(bad(BadReason::NotDue));
+        // Only a line that reads takes its deed and day, so a refused or
+        // blank line never keeps a later good one out.
+        if !seen_deeds.insert((deed.id, day)) {
+            preview.bad.push(bad(BadReason::Twice));
             continue;
         }
-        match marks.get(&(deed.id, day)) {
-            Some(entry) if entry.mark == mark => {}
-            Some(entry) => preview.conflicts.push(ImportConflict {
-                deed: deed.id,
-                day,
-                mine: entry.mark,
-                imported: mark,
-            }),
-            None => {
-                preview.days.insert(day);
-                preview.fills.push(ImportFill {
-                    deed: deed.id,
-                    day,
-                    mark,
-                });
+        if on_day.once_a_week {
+            // A once a week deed takes one mark a week: the best one, in
+            // whatever order the lines come, and the earlier day on a tie.
+            let week = day.days_since_unix_epoch() - day.days_since_saturday();
+            let worth = mark_worth(mark, on_day.goal);
+            let line = bad(BadReason::WeekTaken);
+            match week_best.entry((deed.id, week)) {
+                Entry::Vacant(slot) => {
+                    slot.insert(WeekPick {
+                        day,
+                        mark,
+                        worth,
+                        line,
+                    });
+                }
+                Entry::Occupied(mut slot) => {
+                    let best = slot.get_mut();
+                    let wins = worth > best.worth || (worth == best.worth && day < best.day);
+                    if wins {
+                        let beaten = std::mem::replace(
+                            best,
+                            WeekPick {
+                                day,
+                                mark,
+                                worth,
+                                line,
+                            },
+                        );
+                        preview.bad.push(beaten.line);
+                    } else {
+                        preview.bad.push(line);
+                    }
+                }
             }
+            continue;
+        }
+        place(&mut preview, marks, deed.id, day, mark);
+    }
+    for ((deed, _), pick) in week_best {
+        place(&mut preview, marks, deed, pick.day, pick.mark);
+    }
+    preview.bad.sort_by_key(|bad| bad.line);
+    Ok(preview)
+}
+
+/// The mark a once a week deed keeps for a week so far, with the line it
+/// came from, which becomes a bad line if a better one comes.
+struct WeekPick {
+    day: WerdyDay,
+    mark: Mark,
+    worth: f64,
+    line: BadLine,
+}
+
+/// What a mark is worth for a deed with this goal, from 0 to 1, to pick a
+/// once a week deed's best line in a week.
+fn mark_worth(mark: Mark, goal: Option<u32>) -> f64 {
+    match (mark, goal) {
+        (Mark::Done, _) => 1.0,
+        (Mark::Partial(fraction), _) => fraction.value(),
+        (Mark::Missed | Mark::Count(0), _) => 0.0,
+        (Mark::Count(_), None) => 1.0,
+        (Mark::Count(count), Some(goal)) => f64::from(count.min(goal)) / f64::from(goal.max(1)),
+    }
+}
+
+/// Adds a read mark to the preview: a fill, a conflict with the owner's
+/// mark, or nothing when the two already agree.
+fn place(
+    preview: &mut ImportPreview,
+    marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
+    deed: DeedId,
+    day: WerdyDay,
+    mark: Mark,
+) {
+    match marks.get(&(deed, day)) {
+        Some(entry) if entry.mark == mark => {}
+        Some(entry) => preview.conflicts.push(ImportConflict {
+            deed,
+            day,
+            mine: entry.mark,
+            imported: mark,
+        }),
+        None => {
+            preview.days.insert(day);
+            preview.fills.push(ImportFill { deed, day, mark });
         }
     }
-    Ok(preview)
 }
 
 /// Turns an import value into a mark for a deed with this goal (owner, Q7).
