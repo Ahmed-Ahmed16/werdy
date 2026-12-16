@@ -399,3 +399,26 @@ fn a_name_two_deeds_share_is_left_out_for_review() -> Result<(), Error> {
     assert_eq!(preview.fills[0].deed, DeedId(1));
     Ok(())
 }
+
+#[test]
+fn invisible_direction_marks_do_not_stop_a_line_from_reading() -> Result<(), Error> {
+    let text = block(
+        "\u{200f}2026-11-01 | \u{2068}الاستغفار\u{2069} | 100\u{200f}\n2026-11-02 | صلاة الفجر في جماعة\u{200e} | done\u{061c}",
+    );
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &always,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert!(preview.bad.is_empty(), "{:?}", preview.bad);
+    assert!(preview.unknown_names.is_empty());
+    assert_eq!(preview.fills.len(), 2);
+    assert_eq!(
+        normalise_name("\u{200f}الاستغفار"),
+        normalise_name("الاستغفار")
+    );
+    Ok(())
+}
