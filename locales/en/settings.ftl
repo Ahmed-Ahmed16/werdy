@@ -169,8 +169,8 @@ import-name-lines = { $count ->
    *[other] { $count } lines
 }
 import-name-looks-like = Looks like { $deed }
-import-name-keep = Same deed, keep my name
-import-name-rename = Same deed, use this name
+import-name-keep = Same deed, keep the name “{ $deed }”
+import-name-rename = Same deed, rename it to “{ $name }”
 import-name-new = New deed
 import-name-yes-no = Add as yes or no
 import-name-count = Add with a count
