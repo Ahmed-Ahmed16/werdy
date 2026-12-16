@@ -218,4 +218,5 @@ import-bad-unknown-value = The value must be done, partial, missed, a number, or
 import-bad-twice = This day and deed came already on an earlier line.
 import-bad-partial-on-count = This deed counts, so it needs a number, not partial.
 import-bad-not-due = This deed is not on your sheet that day.
+import-bad-week-taken = This deed is once a week, and another line that week has a better mark or the same mark on an earlier day.
 import-bad-same-name = Two of your deeds have this name, so werdy can not tell which one. Rename one of them, then show the preview again.
