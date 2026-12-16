@@ -371,7 +371,12 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                                     p { class: "settings-help", {i18n.t("import-names-help")} }
                                     for (name, lines) in names {
                                         {
-                                            let similar = base.similar.get(&name).copied();
+                                            // A deed with no name to show cannot be offered as the same deed.
+                                            let similar = base
+                                                .similar
+                                                .get(&name)
+                                                .copied()
+                                                .filter(|deed| !deed_label(&state.read(), &i18n, *deed).is_empty());
                                             let goal = base.unknown_numbers.get(&name).copied().filter(|most| *most > 1);
                                             let current_pick = picked.names.get(&name).copied();
                                             let looks_like = similar.map(|deed| deed_label(&state.read(), &i18n, deed));
@@ -550,7 +555,6 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
     }
 }
 
-/// A mark as the sheet names it, or a count as its number.
 /// The text of a name choice. The two "same deed" choices name the deed
 /// they keep or the name they switch to, so the person sees what each does.
 fn choice_label(i18n: &super::context::I18n, key: &str, name: &str, deed: Option<&str>) -> String {
@@ -563,6 +567,7 @@ fn choice_label(i18n: &super::context::I18n, key: &str, name: &str, deed: Option
     )
 }
 
+/// A mark as the sheet names it, or a count as its number.
 fn mark_label(i18n: &super::context::I18n, mark: Mark) -> String {
     match mark {
         Mark::Done => i18n.t("mark-done"),
@@ -659,14 +664,11 @@ mod tests {
         let i18n = super::super::context::I18n::for_tests(texts.clone(), Language::English);
         let keep = super::choice_label(&i18n, "import-name-keep", "Duha", Some("Duha prayer"));
         let rename = super::choice_label(&i18n, "import-name-rename", "Duha", Some("Duha prayer"));
-        assert!(
-            keep.contains("keep") && keep.contains("Duha prayer"),
-            "{keep}"
+        assert_eq!(
+            keep,
+            "Same deed, keep the name “\u{2068}Duha prayer\u{2069}”"
         );
-        assert!(
-            rename.contains("rename") && rename.contains("Duha") && !rename.contains("prayer"),
-            "{rename}"
-        );
+        assert_eq!(rename, "Same deed, rename it to “\u{2068}Duha\u{2069}”");
 
         // The Arabic wording stays as it is, and the extra names do not break it.
         let arabic = super::super::context::I18n::for_tests(texts, Language::Arabic);
