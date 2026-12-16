@@ -6,7 +6,7 @@ use werdy_core::{
     DayStatus, DeedId, ImportDay, ImportDeed, ImportPreview, ImportRefused, LATE_SIGN_UP_DAYS,
     MarkEntry, Schedule, WerdyDay, first_markable_day, read_import_daily,
 };
-use werdy_store::DeedName;
+use werdy_store::{DeedName, Store};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -220,6 +220,22 @@ impl AppState {
             *self = previous;
         }
         result
+    }
+
+    /// Like `apply_import_with`, but first reads the saved copy, so an
+    /// import another tab or an older copy of this one already made keeps
+    /// import closed here too. Import works once per device (2026-12-16).
+    pub fn apply_import_from(
+        &mut self,
+        store: &dyn Store,
+        text: &str,
+        choices: &ImportChoices,
+    ) -> Result<ImportWritten, EditorError> {
+        if matches!(store.load(), Ok(Some(stored)) if stored.history_imported) {
+            self.data.history_imported = true;
+            return Err(EditorError::RuleChange);
+        }
+        self.apply_import_with(text, choices)
     }
 
     /// Adds, renames or links deeds as the picks say, and returns the extra

@@ -3,7 +3,7 @@
 use werdy_core::{BadReason, CalendarSettings, DeedId, Mark, WerdyDay};
 use werdy_store::MemoryStore;
 
-use super::{AppState, Screen, Tap};
+use super::{AppState, EditorError, Screen, Tap};
 use crate::starter::slot_order;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -149,6 +149,42 @@ fn import_works_once() -> TestResult {
         reloaded.import_window().is_none(),
         "the import stays used after a reload"
     );
+    Ok(())
+}
+
+#[test]
+fn a_second_tab_cannot_import_after_the_first_one_did() -> TestResult {
+    let store = MemoryStore::default();
+    let mut first = signed_up()?;
+    first.save_to(&store);
+    let mut second = AppState::start(&store, sign_up()?, slot_order());
+    let [(_, name), (other, other_name)] = two_deeds(&first)?;
+    let picks = super::ImportChoices::default();
+    let text = format!("WERDY IMPORT 1\n2026-12-01 | {name} | done\nEND");
+    first
+        .apply_import_from(&store, &text, &picks)
+        .map_err(|error| format!("{error:?}"))?;
+    first.save_to(&store);
+
+    let late = format!("WERDY IMPORT 1\n2026-12-02 | {other_name} | done\nEND");
+    assert!(
+        second.import_window().is_some(),
+        "the old tab still shows import"
+    );
+    assert_eq!(
+        second
+            .apply_import_from(&store, &late, &picks)
+            .map(|written| written.marks),
+        Err(EditorError::RuleChange)
+    );
+    assert!(
+        !second
+            .data
+            .marks
+            .contains_key(&(other, WerdyDay::new(2026, 12, 2)?)),
+        "the old tab writes nothing"
+    );
+    assert!(second.import_window().is_none(), "and closes import");
     Ok(())
 }
 

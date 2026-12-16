@@ -41,9 +41,10 @@ impl AppState {
     /// existed (#494, 2026-12-15), so its Settings offer import too. It is
     /// the earliest day any deed starts or any mark sits on, so no mark
     /// falls in the window and every score stays the same. Only while that
-    /// day is under 90 days ago: an earlier first day can only come from
-    /// deeds that already moved back, on this device or another one, and
-    /// import would be closed for it anyway.
+    /// day is under 90 days ago: an earlier first day can come from deeds
+    /// that already moved back, on this device or another one, and such an
+    /// account imports the 90 days before today instead, with no window
+    /// (2026-12-16).
     pub(super) fn older_account_sign_up_day(&self) -> Option<WerdyDay> {
         if !self.data.first_run_complete
             || self.data.sign_up_window.is_some()

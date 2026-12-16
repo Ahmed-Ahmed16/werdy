@@ -93,6 +93,7 @@ settings-import = استيراد سجلك السابق
 settings-import-summary = أضف سجلّك من قبل وِردي
 import-help = الصق الرد الذي يبدأ بسطر WERDY IMPORT 1 وينتهي بسطر END. لن يُحفظ شيء حتى تؤكد. الاستيراد متاح مرة واحدة، فأدخل كل سجلك في رد واحد.
 import-closed = استوردت سجلك السابق من قبل، والاستيراد متاح مرة واحدة فقط.
+import-unavailable = الاستيراد غير متاح لهذا الحساب بعد.
 import-paste-label = الرد
 import-read = عرض المعاينة
 import-preview-title = المعاينة
