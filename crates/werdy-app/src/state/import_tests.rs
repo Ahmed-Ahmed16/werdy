@@ -840,3 +840,87 @@ fn a_window_from_setup_and_an_unfinished_setup_stay_as_they_are() -> TestResult 
     assert!(!setup.open_window_for_older_account());
     Ok(())
 }
+
+#[test]
+fn a_tab_from_before_an_older_account_import_keeps_the_imported_days() -> TestResult {
+    let store = MemoryStore::default();
+    let first = WerdyDay::new(2026, 12, 1)?;
+    set_up_before_the_window(&store, first)?;
+    let today = WerdyDay::new(2026, 12, 16)?;
+    let mut importer = AppState::start(&store, today, slot_order());
+    let mut stale = AppState::start(&store, today, slot_order());
+    let [(deed, name), _] = two_deeds(&importer)?;
+    let text = format!("WERDY IMPORT 1\n2026-11-10 | {name} | done\nEND");
+    importer
+        .apply_import_with(&text, &super::ImportChoices::default())
+        .map_err(|error| format!("{error:?}"))?;
+    importer.save_to(&store);
+
+    let mut rename = stale.draft_for(deed).ok_or("no draft")?;
+    rename.name = "Renamed in another tab".into();
+    stale.save_deed(Some(deed), &rename)?;
+    stale.save_to(&store);
+
+    let reloaded = AppState::start(&store, today, slot_order());
+    assert!(
+        due(&reloaded, deed, WerdyDay::new(2026, 11, 10)?),
+        "the imported day still counts"
+    );
+    assert!(!due(&reloaded, deed, WerdyDay::new(2026, 11, 11)?));
+    Ok(())
+}
+
+#[test]
+fn an_older_account_can_import_for_a_deed_it_paused() -> TestResult {
+    let store = MemoryStore::default();
+    let first = WerdyDay::new(2026, 12, 1)?;
+    set_up_before_the_window(&store, first)?;
+    let mut paused = AppState::start(&store, WerdyDay::new(2026, 12, 5)?, slot_order());
+    let [(deed, name), _] = two_deeds(&paused)?;
+    paused.archive_deed(deed)?;
+    paused.update_today(WerdyDay::new(2026, 12, 8)?);
+    paused.restore_deed(deed)?;
+    paused.save_to(&store);
+
+    let today = WerdyDay::new(2026, 12, 16)?;
+    let before = AppState::start(&store, today, slot_order());
+    let held: Vec<_> = before
+        .data
+        .deeds
+        .iter()
+        .find(|item| item.id == deed)
+        .ok_or("no deed")?
+        .past_archives()
+        .to_vec();
+    assert!(!held.is_empty(), "the deed was paused");
+
+    let mut state = before.clone();
+    let text = format!("WERDY IMPORT 1\n2026-11-10 | {name} | done\nEND");
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    assert_eq!(preview.fills.len(), 1, "the paused deed takes the line");
+    state
+        .apply_import_with(&text, &super::ImportChoices::default())
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(due(&state, deed, WerdyDay::new(2026, 11, 10)?));
+    for day in [WerdyDay::new(2026, 12, 6)?, WerdyDay::new(2026, 12, 7)?] {
+        assert_eq!(
+            due(&state, deed, day),
+            due(&before, deed, day),
+            "the pause stays"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_older_account_with_no_deeds_opens_no_window() -> TestResult {
+    let store = MemoryStore::default();
+    let first = WerdyDay::new(2026, 12, 1)?;
+    let mut old = set_up_before_the_window(&store, first)?;
+    let ids: Vec<_> = old.data.deeds.iter().map(|deed| deed.id).collect();
+    old.data.deeds.clear();
+    old.data.marks.retain(|(id, _), _| !ids.contains(id));
+    assert!(!old.open_window_for_older_account());
+    assert!(old.data.sign_up_window.is_none());
+    Ok(())
+}
