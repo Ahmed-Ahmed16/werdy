@@ -106,6 +106,73 @@ fn import_closes_ninety_days_after_sign_up_and_without_a_window() -> TestResult 
     Ok(())
 }
 
+#[test]
+fn import_also_fills_empty_days_since_sign_up_but_not_today() -> TestResult {
+    let mut state = signed_up()?;
+    let [(first, first_name), (second, _)] = two_deeds(&state)?;
+    let after = sign_up()?.next()?.next()?;
+    state.today = after.next()?.next()?;
+    let (start, end) = state.import_window().ok_or("no window")?;
+    assert_eq!(start, werdy_core::first_markable_day(sign_up()?));
+    assert_eq!(end, state.today, "today itself stays outside");
+
+    let text = format!(
+        "WERDY IMPORT 1\n2026-12-17 | {first_name} | done\n2026-12-19 | {first_name} | done\nEND"
+    );
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    assert_eq!(preview.fills.len(), 1, "the day after sign up fills");
+    assert_eq!(
+        preview.bad[0].reason,
+        BadReason::OutsideWindow,
+        "today does not"
+    );
+    let written = state.apply_import(&preview).ok_or("import closed")?;
+    assert_eq!((written.marks, written.days), (1, 1));
+    assert_eq!(
+        state
+            .data
+            .marks
+            .get(&(first, after))
+            .map(|entry| entry.mark),
+        Some(Mark::Done)
+    );
+    // A day since sign up is an ordinary day: the blank deed stays due.
+    assert!(due(&state, second, after));
+    Ok(())
+}
+
+#[test]
+fn the_prompt_names_the_deeds_the_days_and_the_source() -> TestResult {
+    use super::ImportSource;
+    use crate::i18n::Language;
+
+    let mut state = signed_up()?;
+    let [(_, english), _] = two_deeds(&state)?;
+    state.today = sign_up()?.next()?.next()?;
+    let prompt = state
+        .import_prompt(Language::English, ImportSource::ScannedPdf)
+        .ok_or("no prompt")?;
+    assert!(prompt.starts_with("You will turn my deed tracking record"));
+    assert!(prompt.contains("The file is a scan of a printed tracker."));
+    assert!(prompt.contains(&english));
+    assert!(
+        prompt.contains("from 2026-09-16 to 2026-12-16."),
+        "{prompt}"
+    );
+    assert!(prompt.ends_with("Put nothing between them but those lines."));
+    assert!(!prompt.contains(['\u{2068}', '\u{2069}']));
+    assert_eq!(prompt.matches("\n\n").count(), 6, "seven paragraphs");
+
+    let arabic = state
+        .import_prompt(Language::Arabic, ImportSource::Spreadsheet)
+        .ok_or("no prompt")?;
+    assert!(arabic.starts_with("حوّل سجل أعمالي"));
+    assert!(arabic.contains("الملف جدول بيانات."));
+    assert!(arabic.contains("من 2026-09-16 إلى 2026-12-16"));
+    assert!(!arabic.contains(&english), "Arabic names only");
+    Ok(())
+}
+
 /// The deed at `index` in sheet order, with its English name.
 fn deed_at(state: &AppState, index: usize) -> Result<(DeedId, String), Box<dyn std::error::Error>> {
     let deeds = state.import_deeds();

@@ -23,13 +23,30 @@ pub struct ImportWritten {
 }
 
 impl AppState {
-    /// The days an import can fill, from the first window day up to the sign
-    /// up day, while the sign up day is under 90 days ago. `None` hides the
-    /// Settings entry.
+    /// The days an import can fill: from the first window day before sign
+    /// up through yesterday, so the empty days since sign up can be filled
+    /// too (owner, 2026-12-15). Open while the sign up day is under 90 days
+    /// ago. `None` hides the Settings entry. The second day is outside.
     pub fn import_window(&self) -> Option<(WerdyDay, WerdyDay)> {
         let window = self.data.sign_up_window.as_ref()?;
         let since = self.today.days_since_unix_epoch() - window.end.days_since_unix_epoch();
-        (since < i64::from(LATE_SIGN_UP_DAYS)).then(|| (first_markable_day(window.end), window.end))
+        (since < i64::from(LATE_SIGN_UP_DAYS)).then(|| (first_markable_day(window.end), self.today))
+    }
+
+    /// The ready prompt for an AI chat, in `language`, with this owner's
+    /// deed names and import days filled in (#500). `None` when import is
+    /// closed or nothing is left to import.
+    pub fn import_prompt(&self, language: Language, source: ImportSource) -> Option<String> {
+        let (first, end) = self.import_window()?;
+        let last = end.previous().ok()?;
+        if last < first {
+            return None;
+        }
+        let texts = Texts::load();
+        let names = self.import_deeds_in(language);
+        Some(build_import_prompt(
+            &texts, language, source, &names, first, last,
+        ))
     }
 
     /// Reads pasted text into a preview against this owner's deeds and
@@ -103,7 +120,12 @@ impl AppState {
         if marks == 0 {
             return Some(ImportWritten::default());
         }
-        for day in days.iter().filter(|day| !marked_days.contains(day)) {
+        // Only days before sign up get the sit out rule. Days since sign up
+        // are ordinary days, where a blank already counts as it always has.
+        for day in days
+            .iter()
+            .filter(|day| **day < window.end && !marked_days.contains(day))
+        {
             for id in &window.deeds {
                 if !self.data.marks.contains_key(&(*id, *day)) {
                     window.sit_out.entry(*id).or_default().insert(*day);
@@ -117,6 +139,28 @@ impl AppState {
             marks,
             days: days.len(),
         })
+    }
+
+    /// Each live deed's name in one language, for the prompt: a starter deed
+    /// by its translation, a deed the owner wrote by its own text. In sheet
+    /// order, without repeats.
+    pub(super) fn import_deeds_in(&self, language: Language) -> Vec<String> {
+        let texts = Texts::load();
+        let mut seen = std::collections::BTreeSet::new();
+        self.data
+            .deeds
+            .iter()
+            .filter(|deed| deed.archived_from().is_none())
+            .filter_map(|deed| match self.data.names.get(&deed.id)? {
+                DeedName::Key(key) => {
+                    let name = texts.get(language, key, &[]);
+                    (name != *key).then_some(name)
+                }
+                DeedName::Text(text) => Some(text.clone()),
+            })
+            .map(|name| strip_isolation(&name))
+            .filter(|name| seen.insert(werdy_core::normalise_name(name)))
+            .collect()
     }
 
     /// Every live deed by each name it goes by: a starter deed in Arabic and
@@ -148,4 +192,89 @@ impl AppState {
             })
             .collect()
     }
+}
+
+/// Where the owner's old record lives. The prompt's source paragraph says how
+/// to read that kind of file (#500).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ImportSource {
+    /// Excel, Google Sheets, Numbers or a CSV file.
+    #[default]
+    Spreadsheet,
+    /// A PDF with a table, made on a computer.
+    ComputerPdf,
+    /// A scan of a printed tracker.
+    ScannedPdf,
+    /// A photo of a paper sheet, handwritten or printed.
+    Photo,
+}
+
+impl ImportSource {
+    /// Every source, in the order the page lists them.
+    pub const ALL: [Self; 4] = [
+        Self::Spreadsheet,
+        Self::ComputerPdf,
+        Self::ScannedPdf,
+        Self::Photo,
+    ];
+
+    /// The part of its text keys that names this source.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Spreadsheet => "spreadsheet",
+            Self::ComputerPdf => "computer-pdf",
+            Self::ScannedPdf => "scanned-pdf",
+            Self::Photo => "photo",
+        }
+    }
+}
+
+/// `YYYY-MM-DD`, the date form the prompt asks for.
+pub fn iso_day(day: WerdyDay) -> String {
+    let (year, month, date) = day.date_parts();
+    format!("{year:04}-{month:02}-{date:02}")
+}
+
+/// Fluent wraps each placeable in invisible direction marks. A prompt is
+/// copied into another app, so it carries none.
+fn strip_isolation(text: &str) -> String {
+    text.chars()
+        .filter(|ch| !matches!(ch, '\u{2068}' | '\u{2069}'))
+        .collect()
+}
+
+/// Builds the prompt from its paragraphs, one blank line between each.
+pub fn build_import_prompt(
+    texts: &Texts,
+    language: Language,
+    source: ImportSource,
+    names: &[String],
+    first: WerdyDay,
+    last: WerdyDay,
+) -> String {
+    use fluent_bundle::FluentValue;
+    let separator = texts.get(language, "import-prompt-name-separator", &[]);
+    let deeds = names.join(&separator);
+    let source_key = format!("import-prompt-source-{}", source.key());
+    let paragraphs = [
+        texts.get(language, "import-prompt-intro", &[]),
+        texts.get(language, &source_key, &[]),
+        texts.get(
+            language,
+            "import-prompt-deeds",
+            &[("deeds", FluentValue::from(deeds))],
+        ),
+        texts.get(
+            language,
+            "import-prompt-days",
+            &[
+                ("first", FluentValue::from(iso_day(first))),
+                ("last", FluentValue::from(iso_day(last))),
+            ],
+        ),
+        texts.get(language, "import-prompt-dates", &[]),
+        texts.get(language, "import-prompt-lines", &[]),
+        texts.get(language, "import-prompt-wrap", &[]),
+    ];
+    strip_isolation(&paragraphs.join("\n\n"))
 }
