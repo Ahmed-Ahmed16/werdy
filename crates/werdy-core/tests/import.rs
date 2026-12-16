@@ -131,7 +131,10 @@ fn blanks_never_count_and_unknown_names_are_grouped() -> Result<(), Error> {
     )
     .map_err(|_| Error::InvalidDate)?;
     assert!(preview.fills.is_empty());
-    assert_eq!(preview.blanks, 1);
+    assert_eq!(
+        preview.blanks, 2,
+        "a blank counts under a known or an unknown name"
+    );
     assert_eq!(preview.unknown_names.get("Tahajjud"), Some(&1));
     assert_eq!(preview.unknown_names.get("tahajjud"), Some(&1));
     Ok(())
@@ -492,5 +495,22 @@ fn a_refused_line_does_not_keep_a_later_good_one_out() -> Result<(), Error> {
     assert_eq!(filled, vec![Mark::Count(60), Mark::Count(70)]);
     let reasons: Vec<BadReason> = preview.bad.iter().map(|bad| bad.reason).collect();
     assert_eq!(reasons, vec![BadReason::PartialOnCount]);
+    Ok(())
+}
+
+#[test]
+fn a_blank_under_an_unknown_name_does_not_keep_a_later_line_out() -> Result<(), Error> {
+    let text = block("2026-12-01 | Duha |\n2026-12-01 | Duha | done");
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &|_, _| true,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert!(preview.bad.is_empty());
+    assert_eq!(preview.unknown_names.get("Duha"), Some(&1));
+    assert_eq!(preview.blanks, 1);
     Ok(())
 }

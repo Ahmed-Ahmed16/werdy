@@ -257,9 +257,13 @@ pub fn read_import_daily(
                 continue;
             }
             Found::None => {
-                if !seen_names.insert((normalise_name(name), day)) {
+                if value == ImportValue::Blank {
+                    // A blank changes nothing, so it never keeps a later
+                    // line for the same name and day out.
+                    preview.blanks += 1;
+                } else if !seen_names.insert((normalise_name(name), day)) {
                     preview.bad.push(bad(BadReason::Twice));
-                } else if value != ImportValue::Blank {
+                } else {
                     *preview.unknown_names.entry((*name).to_owned()).or_default() += 1;
                 }
                 continue;
