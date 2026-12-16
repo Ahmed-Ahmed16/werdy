@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use werdy_core::{Deed, WerdyDay, first_markable_day};
+use werdy_core::{Deed, LATE_SIGN_UP_DAYS, WerdyDay, first_markable_day};
 
 use super::AppState;
 
@@ -35,6 +35,56 @@ impl AppState {
             sit_out: Default::default(),
         });
         self.refresh_sign_up_window();
+    }
+
+    /// The sign up day of an account that finished setup before the window
+    /// existed (#494, 2026-12-15), so its Settings offer import too. It is
+    /// the earliest day any deed starts or any mark sits on, so no mark
+    /// falls in the window and every score stays the same. Only while that
+    /// day is under 90 days ago: an earlier first day can only come from
+    /// deeds that already moved back, on this device or another one, and
+    /// import would be closed for it anyway.
+    pub(super) fn older_account_sign_up_day(&self) -> Option<WerdyDay> {
+        if !self.data.first_run_complete
+            || self.data.sign_up_window.is_some()
+            || self.data.demo_generation.is_some()
+        {
+            return None;
+        }
+        let first_deed = self.data.deeds.iter().map(Deed::created_on).min();
+        let first_mark = self.data.marks.keys().map(|(_, day)| *day).min();
+        let end = first_deed.into_iter().chain(first_mark).min()?;
+        let since = self.today.days_since_unix_epoch() - end.days_since_unix_epoch();
+        (0..i64::from(LATE_SIGN_UP_DAYS))
+            .contains(&since)
+            .then_some(end)
+    }
+
+    /// Opens the window on that day, with every deed joining it like a set
+    /// added later. Import calls this when it writes, so nothing changes
+    /// for an older account until it imports. Says whether it opened one.
+    pub(super) fn open_window_for_older_account(&mut self) -> bool {
+        let Some(end) = self.older_account_sign_up_day() else {
+            return false;
+        };
+        self.data.sign_up_window = Some(werdy_store::SignUpWindow {
+            end,
+            deeds: Default::default(),
+            sit_out: Default::default(),
+        });
+        let ids: Vec<_> = self.data.deeds.iter().map(|deed| deed.id).collect();
+        self.join_sign_up_window(&ids);
+        let joined: Vec<_> = self
+            .data
+            .sign_up_window
+            .as_ref()
+            .map(|window| window.deeds.iter().copied().collect())
+            .unwrap_or_default();
+        for id in joined {
+            self.record_upsert(id);
+        }
+        self.invalidate_kept_days();
+        true
     }
 
     /// Moves deeds from a set added after sign up into the window, so the

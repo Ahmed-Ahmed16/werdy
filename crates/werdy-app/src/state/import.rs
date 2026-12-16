@@ -110,11 +110,16 @@ impl AppState {
     /// The days an import can fill: from the first window day before sign
     /// up through yesterday, so the empty days since sign up can be filled
     /// too (owner, 2026-12-15). Open while the sign up day is under 90 days
-    /// ago. `None` hides the Settings entry. The second day is outside.
+    /// ago. An account set up before the window existed uses its first day
+    /// as its sign up day (2026-12-16). `None` hides the Settings entry. The
+    /// second day is outside.
     pub fn import_window(&self) -> Option<(WerdyDay, WerdyDay)> {
-        let window = self.data.sign_up_window.as_ref()?;
-        let since = self.today.days_since_unix_epoch() - window.end.days_since_unix_epoch();
-        (since < i64::from(LATE_SIGN_UP_DAYS)).then(|| (first_markable_day(window.end), self.today))
+        let end = match &self.data.sign_up_window {
+            Some(window) => window.end,
+            None => self.older_account_sign_up_day()?,
+        };
+        let since = self.today.days_since_unix_epoch() - end.days_since_unix_epoch();
+        (since < i64::from(LATE_SIGN_UP_DAYS)).then(|| (first_markable_day(end), self.today))
     }
 
     /// The ready prompt for an AI chat, in `language`, with this owner's
@@ -257,6 +262,16 @@ impl AppState {
         text: &str,
         aliases: &BTreeMap<DeedId, Vec<String>>,
     ) -> Option<Result<ImportPreview, ImportRefused>> {
+        if self.data.sign_up_window.is_none() {
+            // An older account reads the preview on a copy with its window
+            // open, so its deeds take lines before its first day.
+            let mut trial = self.clone();
+            return if trial.open_window_for_older_account() {
+                trial.import_preview_aliased(text, aliases)
+            } else {
+                None
+            };
+        }
         let range = self.import_window()?;
         let mut deeds = self.import_deeds();
         for deed in &mut deeds {
@@ -315,6 +330,9 @@ impl AppState {
         replace: &BTreeSet<(DeedId, WerdyDay)>,
     ) -> Option<ImportWritten> {
         self.import_window()?;
+        // An older account's window opens with its first import. A failed
+        // confirm puts the whole state back, window included.
+        self.open_window_for_older_account();
         let mut window = self.data.sign_up_window.clone()?;
         let live: BTreeSet<DeedId> = self
             .data

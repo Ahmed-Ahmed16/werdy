@@ -664,3 +664,179 @@ fn a_confirm_that_writes_nothing_keeps_no_new_deed() -> TestResult {
     assert_eq!(state.data, before, "nothing written, nothing added");
     Ok(())
 }
+
+/// An account set up on `day` by the app before the sign up window
+/// existed: setup finished without moving deeds back or opening a window.
+fn set_up_before_the_window(
+    store: &MemoryStore,
+    day: WerdyDay,
+) -> Result<AppState, Box<dyn std::error::Error>> {
+    let mut state = AppState::start(store, day, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.data.first_run_complete = true;
+    state.data.first_run = Default::default();
+    state.screen = Screen::Sheet;
+    state.save_to(store);
+    Ok(state)
+}
+
+/// Every deed and day due in the 150 days before `today`.
+fn due_days(
+    state: &AppState,
+    today: WerdyDay,
+) -> Result<Vec<(DeedId, WerdyDay)>, werdy_core::Error> {
+    let mut due_list = Vec::new();
+    let mut day = today;
+    for _ in 0..150 {
+        day = day.previous()?;
+        for deed in &state.data.deeds {
+            if due(state, deed.id, day) {
+                due_list.push((deed.id, day));
+            }
+        }
+    }
+    Ok(due_list)
+}
+
+/// The month reports reaching back 150 days, and the streak.
+fn scores(
+    state: &AppState,
+) -> Result<(Vec<werdy_core::Report>, werdy_core::Streak), Box<dyn std::error::Error>> {
+    let mut reports = Vec::new();
+    for steps_back in 0..5 {
+        reports.push((*state.build_report(werdy_core::Period::Month, steps_back)?).clone());
+    }
+    Ok((reports, state.streak()))
+}
+
+#[test]
+fn an_account_set_up_before_the_window_can_import_from_its_first_day() -> TestResult {
+    let store = MemoryStore::default();
+    let first = WerdyDay::new(2026, 12, 1)?;
+    let mut old = set_up_before_the_window(&store, first)?;
+    let [(deed, _), _] = two_deeds(&old)?;
+    old.tap(deed, Tap::Done);
+    old.save_to(&store);
+
+    let today = WerdyDay::new(2026, 12, 16)?;
+    let state = AppState::start(&store, today, slot_order());
+    assert_eq!(
+        state.import_window(),
+        Some((werdy_core::first_markable_day(first), today)),
+        "Settings shows import"
+    );
+    assert!(
+        state.data.sign_up_window.is_none(),
+        "nothing changes on load"
+    );
+    assert!(!state.has_unsaved_changes());
+    assert!(
+        state
+            .import_prompt(
+                crate::i18n::Language::English,
+                super::ImportSource::Spreadsheet
+            )
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
+fn opening_the_window_for_an_older_account_changes_no_score() -> TestResult {
+    let store = MemoryStore::default();
+    let first = WerdyDay::new(2026, 11, 20)?;
+    let mut old = set_up_before_the_window(&store, first)?;
+    let [(one, _), (two, _)] = two_deeds(&old)?;
+    old.tap(one, Tap::Done);
+    old.select_day(WerdyDay::new(2026, 11, 22)?);
+    old.tap(one, Tap::Done);
+    old.tap(two, Tap::Missed);
+    old.save_to(&store);
+
+    let today = WerdyDay::new(2026, 12, 16)?;
+    let before = AppState::start(&store, today, slot_order());
+    let mut after = before.clone();
+    assert!(after.open_window_for_older_account());
+    let window = after.data.sign_up_window.as_ref().ok_or("no window")?;
+    assert_eq!(window.end, first);
+    assert_eq!(window.deeds.len(), after.data.deeds.len());
+
+    assert_eq!(due_days(&after, today)?, due_days(&before, today)?);
+    assert_eq!(scores(&after)?, scores(&before)?);
+    Ok(())
+}
+
+#[test]
+fn an_older_account_can_import_before_and_after_its_first_day() -> TestResult {
+    let store = MemoryStore::default();
+    let first = WerdyDay::new(2026, 12, 1)?;
+    set_up_before_the_window(&store, first)?;
+    let mut state = AppState::start(&store, WerdyDay::new(2026, 12, 16)?, slot_order());
+    let [(deed, name), _] = two_deeds(&state)?;
+    let text =
+        format!("WERDY IMPORT 1\n2026-11-10 | {name} | done\n2026-12-05 | {name} | done\nEND");
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    assert_eq!(preview.fills.len(), 2);
+    assert!(
+        state.data.sign_up_window.is_none(),
+        "a preview changes nothing"
+    );
+    state
+        .apply_import_with(&text, &super::ImportChoices::default())
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        state.data.sign_up_window.as_ref().map(|window| window.end),
+        Some(first)
+    );
+    for day in [WerdyDay::new(2026, 11, 10)?, WerdyDay::new(2026, 12, 5)?] {
+        assert!(state.data.marks.contains_key(&(deed, day)));
+        assert!(due(&state, deed, day));
+    }
+    assert!(
+        !due(&state, deed, WerdyDay::new(2026, 11, 11)?),
+        "an untouched day before the first day still counts nowhere"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_older_account_past_ninety_days_gets_no_import() -> TestResult {
+    let store = MemoryStore::default();
+    set_up_before_the_window(&store, WerdyDay::new(2026, 9, 1)?)?;
+    let mut state = AppState::start(&store, WerdyDay::new(2026, 12, 16)?, slot_order());
+    assert!(state.import_window().is_none());
+    assert!(!state.open_window_for_older_account());
+    Ok(())
+}
+
+#[test]
+fn deeds_that_already_moved_back_open_no_second_window() -> TestResult {
+    // Another device imported and synced the moved deeds, but the window
+    // itself stays on that device (#495).
+    let store = MemoryStore::default();
+    set_up_before_the_window(&store, WerdyDay::new(2026, 12, 1)?)?;
+    let today = WerdyDay::new(2026, 12, 16)?;
+    let mut moved = AppState::start(&store, today, slot_order());
+    assert!(moved.open_window_for_older_account());
+    moved.data.sign_up_window = None;
+
+    let other = MemoryStore::default();
+    moved.save_to(&other);
+    let state = AppState::start(&other, today, slot_order());
+    assert!(state.import_window().is_none());
+    Ok(())
+}
+
+#[test]
+fn a_window_from_setup_and_an_unfinished_setup_stay_as_they_are() -> TestResult {
+    let mut state = signed_up()?;
+    let window = state.data.sign_up_window.clone();
+    assert!(!state.open_window_for_older_account());
+    assert_eq!(state.data.sign_up_window, window);
+
+    let mut setup = AppState::start(&MemoryStore::default(), sign_up()?, slot_order());
+    setup.toggle_set("five_prayers")?;
+    assert!(setup.import_window().is_none());
+    assert!(!setup.open_window_for_older_account());
+    Ok(())
+}
