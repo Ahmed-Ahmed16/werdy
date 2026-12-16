@@ -125,8 +125,8 @@ import-done = { $marks ->
    *[other] { $days } days
 }. Marks for days more than two days ago show as added later.
 import-no-block = No import found. Check that the reply has the WERDY IMPORT 1 line.
-import-too-large = This text is over 1 MB. Split it into smaller parts.
-import-too-many-lines = This text has more than 20,000 lines. Split it into smaller parts.
+import-too-large = This text is over 1 MB. Keep only the import block, or cut the record down, then paste it again. Import works once.
+import-too-many-lines = This text has more than 20,000 lines. Keep only the import block, or cut the record down, then paste it again. Import works once.
 
 ## Import: pick the source and copy the prompt (#500)
 import-step-prompt = 1. Copy the prompt

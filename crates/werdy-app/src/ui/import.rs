@@ -181,6 +181,9 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                 p { class: "import-message", role: "status",
                     {count("import-done", &[("marks", marks), ("days", days)])}
                 }
+                if imported {
+                    p { class: "settings-help", {i18n.t("import-closed")} }
+                }
             } else if !open {
                 p { class: "settings-help",
                     {i18n.t(if imported { "import-closed" } else { "import-unavailable" })}
@@ -611,6 +614,81 @@ fn deed_label(state: &AppState, i18n: &super::context::I18n, deed: DeedId) -> St
 mod tests {
     use super::{ImportChoices, NameChoice, dropped, is_text_file, left_out, replace_line};
     use werdy_core::{BadLine, BadReason, ImportPreview};
+
+    /// Renders the import page for an English account set up as `setup` says.
+    #[allow(clippy::unwrap_used)]
+    fn rendered(setup: fn(&mut crate::state::AppState)) -> String {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::WerdyDay;
+        use werdy_store::{MemoryStore, Store};
+
+        use crate::state::AppState;
+        use crate::ui::context::Actions;
+
+        #[derive(Clone, Props)]
+        struct HarnessProps {
+            setup: fn(&mut AppState),
+        }
+
+        // Each test renders once, so props never change.
+        impl PartialEq for HarnessProps {
+            fn eq(&self, _: &Self) -> bool {
+                true
+            }
+        }
+
+        #[allow(non_snake_case)]
+        fn Harness(props: HarnessProps) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let today = WerdyDay::new(2026, 12, 16).unwrap();
+                let mut app = AppState::start(&MemoryStore::default(), today, Vec::new());
+                app.data.settings.language = "en".to_owned();
+                (props.setup)(&mut app);
+                app
+            });
+            use_context_provider(|| state);
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            use_context_provider(|| Actions::new(state, store));
+            rsx! { super::ImportSettings {} }
+        }
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { setup });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn set_up(app: &mut crate::state::AppState) {
+        app.toggle_set("five_prayers").unwrap();
+        app.data.first_run_complete = true;
+    }
+
+    #[test]
+    fn a_set_up_account_sees_the_import_form() {
+        let html = rendered(set_up);
+        assert!(html.contains("import-sources"), "{html}");
+        assert!(!html.contains("Import works once."), "{html}");
+    }
+
+    #[test]
+    fn an_account_that_imported_reads_that_import_works_once() {
+        let html = rendered(|app| {
+            set_up(app);
+            app.data.history_imported = true;
+        });
+        assert!(html.contains("Import works once."), "{html}");
+        assert!(!html.contains("import-sources"), "{html}");
+    }
+
+    #[test]
+    fn an_account_still_in_setup_reads_that_import_is_not_available() {
+        let html = rendered(|_| {});
+        assert!(html.contains("not available on this account yet"), "{html}");
+        assert!(!html.contains("Import works once."), "{html}");
+        assert!(!html.contains("import-sources"), "{html}");
+    }
 
     #[test]
     fn left_out_counts_unpicked_names_and_bad_lines() -> Result<(), werdy_core::Error> {
