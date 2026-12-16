@@ -72,7 +72,14 @@ impl AppState {
             deeds: Default::default(),
             sit_out: Default::default(),
         });
-        let ids: Vec<_> = self.data.deeds.iter().map(|deed| deed.id).collect();
+        // A deed a mentor locked stays as the mentor set it.
+        let ids: Vec<_> = self
+            .data
+            .deeds
+            .iter()
+            .map(|deed| deed.id)
+            .filter(|id| !self.data.cohort_locked_deeds.contains(id))
+            .collect();
         self.join_sign_up_window(&ids);
         let joined: Vec<_> = self
             .data
@@ -164,9 +171,20 @@ pub(super) fn rebuild_window_archives(
     let filled = filled_window_days(&data.marks, start, end);
     let mut changed = Vec::new();
     for deed in &mut data.deeds {
-        if !window.deeds.contains(&deed.id) || deed.created_on() >= end {
+        if !window.deeds.contains(&deed.id) {
             continue;
         }
+        // A tab that loaded before the deed joined the window saves the deed
+        // as it was then. Join it again, so the days the owner filled in the
+        // window keep counting.
+        let rejoined = match deed.joined_to_window(start, end) {
+            Some(joined) => {
+                *deed = joined;
+                true
+            }
+            None if deed.created_on() >= end => continue,
+            None => false,
+        };
         let before = deed.past_archives().to_vec();
         match window.sit_out.get(&deed.id) {
             Some(out) => {
@@ -179,7 +197,7 @@ pub(super) fn rebuild_window_archives(
             }
             None => deed.leave_out_unfilled_days(end, &filled),
         }
-        if deed.past_archives() != before.as_slice() {
+        if rejoined || deed.past_archives() != before.as_slice() {
             changed.push(deed.id);
         }
     }

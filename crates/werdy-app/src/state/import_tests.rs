@@ -924,3 +924,67 @@ fn an_older_account_with_no_deeds_opens_no_window() -> TestResult {
     assert!(old.data.sign_up_window.is_none());
     Ok(())
 }
+
+#[test]
+fn a_tab_from_before_an_older_account_import_can_archive_and_keep_the_imported_days() -> TestResult
+{
+    let store = MemoryStore::default();
+    let first = WerdyDay::new(2026, 12, 1)?;
+    set_up_before_the_window(&store, first)?;
+    let today = WerdyDay::new(2026, 12, 16)?;
+    let mut importer = AppState::start(&store, today, slot_order());
+    let mut stale = AppState::start(&store, today, slot_order());
+    let [(deed, name), (other, _)] = two_deeds(&importer)?;
+    let text = format!("WERDY IMPORT 1\n2026-11-10 | {name} | done\nEND");
+    importer
+        .apply_import_with(&text, &super::ImportChoices::default())
+        .map_err(|error| format!("{error:?}"))?;
+    importer.save_to(&store);
+
+    stale.archive_deed(deed)?;
+    let mut weekly = stale.draft_for(other).ok_or("no draft")?;
+    weekly.reminder = Some(werdy_store::ClockTime::new(5, 0)?);
+    stale.save_deed(Some(other), &weekly)?;
+    stale.save_to(&store);
+
+    let reloaded = AppState::start(&store, today, slot_order());
+    assert!(
+        due(&reloaded, deed, WerdyDay::new(2026, 11, 10)?),
+        "the imported day still counts after another tab archived the deed"
+    );
+    assert!(!due(&reloaded, deed, WerdyDay::new(2026, 11, 11)?));
+    assert!(!due(&reloaded, deed, today), "the archive holds");
+    let window = reloaded.data.sign_up_window.as_ref().ok_or("no window")?;
+    assert_eq!(window.end, first);
+    Ok(())
+}
+
+#[test]
+fn an_older_account_leaves_a_mentor_locked_deed_where_it_is() -> TestResult {
+    let store = MemoryStore::default();
+    let first = WerdyDay::new(2026, 12, 1)?;
+    set_up_before_the_window(&store, first)?;
+    let mut state = AppState::start(&store, WerdyDay::new(2026, 12, 16)?, slot_order());
+    let [(locked, _), (free, _)] = two_deeds(&state)?;
+    state.data.cohort_locked_deeds.insert(locked);
+    let before = state
+        .data
+        .deeds
+        .iter()
+        .find(|deed| deed.id == locked)
+        .cloned();
+    assert!(state.open_window_for_older_account());
+    let window = state.data.sign_up_window.as_ref().ok_or("no window")?;
+    assert!(!window.deeds.contains(&locked));
+    assert!(window.deeds.contains(&free));
+    assert_eq!(
+        state
+            .data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == locked)
+            .cloned(),
+        before
+    );
+    Ok(())
+}
