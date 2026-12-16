@@ -270,6 +270,7 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                                 match file.read_string().await {
                                     Ok(content) => {
                                         upload_error.set(None);
+                                        failed.set(None);
                                         let mut picks = ImportChoices::default();
                                         let next = read_all(&state.read(), &content, &mut picks);
                                         text.set(content);
