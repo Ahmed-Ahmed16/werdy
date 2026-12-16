@@ -323,6 +323,7 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                             let now = step.read().clone();
                             if let (Some(Ok(current)), ImportStep::Preview { base, .. }) = (read, now) {
                                 failed.set(None);
+                                next.keep_marks(&current);
                                 choices.set(next);
                                 step.set(ImportStep::Preview {
                                     base,
