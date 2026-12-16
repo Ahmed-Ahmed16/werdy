@@ -57,20 +57,26 @@ pub struct ImportChoices {
 }
 
 impl ImportChoices {
-    /// Forgets picks for names and lines that are no longer in `preview`,
-    /// after the text changed, so a pick never adds a deed the text no
-    /// longer names.
-    pub fn keep_only(&mut self, preview: &ImportPreview) {
+    /// Forgets name picks for names `base` no longer has, after the text
+    /// changed, so a pick never adds a deed the text no longer names. Run
+    /// this before reading the text with the picks.
+    pub fn keep_names(&mut self, base: &ImportPreview) {
         self.names
-            .retain(|name, _| preview.unknown_names.contains_key(name));
+            .retain(|name, _| base.unknown_names.contains_key(name));
+    }
+
+    /// Forgets conflict and bad line picks that `current`, the preview read
+    /// with the name picks, no longer has. A conflict or a bad line can
+    /// exist only after a name pick, so this checks `current`, not the base.
+    pub fn keep_marks(&mut self, current: &ImportPreview) {
         self.use_import.retain(|key| {
-            preview
+            current
                 .conflicts
                 .iter()
                 .any(|conflict| (conflict.deed, conflict.day) == *key)
         });
         self.skipped_lines
-            .retain(|line| preview.bad.iter().any(|bad| bad.line == *line));
+            .retain(|line| current.bad.iter().any(|bad| bad.line == *line));
     }
 }
 
@@ -149,6 +155,27 @@ impl AppState {
         trial.import_preview_aliased(text, &aliases)
     }
 
+    /// Reads `text` again after a fix or a new file, keeping the owner's
+    /// picks that still apply. Gives the preview without picks and the one
+    /// with them.
+    pub fn import_reread(
+        &self,
+        text: &str,
+        choices: &mut ImportChoices,
+    ) -> Option<Result<(ImportPreview, ImportPreview), ImportRefused>> {
+        let base = match self.import_preview(text)? {
+            Ok(base) => base,
+            Err(refused) => return Some(Err(refused)),
+        };
+        choices.keep_names(&base);
+        let current = match self.import_preview_with(text, choices)? {
+            Ok(current) => current,
+            Err(refused) => return Some(Err(refused)),
+        };
+        choices.keep_marks(&current);
+        Some(Ok((base, current)))
+    }
+
     /// Makes the owner's picks for unknown names, reads the text again and
     /// writes its marks. Returns the marks written and the days they fill.
     /// Nothing changes on an error, including import having closed.
@@ -191,10 +218,19 @@ impl AppState {
                     aliases.entry(deed).or_default().push(name.clone());
                 }
                 NameChoice::SameAs { deed, rename: true } => {
+                    // The old names still read the rest of this paste, so a
+                    // line under the old name is not left unknown.
+                    let old_names = self
+                        .import_deeds()
+                        .into_iter()
+                        .find(|known| known.id == deed)
+                        .map(|known| known.names)
+                        .unwrap_or_default();
                     let mut draft = self.draft_for(deed).ok_or(EditorError::MissingDeed)?;
                     draft.name = name.clone();
                     draft.original_name = None;
                     self.save_deed(Some(deed), &draft)?;
+                    aliases.entry(deed).or_default().extend(old_names);
                 }
                 NameChoice::NewDeed { goal } => {
                     let draft = EditorDraft {

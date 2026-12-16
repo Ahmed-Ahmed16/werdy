@@ -318,8 +318,11 @@ fn picks_for_names_lines_and_conflicts_that_are_gone_are_forgotten() -> TestResu
     choices.skipped_lines.insert(2);
     choices.skipped_lines.insert(9);
     let text = "WERDY IMPORT 1\n2026-13-01 | Duha | done\n2026-12-01 | Duha | done\nEND";
-    let preview = state.import_preview(text).ok_or("no window")??;
-    choices.keep_only(&preview);
+    let mut choices_after = choices.clone();
+    state
+        .import_reread(text, &mut choices_after)
+        .ok_or("no window")??;
+    let choices = choices_after;
     assert_eq!(choices.names.keys().collect::<Vec<_>>(), ["Duha"]);
     assert_eq!(choices.skipped_lines.iter().collect::<Vec<_>>(), [&2]);
     Ok(())
@@ -520,5 +523,83 @@ fn a_blank_on_a_day_that_already_had_a_mark_still_counts() -> TestResult {
     // The second deed was blank in the import, but the day was not empty
     // before it, so the blank is not taken out of the count.
     assert!(due(&state, second, day));
+    Ok(())
+}
+
+#[test]
+fn a_rename_still_reads_lines_under_the_old_name() -> TestResult {
+    use super::{ImportChoices, NameChoice};
+
+    let mut state = signed_up()?;
+    let [(first, first_name), _] = two_deeds(&state)?;
+    let text = format!(
+        "WERDY IMPORT 1\n\
+         2026-12-01 | {first_name} | done\n\
+         2026-12-02 | New name | done\n\
+         END"
+    );
+    let mut choices = ImportChoices::default();
+    choices.names.insert(
+        "New name".into(),
+        NameChoice::SameAs {
+            deed: first,
+            rename: true,
+        },
+    );
+    let trial = state
+        .import_preview_with(&text, &choices)
+        .ok_or("no window")??;
+    assert!(
+        trial.unknown_names.is_empty(),
+        "the old name still reads its line"
+    );
+    assert_eq!(trial.fills.len(), 2);
+
+    let written = state.apply_import_with(&text, &choices)?;
+    assert_eq!((written.marks, written.days), (2, 2));
+    for day in [WerdyDay::new(2026, 12, 1)?, WerdyDay::new(2026, 12, 2)?] {
+        assert_eq!(
+            state.data.marks.get(&(first, day)).map(|entry| entry.mark),
+            Some(Mark::Done)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_conflict_pick_that_needs_a_name_pick_survives_a_reread() -> TestResult {
+    use super::{ImportChoices, NameChoice};
+
+    let mut state = signed_up()?;
+    let [(first, first_name), _] = two_deeds(&state)?;
+    let day = WerdyDay::new(2026, 12, 3)?;
+    state.select_day(day);
+    state.tap(first, Tap::Missed);
+    let text =
+        format!("WERDY IMPORT 1\n2026-12-03 | My {first_name} | done\n2026-13-40 | x | done\nEND");
+    let mut choices = ImportChoices::default();
+    choices.names.insert(
+        format!("My {first_name}"),
+        NameChoice::SameAs {
+            deed: first,
+            rename: false,
+        },
+    );
+    choices.use_import.insert((first, day));
+    choices.skipped_lines.insert(3);
+
+    let (base, current) = state
+        .import_reread(&text, &mut choices)
+        .ok_or("no window")??;
+    assert!(
+        base.conflicts.is_empty(),
+        "the conflict needs the name pick"
+    );
+    assert_eq!(current.conflicts.len(), 1);
+    assert!(
+        choices.use_import.contains(&(first, day)),
+        "a Fix or an upload keeps the Use import pick"
+    );
+    assert_eq!(choices.skipped_lines.iter().collect::<Vec<_>>(), [&3]);
     Ok(())
 }
