@@ -147,6 +147,23 @@ fn dropped(base: &ImportPreview, choices: &ImportChoices) -> usize {
         .sum()
 }
 
+/// What a finished import wrote. Import works once, so when this one wrote
+/// marks (`closed`), the page says it is now closed. The result stays on screen.
+#[component]
+fn ImportResult(marks: usize, days: usize, closed: bool) -> Element {
+    let i18n = use_i18n();
+    let args: Vec<(&str, FluentValue<'_>)> = vec![
+        ("marks", FluentValue::from(marks)),
+        ("days", FluentValue::from(days)),
+    ];
+    rsx! {
+        p { class: "import-message", role: "status", {i18n.t_with("import-done", &args)} }
+        if closed {
+            p { class: "settings-help import-closed", {i18n.t("import-done-closed")} }
+        }
+    }
+}
+
 /// The import page. `on_done` hears of each import that wrote marks, so the
 /// setup step can swap Skip for Open today's sheet (#504).
 #[component]
@@ -176,17 +193,12 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
     rsx! {
         section { class: "settings-card import-card",
             if let ImportStep::Done { marks, days } = step() {
-                // Import works once, so it closes as soon as this one is
-                // written. The result stays on screen.
-                p { class: "import-message", role: "status",
-                    {count("import-done", &[("marks", marks), ("days", days)])}
-                }
-                if imported {
-                    p { class: "settings-help", {i18n.t("import-closed")} }
-                }
+                ImportResult { marks, days, closed: imported }
             } else if !open {
-                p { class: "settings-help",
-                    {i18n.t(if imported { "import-closed" } else { "import-unavailable" })}
+                if imported {
+                    p { class: "settings-help import-closed", {i18n.t("import-closed")} }
+                } else {
+                    p { class: "settings-help import-unavailable", {i18n.t("import-unavailable")} }
                 }
             } else {
                 h2 { class: "card-title import-step", {i18n.t("import-step-prompt")} }
@@ -659,6 +671,49 @@ mod tests {
         dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
     }
 
+    /// Renders the result an import of 3 marks on 2 days shows, for an
+    /// account set up as `setup` says.
+    #[allow(clippy::unwrap_used)]
+    fn rendered_after_import(setup: fn(&mut crate::state::AppState)) -> String {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::WerdyDay;
+        use werdy_store::MemoryStore;
+
+        use crate::state::AppState;
+
+        #[derive(Clone, Props)]
+        struct HarnessProps {
+            setup: fn(&mut AppState),
+        }
+
+        // Each test renders once, so props never change.
+        impl PartialEq for HarnessProps {
+            fn eq(&self, _: &Self) -> bool {
+                true
+            }
+        }
+
+        #[allow(non_snake_case)]
+        fn Harness(props: HarnessProps) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                let today = WerdyDay::new(2026, 12, 16).unwrap();
+                let mut app = AppState::start(&MemoryStore::default(), today, Vec::new());
+                app.data.settings.language = "en".to_owned();
+                (props.setup)(&mut app);
+                app
+            });
+            use_context_provider(|| state);
+            let closed = state.read().data.history_imported;
+            rsx! { super::ImportResult { marks: 3, days: 2, closed } }
+        }
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { setup });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+    }
+
     #[allow(clippy::unwrap_used)]
     fn set_up(app: &mut crate::state::AppState) {
         app.toggle_set("five_prayers").unwrap();
@@ -669,7 +724,8 @@ mod tests {
     fn a_set_up_account_sees_the_import_form() {
         let html = rendered(set_up);
         assert!(html.contains("import-sources"), "{html}");
-        assert!(!html.contains("Import works once."), "{html}");
+        assert!(!html.contains("import-closed"), "{html}");
+        assert!(!html.contains("import-unavailable"), "{html}");
     }
 
     #[test]
@@ -678,16 +734,42 @@ mod tests {
             set_up(app);
             app.data.history_imported = true;
         });
-        assert!(html.contains("Import works once."), "{html}");
+        assert!(html.contains("import-closed"), "{html}");
+        assert!(
+            html.contains("You already imported your past history."),
+            "{html}"
+        );
         assert!(!html.contains("import-sources"), "{html}");
     }
 
     #[test]
     fn an_account_still_in_setup_reads_that_import_is_not_available() {
-        let html = rendered(|_| {});
-        assert!(html.contains("not available on this account yet"), "{html}");
-        assert!(!html.contains("Import works once."), "{html}");
+        let html = rendered(|app| {
+            app.data.first_run_complete = false;
+            assert!(app.import_window().is_none());
+        });
+        assert!(html.contains("import-unavailable"), "{html}");
+        assert!(!html.contains("import-closed"), "{html}");
         assert!(!html.contains("import-sources"), "{html}");
+    }
+
+    #[test]
+    fn a_finished_import_shows_its_result_and_that_import_is_now_closed() {
+        let html = rendered_after_import(|app| {
+            set_up(app);
+            app.data.history_imported = true;
+        });
+        assert!(html.contains("Added 3 marks on 2 days."), "{html}");
+        assert!(html.contains("so it is now closed"), "{html}");
+        assert!(!html.contains("You already imported"), "{html}");
+        assert!(!html.contains("import-sources"), "{html}");
+    }
+
+    #[test]
+    fn an_import_that_wrote_nothing_does_not_say_import_is_closed() {
+        let html = rendered_after_import(set_up);
+        assert!(html.contains("import-message"), "{html}");
+        assert!(!html.contains("import-closed"), "{html}");
     }
 
     #[test]
