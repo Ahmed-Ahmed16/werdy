@@ -190,3 +190,24 @@ import-conflict-keep = أبقِ علامتي
 import-conflict-use = استخدم الاستيراد
 import-conflict-keep-all = أبقِ كل علاماتي
 import-conflict-use-all = استخدم الاستيراد للكل
+
+## Import: lines werdy could not read, and upload (#503)
+import-upload = ارفع ملف ‎.txt أو ‎.md
+import-upload-type = اختر ملفًا بامتداد ‎.txt أو ‎.md. احفظ الرد في ملف نصي أولًا.
+import-upload-failed = تعذّرت قراءة الملف. حاول مرة أخرى، أو الصق الرد بدلًا منه.
+import-bad-title = أسطر لم يقرأها وِردي: { $count }
+import-bad-help = صحّح السطر في خانته واضغط «صحّح» ليُقرأ من جديد، أو تخطَّه. السطر المتخطّى لا يُضاف.
+import-bad-line = السطر { $line }
+import-bad-fix = صحّح
+import-bad-skip = تخطَّ
+import-bad-skipped = أسطر تخطيتها: { $count }.
+import-bad-not-three-fields = يحتاج السطر ثلاثة أجزاء: التاريخ | العمل | القيمة.
+import-bad-no-date = التاريخ ليس تاريخًا صحيحًا بصيغة YYYY-MM-DD.
+import-bad-outside-window = اليوم خارج الأيام التي يمكنك استيرادها.
+import-bad-no-deed = اسم العمل غير موجود.
+import-bad-unknown-value = القيمة يجب أن تكون done أو partial أو missed أو رقمًا أو فارغة.
+import-bad-twice = هذا اليوم وهذا العمل جاءا في سطر سابق.
+import-bad-partial-on-count = هذا العمل بعدد، فيحتاج رقمًا لا partial.
+import-bad-not-due = هذا العمل ليس في ورقتك في ذلك اليوم.
+import-bad-week-taken = هذا العمل مرة في الأسبوع، وفي سطر آخر من الأسبوع نفسه علامة أفضل أو العلامة نفسها في يوم أسبق.
+import-bad-same-name = عملان من أعمالك بهذا الاسم، فلا يعرف وِردي أيهما المقصود. غيّر اسم أحدهما، ثم اعرض المعاينة من جديد.

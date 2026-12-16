@@ -303,6 +303,31 @@ fn a_conflict_keeps_the_owners_mark_unless_the_import_is_picked() -> TestResult 
     Ok(())
 }
 
+#[test]
+fn picks_for_names_lines_and_conflicts_that_are_gone_are_forgotten() -> TestResult {
+    use super::{ImportChoices, NameChoice};
+
+    let state = signed_up()?;
+    let mut choices = ImportChoices::default();
+    choices
+        .names
+        .insert("Duha".into(), NameChoice::NewDeed { goal: None });
+    choices
+        .names
+        .insert("Gone".into(), NameChoice::NewDeed { goal: None });
+    choices.skipped_lines.insert(2);
+    choices.skipped_lines.insert(9);
+    let text = "WERDY IMPORT 1\n2026-13-01 | Duha | done\n2026-12-01 | Duha | done\nEND";
+    let mut choices_after = choices.clone();
+    state
+        .import_reread(text, &mut choices_after)
+        .ok_or("no window")??;
+    let choices = choices_after;
+    assert_eq!(choices.names.keys().collect::<Vec<_>>(), ["Duha"]);
+    assert_eq!(choices.skipped_lines.iter().collect::<Vec<_>>(), [&2]);
+    Ok(())
+}
+
 /// The deed at `index` in sheet order, with its English name.
 fn deed_at(state: &AppState, index: usize) -> Result<(DeedId, String), Box<dyn std::error::Error>> {
     let deeds = state.import_deeds();
@@ -460,6 +485,44 @@ fn a_rename_still_reads_lines_under_the_old_name() -> TestResult {
             Some(Mark::Done)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_conflict_pick_that_needs_a_name_pick_survives_a_reread() -> TestResult {
+    use super::{ImportChoices, NameChoice};
+
+    let mut state = signed_up()?;
+    let [(first, first_name), _] = two_deeds(&state)?;
+    let day = WerdyDay::new(2026, 12, 3)?;
+    state.select_day(day);
+    state.tap(first, Tap::Missed);
+    let text =
+        format!("WERDY IMPORT 1\n2026-12-03 | My {first_name} | done\n2026-13-40 | x | done\nEND");
+    let mut choices = ImportChoices::default();
+    choices.names.insert(
+        format!("My {first_name}"),
+        NameChoice::SameAs {
+            deed: first,
+            rename: false,
+        },
+    );
+    choices.use_import.insert((first, day));
+    choices.skipped_lines.insert(3);
+
+    let (base, current) = state
+        .import_reread(&text, &mut choices)
+        .ok_or("no window")??;
+    assert!(
+        base.conflicts.is_empty(),
+        "the conflict needs the name pick"
+    );
+    assert_eq!(current.conflicts.len(), 1);
+    assert!(
+        choices.use_import.contains(&(first, day)),
+        "a Fix or an upload keeps the Use import pick"
+    );
+    assert_eq!(choices.skipped_lines.iter().collect::<Vec<_>>(), [&3]);
     Ok(())
 }
 

@@ -51,6 +51,33 @@ pub struct ImportChoices {
     /// Days where the import's mark replaces the owner's (#502). Every
     /// other conflict keeps the owner's mark.
     pub use_import: std::collections::BTreeSet<(DeedId, WerdyDay)>,
+    /// Bad lines the owner chose to skip, by line number (#503). They stay
+    /// out of the import either way; skipping only says they were seen.
+    pub skipped_lines: std::collections::BTreeSet<usize>,
+}
+
+impl ImportChoices {
+    /// Forgets name picks for names `base` no longer has, after the text
+    /// changed, so a pick never adds a deed the text no longer names. Run
+    /// this before reading the text with the picks.
+    pub fn keep_names(&mut self, base: &ImportPreview) {
+        self.names
+            .retain(|name, _| base.unknown_names.contains_key(name));
+    }
+
+    /// Forgets conflict and bad line picks that `current`, the preview read
+    /// with the name picks, no longer has. A conflict or a bad line can
+    /// exist only after a name pick, so this checks `current`, not the base.
+    pub fn keep_marks(&mut self, current: &ImportPreview) {
+        self.use_import.retain(|key| {
+            current
+                .conflicts
+                .iter()
+                .any(|conflict| (conflict.deed, conflict.day) == *key)
+        });
+        self.skipped_lines
+            .retain(|line| current.bad.iter().any(|bad| bad.line == *line));
+    }
 }
 
 impl ImportChoices {
@@ -126,6 +153,27 @@ impl AppState {
         let mut trial = self.clone();
         let aliases = trial.make_name_choices(choices).ok()?;
         trial.import_preview_aliased(text, &aliases)
+    }
+
+    /// Reads `text` again after a fix or a new file, keeping the owner's
+    /// picks that still apply. Gives the preview without picks and the one
+    /// with them.
+    pub fn import_reread(
+        &self,
+        text: &str,
+        choices: &mut ImportChoices,
+    ) -> Option<Result<(ImportPreview, ImportPreview), ImportRefused>> {
+        let base = match self.import_preview(text)? {
+            Ok(base) => base,
+            Err(refused) => return Some(Err(refused)),
+        };
+        choices.keep_names(&base);
+        let current = match self.import_preview_with(text, choices)? {
+            Ok(current) => current,
+            Err(refused) => return Some(Err(refused)),
+        };
+        choices.keep_marks(&current);
+        Some(Ok((base, current)))
     }
 
     /// Makes the owner's picks for unknown names, reads the text again and

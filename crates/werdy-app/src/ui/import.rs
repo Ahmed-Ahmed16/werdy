@@ -7,7 +7,7 @@ use werdy_core::{ImportPreview, ImportRefused};
 
 use super::context::{use_actions, use_i18n};
 use crate::state::{AppState, ImportChoices, ImportSource, NameChoice};
-use werdy_core::{DeedId, Mark, WerdyDay};
+use werdy_core::{BadReason, DeedId, IMPORT_MAX_BYTES, Mark, WerdyDay};
 use werdy_store::DeedName;
 
 /// What the page shows under the paste box.
@@ -27,8 +27,8 @@ enum ImportStep {
 }
 
 /// How many lines the preview leaves out for now: names werdy does not know
-/// and the owner has not picked for, marks that differ from the owner's, and
-/// lines it could not read.
+/// and the owner has not picked for, and lines it could not read and the
+/// owner has not skipped.
 fn left_out(preview: &ImportPreview, choices: &ImportChoices) -> usize {
     preview
         .unknown_names
@@ -36,7 +36,106 @@ fn left_out(preview: &ImportPreview, choices: &ImportChoices) -> usize {
         .filter(|(name, _)| !choices.names.contains_key(*name))
         .map(|(_, lines)| lines)
         .sum::<usize>()
-        + preview.bad.len()
+        + preview
+            .bad
+            .iter()
+            .filter(|bad| !choices.skipped_lines.contains(&bad.line))
+            .count()
+}
+
+/// Reads the text again with the owner's picks, after a fix or a new file.
+/// Picks for names, conflicts and lines that are gone are forgotten.
+fn read_all(state: &AppState, text: &str, choices: &mut ImportChoices) -> ImportStep {
+    match state.import_reread(text, choices) {
+        Some(Ok((base, current))) => ImportStep::Preview {
+            base: Box::new(base),
+            current: Box::new(current),
+        },
+        Some(Err(refused)) => ImportStep::Refused(refused),
+        None => ImportStep::Paste,
+    }
+}
+
+/// Puts `fixed` in place of line `number` (from 1) of `text`.
+fn replace_line(text: &str, number: usize, fixed: &str) -> String {
+    let fixed = fixed.replace(['\n', '\r'], " ");
+    text.lines()
+        .enumerate()
+        .map(|(index, line)| {
+            if index + 1 == number {
+                fixed.as_str()
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The text key that says why a line could not be read.
+fn reason_key(reason: BadReason) -> &'static str {
+    match reason {
+        BadReason::NotThreeFields => "import-bad-not-three-fields",
+        BadReason::NoDate => "import-bad-no-date",
+        BadReason::OutsideWindow => "import-bad-outside-window",
+        BadReason::NoDeed => "import-bad-no-deed",
+        BadReason::UnknownValue => "import-bad-unknown-value",
+        BadReason::Twice => "import-bad-twice",
+        BadReason::PartialOnCount => "import-bad-partial-on-count",
+        BadReason::NotDue => "import-bad-not-due",
+        BadReason::WeekTaken => "import-bad-week-taken",
+        BadReason::SameName => "import-bad-same-name",
+    }
+}
+
+/// Whether a file's name ends in .txt or .md.
+fn is_text_file(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.ends_with(".txt") || lower.ends_with(".md")
+}
+
+/// One line werdy could not read, with its reason, a box to fix it and a
+/// Skip pick (#503).
+#[component]
+fn BadLineRow(
+    line: usize,
+    text: String,
+    reason: BadReason,
+    skipped: bool,
+    on_fix: EventHandler<String>,
+    on_skip: EventHandler<bool>,
+) -> Element {
+    let i18n = use_i18n();
+    let mut draft = use_signal(|| text.clone());
+    let changed = draft.read().trim() != text.trim();
+    let line_label = i18n.t_with(
+        "import-bad-line",
+        &[("line", FluentValue::from(i18n.num(line)))],
+    );
+    rsx! {
+        div { class: "import-row",
+            p { class: "import-row-title",
+                span { "{line_label}" }
+                span { class: "import-row-meta", {i18n.t(reason_key(reason))} }
+            }
+            input { class: "import-line-input", r#type: "text", dir: "auto",
+                spellcheck: "false", autocomplete: "off",
+                aria_label: "{line_label}",
+                value: "{draft}",
+                oninput: move |event| draft.set(event.value()),
+            }
+            div { class: "import-choices", role: "group",
+                button { class: "choice-chip", r#type: "button", disabled: !changed,
+                    onclick: move |_| on_fix.call(draft.read().clone()),
+                    {i18n.t("import-bad-fix")}
+                }
+                button { class: "choice-chip", r#type: "button", aria_pressed: "{skipped}",
+                    onclick: move |_| on_skip.call(!skipped),
+                    {i18n.t("import-bad-skip")}
+                }
+            }
+        }
+    }
 }
 
 /// Lines of names the owner chose to drop.
@@ -58,6 +157,7 @@ pub fn ImportSettings() -> Element {
     let mut source = use_signal(ImportSource::default);
     let mut copied = use_signal(|| None::<bool>);
     let mut choices = use_signal(ImportChoices::default);
+    let mut upload_error = use_signal(|| None::<&'static str>);
     // A pick or a confirm that could not be used, shown until the next one works.
     let mut failed = use_signal(|| None::<&'static str>);
     let open = state.read().import_window().is_some();
@@ -130,6 +230,7 @@ pub fn ImportSettings() -> Element {
                     oninput: move |event| {
                         text.set(event.value());
                         choices.set(ImportChoices::default());
+                        upload_error.set(None);
                         failed.set(None);
                         step.set(ImportStep::Paste);
                     }
@@ -151,6 +252,38 @@ pub fn ImportSettings() -> Element {
                         },
                         {i18n.t("import-read")}
                     }
+                    label { class: "secondary-button import-upload",
+                        input { r#type: "file", class: "sr-only",
+                            accept: ".txt,.md,text/plain,text/markdown",
+                            onchange: move |event| async move {
+                                let Some(file) = event.files().into_iter().next() else { return };
+                                if !is_text_file(&file.name()) {
+                                    upload_error.set(Some("import-upload-type"));
+                                    return;
+                                }
+                                if file.size() > IMPORT_MAX_BYTES as u64 {
+                                    upload_error.set(Some("import-too-large"));
+                                    return;
+                                }
+                                match file.read_string().await {
+                                    Ok(content) => {
+                                        upload_error.set(None);
+                                        failed.set(None);
+                                        let mut picks = ImportChoices::default();
+                                        let next = read_all(&state.read(), &content, &mut picks);
+                                        text.set(content);
+                                        choices.set(picks);
+                                        step.set(next);
+                                    }
+                                    Err(_) => upload_error.set(Some("import-upload-failed")),
+                                }
+                            },
+                        }
+                        {i18n.t("import-upload")}
+                    }
+                }
+                if let Some(key) = upload_error() {
+                    p { class: "import-message import-error", role: "alert", {i18n.t(key)} }
                 }
                 match step.read().clone() {
                     ImportStep::Paste => rsx! {},
@@ -190,6 +323,7 @@ pub fn ImportSettings() -> Element {
                             let now = step.read().clone();
                             if let (Some(Ok(current)), ImportStep::Preview { base, .. }) = (read, now) {
                                 failed.set(None);
+                                next.keep_marks(&current);
                                 choices.set(next);
                                 step.set(ImportStep::Preview {
                                     base,
@@ -212,6 +346,9 @@ pub fn ImportSettings() -> Element {
                                 }
                                 if skipped > 0 {
                                     p { class: "settings-help", {count("import-left-out", &[("count", skipped)])} }
+                                }
+                                if !picked.skipped_lines.is_empty() {
+                                    p { class: "settings-help", {count("import-bad-skipped", &[("count", picked.skipped_lines.len())])} }
                                 }
                                 if dropped_lines > 0 {
                                     p { class: "settings-help", {count("import-name-dropped", &[("count", dropped_lines)])} }
@@ -281,6 +418,37 @@ pub fn ImportSettings() -> Element {
                                     }
                                 }
                             }
+                            if !current.bad.is_empty() {
+                                div { class: "import-group",
+                                    h3 { class: "import-group-title", {count("import-bad-title", &[("count", current.bad.len())])} }
+                                    p { class: "settings-help", {i18n.t("import-bad-help")} }
+                                    for bad in current.bad.clone() {
+                                        BadLineRow { key: "{bad.line}-{bad.text}",
+                                            line: bad.line,
+                                            text: bad.text.clone(),
+                                            reason: bad.reason,
+                                            skipped: picked.skipped_lines.contains(&bad.line),
+                                            on_fix: move |fixed: String| {
+                                                let next_text = replace_line(&text.read(), bad.line, &fixed);
+                                                let mut picks = choices.read().clone();
+                                                picks.skipped_lines.remove(&bad.line);
+                                                let next = read_all(&state.read(), &next_text, &mut picks);
+                                                text.set(next_text);
+                                                choices.set(picks);
+                                                failed.set(None);
+                                                step.set(next);
+                                            },
+                                            on_skip: move |skip: bool| {
+                                                if skip {
+                                                    choices.write().skipped_lines.insert(bad.line);
+                                                } else {
+                                                    choices.write().skipped_lines.remove(&bad.line);
+                                                }
+                                            },
+                                        }
+                                    }
+                                }
+                            }
                             if !conflicts.is_empty() {
                                 div { class: "import-group",
                                     h3 { class: "import-group-title", {count("import-conflicts-title", &[("count", conflicts.len())])} }
@@ -342,6 +510,12 @@ pub fn ImportSettings() -> Element {
                                         let pasted = text.read().clone();
                                         actions.change(|state| done = state.apply_import_with(&pasted, &picked).ok());
                                         let Some(written) = done else {
+                                            // Show what the paste holds now, since the
+                                            // marks may have changed since the preview.
+                                            let mut picks = choices.read().clone();
+                                            let next = read_all(&state.read(), &pasted, &mut picks);
+                                            choices.set(picks);
+                                            step.set(next);
                                             failed.set(Some("import-confirm-failed"));
                                             return;
                                         };
@@ -397,7 +571,7 @@ fn deed_label(state: &AppState, i18n: &super::context::I18n, deed: DeedId) -> St
 
 #[cfg(test)]
 mod tests {
-    use super::{ImportChoices, NameChoice, dropped, left_out};
+    use super::{ImportChoices, NameChoice, dropped, is_text_file, left_out, replace_line};
     use werdy_core::{BadLine, BadReason, ImportPreview};
 
     #[test]
@@ -425,5 +599,36 @@ mod tests {
         assert_eq!(left_out(&preview, &choices), 1);
         assert_eq!(dropped(&preview, &choices), 3);
         Ok(())
+    }
+
+    #[test]
+    fn a_skipped_bad_line_is_not_left_out() {
+        let mut preview = ImportPreview::default();
+        preview.bad.push(BadLine {
+            line: 4,
+            text: "x".into(),
+            reason: BadReason::NoDate,
+        });
+        let mut choices = ImportChoices::default();
+        assert_eq!(left_out(&preview, &choices), 1);
+        choices.skipped_lines.insert(4);
+        assert_eq!(left_out(&preview, &choices), 0);
+    }
+
+    #[test]
+    fn a_fix_replaces_only_its_line_and_stays_one_line() {
+        let text = "WERDY IMPORT 1\n2026-13-01 | Witr | done\n2026-12-02 | Witr | done\nEND";
+        assert_eq!(
+            replace_line(text, 2, "2026-12-01 | Witr |\ndone"),
+            "WERDY IMPORT 1\n2026-12-01 | Witr | done\n2026-12-02 | Witr | done\nEND"
+        );
+    }
+
+    #[test]
+    fn only_text_files_upload() {
+        assert!(is_text_file("record.TXT"));
+        assert!(is_text_file("reply.md"));
+        assert!(!is_text_file("record.xlsx"));
+        assert!(!is_text_file("photo.txt.png"));
     }
 }

@@ -5696,4 +5696,7 @@ button.report-dot-button:focus-visible {
 .import-choices { display: flex; flex-wrap: wrap; gap: var(--gap-xs); margin-block-start: var(--gap-s); }
 .import-choices .choice-chip { max-width: 100%; overflow-wrap: anywhere; touch-action: manipulation; }
 .import-confirm { margin-block-start: var(--gap-m); }
+.import-upload { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+.import-upload:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.import-line-input { width: 100%; margin-block-start: var(--gap-xs); padding: var(--gap-xs) var(--gap-s); min-block-size: var(--touch-min); font-size: 16px; border: var(--stroke-thin) solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--text); }
 .import-count { font-weight: var(--weight-semibold); }
