@@ -931,18 +931,14 @@ fn SunnahBlock(report: Rc<Report>, fresh: bool) -> Element {
     } else {
         rawatib.total.percent
     };
+    let bare = sunnah_title_stands_alone(
+        fresh,
+        !rawatib.per_prayer.is_empty(),
+        lines.iter().any(|(_, _, score)| score.percent.is_some()),
+    );
     rsx! {
         section { class: "report-block report-lead-block", aria_labelledby: "reports-sunnah-title",
-            if fresh || !rawatib.per_prayer.is_empty() {
-                ScoreHeading { id: "reports-sunnah-title", title: i18n.t("reports-sunnah-title"), percent: heading, bands: report.bands, fresh }
-            } else {
-                // Without the rawatib the block has no total of its own, so
-                // the title stands alone: "No deeds due" over a scored witr
-                // line would say the opposite of the line under it.
-                div { class: "report-score-heading",
-                    h2 { id: "reports-sunnah-title", class: "report-block-title", {i18n.t("reports-sunnah-title")} }
-                }
-            }
+            ScoreHeading { id: "reports-sunnah-title", title: i18n.t("reports-sunnah-title"), percent: heading, bands: report.bands, fresh, bare }
             if !fresh {
                 for (key, label, score) in lines {
                     MeterRow { key: "{key}",
@@ -1019,6 +1015,14 @@ fn RestTiles(
 
 /// A block title with its score at the other end, coloured by band. Before
 /// the first mark it says nothing is marked yet instead of a red zero.
+/// Whether the sunnah block shows its title with no score beside it.
+/// Without the rawatib the block has no total of its own, so "No deeds
+/// due" over a scored witr line would say the opposite of the line under
+/// it. When no line has a score either, "No deeds due" is true and stays.
+fn sunnah_title_stands_alone(fresh: bool, has_rawatib: bool, any_line_scored: bool) -> bool {
+    !fresh && !has_rawatib && any_line_scored
+}
+
 #[component]
 fn ScoreHeading(
     id: &'static str,
@@ -1026,19 +1030,24 @@ fn ScoreHeading(
     percent: Option<u8>,
     bands: ScoreBands,
     fresh: bool,
+    /// Shows the title alone, with no score and no "No deeds due".
+    #[props(default)]
+    bare: bool,
 ) -> Element {
     let i18n = use_i18n();
     rsx! {
         div { class: "report-score-heading",
             h2 { id, class: "report-block-title", "{title}" }
-            if fresh {
-                span { class: "report-muted", {i18n.t("reports-nothing-logged")} }
-            } else if let Some(percent) = percent {
-                strong { class: "report-lead-score", "data-band": band_name(Some(bands.band(percent))),
-                    {percent_text(&i18n, percent)}
+            if !bare {
+                if fresh {
+                    span { class: "report-muted", {i18n.t("reports-nothing-logged")} }
+                } else if let Some(percent) = percent {
+                    strong { class: "report-lead-score", "data-band": band_name(Some(bands.band(percent))),
+                        {percent_text(&i18n, percent)}
+                    }
+                } else {
+                    span { class: "report-muted", {i18n.t("reports-no-score")} }
                 }
-            } else {
-                span { class: "report-muted", {i18n.t("reports-no-score")} }
             }
         }
     }
@@ -1603,9 +1612,26 @@ mod tests {
             let html = rendered_reports(&["five_prayers", "night_prayer"], language);
             let (_, sunnah) = html.split_once("id=\"reports-sunnah-title\"").unwrap();
             let (block, _) = sunnah.split_once("</section>").unwrap();
-            assert!(block.contains("%"), "{language}: a sunnah line has a score");
+            assert!(
+                block.contains("%</strong>"),
+                "{language}: a sunnah line shows its score"
+            );
             assert!(!block.contains(no_score), "{language}: {block}");
         }
+    }
+
+    #[test]
+    fn the_sunnah_title_stands_alone_only_over_a_scored_line_without_the_rawatib() {
+        // Witr scored, no rawatib: the title stands alone.
+        assert!(sunnah_title_stands_alone(false, false, true));
+        // Nothing scored: "No deeds due" is true, so the heading keeps it.
+        assert!(!sunnah_title_stands_alone(false, false, false));
+        // The rawatib give the block its own total.
+        assert!(!sunnah_title_stands_alone(false, true, true));
+        assert!(!sunnah_title_stands_alone(false, true, false));
+        // A new owner sees "Nothing logged yet" as before.
+        assert!(!sunnah_title_stands_alone(true, false, true));
+        assert!(!sunnah_title_stands_alone(true, false, false));
     }
 
     #[test]
