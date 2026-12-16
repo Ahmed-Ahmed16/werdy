@@ -227,11 +227,16 @@ pub fn read_import_daily(
             text: raw.trim().to_owned(),
             reason,
         };
-        let fields: Vec<&str> = line.split('|').map(str::trim).collect();
-        let [date, name, value] = fields.as_slice() else {
+        // The date comes before the first `|` and the value after the last,
+        // so a deed name that holds a `|` itself still reads.
+        let Some((date, name, value)) = line.split_once('|').and_then(|(date, rest)| {
+            rest.rsplit_once('|')
+                .map(|(name, value)| (date, name, value))
+        }) else {
             preview.bad.push(bad(BadReason::NotThreeFields));
             continue;
         };
+        let (date, name, value) = (date.trim(), name.trim(), value.trim());
         let Some(day) = parse_date(date) else {
             preview.bad.push(bad(BadReason::NoDate));
             continue;
@@ -532,7 +537,11 @@ fn parse_value(text: &str) -> Option<ImportValue> {
         "done" => Some(ImportValue::Done),
         "partial" => Some(ImportValue::Partial),
         "missed" => Some(ImportValue::Missed),
-        number => number.parse().ok().map(ImportValue::Number),
+        // Digits only, as the sheet's count box takes them: no sign.
+        number if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => {
+            number.parse().ok().map(ImportValue::Number)
+        }
+        _ => None,
     }
 }
 
