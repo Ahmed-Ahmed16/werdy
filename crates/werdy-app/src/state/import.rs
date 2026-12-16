@@ -143,7 +143,10 @@ impl AppState {
                 .import_preview_aliased(text, &aliases)
                 .and_then(Result::ok)
                 .ok_or(EditorError::RuleChange)?;
+            // A confirm that would write nothing, because the marks changed
+            // since the preview, keeps no deeds or renames either.
             self.write_import(&preview, &choices.use_import)
+                .filter(|written| written.marks > 0)
                 .ok_or(EditorError::RuleChange)
         })();
         if result.is_err() {
