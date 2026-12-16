@@ -264,10 +264,16 @@ pub fn read_import_daily(
                 continue;
             }
             Found::None => {
+                if value == ImportValue::Blank {
+                    // A blank changes nothing, so it never keeps a later
+                    // line for the same name and day out.
+                    preview.blanks += 1;
+                    continue;
+                }
                 let normal = normalise_name(name);
                 if !seen_names.insert((normal.clone(), day)) {
                     preview.bad.push(bad(BadReason::Twice));
-                } else if value != ImportValue::Blank {
+                } else {
                     // The spelling a name was first written with, so `Witr`
                     // and `witr` are one unknown name.
                     let key = spellings
