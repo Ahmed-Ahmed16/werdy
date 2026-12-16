@@ -318,6 +318,15 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                             .collect();
                         let mut pick = move |name: String, choice: NameChoice| {
                             let mut next = choices.read().clone();
+                            // One deed takes one new name: a rename pick on
+                            // another name for the same deed becomes a link.
+                            if let NameChoice::SameAs { deed, rename: true } = choice {
+                                for other in next.names.values_mut() {
+                                    if *other == choice {
+                                        *other = NameChoice::SameAs { deed, rename: false };
+                                    }
+                                }
+                            }
                             next.names.insert(name, choice);
                             let read = state.read().import_preview_with(&text.read(), &next);
                             let now = step.read().clone();
