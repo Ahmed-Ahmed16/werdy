@@ -103,6 +103,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         cleared_deed_notes: BTreeMap::new(),
         dismissed_milestones: [7, 30].into(),
         streak_intro_seen: true,
+        history_imported: true,
         celebrated_badges: Some(["record-3".to_owned()].into()),
         streak_moment_seen: Some(WerdyDay::new(2026, 10, 18)?),
         last_welcome_day: Some(WerdyDay::new(2026, 10, 20)?),
@@ -987,5 +988,26 @@ fn the_streak_intro_stays_seen_after_a_merge_from_a_stale_tab() -> TestResult {
     stale.streak_intro_seen = false;
     assert!(werdy_store::merge_records(&seen, &stale)?.streak_intro_seen);
     assert!(werdy_store::merge_records(&stale, &seen)?.streak_intro_seen);
+    Ok(())
+}
+
+#[test]
+fn a_file_without_the_import_flag_loads_as_not_imported() -> TestResult {
+    let mut old: serde_json::Value = serde_json::from_str(&to_json(&sample()?)?)?;
+    let object = old.as_object_mut().ok_or("expected object")?;
+    object.remove("history_imported");
+    let loaded = from_json(&old.to_string())?;
+    assert!(!loaded.history_imported);
+    Ok(())
+}
+
+#[test]
+fn an_import_stays_used_after_a_merge_from_a_stale_tab() -> TestResult {
+    let mut imported = sample()?;
+    let mut stale = imported.clone();
+    imported.history_imported = true;
+    stale.history_imported = false;
+    assert!(werdy_store::merge_records(&imported, &stale)?.history_imported);
+    assert!(werdy_store::merge_records(&stale, &imported)?.history_imported);
     Ok(())
 }

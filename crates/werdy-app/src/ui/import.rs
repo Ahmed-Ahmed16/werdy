@@ -174,7 +174,13 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
 
     rsx! {
         section { class: "settings-card import-card",
-            if !open {
+            if let ImportStep::Done { marks, days } = step() {
+                // Import works once, so it closes as soon as this one is
+                // written. The result stays on screen.
+                p { class: "import-message", role: "status",
+                    {count("import-done", &[("marks", marks), ("days", days)])}
+                }
+            } else if !open {
                 p { class: "settings-help", {i18n.t("import-closed")} }
             } else {
                 h2 { class: "card-title import-step", {i18n.t("import-step-prompt")} }
@@ -297,11 +303,8 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                             })}
                         }
                     },
-                    ImportStep::Done { marks, days } => rsx! {
-                        p { class: "import-message", role: "status",
-                            {count("import-done", &[("marks", marks), ("days", days)])}
-                        }
-                    },
+                    // Shown above, in place of the form.
+                    ImportStep::Done { .. } => rsx! {},
                     ImportStep::Preview { current, .. } if !current.found_block => rsx! {
                         p { class: "import-message import-error", role: "alert", {i18n.t("import-no-block")} }
                     },

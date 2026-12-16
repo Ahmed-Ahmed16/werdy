@@ -305,6 +305,9 @@ pub struct OwnerData {
     /// The late sign up window, when setup deeds start before the sign up
     /// day (#170). Days in it count only once marked.
     pub sign_up_window: Option<SignUpWindow>,
+    /// The owner imported past history once, so import stays closed
+    /// (2026-12-16). Kept on this device, like the sign up window.
+    pub history_imported: bool,
     /// Set keys currently chosen by the owner.
     pub chosen_sets: BTreeSet<String>,
     /// Catalog key of each deed added from a set.
@@ -835,6 +838,7 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
     merged.last_welcome_day = merged.last_welcome_day.max(local.last_welcome_day);
     merged.streak_moment_seen = merged.streak_moment_seen.max(local.streak_moment_seen);
     merged.streak_intro_seen |= local.streak_intro_seen;
+    merged.history_imported |= local.history_imported;
     merged.last_seen_version = greater_app_version(
         merged.last_seen_version.as_deref(),
         local.last_seen_version.as_deref(),
@@ -1033,6 +1037,8 @@ struct DataFile<S = Settings> {
     first_run: FirstRunProgress,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sign_up_window: Option<SignUpWindow>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    history_imported: bool,
     #[serde(default)]
     chosen_sets: Vec<String>,
     #[serde(default)]
@@ -1130,6 +1136,7 @@ impl<S> DataFile<S> {
             first_run_complete: self.first_run_complete,
             first_run: self.first_run,
             sign_up_window: self.sign_up_window,
+            history_imported: self.history_imported,
             chosen_sets: self.chosen_sets,
             starter_keys: self.starter_keys,
             level_group_move_handled: self.level_group_move_handled,
@@ -1228,6 +1235,8 @@ struct DataFileOut<'a> {
     first_run: &'a FirstRunProgress,
     #[serde(skip_serializing_if = "Option::is_none")]
     sign_up_window: Option<&'a SignUpWindow>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    history_imported: bool,
     chosen_sets: &'a BTreeSet<String>,
     starter_keys: Rows<'a, StarterKeyEntryOut<'a>>,
     #[serde(skip_serializing_if = "is_empty_set")]
@@ -1276,6 +1285,7 @@ impl<'a> DataFileOut<'a> {
             first_run_complete: data.first_run_complete,
             first_run: &data.first_run,
             sign_up_window: data.sign_up_window.as_ref(),
+            history_imported: data.history_imported,
             chosen_sets: &data.chosen_sets,
             starter_keys: Rows::new(
                 data.starter_keys.len(),
@@ -1594,6 +1604,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         first_run_complete: file.first_run_complete,
         first_run: file.first_run,
         sign_up_window: file.sign_up_window,
+        history_imported: file.history_imported,
         chosen_sets,
         starter_keys,
         level_group_move_handled: file.level_group_move_handled,

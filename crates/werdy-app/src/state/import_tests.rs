@@ -85,7 +85,7 @@ fn reading_changes_nothing_and_reports_what_it_leaves_out() -> TestResult {
 }
 
 #[test]
-fn import_closes_ninety_days_after_sign_up_and_without_a_window() -> TestResult {
+fn import_covers_the_ninety_days_before_today_once_sign_up_is_ninety_days_back() -> TestResult {
     let mut state = signed_up()?;
     assert_eq!(
         state.import_window(),
@@ -96,13 +96,77 @@ fn import_closes_ninety_days_after_sign_up_and_without_a_window() -> TestResult 
         later = later.next()?;
     }
     state.today = later;
-    assert!(state.import_window().is_some());
-    state.today = later.next()?;
-    assert!(state.import_window().is_none());
+    assert_eq!(
+        state.import_window(),
+        Some((werdy_core::first_markable_day(sign_up()?), later))
+    );
+    let past = later.next()?;
+    state.today = past;
+    assert_eq!(
+        state.import_window(),
+        Some((werdy_core::first_markable_day(past), past))
+    );
 
     state.data.sign_up_window = None;
     state.today = sign_up()?;
+    assert_eq!(
+        state.import_window(),
+        Some((werdy_core::first_markable_day(sign_up()?), sign_up()?))
+    );
+    Ok(())
+}
+
+#[test]
+fn import_works_once() -> TestResult {
+    let store = MemoryStore::default();
+    let mut state = signed_up()?;
+    let [(deed, name), _] = two_deeds(&state)?;
+    let text = format!("WERDY IMPORT 1\n2026-12-01 | {name} | done\nEND");
+    let written = state
+        .apply_import_with(&text, &super::ImportChoices::default())
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(written.marks, 1);
+    assert!(
+        state
+            .data
+            .marks
+            .contains_key(&(deed, WerdyDay::new(2026, 12, 1)?))
+    );
     assert!(state.import_window().is_none());
+    assert!(state.import_preview(&text).is_none());
+    assert!(
+        state
+            .import_prompt(
+                crate::i18n::Language::English,
+                super::ImportSource::default()
+            )
+            .is_none()
+    );
+
+    state.save_to(&store);
+    let reloaded = AppState::start(&store, sign_up()?, slot_order());
+    assert!(
+        reloaded.import_window().is_none(),
+        "the import stays used after a reload"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_confirm_that_writes_nothing_leaves_import_open() -> TestResult {
+    let mut state = signed_up()?;
+    let [(_, name), _] = two_deeds(&state)?;
+    let text = format!("WERDY IMPORT 1\n2026-12-01 | {name} | done\nEND");
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    state.apply_import(&preview).ok_or("import closed")?;
+    state.data.history_imported = false;
+    let again = state.import_preview(&text).ok_or("no window")??;
+    assert_eq!(
+        state.apply_import(&again),
+        Some(super::import::ImportWritten::default())
+    );
+    assert!(!state.data.history_imported);
+    assert!(state.import_window().is_some());
     Ok(())
 }
 
@@ -493,11 +557,7 @@ fn confirm_writes_nothing_once_import_has_closed() -> TestResult {
     let [(_, name), _] = two_deeds(&state)?;
     let text = format!("WERDY IMPORT 1\n2026-12-01 | {name} | done\nEND");
     let preview = state.import_preview(&text).ok_or("no window")??;
-    let mut later = sign_up()?;
-    for _ in 0..90 {
-        later = later.next()?;
-    }
-    state.today = later;
+    state.data.history_imported = true;
     let before = state.data.clone();
     assert_eq!(state.apply_import(&preview), None);
     assert_eq!(state.data.marks, before.marks);
@@ -800,12 +860,41 @@ fn an_older_account_can_import_before_and_after_its_first_day() -> TestResult {
 }
 
 #[test]
-fn an_older_account_past_ninety_days_gets_no_import() -> TestResult {
+fn an_older_account_past_ninety_days_imports_its_last_ninety_days() -> TestResult {
     let store = MemoryStore::default();
     set_up_before_the_window(&store, WerdyDay::new(2026, 9, 1)?)?;
-    let mut state = AppState::start(&store, WerdyDay::new(2026, 12, 16)?, slot_order());
+    let today = WerdyDay::new(2026, 12, 16)?;
+    let mut state = AppState::start(&store, today, slot_order());
+    let first = werdy_core::first_markable_day(today);
+    assert_eq!(state.import_window(), Some((first, today)));
+    let before = scores(&state)?;
+    let due_before = due_days(&state, today)?;
+
+    let [(deed, name), _] = two_deeds(&state)?;
+    let inside = WerdyDay::new(2026, 11, 10)?;
+    // The first of the 90 days is 2026-09-17, so 2026-09-16 is outside.
+    assert_eq!(first, WerdyDay::new(2026, 9, 17)?);
+    let text =
+        format!("WERDY IMPORT 1\n2026-11-10 | {name} | done\n2026-09-16 | {name} | done\nEND");
+    let preview = state.import_preview(&text).ok_or("no window")??;
+    assert_eq!(
+        preview.fills.len(),
+        1,
+        "a day before the 90 days is refused"
+    );
+    let written = state
+        .apply_import_with(&text, &super::ImportChoices::default())
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(written.marks, 1);
+    assert!(state.data.marks.contains_key(&(deed, inside)));
+    assert!(state.data.sign_up_window.is_none(), "no window opens");
     assert!(state.import_window().is_none());
-    assert!(!state.open_window_for_older_account());
+
+    // The imported day was a missed day before. No day becomes due or
+    // stops being due; only the report changes.
+    assert_eq!(due_days(&state, today)?, due_before);
+    assert!(due(&state, deed, inside));
+    assert_ne!(scores(&state)?, before);
     Ok(())
 }
 
@@ -822,8 +911,13 @@ fn deeds_that_already_moved_back_open_no_second_window() -> TestResult {
 
     let other = MemoryStore::default();
     moved.save_to(&other);
-    let state = AppState::start(&other, today, slot_order());
-    assert!(state.import_window().is_none());
+    let mut state = AppState::start(&other, today, slot_order());
+    assert_eq!(
+        state.import_window(),
+        Some((werdy_core::first_markable_day(today), today)),
+        "it falls back to the 90 days before today"
+    );
+    assert!(!state.open_window_for_older_account());
     Ok(())
 }
 
