@@ -6,7 +6,7 @@ use werdy_core::{
     DayStatus, DeedId, ImportDay, ImportDeed, ImportPreview, ImportRefused, LATE_SIGN_UP_DAYS,
     MarkEntry, Schedule, WerdyDay, first_markable_day, read_import_daily,
 };
-use werdy_store::DeedName;
+use werdy_store::{DeedName, Store};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -107,14 +107,33 @@ impl ImportChoices {
 }
 
 impl AppState {
-    /// The days an import can fill: from the first window day before sign
-    /// up through yesterday, so the empty days since sign up can be filled
-    /// too (owner, 2026-12-15). Open while the sign up day is under 90 days
-    /// ago. `None` hides the Settings entry. The second day is outside.
+    /// The days an import can fill, through yesterday. Every account can
+    /// import once (owner, 2026-12-16). While the sign up day is under 90
+    /// days ago, the days start 90 days before sign up, so the empty days
+    /// since sign up can be filled too (owner, 2026-12-15). An account set
+    /// up before the window existed uses its first day as its sign up day.
+    /// Any other account fills the 90 days before today. `None` hides the
+    /// Settings entry. The second day is outside.
     pub fn import_window(&self) -> Option<(WerdyDay, WerdyDay)> {
-        let window = self.data.sign_up_window.as_ref()?;
-        let since = self.today.days_since_unix_epoch() - window.end.days_since_unix_epoch();
-        (since < i64::from(LATE_SIGN_UP_DAYS)).then(|| (first_markable_day(window.end), self.today))
+        if self.data.history_imported {
+            return None;
+        }
+        let sign_up = match &self.data.sign_up_window {
+            Some(window) => Some(window.end),
+            None => self.older_account_sign_up_day(),
+        };
+        let recent = sign_up.filter(|end| {
+            self.today.days_since_unix_epoch() - end.days_since_unix_epoch()
+                < i64::from(LATE_SIGN_UP_DAYS)
+        });
+        let first = match recent {
+            Some(end) => first_markable_day(end),
+            None if self.data.first_run_complete && self.data.demo_generation.is_none() => {
+                first_markable_day(self.today)
+            }
+            None => return None,
+        };
+        Some((first, self.today))
     }
 
     /// The ready prompt for an AI chat, in `language`, with this owner's
@@ -203,6 +222,22 @@ impl AppState {
         result
     }
 
+    /// Like `apply_import_with`, but first reads the saved copy, so an
+    /// import another tab or an older copy of this one already made keeps
+    /// import closed here too. Import works once per device (2026-12-16).
+    pub fn apply_import_from(
+        &mut self,
+        store: &dyn Store,
+        text: &str,
+        choices: &ImportChoices,
+    ) -> Result<ImportWritten, EditorError> {
+        if matches!(store.load(), Ok(Some(stored)) if stored.history_imported) {
+            self.data.history_imported = true;
+            return Err(EditorError::RuleChange);
+        }
+        self.apply_import_with(text, choices)
+    }
+
     /// Adds, renames or links deeds as the picks say, and returns the extra
     /// names each kept deed answers to in this import.
     fn make_name_choices(
@@ -257,6 +292,16 @@ impl AppState {
         text: &str,
         aliases: &BTreeMap<DeedId, Vec<String>>,
     ) -> Option<Result<ImportPreview, ImportRefused>> {
+        if self.older_account_sign_up_day().is_some() {
+            // An older account reads the preview on a copy with its window
+            // open, so its deeds take lines before its first day.
+            let mut trial = self.clone();
+            return if trial.open_window_for_older_account() {
+                trial.import_preview_aliased(text, aliases)
+            } else {
+                None
+            };
+        }
         let range = self.import_window()?;
         let mut deeds = self.import_deeds();
         for deed in &mut deeds {
@@ -266,16 +311,17 @@ impl AppState {
         }
         let calendar = &self.data.settings.calendar;
         let marks = &self.data.marks;
-        let window = self.data.sign_up_window.as_ref()?;
+        // An account past its window, or with none, fills only days its
+        // deeds were already on.
+        let window = self.data.sign_up_window.as_ref();
         // A deed in the sign up window reads as open from the window's first
         // day. Each day takes the goal the deed had on that day, so a goal
         // changed since then never rescales an old day.
         let rule = |id: DeedId, day: WerdyDay| {
             let deed = self.data.deeds.iter().find(|deed| deed.id == id)?;
-            let deed = if window.deeds.contains(&id) {
-                deed.with_window_open(window.end)
-            } else {
-                deed.clone()
+            let deed = match window {
+                Some(window) if window.deeds.contains(&id) => deed.with_window_open(window.end),
+                _ => deed.clone(),
             };
             // A once a week deed is open on every day of a week with no
             // mark yet, and a when it comes up deed on any day, so only a
@@ -315,7 +361,10 @@ impl AppState {
         replace: &BTreeSet<(DeedId, WerdyDay)>,
     ) -> Option<ImportWritten> {
         self.import_window()?;
-        let mut window = self.data.sign_up_window.clone()?;
+        // An older account's window opens with its first import. A failed
+        // confirm puts the whole state back, window included.
+        self.open_window_for_older_account();
+        let window = self.data.sign_up_window.clone();
         let live: BTreeSet<DeedId> = self
             .data
             .deeds
@@ -355,20 +404,24 @@ impl AppState {
         if marks == 0 {
             return Some(ImportWritten::default());
         }
+        // Import works once: the Settings entry goes away after this.
+        self.data.history_imported = true;
         // Only days before sign up get the sit out rule. Days since sign up
         // are ordinary days, where a blank already counts as it always has.
-        for day in days
-            .iter()
-            .filter(|day| **day < window.end && !marked_days.contains(day))
-        {
-            for id in &window.deeds {
-                if !self.data.marks.contains_key(&(*id, *day)) {
-                    window.sit_out.entry(*id).or_default().insert(*day);
+        if let Some(mut window) = window {
+            for day in days
+                .iter()
+                .filter(|day| **day < window.end && !marked_days.contains(day))
+            {
+                for id in &window.deeds {
+                    if !self.data.marks.contains_key(&(*id, *day)) {
+                        window.sit_out.entry(*id).or_default().insert(*day);
+                    }
                 }
             }
+            self.data.sign_up_window = Some(window);
+            self.refresh_sign_up_window();
         }
-        self.data.sign_up_window = Some(window);
-        self.refresh_sign_up_window();
         self.invalidate_kept_days();
         Some(ImportWritten {
             marks,

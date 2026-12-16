@@ -91,8 +91,9 @@ settings-glass-help = The bars and sheets look like frosted glass. Turn it off i
 ## Import past history (#171)
 settings-import = Import past history
 settings-import-summary = Bring in your record from before werdy
-import-help = Paste the reply that starts with WERDY IMPORT 1 and ends with END. Nothing is saved until you confirm.
-import-closed = Import is open for 90 days after you sign up, and that time has passed on this device.
+import-help = Paste the reply that starts with WERDY IMPORT 1 and ends with END. Nothing is saved until you confirm. You can import once, so bring in everything in one reply.
+import-closed = You already imported your past history. Import works once.
+import-unavailable = Import is not available on this account yet.
 import-paste-label = The reply
 import-read = Show preview
 import-preview-title = Preview

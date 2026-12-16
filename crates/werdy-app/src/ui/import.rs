@@ -163,6 +163,7 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
     // A pick or a confirm that could not be used, shown until the next one works.
     let mut failed = use_signal(|| None::<&'static str>);
     let open = state.read().import_window().is_some();
+    let imported = state.read().data.history_imported;
     let prompt = state.read().import_prompt(i18n.language, source());
     let count = |key: &str, args: &[(&str, usize)]| {
         let args: Vec<(&str, FluentValue<'_>)> = args
@@ -174,8 +175,16 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
 
     rsx! {
         section { class: "settings-card import-card",
-            if !open {
-                p { class: "settings-help", {i18n.t("import-closed")} }
+            if let ImportStep::Done { marks, days } = step() {
+                // Import works once, so it closes as soon as this one is
+                // written. The result stays on screen.
+                p { class: "import-message", role: "status",
+                    {count("import-done", &[("marks", marks), ("days", days)])}
+                }
+            } else if !open {
+                p { class: "settings-help",
+                    {i18n.t(if imported { "import-closed" } else { "import-unavailable" })}
+                }
             } else {
                 h2 { class: "card-title import-step", {i18n.t("import-step-prompt")} }
                 fieldset { class: "import-sources",
@@ -297,11 +306,8 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                             })}
                         }
                     },
-                    ImportStep::Done { marks, days } => rsx! {
-                        p { class: "import-message", role: "status",
-                            {count("import-done", &[("marks", marks), ("days", days)])}
-                        }
-                    },
+                    // Shown above, in place of the form.
+                    ImportStep::Done { .. } => rsx! {},
                     ImportStep::Preview { current, .. } if !current.found_block => rsx! {
                         p { class: "import-message import-error", role: "alert", {i18n.t("import-no-block")} }
                     },
@@ -525,7 +531,7 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                                     onclick: move |_| {
                                         let mut done = None;
                                         let pasted = text.read().clone();
-                                        actions.change(|state| done = state.apply_import_with(&pasted, &picked).ok());
+                                        actions.change_with_store(|state, store| done = state.apply_import_from(store, &pasted, &picked).ok());
                                         let Some(written) = done else {
                                             // Show what the paste holds now, since the
                                             // marks may have changed since the preview.

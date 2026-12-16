@@ -231,10 +231,37 @@ fn a_deed_added_after_sign_up_joins_the_window_but_not_the_days_since() -> Resul
         Some(Vec::new())
     );
 
-    // A deed already in the window, or archived, does not move.
+    // A deed already in the window does not move again.
     assert!(joined.joined_to_window(start, end).is_none());
+
+    // An archive the owner made after adding it stays as it is.
     let mut archived = Deed::new(DeedId(9), november(13)?, daily());
     archived.archive(november(14)?)?;
-    assert!(archived.joined_to_window(start, end).is_none());
+    let moved = archived
+        .joined_to_window(start, end)
+        .ok_or(Error::InvalidDate)?;
+    assert_eq!(moved.created_on(), start);
+    assert_eq!(moved.past_archives(), &[(end, november(13)?)]);
+    assert!(!moved.is_archived_on(november(13)?));
+    assert!(moved.is_archived_on(november(14)?));
+    Ok(())
+}
+
+#[test]
+fn a_paused_deed_joins_the_window_and_keeps_its_pause() -> Result<(), Error> {
+    let end = november(10)?;
+    let start = first_markable_day(end);
+    let mut paused = Deed::new(DeedId(10), end, daily());
+    paused.archive(november(12)?)?;
+    paused.restore(november(15)?)?;
+    let held = paused.past_archives().to_vec();
+    assert!(!held.is_empty());
+    let joined = paused
+        .joined_to_window(start, end)
+        .ok_or(Error::InvalidDate)?;
+    assert_eq!(joined.created_on(), start);
+    assert_eq!(joined.past_archives(), held.as_slice());
+    assert!(joined.is_archived_on(november(13)?));
+    assert!(!joined.is_archived_on(november(9)?));
     Ok(())
 }

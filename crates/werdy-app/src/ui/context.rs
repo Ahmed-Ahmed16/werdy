@@ -129,6 +129,13 @@ impl Actions {
         }
     }
 
+    /// Like `change`, with the store handed in, for a change that must
+    /// first read what another tab saved.
+    pub fn change_with_store(self, change: impl FnOnce(&mut AppState, &dyn Store)) {
+        let store = self.store.read().clone();
+        self.change(|state| change(state, store.as_ref()));
+    }
+
     pub fn change_deed<T>(
         self,
         change: impl FnOnce(&mut AppState) -> Result<T, EditorError>,
