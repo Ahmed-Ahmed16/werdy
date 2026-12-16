@@ -430,7 +430,7 @@ fn invisible_direction_marks_do_not_stop_a_line_from_reading() -> Result<(), Err
 }
 
 #[test]
-fn a_once_a_week_deed_takes_the_first_line_that_reads_each_week() -> Result<(), Error> {
+fn a_once_a_week_deed_takes_its_best_line_each_week() -> Result<(), Error> {
     // Istighfar is once a week with a count goal; 2026-12-05 is a Saturday.
     let weekly = |_: DeedId, _: WerdyDay| {
         Some(ImportDay {
@@ -460,10 +460,10 @@ fn a_once_a_week_deed_takes_the_first_line_that_reads_each_week() -> Result<(), 
     assert_eq!(
         filled,
         vec![
-            (day(12, 8)?, Mark::Count(30)),
+            (day(12, 9)?, Mark::Count(40)),
             (day(12, 12)?, Mark::Count(50))
         ],
-        "a refused partial does not take the week, and the next week starts on Saturday"
+        "the best line of the week wins, and the next week starts on Saturday"
     );
     let bad: Vec<(usize, BadReason)> = preview
         .bad
@@ -472,7 +472,7 @@ fn a_once_a_week_deed_takes_the_first_line_that_reads_each_week() -> Result<(), 
         .collect();
     assert_eq!(
         bad,
-        vec![(4, BadReason::PartialOnCount), (6, BadReason::NotDue)]
+        vec![(4, BadReason::PartialOnCount), (5, BadReason::WeekTaken)]
     );
     Ok(())
 }
@@ -530,5 +530,65 @@ fn a_deed_name_with_a_bar_reads_and_a_signed_number_does_not() -> Result<(), Err
         reasons,
         vec![BadReason::UnknownValue, BadReason::NotThreeFields]
     );
+    Ok(())
+}
+
+#[test]
+fn a_weekly_done_beats_a_missed_in_any_line_order() -> Result<(), Error> {
+    let weekly = |_: DeedId, _: WerdyDay| {
+        Some(ImportDay {
+            goal: None,
+            once_a_week: true,
+        })
+    };
+    // 2026-11-07 is a Saturday and 2026-11-13 the Friday of that week.
+    for lines in [
+        "2026-11-07 | Istighfar | missed\n2026-11-13 | Istighfar | done",
+        "2026-11-13 | Istighfar | done\n2026-11-07 | Istighfar | missed",
+    ] {
+        let preview = read_import_daily(
+            &block(lines),
+            &deeds(),
+            &Marks::new(),
+            (day(9, 20)?, day(12, 15)?),
+            &weekly,
+        )
+        .map_err(|_| Error::InvalidDate)?;
+        let filled: Vec<(WerdyDay, Mark)> = preview
+            .fills
+            .iter()
+            .map(|fill| (fill.day, fill.mark))
+            .collect();
+        assert_eq!(filled, vec![(day(11, 13)?, Mark::Done)]);
+        let reasons: Vec<BadReason> = preview.bad.iter().map(|bad| bad.reason).collect();
+        assert_eq!(reasons, vec![BadReason::WeekTaken]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_refused_line_does_not_keep_a_later_good_one_out() -> Result<(), Error> {
+    // Istighfar counts toward a goal here, so partial is refused.
+    let counted = |_: DeedId, _: WerdyDay| {
+        Some(ImportDay {
+            goal: Some(100),
+            once_a_week: false,
+        })
+    };
+    let text = block(
+        "2026-11-03 | Istighfar | partial\n2026-11-03 | Istighfar | 60\n2026-11-04 | Istighfar |\n2026-11-04 | Istighfar | 70",
+    );
+    let preview = read_import_daily(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &counted,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    let filled: Vec<Mark> = preview.fills.iter().map(|fill| fill.mark).collect();
+    assert_eq!(filled, vec![Mark::Count(60), Mark::Count(70)]);
+    let reasons: Vec<BadReason> = preview.bad.iter().map(|bad| bad.reason).collect();
+    assert_eq!(reasons, vec![BadReason::PartialOnCount]);
     Ok(())
 }
