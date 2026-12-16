@@ -94,6 +94,7 @@ settings-import-summary = Bring in your record from before werdy
 import-help = Paste the reply that starts with WERDY IMPORT 1 and ends with END. Nothing is saved until you confirm. You can import once, so bring in everything in one reply.
 import-closed = You already imported your past history. Import works once.
 import-unavailable = Import is not available on this account yet.
+import-done-closed = Import works once, so it is now closed.
 import-paste-label = The reply
 import-read = Show preview
 import-preview-title = Preview
@@ -125,8 +126,8 @@ import-done = { $marks ->
    *[other] { $days } days
 }. Marks for days more than two days ago show as added later.
 import-no-block = No import found. Check that the reply has the WERDY IMPORT 1 line.
-import-too-large = This text is over 1 MB. Split it into smaller parts.
-import-too-many-lines = This text has more than 20,000 lines. Split it into smaller parts.
+import-too-large = This text is over 1 MB, so nothing was imported. Keep only the import block, or cut the record down, then try again.
+import-too-many-lines = This text has more than 20,000 lines, so nothing was imported. Keep only the import block, or cut the record down, then try again.
 
 ## Import: pick the source and copy the prompt (#500)
 import-step-prompt = 1. Copy the prompt
