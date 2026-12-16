@@ -27,8 +27,8 @@ enum ImportStep {
 }
 
 /// How many lines the preview leaves out for now: names werdy does not know
-/// and the owner has not picked for, marks that differ from the owner's, and
-/// lines it could not read.
+/// and the owner has not picked for, and lines it could not read and the
+/// owner has not skipped.
 fn left_out(preview: &ImportPreview, choices: &ImportChoices) -> usize {
     preview
         .unknown_names
@@ -46,18 +46,11 @@ fn left_out(preview: &ImportPreview, choices: &ImportChoices) -> usize {
 /// Reads the text again with the owner's picks, after a fix or a new file.
 /// Picks for names, conflicts and lines that are gone are forgotten.
 fn read_all(state: &AppState, text: &str, choices: &mut ImportChoices) -> ImportStep {
-    match state.import_preview(text) {
-        Some(Ok(base)) => {
-            choices.keep_only(&base);
-            match state.import_preview_with(text, choices) {
-                Some(Ok(current)) => ImportStep::Preview {
-                    base: Box::new(base),
-                    current: Box::new(current),
-                },
-                Some(Err(refused)) => ImportStep::Refused(refused),
-                None => ImportStep::Paste,
-            }
-        }
+    match state.import_reread(text, choices) {
+        Some(Ok((base, current))) => ImportStep::Preview {
+            base: Box::new(base),
+            current: Box::new(current),
+        },
         Some(Err(refused)) => ImportStep::Refused(refused),
         None => ImportStep::Paste,
     }
@@ -164,6 +157,8 @@ pub fn ImportSettings() -> Element {
     let mut copied = use_signal(|| None::<bool>);
     let mut choices = use_signal(ImportChoices::default);
     let mut upload_error = use_signal(|| None::<&'static str>);
+    // A pick or a confirm that could not be used, shown until the next one works.
+    let mut failed = use_signal(|| None::<&'static str>);
     let open = state.read().import_window().is_some();
     let prompt = state.read().import_prompt(i18n.language, source());
     let count = |key: &str, args: &[(&str, usize)]| {
@@ -235,6 +230,7 @@ pub fn ImportSettings() -> Element {
                         text.set(event.value());
                         choices.set(ImportChoices::default());
                         upload_error.set(None);
+                        failed.set(None);
                         step.set(ImportStep::Paste);
                     }
                 }
@@ -242,6 +238,7 @@ pub fn ImportSettings() -> Element {
                     button { class: "secondary-button", disabled: text.read().trim().is_empty(),
                         onclick: move |_| {
                             choices.set(ImportChoices::default());
+                            failed.set(None);
                             let read = state.read().import_preview(&text.read());
                             step.set(match read {
                                 Some(Ok(preview)) => ImportStep::Preview {
@@ -323,11 +320,14 @@ pub fn ImportSettings() -> Element {
                             let read = state.read().import_preview_with(&text.read(), &next);
                             let now = step.read().clone();
                             if let (Some(Ok(current)), ImportStep::Preview { base, .. }) = (read, now) {
+                                failed.set(None);
                                 choices.set(next);
                                 step.set(ImportStep::Preview {
                                     base,
                                     current: Box::new(current),
                                 });
+                            } else {
+                                failed.set(Some("import-choice-failed"));
                             }
                         };
                         rsx! {
@@ -362,12 +362,19 @@ pub fn ImportSettings() -> Element {
                                             let current_pick = picked.names.get(&name).copied();
                                             let looks_like = similar.map(|deed| deed_label(&state.read(), &i18n, deed));
                                             let options: Vec<(&'static str, NameChoice)> = match similar {
-                                                Some(deed) => vec![
-                                                    ("import-name-keep", NameChoice::SameAs { deed, rename: false }),
-                                                    ("import-name-rename", NameChoice::SameAs { deed, rename: true }),
-                                                    ("import-name-new", NameChoice::NewDeed { goal }),
-                                                    ("import-name-drop", NameChoice::Drop),
-                                                ],
+                                                Some(deed) => {
+                                                    // A deed a cohort locks keeps its name.
+                                                    let rename = (!super::cohort::is_locked(deed))
+                                                        .then_some(("import-name-rename", NameChoice::SameAs { deed, rename: true }));
+                                                    [("import-name-keep", NameChoice::SameAs { deed, rename: false })]
+                                                        .into_iter()
+                                                        .chain(rename)
+                                                        .chain([
+                                                            ("import-name-new", NameChoice::NewDeed { goal }),
+                                                            ("import-name-drop", NameChoice::Drop),
+                                                        ])
+                                                        .collect()
+                                                }
                                                 None => vec![
                                                     ("import-name-yes-no", NameChoice::NewDeed { goal: None }),
                                                     ("import-name-count", NameChoice::NewDeed { goal: Some(goal.unwrap_or(1)) }),
@@ -489,17 +496,23 @@ pub fn ImportSettings() -> Element {
                                     }
                                 }
                             }
+                            if let Some(key) = failed() {
+                                p { class: "import-message import-error", role: "alert", {i18n.t(key)} }
+                            }
                             if marks > 0 {
                                 button { class: "primary-button import-confirm",
                                     onclick: move |_| {
                                         let mut done = None;
                                         let pasted = text.read().clone();
                                         actions.change(|state| done = state.apply_import_with(&pasted, &picked).ok());
-                                        if let Some(written) = done {
-                                            text.set(String::new());
-                                            choices.set(ImportChoices::default());
-                                            step.set(ImportStep::Done { marks: written.marks, days: written.days });
-                                        }
+                                        let Some(written) = done else {
+                                            failed.set(Some("import-confirm-failed"));
+                                            return;
+                                        };
+                                        failed.set(None);
+                                        text.set(String::new());
+                                        choices.set(ImportChoices::default());
+                                        step.set(ImportStep::Done { marks: written.marks, days: written.days });
                                     },
                                     {count("import-confirm", &[("marks", marks)])}
                                 }

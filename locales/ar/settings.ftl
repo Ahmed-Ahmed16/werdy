@@ -178,6 +178,8 @@ import-name-new = عمل جديد
 import-name-yes-no = أضفه عملًا بنعم أو لا
 import-name-count = أضفه عملًا بعدد
 import-name-drop = احذف أسطره
+import-choice-failed = لم ينجح هذا الاختيار. جرّب اختيارًا آخر.
+import-confirm-failed = تعذّرت الإضافة. لم يُحفظ شيء. حاول مرة أخرى.
 import-name-dropped = أسطر أسماء حذفتها ولن تُضاف: { $count }.
 
 ## Import: marks that differ from yours (#502)
