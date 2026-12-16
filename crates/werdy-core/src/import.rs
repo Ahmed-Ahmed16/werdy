@@ -101,6 +101,17 @@ pub struct ImportConflict {
     pub imported: Mark,
 }
 
+/// How a deed stands on a day an import line names, as `rule` tells it to
+/// `read_import_daily`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ImportDay {
+    /// The count goal the deed had that day, `None` for a yes or no deed.
+    pub goal: Option<u32>,
+    /// Whether the deed was once a week that day. It then takes one mark a
+    /// week, from the first line that reads.
+    pub once_a_week: bool,
+}
+
 /// What reading an import found. Every number shown comes from here.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ImportPreview {
@@ -154,20 +165,24 @@ pub fn read_import(
 ) -> Result<ImportPreview, ImportRefused> {
     let goals: BTreeMap<DeedId, Option<u32>> =
         deeds.iter().map(|deed| (deed.id, deed.goal)).collect();
-    let rule = |id: DeedId, day: WerdyDay| due(id, day).then(|| goals.get(&id).copied().flatten());
+    let rule = |id: DeedId, day: WerdyDay| {
+        due(id, day).then(|| ImportDay {
+            goal: goals.get(&id).copied().flatten(),
+            once_a_week: false,
+        })
+    };
     read_import_daily(text, deeds, marks, range, &rule)
 }
 
 /// Reads pasted text into a preview, like `read_import`, but asks `rule` how
-/// each deed stands on each day: `None` when the deed is not due that day,
-/// otherwise the count goal it had that day (`Some(None)` for a yes or no
-/// deed). A goal changed later never changes what an old day meant.
+/// each deed stands on each day: `None` when the deed is not on the sheet
+/// that day, otherwise its goal and schedule that day. A goal changed later never changes what an old day meant.
 pub fn read_import_daily(
     text: &str,
     deeds: &[ImportDeed],
     marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
     (first, end): (WerdyDay, WerdyDay),
-    rule: &dyn Fn(DeedId, WerdyDay) -> Option<Option<u32>>,
+    rule: &dyn Fn(DeedId, WerdyDay) -> Option<ImportDay>,
 ) -> Result<ImportPreview, ImportRefused> {
     if text.len() > IMPORT_MAX_BYTES {
         return Err(ImportRefused::TooLarge);
@@ -179,6 +194,9 @@ pub fn read_import_daily(
     let mut preview = ImportPreview::default();
     let mut seen_names: BTreeSet<(String, WerdyDay)> = BTreeSet::new();
     let mut seen_deeds: BTreeSet<(DeedId, WerdyDay)> = BTreeSet::new();
+    // Weeks a once a week deed already has a mark in, by the Saturday that
+    // starts the week.
+    let mut weeks_taken: BTreeSet<(DeedId, i64)> = BTreeSet::new();
     let mut inside = false;
     for (number, raw) in text.lines().enumerate() {
         // Replies from AI chats often carry invisible direction marks
@@ -246,14 +264,21 @@ pub fn read_import_daily(
             preview.blanks += 1;
             continue;
         }
-        let Some(goal) = rule(deed.id, day) else {
+        let Some(on_day) = rule(deed.id, day) else {
             preview.bad.push(bad(BadReason::NotDue));
             continue;
         };
-        let Some(mark) = convert(value, goal) else {
+        let Some(mark) = convert(value, on_day.goal) else {
             preview.bad.push(bad(BadReason::PartialOnCount));
             continue;
         };
+        // Only a line that reads takes the week, so a refused line never
+        // keeps a later good one out.
+        let week = day.days_since_unix_epoch() - day.days_since_saturday();
+        if on_day.once_a_week && !weeks_taken.insert((deed.id, week)) {
+            preview.bad.push(bad(BadReason::NotDue));
+            continue;
+        }
         match marks.get(&(deed.id, day)) {
             Some(entry) if entry.mark == mark => {}
             Some(entry) => preview.conflicts.push(ImportConflict {

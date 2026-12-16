@@ -123,8 +123,8 @@ pub use habit_score::{HabitPrayer, HabitScore, HabitSource, habit_scores};
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange, RAMADAN};
 pub use import::{
     BadLine, BadReason, IMPORT_END, IMPORT_MAX_BYTES, IMPORT_MAX_LINES, IMPORT_START,
-    ImportConflict, ImportDeed, ImportFill, ImportPreview, ImportRefused, ImportValue, convert,
-    normalise_name, read_import, read_import_daily,
+    ImportConflict, ImportDay, ImportDeed, ImportFill, ImportPreview, ImportRefused, ImportValue,
+    convert, normalise_name, read_import, read_import_daily,
 };
 pub use logged_on_time::{LoggedOnTime, logged_on_time};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
