@@ -175,6 +175,8 @@ import-name-new = New deed
 import-name-yes-no = Add as yes or no
 import-name-count = Add with a count
 import-name-drop = Drop its lines
+import-choice-failed = That choice did not work. Try another one.
+import-confirm-failed = Could not add these. Nothing was saved. Try again.
 import-name-dropped = { $count ->
     [one] 1 line of names you dropped is left out.
    *[other] { $count } lines of names you dropped are left out.

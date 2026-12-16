@@ -385,3 +385,43 @@ fn a_blank_on_a_day_that_already_had_a_mark_still_counts() -> TestResult {
     assert!(due(&state, second, day));
     Ok(())
 }
+
+#[test]
+fn a_rename_still_reads_lines_under_the_old_name() -> TestResult {
+    use super::{ImportChoices, NameChoice};
+
+    let mut state = signed_up()?;
+    let [(first, first_name), _] = two_deeds(&state)?;
+    let text = format!(
+        "WERDY IMPORT 1\n\
+         2026-12-01 | {first_name} | done\n\
+         2026-12-02 | New name | done\n\
+         END"
+    );
+    let mut choices = ImportChoices::default();
+    choices.names.insert(
+        "New name".into(),
+        NameChoice::SameAs {
+            deed: first,
+            rename: true,
+        },
+    );
+    let trial = state
+        .import_preview_with(&text, &choices)
+        .ok_or("no window")??;
+    assert!(
+        trial.unknown_names.is_empty(),
+        "the old name still reads its line"
+    );
+    assert_eq!(trial.fills.len(), 2);
+
+    let written = state.apply_import_with(&text, &choices)?;
+    assert_eq!((written.marks, written.days), (2, 2));
+    for day in [WerdyDay::new(2026, 12, 1)?, WerdyDay::new(2026, 12, 2)?] {
+        assert_eq!(
+            state.data.marks.get(&(first, day)).map(|entry| entry.mark),
+            Some(Mark::Done)
+        );
+    }
+    Ok(())
+}

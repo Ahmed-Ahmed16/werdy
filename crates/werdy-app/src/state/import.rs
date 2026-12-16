@@ -140,10 +140,19 @@ impl AppState {
                     aliases.entry(deed).or_default().push(name.clone());
                 }
                 NameChoice::SameAs { deed, rename: true } => {
+                    // The old names still read the rest of this paste, so a
+                    // line under the old name is not left unknown.
+                    let old_names = self
+                        .import_deeds()
+                        .into_iter()
+                        .find(|known| known.id == deed)
+                        .map(|known| known.names)
+                        .unwrap_or_default();
                     let mut draft = self.draft_for(deed).ok_or(EditorError::MissingDeed)?;
                     draft.name = name.clone();
                     draft.original_name = None;
                     self.save_deed(Some(deed), &draft)?;
+                    aliases.entry(deed).or_default().extend(old_names);
                 }
                 NameChoice::NewDeed { goal } => {
                     let draft = EditorDraft {
