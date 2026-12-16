@@ -933,7 +933,16 @@ fn SunnahBlock(report: Rc<Report>, fresh: bool) -> Element {
     };
     rsx! {
         section { class: "report-block report-lead-block", aria_labelledby: "reports-sunnah-title",
-            ScoreHeading { id: "reports-sunnah-title", title: i18n.t("reports-sunnah-title"), percent: heading, bands: report.bands, fresh }
+            if fresh || !rawatib.per_prayer.is_empty() {
+                ScoreHeading { id: "reports-sunnah-title", title: i18n.t("reports-sunnah-title"), percent: heading, bands: report.bands, fresh }
+            } else {
+                // Without the rawatib the block has no total of its own, so
+                // the title stands alone: "No deeds due" over a scored witr
+                // line would say the opposite of the line under it.
+                div { class: "report-score-heading",
+                    h2 { id: "reports-sunnah-title", class: "report-block-title", {i18n.t("reports-sunnah-title")} }
+                }
+            }
             if !fresh {
                 for (key, label, score) in lines {
                     MeterRow { key: "{key}",
@@ -1584,6 +1593,19 @@ mod tests {
             &html,
             &["The regular sunnah", ">Witr<", ">Duha prayer<"]
         ));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn sunnah_without_the_rawatib_does_not_say_no_deeds_due_over_a_scored_line() {
+        for (language, no_score) in [("en", "No deeds due"), ("ar", "لا أعمال مستحقة")]
+        {
+            let html = rendered_reports(&["five_prayers", "night_prayer"], language);
+            let (_, sunnah) = html.split_once("id=\"reports-sunnah-title\"").unwrap();
+            let (block, _) = sunnah.split_once("</section>").unwrap();
+            assert!(block.contains("%"), "{language}: a sunnah line has a score");
+            assert!(!block.contains(no_score), "{language}: {block}");
+        }
     }
 
     #[test]
