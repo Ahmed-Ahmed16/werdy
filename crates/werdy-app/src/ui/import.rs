@@ -83,6 +83,7 @@ fn reason_key(reason: BadReason) -> &'static str {
         BadReason::Twice => "import-bad-twice",
         BadReason::PartialOnCount => "import-bad-partial-on-count",
         BadReason::NotDue => "import-bad-not-due",
+        BadReason::WeekTaken => "import-bad-week-taken",
         BadReason::SameName => "import-bad-same-name",
     }
 }
