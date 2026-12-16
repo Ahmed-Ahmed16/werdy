@@ -510,6 +510,12 @@ pub fn ImportSettings() -> Element {
                                         let pasted = text.read().clone();
                                         actions.change(|state| done = state.apply_import_with(&pasted, &picked).ok());
                                         let Some(written) = done else {
+                                            // Show what the paste holds now, since the
+                                            // marks may have changed since the preview.
+                                            let mut picks = choices.read().clone();
+                                            let next = read_all(&state.read(), &pasted, &mut picks);
+                                            choices.set(picks);
+                                            step.set(next);
                                             failed.set(Some("import-confirm-failed"));
                                             return;
                                         };
