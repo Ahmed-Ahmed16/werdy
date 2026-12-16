@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    BadReason, DeedId, Error, IMPORT_MAX_BYTES, ImportDeed, ImportRefused, ImportValue, Mark,
-    MarkEntry, WerdyDay, convert, normalise_name, read_import, read_import_daily, similar_deed,
+    BadReason, DeedId, Error, IMPORT_MAX_BYTES, ImportDay, ImportDeed, ImportRefused, ImportValue,
+    Mark, MarkEntry, WerdyDay, convert, normalise_name, read_import, read_import_daily,
+    similar_deed,
 };
 
 fn day(month: u8, day: u8) -> Result<WerdyDay, Error> {
@@ -358,7 +359,12 @@ fn each_day_reads_with_the_goal_it_had_that_day() -> Result<(), Error> {
     // Istighfar had no count goal in November and a goal of 100 from
     // 1 December.
     let december = day(12, 1)?;
-    let goal_on = |_: DeedId, on: WerdyDay| Some((on >= december).then_some(100));
+    let goal_on = |_: DeedId, on: WerdyDay| {
+        Some(ImportDay {
+            goal: (on >= december).then_some(100),
+            once_a_week: false,
+        })
+    };
     let text = block("2026-11-20 | Istighfar | done\n2026-12-02 | Istighfar | done");
     let preview = read_import_daily(
         &text,
@@ -419,6 +425,81 @@ fn invisible_direction_marks_do_not_stop_a_line_from_reading() -> Result<(), Err
     assert_eq!(
         normalise_name("\u{200f}الاستغفار"),
         normalise_name("الاستغفار")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_once_a_week_deed_takes_the_first_line_that_reads_each_week() -> Result<(), Error> {
+    // Istighfar is once a week with a count goal; 2026-12-05 is a Saturday.
+    let weekly = |_: DeedId, _: WerdyDay| {
+        Some(ImportDay {
+            goal: Some(100),
+            once_a_week: true,
+        })
+    };
+    let text = block(
+        "2026-12-06 | Istighfar | partial\n\
+         2026-12-08 | Istighfar | 30\n\
+         2026-12-09 | Istighfar | 40\n\
+         2026-12-12 | Istighfar | 50",
+    );
+    let preview = read_import_daily(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &weekly,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    let filled: Vec<(WerdyDay, Mark)> = preview
+        .fills
+        .iter()
+        .map(|fill| (fill.day, fill.mark))
+        .collect();
+    assert_eq!(
+        filled,
+        vec![
+            (day(12, 8)?, Mark::Count(30)),
+            (day(12, 12)?, Mark::Count(50))
+        ],
+        "a refused partial does not take the week, and the next week starts on Saturday"
+    );
+    let bad: Vec<(usize, BadReason)> = preview
+        .bad
+        .iter()
+        .map(|bad| (bad.line, bad.reason))
+        .collect();
+    assert_eq!(
+        bad,
+        vec![(4, BadReason::PartialOnCount), (6, BadReason::NotDue)]
+    );
+    Ok(())
+}
+
+#[test]
+fn many_unknown_names_and_a_huge_one_read_quickly() -> Result<(), Error> {
+    // An AI reply that puts a note in the deed field: a different short
+    // name on every line, and one name of about 400 KB.
+    let mut lines: Vec<String> = (0..19_000)
+        .map(|number| format!("2026-11-01 | n{number} | done"))
+        .collect();
+    lines.push(format!("2026-11-02 | {} | done", "a note ".repeat(60_000)));
+    let text = block(&lines.join("\n"));
+    let started = std::time::Instant::now();
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &|_, _| true,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert_eq!(preview.unknown_names.len(), 19_001);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
     );
     Ok(())
 }

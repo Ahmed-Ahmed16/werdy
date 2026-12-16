@@ -101,6 +101,17 @@ pub struct ImportConflict {
     pub imported: Mark,
 }
 
+/// How a deed stands on a day an import line names, as `rule` tells it to
+/// `read_import_daily`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ImportDay {
+    /// The count goal the deed had that day, `None` for a yes or no deed.
+    pub goal: Option<u32>,
+    /// Whether the deed was once a week that day. It then takes one mark a
+    /// week, from the first line that reads.
+    pub once_a_week: bool,
+}
+
 /// What reading an import found. Every number shown comes from here.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ImportPreview {
@@ -160,20 +171,24 @@ pub fn read_import(
 ) -> Result<ImportPreview, ImportRefused> {
     let goals: BTreeMap<DeedId, Option<u32>> =
         deeds.iter().map(|deed| (deed.id, deed.goal)).collect();
-    let rule = |id: DeedId, day: WerdyDay| due(id, day).then(|| goals.get(&id).copied().flatten());
+    let rule = |id: DeedId, day: WerdyDay| {
+        due(id, day).then(|| ImportDay {
+            goal: goals.get(&id).copied().flatten(),
+            once_a_week: false,
+        })
+    };
     read_import_daily(text, deeds, marks, range, &rule)
 }
 
 /// Reads pasted text into a preview, like `read_import`, but asks `rule` how
-/// each deed stands on each day: `None` when the deed is not due that day,
-/// otherwise the count goal it had that day (`Some(None)` for a yes or no
-/// deed). A goal changed later never changes what an old day meant.
+/// each deed stands on each day: `None` when the deed is not on the sheet
+/// that day, otherwise its goal and schedule that day. A goal changed later never changes what an old day meant.
 pub fn read_import_daily(
     text: &str,
     deeds: &[ImportDeed],
     marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
     (first, end): (WerdyDay, WerdyDay),
-    rule: &dyn Fn(DeedId, WerdyDay) -> Option<Option<u32>>,
+    rule: &dyn Fn(DeedId, WerdyDay) -> Option<ImportDay>,
 ) -> Result<ImportPreview, ImportRefused> {
     if text.len() > IMPORT_MAX_BYTES {
         return Err(ImportRefused::TooLarge);
@@ -185,6 +200,10 @@ pub fn read_import_daily(
     let mut preview = ImportPreview::default();
     let mut seen_names: BTreeSet<(String, WerdyDay)> = BTreeSet::new();
     let mut seen_deeds: BTreeSet<(DeedId, WerdyDay)> = BTreeSet::new();
+    let mut spellings: BTreeMap<String, String> = BTreeMap::new();
+    // Weeks a once a week deed already has a mark in, by the Saturday that
+    // starts the week.
+    let mut weeks_taken: BTreeSet<(DeedId, i64)> = BTreeSet::new();
     let mut inside = false;
     for (number, raw) in text.lines().enumerate() {
         // Replies from AI chats often carry invisible direction marks
@@ -236,10 +255,16 @@ pub fn read_import_daily(
                 continue;
             }
             Found::None => {
-                if !seen_names.insert((normalise_name(name), day)) {
+                let normal = normalise_name(name);
+                if !seen_names.insert((normal.clone(), day)) {
                     preview.bad.push(bad(BadReason::Twice));
                 } else if value != ImportValue::Blank {
-                    let key = first_spelling(&preview.unknown_names, name);
+                    // The spelling a name was first written with, so `Witr`
+                    // and `witr` are one unknown name.
+                    let key = spellings
+                        .entry(normal)
+                        .or_insert_with(|| (*name).to_owned())
+                        .clone();
                     *preview.unknown_names.entry(key.clone()).or_default() += 1;
                     if let ImportValue::Number(number) = value {
                         let most = preview.unknown_numbers.entry(key).or_default();
@@ -257,14 +282,21 @@ pub fn read_import_daily(
             preview.blanks += 1;
             continue;
         }
-        let Some(goal) = rule(deed.id, day) else {
+        let Some(on_day) = rule(deed.id, day) else {
             preview.bad.push(bad(BadReason::NotDue));
             continue;
         };
-        let Some(mark) = convert(value, goal) else {
+        let Some(mark) = convert(value, on_day.goal) else {
             preview.bad.push(bad(BadReason::PartialOnCount));
             continue;
         };
+        // Only a line that reads takes the week, so a refused line never
+        // keeps a later good one out.
+        let week = day.days_since_unix_epoch() - day.days_since_saturday();
+        if on_day.once_a_week && !weeks_taken.insert((deed.id, week)) {
+            preview.bad.push(bad(BadReason::NotDue));
+            continue;
+        }
         match marks.get(&(deed.id, day)) {
             Some(entry) if entry.mark == mark => {}
             Some(entry) => preview.conflicts.push(ImportConflict {
@@ -291,16 +323,8 @@ pub fn read_import_daily(
     Ok(preview)
 }
 
-/// The spelling a name was first written with, so `Witr` and `witr` are one
-/// unknown name.
-fn first_spelling(names: &BTreeMap<String, usize>, name: &str) -> String {
-    let wanted = normalise_name(name);
-    names
-        .keys()
-        .find(|known| normalise_name(known) == wanted)
-        .cloned()
-        .unwrap_or_else(|| name.to_owned())
-}
+/// The longest unknown name, in letters, that is compared with deed names.
+const SIMILAR_MAX_CHARS: usize = 100;
 
 /// The deed an unknown name most likely means (#501): the closest name after
 /// [`normalise_name`], when it differs by a small typo (one letter in five,
@@ -309,7 +333,9 @@ fn first_spelling(names: &BTreeMap<String, usize>, name: &str) -> String {
 pub fn similar_deed(name: &str, deeds: &[ImportDeed]) -> Option<DeedId> {
     let wanted = normalise_name(name);
     let length = wanted.chars().count();
-    if length < 3 {
+    // A name this long is a note, not a deed name, and comparing it letter
+    // by letter would freeze the page.
+    if !(3..=SIMILAR_MAX_CHARS).contains(&length) {
         return None;
     }
     let mut best: Option<(usize, DeedId)> = None;
@@ -320,9 +346,13 @@ pub fn similar_deed(name: &str, deeds: &[ImportDeed]) -> Option<DeedId> {
             .iter()
             .filter_map(|known| {
                 let known = normalise_name(known);
-                let distance = edit_distance(&wanted, &known);
-                let limit = (length.max(known.chars().count()) / 5).max(1);
-                if distance <= limit {
+                let known_length = known.chars().count();
+                let limit = (length.max(known_length) / 5).max(1);
+                // Two names that differ in length by more than the limit can
+                // never be within it, so the letter by letter count is skipped.
+                let close = length.abs_diff(known_length) <= limit;
+                let distance = close.then(|| edit_distance(&wanted, &known));
+                if let Some(distance) = distance.filter(|distance| *distance <= limit) {
                     Some(distance)
                 } else if holds_words(&wanted, &known) || holds_words(&known, &wanted) {
                     Some(limit + 1)
