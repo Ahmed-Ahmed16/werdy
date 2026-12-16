@@ -181,7 +181,10 @@ pub fn read_import_daily(
     let mut seen_deeds: BTreeSet<(DeedId, WerdyDay)> = BTreeSet::new();
     let mut inside = false;
     for (number, raw) in text.lines().enumerate() {
-        let line = raw.trim().trim_start_matches('\u{feff}');
+        // Replies from AI chats often carry invisible direction marks
+        // around Arabic words. They are dropped before the line is read.
+        let cleaned: String = raw.chars().filter(|ch| !is_format_mark(*ch)).collect();
+        let line = cleaned.trim();
         if !inside {
             inside = line.eq_ignore_ascii_case(IMPORT_START);
             preview.found_block |= inside;
@@ -301,6 +304,7 @@ pub fn normalise_name(name: &str) -> String {
             'ئ' => 'ي',
             // Diacritics, the dagger alef and kashida.
             '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' => continue,
+            ch if is_format_mark(ch) => continue,
             _ => ch,
         };
         if ch.is_whitespace() {
@@ -374,6 +378,20 @@ fn parse_date(text: &str) -> Option<WerdyDay> {
         return None;
     }
     WerdyDay::new(year, month, day).ok()
+}
+
+/// Invisible marks that set text direction or join letters, which a reply
+/// can carry without the owner seeing them.
+fn is_format_mark(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
 }
 
 fn parse_value(text: &str) -> Option<ImportValue> {
