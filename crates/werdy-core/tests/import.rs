@@ -405,3 +405,32 @@ fn a_once_a_week_deed_takes_the_first_line_that_reads_each_week() -> Result<(), 
     );
     Ok(())
 }
+
+#[test]
+fn a_deed_name_with_a_bar_reads_and_a_signed_number_does_not() -> Result<(), Error> {
+    let mut deeds = deeds();
+    deeds.push(ImportDeed {
+        id: DeedId(9),
+        names: vec!["Quran | 1 page".into()],
+        goal: None,
+    });
+    let text = block(
+        "2026-11-02 | Quran | 1 page | done\n2026-11-02 | Istighfar | +5\n2026-11-03 | Istighfar",
+    );
+    let preview = read_import(
+        &text,
+        &deeds,
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &|_, _| true,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    let filled: Vec<DeedId> = preview.fills.iter().map(|fill| fill.deed).collect();
+    assert_eq!(filled, vec![DeedId(9)]);
+    let reasons: Vec<BadReason> = preview.bad.iter().map(|bad| bad.reason).collect();
+    assert_eq!(
+        reasons,
+        vec![BadReason::UnknownValue, BadReason::NotThreeFields]
+    );
+    Ok(())
+}
