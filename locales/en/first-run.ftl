@@ -123,3 +123,6 @@ country-ID = Indonesia
 country-PK = Pakistan
 country-US = United States
 
+first-run-import-title = Fill in your past days
+first-run-import-help = Used another app before werdy? Bring its marks in for the 3 months before today. You can also do this later from Settings.
+first-run-import-skip = Skip for now

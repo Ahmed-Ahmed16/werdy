@@ -52,6 +52,8 @@ pub enum Screen {
     FirstRunLocation,
     FirstRunWatcher,
     FirstRunSummary,
+    /// Import past history, shown once right after setup (#504).
+    FirstRunImport,
     SetPicker,
     /// Daily sheet.
     Sheet,

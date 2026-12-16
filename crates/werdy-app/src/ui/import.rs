@@ -147,8 +147,10 @@ fn dropped(base: &ImportPreview, choices: &ImportChoices) -> usize {
         .sum()
 }
 
+/// The import page. `on_done` hears of each import that wrote marks, so the
+/// setup step can swap Skip for Open today's sheet (#504).
 #[component]
-pub fn ImportSettings() -> Element {
+pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
@@ -318,6 +320,15 @@ pub fn ImportSettings() -> Element {
                             .collect();
                         let mut pick = move |name: String, choice: NameChoice| {
                             let mut next = choices.read().clone();
+                            // One deed takes one new name: a rename pick on
+                            // another name for the same deed becomes a link.
+                            if let NameChoice::SameAs { deed, rename: true } = choice {
+                                for other in next.names.values_mut() {
+                                    if *other == choice {
+                                        *other = NameChoice::SameAs { deed, rename: false };
+                                    }
+                                }
+                            }
                             next.names.insert(name, choice);
                             let read = state.read().import_preview_with(&text.read(), &next);
                             let now = step.read().clone();
@@ -523,6 +534,9 @@ pub fn ImportSettings() -> Element {
                                         text.set(String::new());
                                         choices.set(ImportChoices::default());
                                         step.set(ImportStep::Done { marks: written.marks, days: written.days });
+                                        if let Some(on_done) = on_done {
+                                            on_done.call(());
+                                        }
                                     },
                                     {count("import-confirm", &[("marks", marks)])}
                                 }

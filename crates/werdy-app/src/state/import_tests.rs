@@ -328,6 +328,84 @@ fn picks_for_names_lines_and_conflicts_that_are_gone_are_forgotten() -> TestResu
     Ok(())
 }
 
+/// A new owner on the setup summary, one set picked.
+fn on_summary(store: &MemoryStore) -> Result<AppState, Box<dyn std::error::Error>> {
+    let mut state = AppState::start(store, sign_up()?, slot_order());
+    state.toggle_set("five_prayers")?;
+    state.continue_first_run_sets();
+    state.continue_first_run_own_deeds();
+    state.continue_first_run_location(false);
+    assert_eq!(state.screen, Screen::FirstRunSummary);
+    Ok(state)
+}
+
+#[test]
+fn setup_ends_on_the_import_step_and_skip_changes_nothing() -> TestResult {
+    let mut state = on_summary(&MemoryStore::default())?;
+    assert!(state.first_run_import_follows());
+    // Asking does not end setup.
+    assert!(!state.data.first_run_complete);
+
+    state.finish_first_run_with_import();
+    assert_eq!(state.screen, Screen::FirstRunImport);
+    assert!(state.data.first_run_complete);
+    assert!(state.import_window().is_some());
+    assert!(
+        state
+            .import_prompt(
+                crate::i18n::Language::English,
+                super::ImportSource::default()
+            )
+            .is_some()
+    );
+
+    let before = format!("{:?}", state.data);
+    state.leave_first_run_import();
+    assert_eq!(state.screen, Screen::Sheet);
+    assert_eq!(format!("{:?}", state.data), before);
+    Ok(())
+}
+
+#[test]
+fn confirm_on_the_import_step_imports_as_from_settings() -> TestResult {
+    let mut state = on_summary(&MemoryStore::default())?;
+    state.finish_first_run_with_import();
+    let [(first, first_name), _] = two_deeds(&state)?;
+    let text = format!("WERDY IMPORT 1\n2026-12-01 | {first_name} | done\nEND");
+    let written = state.apply_import_with(&text, &super::ImportChoices::default())?;
+    let (written, days) = (written.marks, written.days);
+    assert_eq!((written, days), (1, 1));
+    state.leave_first_run_import();
+    assert_eq!(state.screen, Screen::Sheet);
+    let entry = state
+        .data
+        .marks
+        .get(&(first, WerdyDay::new(2026, 12, 1)?))
+        .ok_or("no mark")?;
+    assert_eq!(entry.mark, Mark::Done);
+    Ok(())
+}
+
+#[test]
+fn a_reload_on_the_import_step_opens_the_sheet() -> TestResult {
+    let store = MemoryStore::default();
+    let mut state = on_summary(&store)?;
+    state.save_to(&store);
+    // A setup saved on the summary, before this step existed, resumes there.
+    let resumed = AppState::start(&store, sign_up()?, slot_order());
+    assert_eq!(resumed.screen, Screen::FirstRunSummary);
+
+    state.finish_first_run_with_import();
+    state.save_to(&store);
+    let resumed = AppState::start(&store, sign_up()?, slot_order());
+    assert_eq!(resumed.screen, Screen::Sheet);
+    assert!(
+        resumed.import_window().is_some(),
+        "Settings still offers import"
+    );
+    Ok(())
+}
+
 /// The deed at `index` in sheet order, with its English name.
 fn deed_at(state: &AppState, index: usize) -> Result<(DeedId, String), Box<dyn std::error::Error>> {
     let deeds = state.import_deeds();

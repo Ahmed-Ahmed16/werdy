@@ -48,6 +48,7 @@ fn reminder_destination(screen: Screen, is_today: bool, protected: bool) -> Remi
         | Screen::FirstRunLocation
         | Screen::FirstRunWatcher
         | Screen::FirstRunSummary
+        | Screen::FirstRunImport
         | Screen::SetPicker
         | Screen::SettingsPage(_)
         | Screen::Editor(_) => ReminderDestination::Stay,
@@ -159,6 +160,7 @@ mod tests {
             Screen::FirstRunLocation,
             Screen::FirstRunWatcher,
             Screen::FirstRunSummary,
+            Screen::FirstRunImport,
             Screen::SetPicker,
             Screen::Editor(None),
             Screen::SettingsPage(SettingsPage::Location),

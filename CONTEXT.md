@@ -105,7 +105,7 @@ The 90 days before the day a person finished first run. They may fill those days
 _Avoid_: backfill period, grace window
 
 **Import**:
-Marks for the sign up window brought in at once from a pasted reply in the fixed `WERDY IMPORT 1` format, after a preview and a confirm (0075). An imported mark is a late mark when its day is more than 2 days back.
+Marks brought in at once from a pasted reply in the fixed `WERDY IMPORT 1` format, after a preview and a confirm (0075). It fills the sign up window and the empty boxes from the sign up day through yesterday. An imported mark is a late mark when its day is more than 2 days back.
 _Avoid_: sync, restore, upload
 
 **Missed**:

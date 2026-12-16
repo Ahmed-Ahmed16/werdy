@@ -127,3 +127,6 @@ country-ID = إندونيسيا
 country-PK = باكستان
 country-US = الولايات المتحدة
 
+first-run-import-title = املأ أيامك الماضية
+first-run-import-help = هل استخدمت تطبيقًا آخر قبل وِردي؟ انقل علاماته لآخر 3 أشهر. يمكنك فعل هذا لاحقًا من الإعدادات.
+first-run-import-skip = تخطَّ الآن
