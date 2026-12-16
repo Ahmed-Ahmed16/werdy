@@ -225,3 +225,52 @@ fn a_blank_on_a_day_that_already_had_a_mark_still_counts() -> TestResult {
     assert!(due(&state, second, day));
     Ok(())
 }
+
+#[test]
+fn weekly_and_when_it_comes_up_deeds_take_import_lines() -> TestResult {
+    use super::editor::EditorDraft;
+    use werdy_core::Schedule;
+
+    let mut state = signed_up()?;
+    let mut add = |name: &str, schedule: Schedule| -> Result<DeedId, Box<dyn std::error::Error>> {
+        let draft = EditorDraft {
+            name: name.into(),
+            schedule,
+            ..EditorDraft::default()
+        };
+        Ok(state.save_deed(None, &draft)?)
+    };
+    let weekly = add("Visit", Schedule::OnceAWeek)?;
+    let rare = add("Istikhara", Schedule::WhenItComesUp)?;
+    state.join_sign_up_window(&[weekly, rare]);
+    // Tuesday and Wednesday of one week; the week starts on Saturday.
+    let text = "WERDY IMPORT 1\n\
+                2026-11-03 | Visit | done\n\
+                2026-11-04 | Visit | done\n\
+                2026-11-04 | Istikhara | done\n\
+                END";
+    let preview = state.import_preview(text).ok_or("no window")??;
+    let filled: Vec<(DeedId, WerdyDay)> = preview
+        .fills
+        .iter()
+        .map(|fill| (fill.deed, fill.day))
+        .collect();
+    assert_eq!(
+        filled,
+        [
+            (weekly, WerdyDay::new(2026, 11, 3)?),
+            (rare, WerdyDay::new(2026, 11, 4)?)
+        ]
+    );
+    let bad: Vec<(usize, BadReason)> = preview
+        .bad
+        .iter()
+        .map(|bad| (bad.line, bad.reason))
+        .collect();
+    assert_eq!(
+        bad,
+        [(3, BadReason::NotDue)],
+        "a once a week deed takes one mark a week"
+    );
+    Ok(())
+}
