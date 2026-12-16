@@ -250,6 +250,12 @@ pub fn read_import_daily(
             preview.bad.push(bad(BadReason::UnknownValue));
             continue;
         };
+        // A blank changes nothing, whatever name it is under, so it is only
+        // counted and never takes a name and day from a later line.
+        if value == ImportValue::Blank {
+            preview.blanks += 1;
+            continue;
+        }
         let deed = match index.find(name) {
             Found::One(deed) => deed,
             Found::Several => {
@@ -257,11 +263,7 @@ pub fn read_import_daily(
                 continue;
             }
             Found::None => {
-                if value == ImportValue::Blank {
-                    // A blank changes nothing, so it never keeps a later
-                    // line for the same name and day out.
-                    preview.blanks += 1;
-                } else if !seen_names.insert((normalise_name(name), day)) {
+                if !seen_names.insert((normalise_name(name), day)) {
                     preview.bad.push(bad(BadReason::Twice));
                 } else {
                     *preview.unknown_names.entry((*name).to_owned()).or_default() += 1;
@@ -269,10 +271,6 @@ pub fn read_import_daily(
                 continue;
             }
         };
-        if value == ImportValue::Blank {
-            preview.blanks += 1;
-            continue;
-        }
         let Some(on_day) = rule(deed.id, day) else {
             preview.bad.push(bad(BadReason::NotDue));
             continue;
@@ -353,6 +351,11 @@ fn mark_worth(mark: Mark, goal: Option<u32>) -> f64 {
     }
 }
 
+/// Whether a mark is worth nothing: missed, or a count of 0.
+fn is_zero(mark: Mark) -> bool {
+    matches!(mark, Mark::Missed | Mark::Count(0))
+}
+
 /// Adds a read mark to the preview: a fill, a conflict with the owner's
 /// mark, or nothing when the two already agree.
 fn place(
@@ -363,7 +366,8 @@ fn place(
     mark: Mark,
 ) {
     match marks.get(&(deed, day)) {
-        Some(entry) if entry.mark == mark => {}
+        // A typed 0 and a missed are both worth nothing, so they agree.
+        Some(entry) if entry.mark == mark || (is_zero(entry.mark) && is_zero(mark)) => {}
         Some(entry) => preview.conflicts.push(ImportConflict {
             deed,
             day,
