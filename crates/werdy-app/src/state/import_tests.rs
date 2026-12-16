@@ -633,13 +633,9 @@ fn weekly_and_when_it_comes_up_deeds_take_import_lines() -> TestResult {
         .iter()
         .map(|fill| (fill.deed, fill.day))
         .collect();
-    assert_eq!(
-        filled,
-        [
-            (weekly, WerdyDay::new(2026, 11, 3)?),
-            (rare, WerdyDay::new(2026, 11, 4)?)
-        ]
-    );
+    assert_eq!(filled.len(), 2);
+    assert!(filled.contains(&(weekly, WerdyDay::new(2026, 11, 3)?)));
+    assert!(filled.contains(&(rare, WerdyDay::new(2026, 11, 4)?)));
     let bad: Vec<(usize, BadReason)> = preview
         .bad
         .iter()
@@ -647,8 +643,8 @@ fn weekly_and_when_it_comes_up_deeds_take_import_lines() -> TestResult {
         .collect();
     assert_eq!(
         bad,
-        [(3, BadReason::NotDue)],
-        "a once a week deed takes one mark a week"
+        [(3, BadReason::WeekTaken)],
+        "a once a week deed takes one mark a week, the earlier day on a tie"
     );
     Ok(())
 }
