@@ -446,6 +446,7 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                                                 let next = read_all(&state.read(), &next_text, &mut picks);
                                                 text.set(next_text);
                                                 choices.set(picks);
+                                                failed.set(None);
                                                 step.set(next);
                                             },
                                             on_skip: move |skip: bool| {

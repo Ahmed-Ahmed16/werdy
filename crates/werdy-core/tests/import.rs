@@ -612,3 +612,44 @@ fn a_blank_under_an_unknown_name_does_not_keep_a_later_line_out() -> Result<(), 
     assert_eq!(preview.blanks, 1);
     Ok(())
 }
+
+#[test]
+fn a_typed_zero_and_an_imported_missed_agree() -> Result<(), Error> {
+    let mut marks = Marks::new();
+    let on = day(12, 3)?;
+    marks.insert((DeedId(2), on), MarkEntry::new(Mark::Count(0), on));
+    let text = block("2026-12-03 | Istighfar | missed");
+    let preview = read_import(
+        &text,
+        &deeds(),
+        &marks,
+        (day(9, 20)?, day(12, 15)?),
+        &|_, _| true,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert!(preview.conflicts.is_empty());
+    assert!(preview.fills.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_blank_under_a_shared_name_is_only_a_blank() -> Result<(), Error> {
+    let mut deeds = deeds();
+    deeds.push(ImportDeed {
+        id: DeedId(3),
+        names: vec!["Istighfar".into()],
+        goal: None,
+    });
+    let text = block("2026-12-03 | Istighfar |");
+    let preview = read_import(
+        &text,
+        &deeds,
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &|_, _| true,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    assert!(preview.bad.is_empty());
+    assert_eq!(preview.blanks, 1);
+    Ok(())
+}
