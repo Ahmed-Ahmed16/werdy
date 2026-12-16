@@ -648,3 +648,19 @@ fn weekly_and_when_it_comes_up_deeds_take_import_lines() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn a_confirm_that_writes_nothing_keeps_no_new_deed() -> TestResult {
+    use super::{ImportChoices, NameChoice};
+
+    let mut state = signed_up()?;
+    let text = "WERDY IMPORT 1\n2026-12-01 | Duha |\nEND";
+    let mut choices = ImportChoices::default();
+    choices
+        .names
+        .insert("Duha".into(), NameChoice::NewDeed { goal: None });
+    let before = state.data.clone();
+    assert!(state.apply_import_with(text, &choices).is_err());
+    assert_eq!(state.data, before, "nothing written, nothing added");
+    Ok(())
+}
