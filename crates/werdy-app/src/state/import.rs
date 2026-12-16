@@ -3,12 +3,11 @@
 //! core reads it into a preview, and only a confirm writes anything.
 
 use werdy_core::{
-    DayStatus, DeedId, ImportDeed, ImportPreview, ImportRefused, LATE_SIGN_UP_DAYS, MarkEntry,
-    Schedule, WerdyDay, first_markable_day, read_import_daily,
+    DayStatus, DeedId, ImportDay, ImportDeed, ImportPreview, ImportRefused, LATE_SIGN_UP_DAYS,
+    MarkEntry, Schedule, WerdyDay, first_markable_day, read_import_daily,
 };
 use werdy_store::DeedName;
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AppState, EditorDraft, EditorError};
@@ -220,7 +219,6 @@ impl AppState {
         // A deed in the sign up window reads as open from the window's first
         // day. Each day takes the goal the deed had on that day, so a goal
         // changed since then never rescales an old day.
-        let weeks_taken = RefCell::new(BTreeSet::new());
         let rule = |id: DeedId, day: WerdyDay| {
             let deed = self.data.deeds.iter().find(|deed| deed.id == id)?;
             let deed = if window.deeds.contains(&id) {
@@ -235,17 +233,12 @@ impl AppState {
                 return None;
             }
             let rule = deed.rule_on(day);
-            // A once a week deed takes one mark a week: the first line wins.
-            if rule.is_some_and(|rule| rule.schedule == Schedule::OnceAWeek) {
-                let week = (day.days_since_unix_epoch() + 5).div_euclid(7);
-                if !weeks_taken.borrow_mut().insert((id, week)) {
-                    return None;
-                }
-            }
-            Some(
-                rule.and_then(|rule| rule.target.as_ref())
+            Some(ImportDay {
+                goal: rule
+                    .and_then(|rule| rule.target.as_ref())
                     .map(|target| target.amount()),
-            )
+                once_a_week: rule.is_some_and(|rule| rule.schedule == Schedule::OnceAWeek),
+            })
         };
         Some(read_import_daily(text, &deeds, marks, range, &rule))
     }
