@@ -12,6 +12,7 @@ mod first_run;
 mod flag_warnings;
 mod header;
 pub(crate) mod icons;
+mod import;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod install;
 mod logged_on_time;
@@ -698,7 +699,7 @@ mod tests {
 
         let mut screens = vec![Screen::Settings, Screen::Support];
         screens.extend(
-            super::settings::settings_rows(true)
+            super::settings::settings_rows(true, true)
                 .iter()
                 .map(|row| Screen::SettingsPage(row.page)),
         );

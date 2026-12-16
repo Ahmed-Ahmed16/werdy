@@ -87,3 +87,42 @@ update-error = Could not refresh the app cache. Your cached app and records were
 update-dismiss = Dismiss update notice
 settings-glass = Glass look
 settings-glass-help = The bars and sheets look like frosted glass. Turn it off if the app feels slow on this device. This choice stays on this device only.
+
+## Import past history (#171)
+settings-import = Import past history
+settings-import-summary = Bring in your record from before werdy
+import-help = Paste the reply that starts with WERDY IMPORT 1 and ends with END. Nothing is saved until you confirm.
+import-closed = Import is open for 90 days after you sign up, and that time has passed on this device.
+import-paste-label = The reply
+import-read = Show preview
+import-preview-title = Preview
+import-preview = Ready to add: { $marks ->
+    [one] 1 mark
+   *[other] { $marks } marks
+} on { $days ->
+    [one] 1 day
+   *[other] { $days } days
+}.
+import-nothing = Nothing new to add.
+import-blanks = { $count ->
+    [one] 1 empty box is skipped, so nothing is added for it.
+   *[other] { $count } empty boxes are skipped, so nothing is added for them.
+}
+import-left-out = { $count ->
+    [one] 1 line is left out for now: a name werdy does not know, a mark that differs from yours, or a line it could not read.
+   *[other] { $count } lines are left out for now: names werdy does not know, marks that differ from yours, or lines it could not read.
+}
+import-confirm = { $marks ->
+    [one] Add 1 mark
+   *[other] Add { $marks } marks
+}
+import-done = { $marks ->
+    [one] Added 1 mark
+   *[other] Added { $marks } marks
+} on { $days ->
+    [one] 1 day
+   *[other] { $days } days
+}. Marks for days more than two days ago show as added later.
+import-no-block = No import found. Check that the reply has the WERDY IMPORT 1 line.
+import-too-large = This text is over 1 MB. Split it into smaller parts.
+import-too-many-lines = This text has more than 20,000 lines. Split it into smaller parts.

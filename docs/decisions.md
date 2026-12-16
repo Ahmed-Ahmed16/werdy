@@ -2,6 +2,15 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0075 (2026-12-15): Past history comes in as pasted text in a fixed format
+A person who signed up less than 90 days ago can bring their old record into the sign up window from Settings, Import past history. werdy does not read other apps' files or call an AI service. The person runs a ready prompt (#500) in an AI chat of their own with their old record (a sheet, a photo, notes, another app's export) and pastes the reply into werdy. The reply holds one block: a line `WERDY IMPORT 1`, then one line per mark as `date | deed | value`, then `END`. Dates are Gregorian `YYYY-MM-DD`. A value is `done`, `partial`, `missed`, a whole number, or empty. Text outside the block is ignored, so a reply in a code fence or with a greeting still reads.
+
+`read_import` in `werdy-core` turns the text into a preview, and every number on the Import page comes from it. Deed names match after trimming, lower case, and removing Arabic diacritics and kashida, with the alef forms, ى and ة read as one, against the Arabic, English or typed name of each live deed. A count deed takes a number as that count, `done` as its goal and `partial` as a bad line (0011); a deed with no goal takes a number above zero as done; zero is missed. An empty value never counts. Lines that fall outside the window, name the same deed twice on a day, or name a deed not due that day are bad lines and listed.
+
+Nothing changes until the person confirms. Confirm writes each mark with today as its entry day, so a mark more than 2 days back shows "added later" (0021), and it counts in reports and streaks like any mark. On a day that had no marks before the import, every window deed the import left blank sits out that day (`SignUpWindow::sit_out`, the same list as #496), so a blank never turns into Missed; a mark the person adds there later counts it again. A day that already had marks keeps its score. The owner decided this format, the paste flow and the 3 month limit on 2026-12-15.
+
+Why: one fixed format is something werdy can test line by line, while the person's AI chat does the messy reading of their old record. Reading files ourselves would mean a parser for every app and sheet, and calling an AI service from werdy would send the person's record to a third party. Limits in the first version (#499): unknown names, marks that differ from the person's own and bad lines are counted and left out; #501 to #503 add picks for each. Revisit: if most replies fail to match names, or people want to import outside the window.
+
 ## 0074 (2026-12-15): A late sign up may fill three months, and only filled days count
 This replaces the week in 0050. When a person finishes first run, their setup deeds start 90 days before that day (`LATE_SIGN_UP_DAYS`), so they can fill in up to three months. A day in that window counts only once they mark at least one deed on it. Then the whole day counts like any other day, so a deed left blank that day is Missed. A day they never touch counts nowhere: not in reports, streaks, strips, a watcher's view or a cohort. Clearing every mark on a day takes it out again.
 

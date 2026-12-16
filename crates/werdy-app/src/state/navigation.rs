@@ -39,6 +39,8 @@ pub enum SettingsPage {
     Appearance,
     Location,
     Install,
+    /// Import past history into the sign up window (#171).
+    Import,
     Account,
 }
 

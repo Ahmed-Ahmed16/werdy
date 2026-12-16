@@ -87,3 +87,51 @@ update-error = تعذر تحديث الذاكرة المؤقتة. سيبقى ا�
 update-dismiss = إخفاء تنبيه التحديث
 settings-glass = مظهر زجاجي
 settings-glass-help = تظهر الأشرطة واللوحات كالزجاج المصنفر. أوقفه إن شعرت ببطء التطبيق على هذا الجهاز. يبقى هذا الاختيار على هذا الجهاز فقط.
+
+## استيراد السجل السابق (#171)
+settings-import = استيراد سجلك السابق
+settings-import-summary = أضف سجلّك من قبل وِردي
+import-help = الصق الرد الذي يبدأ بسطر WERDY IMPORT 1 وينتهي بسطر END. لن يُحفظ شيء حتى تؤكد.
+import-closed = الاستيراد متاح لمدة 90 يومًا بعد التسجيل، وقد انتهت هذه المدة على هذا الجهاز.
+import-paste-label = الرد
+import-read = عرض المعاينة
+import-preview-title = المعاينة
+import-preview = جاهز للإضافة: { $marks ->
+        [one] علامة واحدة
+        [two] علامتان
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    } في { $days ->
+        [one] يوم واحد
+        [two] يومين
+        [few] { $days } أيام
+        [many] { $days } يومًا
+       *[other] { $days } يوم
+    }.
+import-nothing = لا يوجد جديد للإضافة.
+import-blanks = خانات فارغة لن يُضاف لها شيء: { $count }.
+import-left-out = أسطر لم تُضف الآن: { $count }. هي أسماء لا يعرفها وِردي، أو علامات تختلف عما سجلته، أو أسطر لم تُقرأ.
+import-confirm = أضف { $marks ->
+        [one] علامة واحدة
+        [two] علامتين
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    }
+import-done = تمت إضافة { $marks ->
+        [one] علامة واحدة
+        [two] علامتين
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    } في { $days ->
+        [one] يوم واحد
+        [two] يومين
+        [few] { $days } أيام
+        [many] { $days } يومًا
+       *[other] { $days } يوم
+    }. علامات الأيام التي مضى عليها أكثر من يومين تظهر بعلامة «أضيف لاحقًا».
+import-no-block = لم أجد بيانات للاستيراد. تأكد أن الرد فيه سطر WERDY IMPORT 1.
+import-too-large = حجم النص أكبر من 1 ميجابايت. قسّمه إلى أجزاء أصغر.
+import-too-many-lines = النص فيه أكثر من 20,000 سطر. قسّمه إلى أجزاء أصغر.

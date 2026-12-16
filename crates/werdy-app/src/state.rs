@@ -14,6 +14,7 @@ use derived::{Memo, Versioned};
 
 mod editor;
 mod first_run;
+mod import;
 mod location;
 mod marks;
 mod navigation;
@@ -144,6 +145,9 @@ impl AppState {
 
 #[cfg(test)]
 mod friday_tests;
+
+#[cfg(test)]
+mod import_tests;
 
 #[cfg(test)]
 mod derived_tests;
