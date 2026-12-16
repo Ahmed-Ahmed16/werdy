@@ -472,6 +472,79 @@ fn a_weekly_done_beats_a_missed_in_any_line_order() -> Result<(), Error> {
 }
 
 #[test]
+fn a_weekly_tie_keeps_the_earlier_day_in_any_line_order() -> Result<(), Error> {
+    let weekly = |_: DeedId, _: WerdyDay| {
+        Some(ImportDay {
+            goal: None,
+            once_a_week: true,
+        })
+    };
+    // 2026-11-03 and 2026-11-04 fall in the week that starts on Saturday
+    // 2026-10-31, and the later day comes first in the paste.
+    let preview = read_import_daily(
+        &block("2026-11-04 | Istighfar | done\n2026-11-03 | Istighfar | done"),
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &weekly,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    let filled: Vec<(WerdyDay, Mark)> = preview
+        .fills
+        .iter()
+        .map(|fill| (fill.day, fill.mark))
+        .collect();
+    assert_eq!(filled, vec![(day(11, 3)?, Mark::Done)]);
+    let bad: Vec<(usize, BadReason)> = preview
+        .bad
+        .iter()
+        .map(|bad| (bad.line, bad.reason))
+        .collect();
+    assert_eq!(bad, vec![(4, BadReason::WeekTaken)]);
+    Ok(())
+}
+
+#[test]
+fn a_weekly_best_line_compares_counts_exactly() -> Result<(), Error> {
+    // Two counts whose shares of the day's goal round to the same float:
+    // 4294967293 of 4294967294 on 2026-11-07, and 4294967294 of 4294967295
+    // on 2026-11-08, which is a little more.
+    let saturday = day(11, 7)?;
+    let weekly = |_: DeedId, on: WerdyDay| {
+        let goal = if on == saturday {
+            u32::MAX - 1
+        } else {
+            u32::MAX
+        };
+        Some(ImportDay {
+            goal: Some(goal),
+            once_a_week: true,
+        })
+    };
+    let preview = read_import_daily(
+        &block("2026-11-07 | Istighfar | 4294967293\n2026-11-08 | Istighfar | 4294967294"),
+        &deeds(),
+        &Marks::new(),
+        (day(9, 20)?, day(12, 15)?),
+        &weekly,
+    )
+    .map_err(|_| Error::InvalidDate)?;
+    let filled: Vec<(WerdyDay, Mark)> = preview
+        .fills
+        .iter()
+        .map(|fill| (fill.day, fill.mark))
+        .collect();
+    assert_eq!(filled, vec![(day(11, 8)?, Mark::Count(u32::MAX - 1))]);
+    let bad: Vec<(usize, BadReason)> = preview
+        .bad
+        .iter()
+        .map(|bad| (bad.line, bad.reason))
+        .collect();
+    assert_eq!(bad, vec![(4, BadReason::WeekTaken)]);
+    Ok(())
+}
+
+#[test]
 fn a_refused_line_does_not_keep_a_later_good_one_out() -> Result<(), Error> {
     // Istighfar counts toward a goal here, so partial is refused.
     let counted = |_: DeedId, _: WerdyDay| {

@@ -6,7 +6,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{DeedId, Mark, MarkEntry, WerdyDay};
+use crate::{DeedId, Fraction, Mark, MarkEntry, WerdyDay};
 
 /// The line that starts an import block, version 1.
 pub const IMPORT_START: &str = "WERDY IMPORT 1";
@@ -335,19 +335,22 @@ pub fn read_import_daily(
 struct WeekPick {
     day: WerdyDay,
     mark: Mark,
-    worth: f64,
+    worth: Fraction,
     line: BadLine,
 }
 
 /// What a mark is worth for a deed with this goal, from 0 to 1, to pick a
-/// once a week deed's best line in a week.
-fn mark_worth(mark: Mark, goal: Option<u32>) -> f64 {
+/// once a week deed's best line in a week. Exact, so two close counts
+/// never round to the same worth.
+fn mark_worth(mark: Mark, goal: Option<u32>) -> Fraction {
     match (mark, goal) {
-        (Mark::Done, _) => 1.0,
-        (Mark::Partial(fraction), _) => fraction.value(),
-        (Mark::Missed | Mark::Count(0), _) => 0.0,
-        (Mark::Count(_), None) => 1.0,
-        (Mark::Count(count), Some(goal)) => f64::from(count.min(goal)) / f64::from(goal.max(1)),
+        (Mark::Done, _) | (Mark::Count(_), None) => Fraction::ONE,
+        (Mark::Partial(fraction), _) => fraction,
+        (Mark::Missed | Mark::Count(0), _) => Fraction::ZERO,
+        (Mark::Count(count), Some(goal)) => {
+            Fraction::from_ratio(u128::from(count.min(goal)), u128::from(goal.max(1)))
+                .unwrap_or(Fraction::ZERO)
+        }
     }
 }
 
