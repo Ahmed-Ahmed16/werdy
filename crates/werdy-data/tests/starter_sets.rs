@@ -1099,6 +1099,18 @@ fn counted_level_deeds_carry_a_times_target() {
     }
 }
 
+/// The Level 2 night wird is named one hizb, about ten pages, so it counts
+/// pages toward a goal of ten (issue #517).
+#[test]
+fn level_two_wird_counts_toward_a_hizb_of_ten_pages() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let target = catalog
+        .deed("lv_wird_hizb")
+        .and_then(|deed| deed.target.as_ref())
+        .expect("lv_wird_hizb has a target");
+    assert_eq!((target.amount, target.unit.as_str()), (10, "pages"));
+}
+
 /// SMALL with one more deed that sits in the dua group.
 fn small_with_group_deed(place: &str) -> String {
     SMALL.replace(

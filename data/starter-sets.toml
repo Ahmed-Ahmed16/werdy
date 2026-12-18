@@ -1315,6 +1315,7 @@ name = "deed-lv-wird-hizb"
 slot = "night"
 category = "quran"
 schedule = "every_day"
+target = { amount = 10, unit = "pages" }
 
 [[deeds]]
 key = "lv_witr"
