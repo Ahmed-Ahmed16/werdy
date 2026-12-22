@@ -79,7 +79,7 @@ then asks the server to forget that endpoint. The cleanup has a 10 second limit;
 failure logs a warning and sign out continues. With the sender from #150, the
 next send to a removed browser subscription gets 404 or 410 and drops that
 subscription and all its rows. That sender is not in this tree yet. Reminders
-are scheduled at most 8 days ahead, and `werdy_push_claim_due` removes overdue
+are scheduled at most 8 days ahead, and `werdy_push_lease_due` removes overdue
 rows when called.
 
 Delete my account (Settings > Account, after a confirm step) calls
