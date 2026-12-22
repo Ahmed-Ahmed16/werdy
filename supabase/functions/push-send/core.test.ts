@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildHeaders, buildPayload, classifyReply, CLAIM_WINDOW_MS, isAllowedPushEndpoint, planSends, runLimited, shouldClaimMore } from "./core.ts";
+import { buildHeaders, buildPayload, classifyReply, CLAIM_WINDOW_MS, describeFailure, isAllowedPushEndpoint, planSends, runLimited, settleReminder, shouldClaimMore } from "./core.ts";
 import { CALL_TIMEOUT_MS, RUN_BUDGET_MS } from "../_shared/cron.ts";
 
 test("allows only push service endpoints with safe URL parts", () => {
@@ -114,4 +114,24 @@ test("stops claiming early enough for a full batch to end inside the run budget"
   // the next one comes after 60, so a run must end before then.
   assert.ok(CLAIM_WINDOW_MS + 2 * CALL_TIMEOUT_MS <= RUN_BUDGET_MS);
   assert.ok(RUN_BUDGET_MS < 55_000);
+});
+
+test("a reminder is done after delivery or a final refusal, and retried after a busy reply", () => {
+  assert.equal(settleReminder(classifyReply(201)), "ack");
+  assert.equal(settleReminder(classifyReply(400)), "ack");
+  assert.equal(settleReminder(classifyReply(403)), "ack");
+  for (const status of [408, 425, 429, 500, 502, 503]) {
+    assert.equal(settleReminder(classifyReply(status)), "release", String(status));
+  }
+  assert.equal(settleReminder(classifyReply(404)), "drop_subscription");
+  assert.equal(settleReminder(classifyReply(410)), "drop_subscription");
+});
+
+test("a failure log names the status, host and reply, never the device token", () => {
+  const line = describeFailure(400, "https://fcm.googleapis.com/fcm/send/SECRET_TOKEN", "  invalid\n  topic header ");
+  assert.equal(line, "Push failed with 400 from fcm.googleapis.com: invalid topic header");
+  assert.equal(line.includes("SECRET_TOKEN"), false);
+  assert.equal(describeFailure(429, "not a url", ""), "Push failed with 429 from unknown host");
+  assert.equal(describeFailure(500, "https://web.push.apple.com/x", "x".repeat(500)).length,
+    "Push failed with 500 from web.push.apple.com: ".length + 200);
 });

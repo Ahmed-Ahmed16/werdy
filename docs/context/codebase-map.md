@@ -234,7 +234,7 @@ RPC wrappers and the SQL function each calls:
 | `flag_push_subscribe` / `push_stop_reminders` / `flag_push_registered` | `:57` to `:70` | `werdy_flag_push_subscribe`, `werdy_push_stop_reminders`, `werdy_flag_push_registered` |
 | `SupabaseAuth::exchange` / `refresh` | `supabase/auth.rs:75`, `:106` | Supabase auth endpoints, not RPCs |
 
-Called outside Rust: `werdy_flag_device_poll` and `werdy_flag_device_forget` from `FlagAlerts.kt`; `werdy_push_claim_due`, `werdy_flag_push_claim` from `supabase/functions/push-send`; `werdy_flag_scan_*` from `supabase/functions/flag-scan/work.mjs`; `werdy_ping` from `keep-alive.yml`.
+Called outside Rust: `werdy_flag_device_poll` and `werdy_flag_device_forget` from `FlagAlerts.kt`; `werdy_push_lease_due`, `werdy_push_ack`, `werdy_push_release`, `werdy_flag_push_claim` from `supabase/functions/push-send`; `werdy_flag_scan_*` from `supabase/functions/flag-scan/work.mjs`; `werdy_ping` from `keep-alive.yml`.
 
 ## 5. Server (`supabase/`)
 
@@ -266,6 +266,7 @@ Called outside Rust: `werdy_flag_device_poll` and `werdy_flag_device_forget` fro
 | `20261202090000_flag_scan_checkpoint_reuse.sql` | Checkpoint reuse, `werdy_flag_scan_release` |
 | `20261202100000_flag_scan_claim_order.sql` | Claim keeps pick order |
 | `20261202110000_flag_device_poll.sql` | Android device token polling: `werdy_flag_device_register`, `_poll`, `_forget` |
+| `20261222000000_push_reminder_lease.sql` | Prayer reminders are leased at claim, not deleted: `werdy_push_lease_due`, `_ack`, `_release`, with retries up to five attempts |
 
 Rules: never edit a migration already on `main`, add a new one; every migration must be safe to rerun (`if not exists`, `create or replace`, repeated grants). Most functions are `security definer` with `search_path = ''`, check `auth.uid()` through `werdy_private.share_caller()`, and are granted to `authenticated` only. Clients have no direct table access.
 

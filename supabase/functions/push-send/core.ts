@@ -54,6 +54,32 @@ export function classifyReply(status: number): ReplyAction {
   return "log_and_drop_row";
 }
 
+/// What happens to a claimed prayer reminder after one delivery try. A
+/// delivered or refused reminder is done (ack). A busy or broken push service
+/// gets another try a minute later (release). A gone subscription is removed,
+/// and its reminders with it.
+export type Settle = "ack" | "release" | "drop_subscription";
+
+export function settleReminder(action: ReplyAction): Settle {
+  if (action === "retry") return "release";
+  if (action === "drop_subscription") return "drop_subscription";
+  return "ack";
+}
+
+/// A one line log of a refused delivery: the status, the push service host and
+/// the start of its reply, so a 400 says why. Never the endpoint path, which
+/// holds the device token, nor any key.
+export function describeFailure(status: number, endpoint: string, reply: string): string {
+  let host = "unknown host";
+  try {
+    host = new URL(endpoint).hostname;
+  } catch {
+    // Keep the placeholder.
+  }
+  const text = reply.replace(/\s+/g, " ").trim().slice(0, 200);
+  return `Push failed with ${status} from ${host}${text ? `: ${text}` : ""}`;
+}
+
 export async function runLimited<T, R>(
   items: readonly T[],
   limit: number,

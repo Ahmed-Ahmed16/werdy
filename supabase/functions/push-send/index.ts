@@ -1,9 +1,11 @@
 import webpush from "npm:web-push@3.6.7";
-import { buildHeaders, buildPayload, classifyReply, planSends, runLimited, shouldClaimMore } from "./core.ts";
+import { buildHeaders, buildPayload, classifyReply, describeFailure, planSends, runLimited, settleReminder, shouldClaimMore } from "./core.ts";
 import { callTimeout, errorMessage, requireCronAuth, rpc as callRpc, RUN_BUDGET_MS, type RpcTarget } from "../_shared/cron.ts";
 
 const CLAIM_SIZE = 20;
 const SEND_CONCURRENCY = 10;
+/// An ack or release after a delivery gets this long, apart from the run budget.
+const SETTLE_TIMEOUT_MS = 2_000;
 
 type DueReminder = {
   subscription: string;
@@ -13,6 +15,9 @@ type DueReminder = {
   endpoint: string;
   p256dh: string;
   auth: string;
+  /// Set on a prayer reminder: its id within the subscription.
+  reminder?: string;
+  /// Set on a flag warning.
   notice?: string;
   lease?: string;
 };
@@ -47,7 +52,7 @@ Deno.serve(async (request) => {
     let dropped = 0;
     let claimMore = true;
     while (claimMore) {
-      const prayers = await rpc<DueReminder[]>("werdy_push_claim_due", { max_rows: CLAIM_SIZE });
+      const prayers = await rpc<DueReminder[]>("werdy_push_lease_due", { max_rows: CLAIM_SIZE });
       if (!Array.isArray(prayers)) throw new Error("Claim returned no array");
       const warnings = await rpc<DueReminder[]>("werdy_flag_push_claim", { max_rows: CLAIM_SIZE })
         .then((rows) => {
@@ -66,34 +71,74 @@ Deno.serve(async (request) => {
         await rpc<unknown>("werdy_push_drop_subscription", { id: row.subscription });
         return "dropped";
       });
+      // A prayer reminder is leased, not deleted, by the claim. Ack it when it
+      // is done and release it when it is worth another try. A lease that is
+      // neither ends on its own two minutes later, so the reminder comes back.
+      // These calls get their own short timeout, not what is left of the run,
+      // so a delivery near the deadline is still settled. An ack is tried
+      // twice, since a lost ack sends the reminder again.
+      const settlePrayer = async (row: DueReminder, settle: "ack" | "release") => {
+        if (row.notice || !row.reminder || !row.lease) return;
+        const name = settle === "ack" ? "werdy_push_ack" : "werdy_push_release";
+        const body = { subscription_id: row.subscription, reminder_id: row.reminder, lease_id: row.lease };
+        const tries = settle === "ack" ? 2 : 1;
+        for (let attempt = 1; ; attempt++) {
+          try {
+            await callRpc(target, name, body, SETTLE_TIMEOUT_MS);
+            return;
+          } catch (error) {
+            if (attempt >= tries) throw error;
+          }
+        }
+      };
       const sendOutcomes = await runLimited(planned.send, SEND_CONCURRENCY, async (row) => {
-        const details = webpush.generateRequestDetails(
-          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-          buildPayload(row.title, row.body, row.topic),
-          { vapidDetails, TTL: 900, contentEncoding: "aes128gcm", urgency: "high", topic: row.topic },
-        );
+        let details: ReturnType<typeof webpush.generateRequestDetails>;
+        try {
+          details = webpush.generateRequestDetails(
+            { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+            buildPayload(row.title, row.body, row.topic),
+            { vapidDetails, TTL: 900, contentEncoding: "aes128gcm", urgency: "high", topic: row.topic },
+          );
+        } catch (error) {
+          // Bad keys or payload never get better: do not retry.
+          await settlePrayer(row, "ack").catch(() => {});
+          throw error;
+        }
         const headers = new Headers(details.headers);
         for (const [name, value] of Object.entries(buildHeaders(row.topic))) headers.set(name, value);
-        const response = await fetch(details.endpoint, {
-          method: "POST",
-          headers,
-          body: details.body,
-          redirect: "error",
-          signal: AbortSignal.timeout(callTimeout(deadline, Date.now())),
-        });
+        let response: Response;
+        try {
+          response = await fetch(details.endpoint, {
+            method: "POST",
+            headers,
+            body: details.body,
+            redirect: "error",
+            signal: AbortSignal.timeout(callTimeout(deadline, Date.now())),
+          });
+        } catch (error) {
+          // A network error or the run deadline: try again next run.
+          await settlePrayer(row, "release").catch(() => {});
+          throw error;
+        }
         const action = classifyReply(response.status);
-        if (action === "drop_subscription") {
+        const settle = settleReminder(action);
+        if (settle === "drop_subscription") {
           await rpc<unknown>("werdy_push_drop_subscription", { id: row.subscription });
           return "dropped";
+        }
+        if (action !== "sent") {
+          const reply = await response.text().catch(() => "");
+          console.error(describeFailure(response.status, row.endpoint, reply));
+        } else {
+          await response.body?.cancel().catch(() => {});
         }
         if (row.notice && row.lease && action !== "retry") {
           await rpc("werdy_flag_push_ack", {
             notice_id: row.notice, subscription_id: row.subscription, lease_id: row.lease,
           });
         }
-        if (action === "sent") return "sent";
-        console.error(`Push failed with ${response.status}`);
-        return "failed";
+        await settlePrayer(row, settle);
+        return action === "sent" ? "sent" : "failed";
       });
       for (const outcome of [...dropOutcomes, ...sendOutcomes]) {
         if (outcome.status === "rejected") {
