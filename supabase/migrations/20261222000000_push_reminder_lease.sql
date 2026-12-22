@@ -11,8 +11,10 @@
 -- retried too. Retries stop after five attempts, and the old rule still drops
 -- a reminder 15 minutes after its time.
 --
--- The old werdy_push_claim_due stays as it was, so the push-send that runs
--- until the new one deploys keeps working. Safe to rerun.
+-- The old werdy_push_claim_due still deletes at claim, so the push-send that
+-- runs until the new one deploys keeps working. It now skips rows under a
+-- lease, so an old and a new sender never send the same reminder. Safe to
+-- rerun.
 begin;
 
 alter table public.werdy_push_reminders add column if not exists lease uuid;
@@ -57,6 +59,40 @@ begin
         order by u.send_at, u.subscription, u.reminder), '[]'::jsonb)
         into leased from updated u;
     return leased;
+end $$;
+
+create or replace function public.werdy_push_claim_due(max_rows integer default 100)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare
+    cutoff timestamptz := pg_catalog.clock_timestamp();
+    claimed jsonb;
+begin
+    if max_rows is null or max_rows not between 1 and 500 then
+        raise exception 'invalid claim limit' using errcode = '22023';
+    end if;
+    delete from public.werdy_push_reminders r where r.send_at < cutoff - interval '15 minutes';
+    with picked as (
+        select r.subscription, r.reminder
+        from public.werdy_push_reminders r
+        where r.send_at <= cutoff
+            and (r.leased_until is null or r.leased_until <= cutoff)
+        order by r.send_at, r.subscription, r.reminder
+        limit max_rows for update of r skip locked
+    ), deleted as (
+        delete from public.werdy_push_reminders r
+        using picked p, public.werdy_push_subscriptions s
+        where r.subscription = p.subscription and r.reminder = p.reminder
+            and r.subscription = s.id
+        returning r.subscription, r.reminder, r.send_at, r.title, r.body, r.topic,
+            s.endpoint, s.p256dh, s.auth
+    )
+    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'subscription', d.subscription, 'reminder', d.reminder, 'send_at', d.send_at,
+        'title', d.title, 'body', d.body, 'topic', d.topic, 'endpoint', d.endpoint,
+        'p256dh', d.p256dh, 'auth', d.auth)
+        order by d.send_at, d.subscription, d.reminder), '[]'::jsonb)
+        into claimed from deleted d;
+    return claimed;
 end $$;
 
 -- Delivered, or refused for good: the reminder is done. A row the app

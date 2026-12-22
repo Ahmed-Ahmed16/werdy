@@ -50,6 +50,11 @@ begin
     if public.werdy_push_lease_due(20) is distinct from '[]'::jsonb then
         raise exception 'a held lease was offered again';
     end if;
+    -- The old claim, kept for the sender that runs until the new one
+    -- deploys, must not take a leased row either.
+    if public.werdy_push_claim_due(20) is distinct from '[]'::jsonb then
+        raise exception 'the old claim took a leased row';
+    end if;
     -- A wrong lease id changes nothing.
     perform public.werdy_push_ack((leased->0->>'subscription')::uuid, 'first', pg_catalog.gen_random_uuid());
     perform public.werdy_push_release((leased->1->>'subscription')::uuid, 'second', pg_catalog.gen_random_uuid());

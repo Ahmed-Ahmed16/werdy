@@ -4,6 +4,8 @@ import { callTimeout, errorMessage, requireCronAuth, rpc as callRpc, RUN_BUDGET_
 
 const CLAIM_SIZE = 20;
 const SEND_CONCURRENCY = 10;
+/// An ack or release after a delivery gets this long, apart from the run budget.
+const SETTLE_TIMEOUT_MS = 2_000;
 
 type DueReminder = {
   subscription: string;
@@ -72,22 +74,40 @@ Deno.serve(async (request) => {
       // A prayer reminder is leased, not deleted, by the claim. Ack it when it
       // is done and release it when it is worth another try. A lease that is
       // neither ends on its own two minutes later, so the reminder comes back.
+      // These calls get their own short timeout, not what is left of the run,
+      // so a delivery near the deadline is still settled. An ack is tried
+      // twice, since a lost ack sends the reminder again.
       const settlePrayer = async (row: DueReminder, settle: "ack" | "release") => {
         if (row.notice || !row.reminder || !row.lease) return;
-        await rpc<unknown>(settle === "ack" ? "werdy_push_ack" : "werdy_push_release", {
-          subscription_id: row.subscription, reminder_id: row.reminder, lease_id: row.lease,
-        });
+        const name = settle === "ack" ? "werdy_push_ack" : "werdy_push_release";
+        const body = { subscription_id: row.subscription, reminder_id: row.reminder, lease_id: row.lease };
+        const tries = settle === "ack" ? 2 : 1;
+        for (let attempt = 1; ; attempt++) {
+          try {
+            await callRpc(target, name, body, SETTLE_TIMEOUT_MS);
+            return;
+          } catch (error) {
+            if (attempt >= tries) throw error;
+          }
+        }
       };
       const sendOutcomes = await runLimited(planned.send, SEND_CONCURRENCY, async (row) => {
-        let response: Response;
+        let details: ReturnType<typeof webpush.generateRequestDetails>;
         try {
-          const details = webpush.generateRequestDetails(
+          details = webpush.generateRequestDetails(
             { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
             buildPayload(row.title, row.body, row.topic),
             { vapidDetails, TTL: 900, contentEncoding: "aes128gcm", urgency: "high", topic: row.topic },
           );
-          const headers = new Headers(details.headers);
-          for (const [name, value] of Object.entries(buildHeaders(row.topic))) headers.set(name, value);
+        } catch (error) {
+          // Bad keys or payload never get better: do not retry.
+          await settlePrayer(row, "ack").catch(() => {});
+          throw error;
+        }
+        const headers = new Headers(details.headers);
+        for (const [name, value] of Object.entries(buildHeaders(row.topic))) headers.set(name, value);
+        let response: Response;
+        try {
           response = await fetch(details.endpoint, {
             method: "POST",
             headers,
