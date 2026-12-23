@@ -49,7 +49,11 @@ impl Store for FileStore {
 
 impl FileStore {
     fn read(&self) -> Result<Option<String>, StoreError> {
-        read_if_present(&self.path)
+        match fs::read_to_string(&self.path) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(backend_error(error)),
+        }
     }
 }
 
@@ -67,8 +71,13 @@ impl TextFile {
 }
 
 impl TextStore for TextFile {
+    /// A file that is not text is bad data, so it reads as no text.
     fn read(&self) -> Result<Option<String>, StoreError> {
-        read_if_present(&self.path)
+        match fs::read(&self.path) {
+            Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(backend_error(error)),
+        }
     }
 
     fn write(&self, text: &str) -> Result<(), StoreError> {
@@ -81,14 +90,6 @@ impl TextStore for TextFile {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(backend_error(error)),
         }
-    }
-}
-
-fn read_if_present(path: &Path) -> Result<Option<String>, StoreError> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(backend_error(error)),
     }
 }
 

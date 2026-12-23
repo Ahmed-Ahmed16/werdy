@@ -83,54 +83,112 @@ impl AdhkarRecord {
             prefs: AdhkarPrefs::default(),
         }
     }
+
+    /// This record, built without the store having been read, on top of what
+    /// the store turned out to hold. Lists touched here and choices made here
+    /// win, and the rest of the stored record stays.
+    fn over(self, stored: Self) -> Self {
+        let mut combined = stored.on(self.day);
+        let untouched = ListProgress::default();
+        let touched = self
+            .lists
+            .into_iter()
+            .filter(|(_, list)| *list != untouched);
+        combined.lists.extend(touched);
+        combined.prefs.tashkil = self.prefs.tashkil.or(combined.prefs.tashkil);
+        combined.prefs.text_step = self.prefs.text_step.or(combined.prefs.text_step);
+        combined
+    }
 }
 
 /// Reads and writes the record on this phone. Every change starts from what
 /// is stored, so two tabs do not undo each other.
 pub struct AdhkarPhone {
     store: Rc<dyn TextStore>,
-    /// The record while the store refuses it. It is lost when the app closes.
-    unsaved: RefCell<Option<AdhkarRecord>>,
+    memory: RefCell<Memory>,
+}
+
+/// What the phone holds while it runs.
+#[derive(Default)]
+struct Memory {
+    /// The record last read or saved, with any change the store refused.
+    record: Option<AdhkarRecord>,
+    /// The store refused the last save, so `record` is ahead of it.
+    unsaved: bool,
+    /// The store has answered a read. Before that a write could wipe it.
+    read: bool,
 }
 
 impl AdhkarPhone {
     pub fn new(store: Rc<dyn TextStore>) -> Self {
         Self {
             store,
-            unsaved: RefCell::default(),
+            memory: RefCell::default(),
         }
     }
 
-    /// The record of `today`. With nothing readable it is a fresh one.
+    /// The record of `today`. While the store refuses to be read, it is the
+    /// last one read or saved. With none it is a fresh one.
     pub fn load(&self, today: WerdyDay) -> AdhkarRecord {
-        let record = self.unsaved.borrow().clone().or_else(|| self.stored());
-        record.map_or_else(|| AdhkarRecord::fresh(today), |record| record.on(today))
+        // A refused read leaves the record in memory, which `held` returns.
+        let _ = self.read_store(today);
+        self.held(today)
     }
 
     /// Loads the record of `today`, applies `change` and saves it. On an
     /// error the record is kept in memory and the next change saves it again.
+    /// A store that was never read is not written to.
     pub fn update(
         &self,
         today: WerdyDay,
         change: impl FnOnce(&mut AdhkarRecord),
     ) -> (AdhkarRecord, Result<(), StoreError>) {
-        let mut record = self.load(today);
+        let read = self.read_store(today);
+        let mut record = self.held(today);
         change(&mut record);
-        let saved = self.save(&record);
-        *self.unsaved.borrow_mut() = saved.is_err().then(|| record.clone());
+        let saved = if self.memory.borrow().read {
+            self.save(&record)
+        } else {
+            read
+        };
+        let mut memory = self.memory.borrow_mut();
+        memory.record = Some(record.clone());
+        memory.unsaved = saved.is_err();
         (record, saved)
     }
 
     /// Forgets every count and choice.
     pub fn clear(&self) -> Result<(), StoreError> {
-        self.unsaved.take();
+        self.memory.take();
         self.store.remove()
     }
 
-    /// Unreadable or bad data is no record, so the reader starts fresh.
-    fn stored(&self) -> Option<AdhkarRecord> {
-        let text = self.store.read().ok()??;
-        serde_json::from_str(&text).ok()
+    /// Takes what is stored into memory. Bad data is no record, so the reader
+    /// starts fresh. A refused read is an error and changes nothing.
+    fn read_store(&self, today: WerdyDay) -> Result<(), StoreError> {
+        let mut memory = self.memory.borrow_mut();
+        // Memory is ahead of a store that has been read and refused a save.
+        if memory.read && memory.unsaved {
+            return Ok(());
+        }
+        let text = self.store.read()?;
+        let stored: Option<AdhkarRecord> = text.and_then(|text| serde_json::from_str(&text).ok());
+        memory.record = match memory.record.take() {
+            // Changes made before the store could be read.
+            Some(held) if memory.unsaved => Some(match stored {
+                Some(stored) => held.on(today).over(stored),
+                None => held,
+            }),
+            _ => stored,
+        };
+        memory.read = true;
+        Ok(())
+    }
+
+    /// The record in memory on `today`.
+    fn held(&self, today: WerdyDay) -> AdhkarRecord {
+        let record = self.memory.borrow().record.clone();
+        record.map_or_else(|| AdhkarRecord::fresh(today), |record| record.on(today))
     }
 
     fn save(&self, record: &AdhkarRecord) -> Result<(), StoreError> {

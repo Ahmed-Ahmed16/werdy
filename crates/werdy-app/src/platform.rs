@@ -243,12 +243,12 @@ pub fn stop_phone_warnings_on_sign_out() {
 const RECORDS_KEY: &str = "werdy.records";
 #[cfg(any(test, target_arch = "wasm32"))]
 const DEMO_RECORDS_KEY: &str = "werdy.demo.records";
-/// What the first paint needs, so index.html never parses the records
-/// (#444). Each data mode keeps its own copy next to its records.
 #[cfg(any(test, target_arch = "wasm32"))]
 const ADHKAR_KEY: &str = "werdy.adhkar";
 #[cfg(any(test, target_arch = "wasm32"))]
 const DEMO_ADHKAR_KEY: &str = "werdy.demo.adhkar";
+/// What the first paint needs, so index.html never parses the records
+/// (#444). Each data mode keeps its own copy next to its records.
 #[cfg(any(test, target_arch = "wasm32"))]
 const APPEARANCE_KEY: &str = "werdy.appearance";
 #[cfg(any(test, target_arch = "wasm32"))]
