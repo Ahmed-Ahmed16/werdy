@@ -4,6 +4,8 @@ Two independent proposals for the existing tickets. A reader can use the Athkar 
 
 ## Athkar reader
 
+**Replaced.** The adhkar screen spec, [issue #528](https://github.com/Ahmed-Ahmed16/werdy/issues/528), replaces this section (decision 0076). Where the two differ, the spec wins. The text below is kept as the earlier proposal.
+
 Someone opens **Athkar** from Today, chooses Morning or Evening, reads each dhikr in full and sees the prescribed count alongside it. For a single recitation, one tap checks it off. For a repeated recitation, one tap advances the count by one. Show “2 of 3”, an accessible button name and an Undo action. Stop at the target. Preserve the reading position and progress when the user leaves and returns. The current five navigation items can stay in place. Sleep is an additional preset once its texts and counts are approved. [Reader requirements and reference app](https://github.com/Ahmed-Ahmed16/werdy/issues/173)
 
 * Package the approved Arabic text, item order, target and source credit with the app. Give categories and items stable keys. Separate the original Arabic from translated interface labels and any reviewed translation of the recitation. The current starter catalog supplies deed names and identifiers. The full reader text, references, targets and permission to redistribute that collection are still needed from the owner. The reference app supplies interaction ideas. [Owner's clarification](https://github.com/Ahmed-Ahmed16/werdy/issues/173#issuecomment-6930707528)

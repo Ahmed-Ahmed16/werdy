@@ -2,6 +2,13 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0076 (2026-12-24): The adhkar are data, and their counts stay on the phone
+The morning and evening adhkar, their order, counts, the hundreds and the behaviour numbers live in `data/adhkar.toml`, compiled into the app. The owner approved the text in `docs/context/adhkar-texts.md`, and a test compares the data with it, so no letter changes by accident. A change to that file runs the app checks in CI.
+
+What a person has read is kept in a small record of its own, apart from the owner's records: it holds one werdy day of counts and the reading choices, it never syncs, and it starts fresh each day. So there is no migration and no server change, and a tap never rewrites the whole history. Reading never marks a deed by itself.
+
+Why: feedback after release should be a data change, and nobody else should see how a person reads. The full spec is issue #528. Revisit: if people ask for their counts on a second phone.
+
 ## 0075 (2026-12-15): Past history comes in as pasted text in a fixed format
 A person who signed up less than 90 days ago can bring their old record into the sign up window from Settings, Import past history. werdy does not read other apps' files or call an AI service. The person runs a ready prompt (#500) in an AI chat of their own with their old record (a sheet, a photo, notes, another app's export) and pastes the reply into werdy. The reply holds one block: a line `WERDY IMPORT 1`, then one line per mark as `date | deed | value`, then `END`. Dates are Gregorian `YYYY-MM-DD`. A value is `done`, `partial`, `missed`, a whole number, or empty. Text outside the block is ignored, so a reply in a code fence or with a greeting still reads.
 

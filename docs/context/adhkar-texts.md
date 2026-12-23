@@ -2,6 +2,8 @@
 
 **Approved by the owner on 2026-12-24.** This is the text the app uses. Do not change a letter, a mark, a count or an item without his word, and do not add anything from memory.
 
+A change to this file is not a text only change. A test compares these tables with `data/adhkar.toml`, so change both files in one pull request and wait for CI.
+
 ## Source
 
 The owner gave two pictures on 2026-12-23, «أذكار الصباح» and «أذكار المساء», and the three hundreds in a message on 2026-12-24. The words and counts are his. He decided that the pictures are the source: agents do not grade the adhkar, look for proofs or raise them again. The pictures are not in this repo, because their design belongs to someone else.

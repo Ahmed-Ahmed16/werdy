@@ -82,6 +82,24 @@ _Avoid_: program, template, pack
 An optional amount with a unit that a deed aims for each due day, such as 5 pages or 100 tasbeeh.
 _Avoid_: goal, quota, amount
 
+## Adhkar
+
+**Dhikr** (plural adhkar):
+One line of an adhkar list, with its own count.
+_Avoid_: item (in the words a person reads), zikr
+
+**Adhkar list**:
+The morning list or the evening list.
+_Avoid_: category (taken by the kind of a deed), set (taken by starter sets)
+
+**Read**:
+A dhikr whose count is reached.
+_Avoid_: marked, checked (a mark is for deeds)
+
+**The hundreds**:
+The optional adhkar said 100 times.
+_Avoid_: group (taken by the daily sheet)
+
 ## Days and marks
 
 **werdy day**:
