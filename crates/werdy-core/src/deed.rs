@@ -180,6 +180,22 @@ pub struct DeedRule {
     pub slot: SlotKey,
 }
 
+impl DeedRule {
+    /// This rule with each field that differs between `before` and `after`
+    /// taken from `after`. The other fields keep this rule's value.
+    pub fn with_changes(&self, before: &Self, after: &Self) -> Self {
+        fn pick<T: Clone + PartialEq>(own: &T, before: &T, after: &T) -> T {
+            if before == after { own } else { after }.clone()
+        }
+        Self {
+            schedule: pick(&self.schedule, &before.schedule, &after.schedule),
+            target: pick(&self.target, &before.target, &after.target),
+            category: pick(&self.category, &before.category, &after.category),
+            slot: pick(&self.slot, &before.slot, &after.slot),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct RuleVersion {
@@ -229,6 +245,34 @@ impl Deed {
             }
         }
         Some(revised)
+    }
+
+    /// Puts an edit that turned `before` into `after` onto this deed from
+    /// `day`, changing only the fields that edit changed. A later rule takes
+    /// a changed field while it still holds the value this deed had on `day`.
+    /// Later rules are never removed.
+    /// Returns `None` for an edit before creation.
+    pub fn with_field_edit(
+        &self,
+        day: WerdyDay,
+        before: &DeedRule,
+        after: &DeedRule,
+    ) -> Option<Self> {
+        let current = self.rule_on(day)?;
+        let edited = current.with_changes(before, after);
+        if edited == *current {
+            return Some(self.clone());
+        }
+        let mut carried = edited.clone();
+        let later = self
+            .rule_versions()
+            .filter(|(from, _)| *from > day)
+            .map(|(from, rule)| {
+                // A field this rule set for itself stops carrying from here on.
+                carried = carried.with_changes(rule, current);
+                (from, rule.with_changes(current, &carried))
+            });
+        self.with_rule_edits(std::iter::once((day, edited)).chain(later))
     }
 
     /// Dated rules in ascending day order, for lossless sync and export.

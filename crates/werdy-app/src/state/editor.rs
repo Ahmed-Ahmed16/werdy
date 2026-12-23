@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, MarkEntry, Schedule, SlotKey, Target, Weekday,
+    CategoryKey, Deed, DeedId, DeedRule, MarkEntry, Schedule, SlotKey, Target, Weekday, WerdyDay,
     convert_mark_for_target, delete_deed,
 };
 use werdy_store::{ClockTime, DeedName};
@@ -23,6 +23,17 @@ pub struct EditorDraft {
     pub target_amount: u32,
     pub target_unit: String,
     pub reminder: Option<ClockTime>,
+    /// What the editor opened with, so a save writes only what the person
+    /// changed. `None` for a new deed.
+    pub(crate) opened: Option<Opened>,
+}
+
+/// The values of a deed when its editor opened.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Opened {
+    rule: DeedRule,
+    name: String,
+    reminder: Option<ClockTime>,
 }
 
 impl Default for EditorDraft {
@@ -37,6 +48,7 @@ impl Default for EditorDraft {
             target_amount: 1,
             target_unit: "times".to_owned(),
             reminder: None,
+            opened: None,
         }
     }
 }
@@ -93,6 +105,26 @@ impl std::fmt::Display for EditorError {
 
 impl std::error::Error for EditorError {}
 
+/// A rule change made in the editor: the rule it opened with and the rule it
+/// saved. Sync still sends whole rules, so a phone that pushes late can win
+/// for a whole rule on the server.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct RuleEdit {
+    day: WerdyDay,
+    before: DeedRule,
+    after: DeedRule,
+}
+
+impl RuleEdit {
+    /// `deed` with this edit on it. A deed that now starts after the edit
+    /// takes it from its first day.
+    pub(super) fn apply_to(&self, deed: &Deed) -> Deed {
+        let day = self.day.max(deed.created_on());
+        deed.with_field_edit(day, &self.before, &self.after)
+            .unwrap_or_else(|| deed.clone())
+    }
+}
+
 /// One pending change to a deed until storage accepts it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum DeedChange {
@@ -100,6 +132,9 @@ pub(super) enum DeedChange {
         deed: Box<Deed>,
         name: DeedName,
         created: bool,
+        /// The editor's rule edits, when nothing else is pending for this
+        /// deed. Only these then go onto the stored deed. `None` writes `deed`.
+        edits: Option<Vec<RuleEdit>>,
     },
     FridaySelectionEdit {
         before: Box<Deed>,
@@ -120,10 +155,16 @@ impl AppState {
         let name = match self.data.names.get(&id)? {
             DeedName::Text(text) | DeedName::Key(text) => text.clone(),
         };
+        let reminder = self.data.settings.reminders.deeds.get(&id).copied();
         Some(EditorDraft {
+            opened: Some(Opened {
+                rule: rule.clone(),
+                name: name.clone(),
+                reminder,
+            }),
             name,
             original_name: None,
-            reminder: self.data.settings.reminders.deeds.get(&id).copied(),
+            reminder,
             category: rule.category.clone(),
             slot: rule.slot.clone(),
             schedule: rule.schedule.clone(),
@@ -161,6 +202,7 @@ impl AppState {
         let rule = draft.rule()?;
         let created = id.is_none();
         let mut rule_changed = false;
+        let mut edit = None;
         let id = if let Some(id) = id {
             let deed = self
                 .data
@@ -169,6 +211,18 @@ impl AppState {
                 .find(|deed| deed.id == id)
                 .ok_or(EditorError::MissingDeed)?;
             let old_rule = deed.rule_on(self.today);
+            // Keep what changed elsewhere since the editor opened.
+            let rule = match (&draft.opened, old_rule) {
+                (Some(opened), Some(current)) => {
+                    edit = Some(RuleEdit {
+                        day: self.today,
+                        before: opened.rule.clone(),
+                        after: rule.clone(),
+                    });
+                    current.with_changes(&opened.rule, &rule)
+                }
+                _ => rule,
+            };
             if old_rule != Some(&rule) {
                 let old_target = old_rule.and_then(|rule| rule.target.clone());
                 let new_target = rule.target.clone();
@@ -204,12 +258,15 @@ impl AppState {
             self.data.deeds.push(Deed::new(id, self.today, rule));
             id
         };
+        // The screen shows a translated name; `draft_for` alone does not.
+        let shown = draft
+            .original_name
+            .as_deref()
+            .map(str::trim)
+            .or_else(|| draft.opened.as_ref().map(|opened| opened.name.as_str()));
         let name = match self.data.names.get(&id) {
-            Some(DeedName::Key(key))
-                if draft.original_name.as_deref() == Some(name) || key == name =>
-            {
-                DeedName::Key(key.clone())
-            }
+            Some(current) if shown == Some(name) => current.clone(),
+            Some(DeedName::Key(key)) if key == name => DeedName::Key(key.clone()),
             _ => DeedName::Text(name.to_owned()),
         };
         let created = created
@@ -223,18 +280,36 @@ impl AppState {
                 self.renamed_deeds.insert(id, name.clone());
             }
         }
-        if self.data.settings.reminders.deeds.get(&id).copied() != draft.reminder {
+        let reminder_touched = draft
+            .opened
+            .as_ref()
+            .is_none_or(|opened| opened.reminder != draft.reminder);
+        if reminder_touched
+            && self.data.settings.reminders.deeds.get(&id).copied() != draft.reminder
+        {
             self.set_deed_reminder(id, draft.reminder);
         }
         if (created || rule_changed)
             && let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
         {
+            let edits = match (self.deed_changes.get(&id), edit) {
+                (None, Some(edit)) => Some(vec![edit]),
+                (
+                    Some(DeedChange::Upsert {
+                        edits: Some(earlier),
+                        ..
+                    }),
+                    Some(edit),
+                ) => Some(earlier.iter().cloned().chain([edit]).collect()),
+                _ => None,
+            };
             self.deed_changes.insert(
                 id,
                 DeedChange::Upsert {
                     deed: Box::new(deed.clone()),
                     name,
                     created,
+                    edits,
                 },
             );
         }
@@ -349,6 +424,7 @@ impl AppState {
                     deed: Box::new(deed.clone()),
                     name: name.clone(),
                     created,
+                    edits: None,
                 },
             );
         }

@@ -541,3 +541,88 @@ fn a_window_gap_on_the_kept_copy_never_hides_the_other_copys_marks() -> TestResu
     assert_eq!(kept.created_on(), day(1)?);
     Ok(())
 }
+
+#[test]
+fn same_day_edits_of_different_fields_on_both_copies_are_both_kept() -> TestResult {
+    let mut records = OwnerData::default();
+    add(&mut records, 1, day(20)?, "web", "fajr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "fajr_on_time");
+    let target = Some(Target::new(2, "rakah")?);
+    let slot = SlotKey::new("dhuhr");
+    records.deeds[0].change_rule(
+        day(28)?,
+        DeedRule {
+            target: target.clone(),
+            ..rule()
+        },
+    )?;
+    records.deeds[1].change_rule(
+        day(28)?,
+        DeedRule {
+            slot: slot.clone(),
+            ..rule()
+        },
+    )?;
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+
+    assert_eq!(
+        records.deeds[0].rule_on(day(28)?),
+        Some(&DeedRule {
+            target,
+            slot,
+            ..rule()
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn an_older_edit_of_another_field_on_the_copy_reaches_the_kept_deeds_later_rule() -> TestResult {
+    let mut records = OwnerData::default();
+    add(&mut records, 1, day(20)?, "web", "fajr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "fajr_on_time");
+    let target = Some(Target::new(3, "rakah")?);
+    let slot = SlotKey::new("dhuhr");
+    records.deeds[0].change_rule(
+        day(29)?,
+        DeedRule {
+            target: target.clone(),
+            ..rule()
+        },
+    )?;
+    let moved = DeedRule {
+        slot: slot.clone(),
+        ..rule()
+    };
+    records.deeds[1].change_rule(day(28)?, moved.clone())?;
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+
+    let kept = &records.deeds[0];
+    assert_eq!(kept.rule_on(day(27)?), Some(&rule()));
+    assert_eq!(kept.rule_on(day(28)?), Some(&moved));
+    assert_eq!(kept.rule_on(day(29)?), Some(&DeedRule { target, ..moved }));
+    Ok(())
+}
+
+#[test]
+fn a_target_edit_on_the_copys_upgrade_day_survives_the_friday_merge() -> TestResult {
+    let mut records = OwnerData::default();
+    let thursday = day(29)?;
+    add(&mut records, 1, day(20)?, "web", "dhuhr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "dhuhr_on_time");
+    let upgraded = DeedRule {
+        schedule: dhuhr_without_friday().schedule,
+        target: Some(Target::new(2, "rakah")?),
+        ..rule()
+    };
+    records.deeds[1].change_rule(thursday, upgraded.clone())?;
+    records.friday_upgrade_handled.insert(DeedId(2));
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+
+    assert_eq!(records.deeds[0].rule_on(thursday), Some(&upgraded));
+    assert_eq!(records.friday_upgrade_handled, [DeedId(1)].into());
+    Ok(())
+}

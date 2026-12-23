@@ -289,6 +289,7 @@ impl AppState {
                     deed,
                     name,
                     created: true,
+                    edits: None,
                 },
             );
         }
@@ -328,11 +329,18 @@ impl AppState {
     ) -> Result<(), werdy_store::StoreError> {
         for (id, change) in &self.deed_changes {
             match change {
-                DeedChange::Upsert { deed, name, .. } if !merged.deleted_deeds.contains(id) => {
+                DeedChange::Upsert {
+                    deed, name, edits, ..
+                } if !merged.deleted_deeds.contains(id) => {
                     if let Some(existing) =
                         merged.deeds.iter_mut().find(|existing| existing.id == *id)
                     {
-                        *existing = *deed.clone();
+                        *existing = match edits {
+                            Some(edits) => edits
+                                .iter()
+                                .fold(existing.clone(), |stored, edit| edit.apply_to(&stored)),
+                            None => *deed.clone(),
+                        };
                     } else {
                         merged.deeds.push(*deed.clone());
                         merged.names.insert(*id, name.clone());
