@@ -361,7 +361,15 @@ pub fn dashboard_rows(
 ) -> Vec<StudentRow> {
     let mut rows: Vec<_> = students
         .iter()
-        .filter_map(|student| dashboard_row(student, today, context).ok())
+        .filter_map(|student| match dashboard_row(student, today, context) {
+            Ok(row) => Some(row),
+            Err(error) => {
+                // The dashboard lists this student with an error instead
+                // (students_without_rows); the cause goes to the log.
+                dioxus::prelude::warn!("Could not build a dashboard row: {error}");
+                None
+            }
+        })
         .collect();
     rows.sort_by(|left, right| {
         (left.flag != FlagState::Flagged, &left.name, &left.id).cmp(&(
@@ -371,6 +379,21 @@ pub fn dashboard_rows(
         ))
     });
     rows
+}
+
+/// Students the dashboard has no row for, because building it failed, as
+/// (id, name) in the order given. The dashboard lists them with an error, so
+/// nobody silently drops off the list.
+pub fn students_without_rows(
+    students: &[StudentInfo],
+    rows: &[StudentRow],
+) -> Vec<(String, String)> {
+    let shown: std::collections::BTreeSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    students
+        .iter()
+        .filter(|student| !shown.contains(student.id.as_str()))
+        .map(|student| (student.id.clone(), student.name.clone()))
+        .collect()
 }
 
 fn dashboard_row(
