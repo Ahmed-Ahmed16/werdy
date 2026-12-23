@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, MarkEntry, Schedule, SlotKey, Target, Weekday, WerdyDay,
-    convert_mark_for_target, delete_deed,
+    Amount, CategoryKey, Deed, DeedId, DeedRule, MarkEntry, Schedule, SlotKey, Target, Weekday,
+    WerdyDay, convert_mark_for_target, delete_deed,
 };
 use werdy_store::{ClockTime, DeedName};
 
@@ -20,7 +20,7 @@ pub struct EditorDraft {
     pub slot: SlotKey,
     pub schedule: Schedule,
     pub target_enabled: bool,
-    pub target_amount: u32,
+    pub target_amount: Amount,
     pub target_unit: String,
     pub reminder: Option<ClockTime>,
     /// What the editor opened with, so a save writes only what the person
@@ -45,7 +45,7 @@ impl Default for EditorDraft {
             slot: SlotKey::new("any_time"),
             schedule: Schedule::EveryDay,
             target_enabled: false,
-            target_amount: 1,
+            target_amount: Amount::whole(1),
             target_unit: "times".to_owned(),
             reminder: None,
             opened: None,
@@ -169,7 +169,10 @@ impl AppState {
             slot: rule.slot.clone(),
             schedule: rule.schedule.clone(),
             target_enabled: rule.target.is_some(),
-            target_amount: rule.target.as_ref().map_or(1, Target::amount),
+            target_amount: rule
+                .target
+                .as_ref()
+                .map_or(Amount::whole(1), Target::amount),
             target_unit: rule
                 .target
                 .as_ref()
@@ -236,6 +239,8 @@ impl AppState {
                         entry.mark,
                         old_target.as_ref(),
                         new_target.as_ref(),
+                        // Whole counts only: nothing here writes decimals yet (#530).
+                        0,
                     );
                     self.data.set_mark(
                         id,

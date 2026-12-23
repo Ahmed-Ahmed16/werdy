@@ -260,7 +260,7 @@ pub fn nearest_slot<'a>(
 
 #[cfg(test)]
 mod tests {
-    use werdy_core::{DeedId, Mark, RowTag};
+    use werdy_core::{Amount, DeedId, Mark, RowTag};
 
     use super::*;
 
@@ -574,9 +574,9 @@ mod tests {
             row(1, None),
             row(2, Some(Mark::Done)),
             row(3, Some(Mark::Missed)),
-            row(4, Some(Mark::Count(0))),
+            row(4, Some(Mark::Count(Amount::whole(0)))),
             row(5, Some(Mark::partial_without_target())),
-            row(6, Some(Mark::Count(120))),
+            row(6, Some(Mark::Count(Amount::whole(120)))),
         ];
         assert_eq!(section_count(&rows), (5, 6));
     }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use werdy_core::{DeedId, PrayerPeriod, WerdyDay};
+use werdy_core::{Amount, DeedId, PrayerPeriod, WerdyDay};
 
 use super::{
     CohortSource, DeedScope, FakeCohorts, MarkKind, NewDeed, Tone, deed_rows, month_calendar,
@@ -647,7 +647,7 @@ fn a_custom_deed_keeps_its_days_and_count_goal() -> Result {
     use werdy_core::Weekday;
     let mut wanted = draft("تكرار");
     wanted.weekdays = Some([Weekday::Friday, Weekday::Saturday].into_iter().collect());
-    wanted.goal = Some((10, "times".into()));
+    wanted.goal = Some((Amount::whole(10), "times".into()));
     let deed = wanted.deed().map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         deed.rule.schedule,
@@ -668,7 +668,7 @@ fn a_custom_deed_needs_a_name_a_day_and_a_real_goal() {
     no_day.weekdays = Some(Default::default());
     assert_eq!(no_day.deed(), Err(CustomDeedError::NoWeekday));
     let mut zero = draft("تكرار");
-    zero.goal = Some((0, "times".into()));
+    zero.goal = Some((Amount::whole(0), "times".into()));
     assert_eq!(zero.deed(), Err(CustomDeedError::InvalidGoal));
 }
 
@@ -676,7 +676,7 @@ fn a_custom_deed_needs_a_name_a_day_and_a_real_goal() {
 fn a_cohort_deed_with_a_count_goal_reaches_every_student_with_its_goal() -> Result {
     let mut source = demo()?;
     let mut wanted = draft("تكرار");
-    wanted.goal = Some((10, "times".into()));
+    wanted.goal = Some((Amount::whole(10), "times".into()));
     let deed = wanted.deed().map_err(|e| format!("{e:?}"))?;
     source
         .add_deed(&DeedScope::Cohort("cohort-1".into()), deed, today()?)

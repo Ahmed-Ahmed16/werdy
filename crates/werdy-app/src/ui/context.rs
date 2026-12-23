@@ -9,7 +9,7 @@ use werdy_store::{Digits, Store};
 use crate::i18n::{Language, Texts};
 use crate::state::EditorError;
 use crate::state::{AppState, NoteError};
-use werdy_core::{Consistency, DeedId, Error, ExcuseCredit, NoteId, Schedule, WerdyDay};
+use werdy_core::{Amount, Consistency, DeedId, Error, ExcuseCredit, NoteId, Schedule, WerdyDay};
 
 /// Text lookup in the current language.
 #[derive(Clone)]
@@ -44,6 +44,11 @@ impl I18n {
 
     pub fn num(&self, value: impl std::fmt::Display) -> String {
         crate::i18n::format_digits(&value.to_string(), self.digits)
+    }
+
+    /// A count or target amount, such as 20.5.
+    pub fn amount(&self, amount: Amount) -> String {
+        crate::i18n::format_number(&amount.to_string(), self.digits)
     }
 
     /// A stored cohort name in the interface language ("Cohort 2" reads "دفعة 2").

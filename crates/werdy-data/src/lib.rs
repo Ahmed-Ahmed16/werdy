@@ -177,6 +177,10 @@ pub struct Unit {
     pub key: String,
     /// Fluent key for the unit's name.
     pub name: String,
+    /// Decimal places an amount in this unit may have. A writer checks it;
+    /// readers accept any stored amount.
+    #[serde(default)]
+    pub places: u8,
 }
 
 /// One deed a starter set can add.

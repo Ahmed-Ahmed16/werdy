@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use werdy_calendar::{Date, Method, Place};
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedRule, Fraction, Mark, MarkEntry, Schedule, SlotKey,
+    Amount, CategoryKey, Deed, DeedId, DeedRule, Fraction, Mark, MarkEntry, Schedule, SlotKey,
     Target as DeedTarget, Weekday, WerdyDay,
 };
 use werdy_reminders::{LocalMoment, schedule};
@@ -447,7 +447,7 @@ fn counted_deed_suppresses_reminder_only_when_count_reaches_target() {
     for count in [0, 5, 9] {
         owner.marks.insert(
             (DeedId(1), day()),
-            MarkEntry::new(Mark::Count(count), day()),
+            MarkEntry::new(Mark::Count(Amount::whole(count)), day()),
         );
         let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
         assert_eq!(
@@ -461,7 +461,7 @@ fn counted_deed_suppresses_reminder_only_when_count_reaches_target() {
     for count in [10, 15] {
         owner.marks.insert(
             (DeedId(1), day()),
-            MarkEntry::new(Mark::Count(count), day()),
+            MarkEntry::new(Mark::Count(Amount::whole(count)), day()),
         );
         let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
         assert!(
@@ -482,7 +482,7 @@ fn counted_mark_without_target_is_finished_like_the_score_says() {
     for count in [1, 3, 5] {
         owner.marks.insert(
             (DeedId(1), day()),
-            MarkEntry::new(Mark::Count(count), day()),
+            MarkEntry::new(Mark::Count(Amount::whole(count)), day()),
         );
         let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
         assert!(
@@ -490,9 +490,10 @@ fn counted_mark_without_target_is_finished_like_the_score_says() {
             "count {count} without a target is finished"
         );
     }
-    owner
-        .marks
-        .insert((DeedId(1), day()), MarkEntry::new(Mark::Count(0), day()));
+    owner.marks.insert(
+        (DeedId(1), day()),
+        MarkEntry::new(Mark::Count(Amount::whole(0)), day()),
+    );
     let planned = schedule(&owner, now(0, 0), 1, |_, _| 180).unwrap();
     assert_eq!(planned.notifications.len(), 1);
     assert_eq!(planned.notifications[0].deeds, vec![DeedId(1)]);

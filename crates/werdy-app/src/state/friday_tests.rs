@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use werdy_core::{
-    CategoryKey, Deed, DeedId, Fraction, Mark, MarkEntry, Period, Schedule, Weekday, WerdyDay,
+    Amount, CategoryKey, Deed, DeedId, Fraction, Mark, MarkEntry, Period, Schedule, Weekday,
+    WerdyDay,
 };
 use werdy_store::{DeedName, MemoryStore, OwnerData, Store};
 
@@ -174,7 +175,7 @@ fn stale_unrelated_set_toggle_preserves_newer_dhuhr_rule() -> TestResult {
         let mut draft = current.draft_for(OLD_ID).ok_or("missing Dhuhr draft")?;
         draft.name = "Dhuhr at my mosque".into();
         draft.target_enabled = true;
-        draft.target_amount = 5;
+        draft.target_amount = Amount::whole(5);
         draft.target_unit = "rakaat".into();
         if edit_day == monday {
             draft.schedule = Schedule::Weekdays([Weekday::Monday, Weekday::Friday].into());

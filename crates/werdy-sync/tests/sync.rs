@@ -2527,3 +2527,111 @@ fn nested_steps_roll_back_to_the_outer_start() {
     assert!(view == before);
     assert_eq!(view.save().unwrap(), before.save().unwrap());
 }
+
+#[test]
+fn whole_amounts_keep_their_exact_wire_bytes() {
+    for wire in [
+        r#"{"install":"source","operation":1,"change":{"Mark":{"id":{"install":"source","sequence":1},"day":20754,"entry":{"mark":{"count":20},"entered_on":20754}}}}"#,
+        r#"{"install":"source","operation":2,"change":{"Rule":{"id":{"install":"source","sequence":1},"from_day":20754,"rule":{"schedule":"every_day","target":{"amount":20,"unit":"pages"},"category":"quran","slot":"any_time"}}}}"#,
+    ] {
+        let pending: Pending = serde_json::from_str(wire).unwrap();
+        assert_eq!(serde_json::to_string(&pending).unwrap(), wire);
+    }
+}
+
+/// A pages deed and its count of 5.5 of 20.5, as another phone would send them.
+fn decimal_page() -> serde_json::Value {
+    let id = serde_json::json!({"install": "source", "sequence": 1});
+    wire_page(
+        3,
+        vec![
+            wire_row(
+                1,
+                serde_json::json!({"Deed": {"id": id, "row": {
+                    "created_on": 20754, "archived_from": null, "past_archives": [],
+                    "name": {"text": "Review"}, "starter_key": null
+                }}}),
+            ),
+            wire_row(
+                2,
+                serde_json::json!({"Rule": {"id": id, "from_day": 20754, "rule": {
+                    "schedule": "every_day", "target": {"hundredths": 2050, "unit": "pages"},
+                    "category": "quran", "slot": "any_time"
+                }}}),
+            ),
+            wire_row(
+                3,
+                serde_json::json!({"Mark": {"id": id, "day": 20754, "entry": {
+                    "mark": {"hundredths": 550}, "entered_on": 20754
+                }}}),
+            ),
+        ],
+    )
+}
+
+fn assert_holds_the_decimal_page(records: &OwnerData) {
+    let [deed] = records.deeds.as_slice() else {
+        panic!("one deed, got {:?}", records.deeds);
+    };
+    let day = WerdyDay::from_unix_days(20754).unwrap();
+    let mark = records.marks[&(deed.id, day)].mark;
+    assert_eq!(
+        serde_json::to_string(&mark).unwrap(),
+        r#"{"hundredths":550}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&deed.rule_on(day).unwrap().target).unwrap(),
+        r#"{"hundredths":2050,"unit":"pages"}"#
+    );
+}
+
+#[test]
+fn a_decimal_target_and_count_from_another_phone_arrive_and_are_not_pushed_back() {
+    let mut records = OwnerData::default();
+    let mut engine = Sync::new("target").unwrap();
+
+    // `WirePull` fails the test if a sync pushes anything. The second sync
+    // finds nothing new on the server.
+    sync(&mut engine, &mut WirePull(decimal_page()), &mut records);
+    sync(
+        &mut engine,
+        &mut WirePull(wire_page(3, vec![])),
+        &mut records,
+    );
+
+    assert_holds_the_decimal_page(&records);
+}
+
+#[test]
+fn a_watcher_reads_a_decimal_target_and_count() {
+    let mut view = werdy_sync::WatchView::new().unwrap();
+
+    view.apply(serde_json::from_value(decimal_page()).unwrap())
+        .unwrap();
+
+    assert_holds_the_decimal_page(view.records());
+}
+
+#[test]
+fn the_app_and_the_server_accept_the_same_amounts() {
+    let sql = include_str!("../../../supabase/tests/decimal_amount_checks.sql");
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(sql.split("$cases$").nth(1).unwrap()).unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let value = &case["value"];
+        let id = serde_json::json!({"install": "t", "sequence": 1});
+        let change = if case["kind"] == "mark" {
+            serde_json::json!({"Mark": {"id": id, "day": 20754,
+                "entry": {"mark": value, "entered_on": 20754}}})
+        } else {
+            serde_json::json!({"Rule": {"id": id, "from_day": 20754, "rule": {
+                "schedule": "every_day", "target": value, "category": "quran", "slot": "any_time"
+            }}})
+        };
+        let row = wire_row(1, change)["pending"].clone();
+        let accepted = serde_json::from_value::<Pending>(row).is_ok();
+
+        assert_eq!(accepted, case["accepted"] == true, "{case}");
+    }
+}

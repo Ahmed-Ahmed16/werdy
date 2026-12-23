@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use werdy_core::{
-    CategoryKey, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit, Mark, MarkEntry, NoteId,
-    Period, Schedule, ScoreBands, SlotKey, Target, Weekday, WerdyDay, build_report, streak,
+    Amount, CategoryKey, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit, Mark, MarkEntry,
+    NoteId, Period, Schedule, ScoreBands, SlotKey, Target, Weekday, WerdyDay, build_report, streak,
 };
 use werdy_store::{
     ClockTime, DeedName, Location, OwnerData, PrayerDelay, SlotReminder, TextWatch, from_json,
@@ -120,9 +120,9 @@ pub fn history(scale: Scale) -> Result<OwnerData, BenchError> {
             let mark = match roll {
                 0..=9 => continue,
                 10..=19 => Mark::Missed,
-                20..=29 if index % 4 == 3 => Mark::Count(2),
+                20..=29 if index % 4 == 3 => Mark::Count(Amount::whole(2)),
                 20..=29 => Mark::Partial(werdy_core::Fraction::new(0.5).map_err(fail)?),
-                _ if index % 4 == 3 => Mark::Count(5),
+                _ if index % 4 == 3 => Mark::Count(Amount::whole(5)),
                 _ => Mark::Done,
             };
             records.set_mark(DeedId(index), day, Some(MarkEntry::new(mark, day)), stamp);

@@ -1,4 +1,4 @@
-use crate::{DeedRule, Error, Target, WerdyDay};
+use crate::{Amount, DeedRule, Error, Target, WerdyDay};
 use std::cmp::Ordering;
 
 const LATE_AFTER_DAYS: i64 = 2;
@@ -192,7 +192,10 @@ impl From<Fraction> for f64 {
 /// Owner's record for one deed on one werdy day.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(
+    feature = "serde",
+    serde(into = "crate::stored::MarkData", try_from = "crate::stored::MarkData")
+)]
 pub enum Mark {
     /// Deed was done in full.
     Done,
@@ -201,7 +204,7 @@ pub enum Mark {
     /// Deed was missed.
     Missed,
     /// Raw count entered for this deed and werdy day.
-    Count(u32),
+    Count(Amount),
 }
 
 impl Mark {
@@ -229,11 +232,11 @@ impl Mark {
         match self {
             Self::Done => Fraction::ONE,
             Self::Partial(fraction) => fraction,
-            Self::Missed | Self::Count(0) => Fraction::ZERO,
+            Self::Missed | Self::Count(Amount::ZERO) => Fraction::ZERO,
             Self::Count(count) => match &rule.target {
                 Some(target) => {
-                    let numerator = u128::from(count.min(target.amount()));
-                    let denominator = u128::from(target.amount());
+                    let numerator = u128::from(count.min(target.amount()).hundredths());
+                    let denominator = u128::from(target.amount().hundredths());
                     let divisor = gcd(numerator, denominator);
                     Fraction {
                         numerator: numerator / divisor,
@@ -247,19 +250,22 @@ impl Mark {
 }
 
 /// Converts a mark when a deed switches between button and count input.
-pub fn convert_mark_for_target(mark: Mark, old: Option<&Target>, new: Option<&Target>) -> Mark {
+/// `places` is how many decimal places a partial may take as a count.
+pub fn convert_mark_for_target(
+    mark: Mark,
+    old: Option<&Target>,
+    new: Option<&Target>,
+    places: u8,
+) -> Mark {
     match (old, new) {
         (None, Some(target)) => match mark {
-            Mark::Done | Mark::Count(1..) => Mark::Count(target.amount()),
+            Mark::Missed | Mark::Count(Amount::ZERO) => Mark::Missed,
+            Mark::Done | Mark::Count(_) => Mark::Count(target.amount()),
             Mark::Partial(fraction) if fraction == Fraction::ZERO => Mark::Missed,
-            Mark::Partial(fraction) => {
-                let count = (fraction.value() * f64::from(target.amount())).round() as u32;
-                Mark::Count(count.clamp(1, target.amount()))
-            }
-            Mark::Missed | Mark::Count(0) => Mark::Missed,
+            Mark::Partial(fraction) => Mark::Count(target.amount().part(fraction, places)),
         },
         (Some(target), None) => match mark {
-            Mark::Count(0) => Mark::Missed,
+            Mark::Count(Amount::ZERO) => Mark::Missed,
             Mark::Count(count) if count >= target.amount() => Mark::Done,
             // Button input has one partial value, so any positive short count becomes half.
             Mark::Count(_) => Mark::partial_without_target(),

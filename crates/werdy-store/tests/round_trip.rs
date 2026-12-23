@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit,
+    Amount, CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit,
     HijriOffset, Mark, MarkEntry, NoteId, Period, Schedule, ScoreBands, SlotKey, Target, WerdyDay,
     build_report,
 };
@@ -61,10 +61,13 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
             0 => Mark::Done,
             1 => Mark::partial_without_target(),
             2 => Mark::Missed,
-            _ => Mark::Count(3),
+            _ => Mark::Count(Amount::whole(3)),
         };
         marks.insert((DeedId(1), day), MarkEntry::new(mark, day));
-        marks.insert((DeedId(2), day), MarkEntry::new(Mark::Count(step % 6), day));
+        marks.insert(
+            (DeedId(2), day),
+            MarkEntry::new(Mark::Count(Amount::whole(step % 6)), day),
+        );
         day = day.next()?;
     }
     let day_notes = BTreeMap::from([(

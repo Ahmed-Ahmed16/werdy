@@ -684,3 +684,53 @@ fn a_page_that_fails_after_judging_days_leaves_the_scan_as_it_was()
     assert_eq!(scan.cursor(), "3");
     Ok(())
 }
+
+/// The days a scan after day 2 reads for one daily pages deed with this
+/// target, marked with this value on days 1 and 2 when there is one.
+fn scan_pages_deed(
+    target: serde_json::Value,
+    mark: Option<serde_json::Value>,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let id = serde_json::json!({"install": "phone", "sequence": 1});
+    let mut rows = daily_deed();
+    rows[1].0["Rule"]["rule"]["target"] = target;
+    if let Some(mark) = mark {
+        for (day, sequence) in [(1, 3), (2, 4)] {
+            let entry = serde_json::json!({"mark": mark, "entered_on": day});
+            let row = serde_json::json!({"Mark": {"id": id, "day": day, "entry": entry}});
+            rows.push((row, sequence, day * DAY));
+        }
+    }
+    let mut scan = FlagScan::new()?;
+    scan.apply_page(&page(&rows))?;
+    Ok(serde_json::from_str(&scan.finish(&input_on(3))?)?)
+}
+
+#[test]
+fn a_decimal_count_is_read_as_a_mark() -> Result<(), Box<dyn std::error::Error>> {
+    let steps = scan_pages_deed(
+        serde_json::json!({"amount": 20, "unit": "pages"}),
+        Some(serde_json::json!({"hundredths": 50})),
+    )?;
+
+    assert_eq!(
+        steps,
+        serde_json::json!([{"finished_day": 2, "run_start": null, "qualified_day": null}])
+    );
+    Ok(())
+}
+
+#[test]
+fn a_deed_with_a_decimal_target_is_read_and_flags_when_unmarked()
+-> Result<(), Box<dyn std::error::Error>> {
+    let steps = scan_pages_deed(
+        serde_json::json!({"hundredths": 2050, "unit": "pages"}),
+        None,
+    )?;
+
+    assert_eq!(
+        steps,
+        serde_json::json!([{"finished_day": 2, "run_start": 1, "qualified_day": 2}])
+    );
+    Ok(())
+}

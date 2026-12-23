@@ -3,8 +3,9 @@
 #![cfg(feature = "serde")]
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, Fraction,
-    HijriOffset, HijriRange, Mark, MarkEntry, Schedule, ScoreValue, SlotKey, Target, WerdyDay,
+    Amount, CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit,
+    Fraction, HijriOffset, HijriRange, Mark, MarkEntry, Schedule, ScoreValue, SlotKey, Target,
+    WerdyDay,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -41,7 +42,7 @@ fn marks_and_notes_round_trip() -> TestResult {
         MarkEntry::new(Mark::Done, day),
         MarkEntry::new(Mark::partial_without_target(), day),
         MarkEntry::new(Mark::Missed, day),
-        MarkEntry::new(Mark::Count(3), day),
+        MarkEntry::new(Mark::Count(Amount::whole(3)), day),
     ];
     let note = DayNote::new("travelling", ExcuseCredit::Half, day)?;
 

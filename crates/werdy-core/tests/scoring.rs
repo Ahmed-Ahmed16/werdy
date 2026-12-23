@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, Fraction, HijriRange, Mark,
-    MarkEntry, OwnerRecords, Period, Schedule, Score, ScoreValue, SlotKey, Target, Weekday,
+    Amount, CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, Fraction, HijriRange,
+    Mark, MarkEntry, OwnerRecords, Period, Schedule, Score, ScoreValue, SlotKey, Target, Weekday,
     WerdyDay, score as score_records,
 };
 
@@ -230,7 +230,10 @@ fn exact_values_have_no_float_drift_over_a_year() -> Result<(), Error> {
     let partial_deed = deed(2, Schedule::EveryDay, first);
     let mut marks = Marks::new();
     for day in &days {
-        marks.insert((count_deed.id, *day), MarkEntry::new(Mark::Count(3), *day));
+        marks.insert(
+            (count_deed.id, *day),
+            MarkEntry::new(Mark::Count(Amount::whole(3)), *day),
+        );
         marks.insert(
             (partial_deed.id, *day),
             MarkEntry::new(Mark::Partial(Fraction::from_ratio(1, 10)?), *day),
@@ -354,7 +357,12 @@ fn thirds_sum_to_one_deed_exactly() -> Result<(), Error> {
         .collect::<Result<_, _>>()?;
     let marks = deeds
         .iter()
-        .map(|deed| ((deed.id, day), MarkEntry::new(Mark::Count(1), day)))
+        .map(|deed| {
+            (
+                (deed.id, day),
+                MarkEntry::new(Mark::Count(Amount::whole(1)), day),
+            )
+        })
         .collect();
     let result = score(&deeds, &marks, &[day], day.next()?);
     assert_eq!(result.earned.as_f64(), 1.0);
@@ -374,7 +382,7 @@ fn percent_built_from_thirds_rounds_half_up() -> Result<(), Error> {
         .map(|deed| {
             let mark = match deed.id.0 {
                 1..=7 => Mark::Done,
-                8..=10 => Mark::Count(1),
+                8..=10 => Mark::Count(Amount::whole(1)),
                 11 => Mark::partial_without_target(),
                 _ => Mark::Missed,
             };
@@ -400,7 +408,12 @@ fn mixed_targets_sum_exactly() -> Result<(), Error> {
     let marks = deeds
         .iter()
         .zip(counts)
-        .map(|(deed, (_, count))| ((deed.id, day), MarkEntry::new(Mark::Count(count), day)))
+        .map(|(deed, (_, count))| {
+            (
+                (deed.id, day),
+                MarkEntry::new(Mark::Count(Amount::whole(count)), day),
+            )
+        })
         .collect();
     let result = score(&deeds, &marks, &[day], day.next()?);
     assert_eq!(result.earned.numerator(), 1049);
@@ -425,7 +438,12 @@ fn score_returns_error_when_exact_sum_exceeds_u128() -> Result<(), Error> {
         .collect::<Result<Vec<_>, _>>()?;
     let marks = deeds
         .iter()
-        .map(|deed| ((deed.id, day), MarkEntry::new(Mark::Count(1), day)))
+        .map(|deed| {
+            (
+                (deed.id, day),
+                MarkEntry::new(Mark::Count(Amount::whole(1)), day),
+            )
+        })
         .collect();
     let records = OwnerRecords {
         deeds: &deeds,

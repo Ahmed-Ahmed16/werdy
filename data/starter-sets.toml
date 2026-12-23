@@ -137,19 +137,23 @@ mark_pairs = [
 [[units]]
 key = "pages"
 name = "unit-pages"
+places = 2
 
 [[units]]
 key = "rakaat"
 name = "unit-rakaat"
+places = 0
 
 [[units]]
 key = "times"
 name = "unit-times"
+places = 0
 
 # Whole hours only, no minutes (#175).
 [[units]]
 key = "hours"
 name = "unit-hours"
+places = 0
 
 # Set 1: the five prayers.
 

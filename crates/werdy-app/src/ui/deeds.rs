@@ -11,6 +11,7 @@ use werdy_store::DeedName;
 use super::context::{use_actions, use_i18n};
 use super::icons::{ChevronForward, LineIcon, PlusIcon, line};
 use crate::editor_data;
+use crate::i18n::amount_value;
 use crate::starter::place_name_key;
 use crate::state::{AppState, EditorError, Screen};
 
@@ -156,12 +157,12 @@ fn DeedListRow(deed: Deed) -> Element {
     let target = rule.target.as_ref().map(|target| {
         let unit = i18n.t_with(
             &format!("unit-{}", target.unit()),
-            &[("count", FluentValue::from(target.amount() as i64))],
+            &[("count", amount_value(target.amount()))],
         );
         i18n.t_with(
             "deeds-target",
             &[
-                ("amount", FluentValue::from(target.amount() as i64)),
+                ("amount", amount_value(target.amount())),
                 ("unit", FluentValue::from(unit)),
             ],
         )
@@ -335,7 +336,7 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
                 if selected.target_enabled {
                     div { class: "target-controls",
                         button { class: "step-button", aria_label: i18n.t("editor-target-minus"), onclick: move |_| { let amount = werdy_core::decrease_target_amount(draft().target_amount); draft.write().target_amount = amount; }, "−" }
-                        output { {i18n.num(selected.target_amount)} }
+                        output { {i18n.amount(selected.target_amount)} }
                         button { class: "step-button", aria_label: i18n.t("editor-target-plus"), onclick: move |_| { let amount = werdy_core::increase_target_amount(draft().target_amount); draft.write().target_amount = amount; }, "+" }
                         label { class: "editor-label", r#for: "target-unit", {i18n.t("editor-unit")} }
                         UnitSelect { units: units.iter().map(|unit| unit.key.clone()).collect::<Vec<_>>(), chosen: selected.target_unit.clone(), onchange: move |unit| draft.write().target_unit = unit }

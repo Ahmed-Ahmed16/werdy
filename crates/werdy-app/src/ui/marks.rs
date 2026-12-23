@@ -2,10 +2,11 @@
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{DeedId, Mark};
+use werdy_core::{Amount, DeedId, Mark};
 
 use super::context::{use_actions, use_i18n};
 use super::icons::{CheckIcon, CrossIcon, HalfIcon};
+use crate::i18n::amount_value;
 use crate::state::{AppState, Tap, is_on, is_on_counted, parse_count, shown_count};
 
 /// One mark button, drawn small inside a full finger sized tap area.
@@ -17,7 +18,7 @@ pub fn MarkButton(
     deed_id: DeedId,
     tap: Tap,
     mark: Option<Mark>,
-    target: Option<u32>,
+    target: Option<Amount>,
     // Whether this row's count field is open. Then done and missed set their
     // mark instead of toggling it, and close the field (#353).
     #[props(default)] count_editing: Option<Signal<bool>>,
@@ -92,7 +93,7 @@ pub fn MarkButton(
 pub fn CountEntry(
     deed_id: DeedId,
     mark: Option<Mark>,
-    target: u32,
+    target: Amount,
     // Shared with the row's mark buttons, so they know the field is open.
     #[props(default)] editing: Option<Signal<bool>>,
 ) -> Element {
@@ -102,7 +103,7 @@ pub fn CountEntry(
     let count = shown_count(mark);
     let kind = count_kind(mark, target);
     let face = if matches!(mark, Some(Mark::Count(_))) {
-        i18n.num(count)
+        i18n.amount(count)
     } else {
         i18n.t("count-empty")
     };
@@ -153,12 +154,12 @@ pub fn CountEntry(
             editing.set(false);
         }
     };
-    let apply_count = move |next: u32| {
+    let apply_count = move |next: Amount| {
         if super::sharing::read_only() {
             return;
         }
         let mut applied = None;
-        actions.change(|state| applied = apply_stepper_count(state, deed_id, next));
+        actions.change(|state| applied = Some(apply_stepper_count(state, deed_id, next)));
         if let Some((next_mark, text)) = applied {
             // Keep the inline stepper open after a quick step or preset tap,
             // while external done or missed taps still close it (#352).
@@ -205,7 +206,11 @@ pub fn CountEntry(
                     aria_describedby: "count-progress-{deed_id.0}",
                     title: i18n.t("count-edit"),
                     onclick: move |_| {
-                        draft.set(if count == 0 { String::new() } else { count.to_string() });
+                        draft.set(if count == Amount::ZERO {
+                            String::new()
+                        } else {
+                            count.to_string()
+                        });
                         invalid.set(false);
                         typed.set(false);
                         opened_with.set(mark);
@@ -226,24 +231,21 @@ pub fn CountEntry(
 #[component]
 fn CountStepper(
     deed_id: DeedId,
-    target: u32,
+    target: Amount,
     draft: String,
     read_only: bool,
     on_input: EventHandler<String>,
     on_step: EventHandler<i32>,
-    on_preset: EventHandler<u32>,
+    on_preset: EventHandler<Amount>,
     on_save: EventHandler<()>,
     on_cancel: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let half = half_target(target);
-    let half_label = i18n.t_with(
-        "count-preset-half-label",
-        &[("count", FluentValue::from(half))],
-    );
+    let half_label = i18n.t_with("count-preset-half-label", &[("count", amount_value(half))]);
     let goal_label = i18n.t_with(
         "count-preset-goal-label",
-        &[("count", FluentValue::from(target))],
+        &[("count", amount_value(target))],
     );
 
     rsx! {
@@ -347,37 +349,39 @@ fn CountStepper(
 
 /// The target and the typed count beside a counted deed's name.
 #[component]
-pub fn CountTag(deed_id: DeedId, mark: Option<Mark>, target: u32) -> Element {
+pub fn CountTag(deed_id: DeedId, mark: Option<Mark>, target: Amount) -> Element {
     let i18n = use_i18n();
     let text = match mark {
         Some(Mark::Count(count)) => i18n.t_with(
             "count-progress",
             &[
-                ("count", FluentValue::from(count)),
-                ("target", FluentValue::from(target)),
+                ("count", amount_value(count)),
+                ("target", amount_value(target)),
             ],
         ),
-        _ => i18n.t_with("count-goal", &[("target", FluentValue::from(target))]),
+        _ => i18n.t_with("count-goal", &[("target", amount_value(target))]),
     };
     rsx! {
         span { id: "count-progress-{deed_id.0}", class: "count-tag", aria_live: "polite", "{text}" }
     }
 }
 
-/// Adds a signed step to a count, clamped between 0 and `u32::MAX`.
+/// Adds a signed whole step to a count, clamped between 0 and `Amount::MAX`.
 /// Counts above the target stay allowed (ADR 0040).
-pub(crate) fn step_count(current: u32, delta: i32) -> u32 {
+pub(crate) fn step_count(current: Amount, delta: i32) -> Amount {
+    let step = Amount::whole(delta.unsigned_abs());
     if delta >= 0 {
-        current.saturating_add(delta.unsigned_abs())
+        current.saturating_add(step)
     } else {
-        current.saturating_sub(delta.unsigned_abs())
+        current.saturating_sub(step)
     }
 }
 
-/// Half preset for a counted deed: exact half for even targets, rounded half up
-/// for odd targets so the preset reaches at least half of the goal, and 0 for 0.
-pub(crate) fn half_target(target: u32) -> u32 {
-    target.div_ceil(2)
+/// Half preset for a counted deed: half the target, rounded up to a whole
+/// number so the preset reaches at least half of the goal, and 0 for 0.
+pub(crate) fn half_target(target: Amount) -> Amount {
+    let half = target.hundredths().div_ceil(200);
+    u32::try_from(half).map_or(Amount::MAX, Amount::whole)
 }
 
 /// Applies a quick step or preset count and returns the updated mark and draft
@@ -385,18 +389,16 @@ pub(crate) fn half_target(target: u32) -> u32 {
 fn apply_stepper_count(
     state: &mut AppState,
     deed_id: DeedId,
-    next: u32,
-) -> Option<(Option<Mark>, String)> {
-    let text = next.to_string();
-    state
-        .type_count(deed_id, &text)
-        .then(|| (state.mark(deed_id), text))
+    next: Amount,
+) -> (Option<Mark>, String) {
+    state.set_count(deed_id, next);
+    (state.mark(deed_id), next.to_string())
 }
 
 /// Starting count for a quick step: the typed draft when valid, otherwise
 /// the saved count on the mark.
-pub(crate) fn stepper_base(draft: &str, mark: Option<Mark>) -> u32 {
-    parse_count(draft).unwrap_or_else(|| shown_count(mark))
+pub(crate) fn stepper_base(draft: &str, mark: Option<Mark>) -> Amount {
+    parse_count(draft).map_or_else(|| shown_count(mark), Amount::whole)
 }
 
 /// Reads the draft signal and drops its borrow before applying the next step,
@@ -405,7 +407,7 @@ fn step_draft_signal(
     mark: Option<Mark>,
     draft: Signal<String>,
     delta: i32,
-    mut apply_count: impl FnMut(u32),
+    mut apply_count: impl FnMut(Amount),
 ) {
     let current_draft = draft.peek().clone();
     if let Some(next) = next_stepper_count(mark, &current_draft, delta) {
@@ -416,7 +418,7 @@ fn step_draft_signal(
 /// Next count for a quick step, or `None` when stepping down from an unmarked
 /// deed with an empty draft so tapping minus does not turn an open deed into a
 /// miss.
-pub(crate) fn next_stepper_count(mark: Option<Mark>, draft: &str, delta: i32) -> Option<u32> {
+pub(crate) fn next_stepper_count(mark: Option<Mark>, draft: &str, delta: i32) -> Option<Amount> {
     if mark.is_none() && draft.trim().is_empty() && delta < 0 {
         return None;
     }
@@ -447,11 +449,11 @@ fn field_open(editing: bool, opened_with: Option<Mark>, mark: Option<Mark>) -> b
     editing && opened_with == mark
 }
 
-fn count_kind(mark: Option<Mark>, target: u32) -> &'static str {
+fn count_kind(mark: Option<Mark>, target: Amount) -> &'static str {
     match mark {
         None => "open",
         Some(mark) => match shown_count(Some(mark)) {
-            0 => "missed",
+            Amount::ZERO => "missed",
             count if count >= target => "done",
             _ => "partial",
         },
@@ -487,13 +489,13 @@ mod tests {
     use std::rc::Rc;
 
     use dioxus::prelude::*;
-    use werdy_core::{DeedId, Mark, WerdyDay};
+    use werdy_core::{Amount, DeedId, Mark, WerdyDay};
     use werdy_store::{MemoryStore, Store};
 
     use super::{
-        COUNT_INPUT_HELPER, Closing, CountEntry, CountStepper, apply_stepper_count, closing,
-        count_input_call, count_kind, field_open, half_target, next_stepper_count, step_count,
-        step_draft_signal, stepper_base,
+        COUNT_INPUT_HELPER, Closing, CountEntry, CountStepper, CountTag, apply_stepper_count,
+        closing, count_input_call, count_kind, field_open, half_target, next_stepper_count,
+        step_count, step_draft_signal, stepper_base,
     };
     use crate::state::{AppState, Tap};
     use crate::ui::context::Actions;
@@ -526,13 +528,20 @@ mod tests {
     fn a_done_or_missed_tap_closes_the_open_count_field() {
         // #352: done and missed taps changed the mark but left the field open.
         assert!(field_open(true, None, None));
-        assert!(field_open(true, Some(Mark::Count(1)), Some(Mark::Count(1))));
+        assert!(field_open(
+            true,
+            Some(Mark::Count(Amount::whole(1))),
+            Some(Mark::Count(Amount::whole(1)))
+        ));
         assert!(!field_open(false, None, None));
         for (opened_with, now) in [
-            (None, Some(Mark::Count(2))),
+            (None, Some(Mark::Count(Amount::whole(2)))),
             (None, Some(Mark::Missed)),
-            (Some(Mark::Count(1)), None),
-            (Some(Mark::Count(1)), Some(Mark::Count(0))),
+            (Some(Mark::Count(Amount::whole(1))), None),
+            (
+                Some(Mark::Count(Amount::whole(1))),
+                Some(Mark::Count(Amount::whole(0))),
+            ),
         ] {
             assert!(
                 !field_open(true, opened_with, now),
@@ -544,7 +553,7 @@ mod tests {
     #[test]
     fn counter_colors_follow_zero_partial_and_full_values() {
         // An unmarked counter is still open; only an explicit zero is a miss.
-        assert_eq!(count_kind(None, 100), "open");
+        assert_eq!(count_kind(None, Amount::whole(100)), "open");
         for (count, expected) in [
             (0, "missed"),
             (1, "partial"),
@@ -553,23 +562,32 @@ mod tests {
             (101, "done"),
             (u32::MAX, "done"),
         ] {
-            assert_eq!(count_kind(Some(Mark::Count(count)), 100), expected);
+            assert_eq!(
+                count_kind(Some(Mark::Count(Amount::whole(count))), Amount::whole(100)),
+                expected
+            );
         }
     }
 
     #[test]
     fn step_count_clamps_to_zero_and_u32_max_without_panicking() {
-        assert_eq!(step_count(0, -1), 0);
-        assert_eq!(step_count(0, -10), 0);
-        assert_eq!(step_count(5, -10), 0);
-        assert_eq!(step_count(10, -10), 0);
-        assert_eq!(step_count(15, -1), 14);
-        assert_eq!(step_count(0, 1), 1);
-        assert_eq!(step_count(0, 10), 10);
-        assert_eq!(step_count(100, 10), 110);
-        assert_eq!(step_count(u32::MAX - 5, 10), u32::MAX);
-        assert_eq!(step_count(u32::MAX, i32::MAX), u32::MAX);
-        assert_eq!(step_count(10, i32::MIN), 0);
+        assert_eq!(step_count(Amount::whole(0), -1), Amount::whole(0));
+        assert_eq!(step_count(Amount::whole(0), -10), Amount::whole(0));
+        assert_eq!(step_count(Amount::whole(5), -10), Amount::whole(0));
+        assert_eq!(step_count(Amount::whole(10), -10), Amount::whole(0));
+        assert_eq!(step_count(Amount::whole(15), -1), Amount::whole(14));
+        assert_eq!(step_count(Amount::whole(0), 1), Amount::whole(1));
+        assert_eq!(step_count(Amount::whole(0), 10), Amount::whole(10));
+        assert_eq!(step_count(Amount::whole(100), 10), Amount::whole(110));
+        assert_eq!(
+            step_count(Amount::whole(u32::MAX - 5), 10),
+            Amount::whole(u32::MAX)
+        );
+        assert_eq!(
+            step_count(Amount::whole(u32::MAX), i32::MAX),
+            Amount::whole(u32::MAX)
+        );
+        assert_eq!(step_count(Amount::whole(10), i32::MIN), Amount::whole(0));
     }
 
     #[test]
@@ -585,7 +603,11 @@ mod tests {
             (100, 50),
             (u32::MAX, 2_147_483_648),
         ] {
-            assert_eq!(half_target(target), expected_half, "target={target}");
+            assert_eq!(
+                half_target(Amount::whole(target)),
+                Amount::whole(expected_half),
+                "target={target}"
+            );
         }
     }
 
@@ -612,20 +634,20 @@ mod tests {
         let mut app = AppState::start(&store, day, vec![SlotKey::new("fajr")]);
 
         // #353: a deed already done stays done when done is tapped with the field open.
-        app.tap_counted(DeedId(1), Tap::Done, 10);
-        app.set_counted(DeedId(1), Tap::Done, 10);
-        assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(10)));
-        app.set_counted(DeedId(1), Tap::Missed, 10);
+        app.tap_counted(DeedId(1), Tap::Done, Amount::whole(10));
+        app.set_counted(DeedId(1), Tap::Done, Amount::whole(10));
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(Amount::whole(10))));
+        app.set_counted(DeedId(1), Tap::Missed, Amount::whole(10));
         assert_eq!(app.mark(DeedId(1)), Some(Mark::Missed));
-        app.set_counted(DeedId(1), Tap::Missed, 10);
+        app.set_counted(DeedId(1), Tap::Missed, Amount::whole(10));
         assert_eq!(app.mark(DeedId(1)), Some(Mark::Missed));
         // A mark that stays the same is not written again (ADR 0021).
         let before = app.data.marks.clone();
-        app.set_counted(DeedId(1), Tap::Missed, 10);
+        app.set_counted(DeedId(1), Tap::Missed, Amount::whole(10));
         assert_eq!(app.data.marks, before);
         // With the field closed, done still toggles as before (ADR 0040).
-        app.tap_counted(DeedId(1), Tap::Done, 10);
-        app.tap_counted(DeedId(1), Tap::Done, 10);
+        app.tap_counted(DeedId(1), Tap::Done, Amount::whole(10));
+        app.tap_counted(DeedId(1), Tap::Done, Amount::whole(10));
         assert_eq!(app.mark(DeedId(1)), None);
     }
 
@@ -652,35 +674,44 @@ mod tests {
         let mut app = AppState::start(&store, day, vec![SlotKey::new("fajr")]);
 
         // Positive step updates opened_with so the inline stepper stays open.
-        let (opened_with, draft) = apply_stepper_count(&mut app, DeedId(1), 5).unwrap();
-        assert_eq!(opened_with, Some(Mark::Count(5)));
+        let (opened_with, draft) = apply_stepper_count(&mut app, DeedId(1), Amount::whole(5));
+        assert_eq!(opened_with, Some(Mark::Count(Amount::whole(5))));
         assert_eq!(draft, "5");
         assert!(field_open(true, opened_with, app.mark(DeedId(1))));
 
         // Stepping down to zero also updates opened_with and keeps the stepper open.
-        let (opened_with, draft) = apply_stepper_count(&mut app, DeedId(1), 0).unwrap();
-        assert_eq!(opened_with, Some(Mark::Count(0)));
+        let (opened_with, draft) = apply_stepper_count(&mut app, DeedId(1), Amount::whole(0));
+        assert_eq!(opened_with, Some(Mark::Count(Amount::whole(0))));
         assert_eq!(draft, "0");
         assert!(field_open(true, opened_with, app.mark(DeedId(1))));
 
         // An external done tap changes the mark away from opened_with and closes the stepper.
-        app.tap_counted(DeedId(1), Tap::Done, 10);
+        app.tap_counted(DeedId(1), Tap::Done, Amount::whole(10));
         assert!(!field_open(true, opened_with, app.mark(DeedId(1))));
 
         // Stepping again reanchors opened_with, and an external missed tap closes it.
-        let (opened_with, _) = apply_stepper_count(&mut app, DeedId(1), 5).unwrap();
+        let (opened_with, _) = apply_stepper_count(&mut app, DeedId(1), Amount::whole(5));
         assert!(field_open(true, opened_with, app.mark(DeedId(1))));
-        app.tap_counted(DeedId(1), Tap::Missed, 10);
+        app.tap_counted(DeedId(1), Tap::Missed, Amount::whole(10));
         assert!(!field_open(true, opened_with, app.mark(DeedId(1))));
     }
 
     #[test]
     fn stepper_base_prefers_valid_draft_and_falls_back_to_mark() {
-        assert_eq!(stepper_base("25", None), 25);
-        assert_eq!(stepper_base("٢٥", Some(Mark::Count(4))), 25);
-        assert_eq!(stepper_base("", Some(Mark::Count(12))), 12);
-        assert_eq!(stepper_base("bad", Some(Mark::Count(12))), 12);
-        assert_eq!(stepper_base("", None), 0);
+        assert_eq!(stepper_base("25", None), Amount::whole(25));
+        assert_eq!(
+            stepper_base("٢٥", Some(Mark::Count(Amount::whole(4)))),
+            Amount::whole(25)
+        );
+        assert_eq!(
+            stepper_base("", Some(Mark::Count(Amount::whole(12)))),
+            Amount::whole(12)
+        );
+        assert_eq!(
+            stepper_base("bad", Some(Mark::Count(Amount::whole(12)))),
+            Amount::whole(12)
+        );
+        assert_eq!(stepper_base("", None), Amount::whole(0));
     }
 
     #[test]
@@ -688,12 +719,21 @@ mod tests {
         assert_eq!(next_stepper_count(None, "", -1), None);
         assert_eq!(next_stepper_count(None, "", -10), None);
         assert_eq!(next_stepper_count(None, "   ", -1), None);
-        assert_eq!(next_stepper_count(None, "", 1), Some(1));
-        assert_eq!(next_stepper_count(None, "", 10), Some(10));
-        assert_eq!(next_stepper_count(None, "5", -1), Some(4));
-        assert_eq!(next_stepper_count(Some(Mark::Count(0)), "", -1), Some(0));
-        assert_eq!(next_stepper_count(Some(Mark::Count(5)), "", -10), Some(0));
-        assert_eq!(next_stepper_count(Some(Mark::Count(5)), "5", -10), Some(0));
+        assert_eq!(next_stepper_count(None, "", 1), Some(Amount::whole(1)));
+        assert_eq!(next_stepper_count(None, "", 10), Some(Amount::whole(10)));
+        assert_eq!(next_stepper_count(None, "5", -1), Some(Amount::whole(4)));
+        assert_eq!(
+            next_stepper_count(Some(Mark::Count(Amount::whole(0))), "", -1),
+            Some(Amount::whole(0))
+        );
+        assert_eq!(
+            next_stepper_count(Some(Mark::Count(Amount::whole(5))), "", -10),
+            Some(Amount::whole(0))
+        );
+        assert_eq!(
+            next_stepper_count(Some(Mark::Count(Amount::whole(5))), "5", -10),
+            Some(Amount::whole(0))
+        );
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -722,15 +762,15 @@ mod tests {
             use_context_provider(|| Actions::new(state, store));
             match fixture {
                 Fixture::Empty => {
-                    rsx! { CountEntry { deed_id: DeedId(7), mark: None, target: 100 } }
+                    rsx! { CountEntry { deed_id: DeedId(7), mark: None, target: Amount::whole(100) } }
                 }
                 Fixture::Filled => {
-                    rsx! { CountEntry { deed_id: DeedId(7), mark: Some(Mark::Count(12)), target: 100 } }
+                    rsx! { CountEntry { deed_id: DeedId(7), mark: Some(Mark::Count(Amount::whole(12))), target: Amount::whole(100) } }
                 }
                 Fixture::OpenStepper => rsx! {
                     CountStepper {
                         deed_id: DeedId(3),
-                        target: 33,
+                        target: Amount::whole(33),
                         draft: "10".to_owned(),
                         read_only: false,
                         on_input: |_| {},
@@ -799,7 +839,7 @@ mod tests {
         fn Harness(sink: Rc<std::cell::RefCell<Vec<String>>>) -> Element {
             let mut draft = use_signal(String::new);
             let mut mark = use_signal(|| None::<Mark>);
-            let mut apply = move |next: u32| {
+            let mut apply = move |next: Amount| {
                 mark.set(Some(Mark::Count(next)));
                 draft.set(next.to_string());
             };
@@ -817,5 +857,125 @@ mod tests {
         dom.rebuild_in_place();
         results.extend(results_cell.borrow().iter().cloned());
         assert_eq!(results, vec!["10", "11", "10", "0"]);
+    }
+
+    fn hundredths(value: u64) -> Amount {
+        Amount::from_hundredths(value).unwrap_or_else(|| unreachable!())
+    }
+
+    /// A deed counted toward `target` pages, with `mark` on its only day.
+    #[allow(clippy::unwrap_used)]
+    fn pages_app(target: Amount, mark: Mark) -> AppState {
+        use werdy_core::{CategoryKey, Deed, DeedRule, MarkEntry, Schedule, SlotKey, Target};
+        use werdy_store::OwnerData;
+
+        let day = WerdyDay::new(2026, 12, 9).unwrap();
+        let store = MemoryStore::default();
+        let mut records = OwnerData::default();
+        records.deeds.push(Deed::new(
+            DeedId(1),
+            day,
+            DeedRule {
+                schedule: Schedule::EveryDay,
+                target: Some(Target::new(target, "pages").unwrap()),
+                category: CategoryKey::new("quran"),
+                slot: SlotKey::new("fajr"),
+            },
+        ));
+        records.set_mark(DeedId(1), day, Some(MarkEntry::new(mark, day)), 1);
+        store.save(&records).unwrap();
+        AppState::start(&store, day, vec![SlotKey::new("fajr")])
+    }
+
+    #[test]
+    fn a_decimal_count_reads_with_the_mark_of_the_digits_setting() {
+        #[component]
+        fn Root(language: &'static str) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let state = use_signal(|| {
+                let mut app = pages_app(Amount::whole(20), Mark::Done);
+                app.data.settings.language = language.into();
+                app.data.settings.digits = if language == "ar" {
+                    werdy_store::Digits::ArabicIndic
+                } else {
+                    werdy_store::Digits::Western
+                };
+                app
+            });
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            let mark = Some(Mark::Count(hundredths(550)));
+            rsx! {
+                CountTag { deed_id: DeedId(1), mark, target: Amount::whole(20) }
+                CountEntry { deed_id: DeedId(1), mark, target: Amount::whole(20) }
+            }
+        }
+        for (language, tag, face) in [("en", "5.5 of 20", ">5.5<"), ("ar", "٥٫٥ من ٢٠", ">٥٫٥<")]
+        {
+            let mut dom = VirtualDom::new_with_props(Root, RootProps { language });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "");
+            assert!(html.contains(tag), "{html}");
+            assert!(html.contains(face), "{html}");
+        }
+    }
+
+    #[test]
+    fn an_unchanged_decimal_in_the_count_box_survives_saving() {
+        let mut app = pages_app(Amount::whole(20), Mark::Count(hundredths(550)));
+        let before = app.data.marks.clone();
+
+        assert!(app.type_count(DeedId(1), " 5.5 "));
+        assert_eq!(app.data.marks, before);
+
+        // Typing a new decimal is not offered yet, so the old count stays.
+        assert!(!app.type_count(DeedId(1), "6.5"));
+        assert_eq!(app.data.marks, before);
+        assert!(app.type_count(DeedId(1), "6"));
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(Amount::whole(6))));
+    }
+
+    #[test]
+    fn quick_steps_keep_the_fraction_of_a_decimal_count() {
+        let mut app = pages_app(Amount::whole(20), Mark::Count(hundredths(150)));
+        let step = |app: &mut AppState, draft: &str, delta| {
+            let next = next_stepper_count(app.mark(DeedId(1)), draft, delta)
+                .unwrap_or_else(|| unreachable!());
+            apply_stepper_count(app, DeedId(1), next)
+        };
+
+        let (mark, draft) = step(&mut app, "1.5", -1);
+        assert_eq!(
+            (mark, draft.as_str()),
+            (Some(Mark::Count(hundredths(50))), "0.5")
+        );
+        let (mark, draft) = step(&mut app, &draft, 10);
+        assert_eq!(
+            (mark, draft.as_str()),
+            (Some(Mark::Count(hundredths(1050))), "10.5")
+        );
+        // Minus down to nothing records a miss, as minus from one does.
+        let (mark, draft) = step(&mut app, &draft, -10);
+        assert_eq!(mark, Some(Mark::Count(hundredths(50))));
+        let (mark, draft) = step(&mut app, &draft, -1);
+        assert_eq!(
+            (mark, draft.as_str()),
+            (Some(Mark::Count(Amount::ZERO)), "0")
+        );
+    }
+
+    #[test]
+    fn a_decimal_target_is_done_only_once_reached() {
+        let target = hundredths(2050);
+        assert_eq!(
+            count_kind(Some(Mark::Count(Amount::whole(20))), target),
+            "partial"
+        );
+        assert_eq!(count_kind(Some(Mark::Count(target)), target), "done");
+
+        let mut app = pages_app(target, Mark::Count(Amount::whole(20)));
+        app.tap_counted(DeedId(1), Tap::Done, target);
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(target)));
     }
 }

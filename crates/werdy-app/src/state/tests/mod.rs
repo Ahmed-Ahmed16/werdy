@@ -4,8 +4,8 @@ mod stale_edits;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use werdy_core::{
-    CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, HijriOffset, Mark, Period,
-    Schedule, SlotKey, Target, WerdyDay,
+    Amount, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, HijriOffset, Mark,
+    Period, Schedule, SlotKey, Target, WerdyDay,
 };
 use werdy_store::{
     Digits, Location, MemoryStore, OwnerData, PrayerMethod, Store, StoreError, Theme,
@@ -1303,9 +1303,9 @@ fn dhuhr_habit_scores_use_the_due_deeds_on_thursday_and_friday() -> TestResult {
         ("jumuah_opening_takbir", Mark::Missed),
         ("dhuhr_dua_before_iqama", Mark::Missed),
         ("jumuah_dua_between", Mark::Done),
-        ("sunnah_before_dhuhr", Mark::Count(4)),
+        ("sunnah_before_dhuhr", Mark::Count(Amount::whole(4))),
         ("sunnah_after_dhuhr", Mark::Done),
-        ("sunnah_after_jumuah", Mark::Count(2)),
+        ("sunnah_after_jumuah", Mark::Count(Amount::whole(2))),
     ] {
         let id = starter_id(&state.data, key)?;
         for day in [thursday, friday] {
@@ -2427,15 +2427,55 @@ fn target_edit_converts_todays_mark_and_keeps_past_mark() -> TestResult {
     state.tap(id, Tap::Done);
     let mut draft = state.draft_for(id).ok_or("missing draft")?;
     draft.target_enabled = true;
-    draft.target_amount = 5;
+    draft.target_amount = Amount::whole(5);
     state.save_deed(Some(id), &draft)?;
-    assert_eq!(state.mark(id), Some(Mark::Count(5)));
+    assert_eq!(state.mark(id), Some(Mark::Count(Amount::whole(5))));
     assert_eq!(state.data.marks[&(id, past)].mark, Mark::Done);
     state.save_to(&store);
     assert_eq!(
         started(&store)?.data.marks[&(id, past.next()?)].mark,
-        Mark::Count(5)
+        Mark::Count(Amount::whole(5))
     );
+    Ok(())
+}
+
+#[test]
+fn renaming_a_deed_keeps_its_decimal_target() -> TestResult {
+    let store = MemoryStore::default();
+    let mut state = started(&store)?;
+    let id = DeedId(1);
+    let amount = Amount::from_hundredths(2050).ok_or("amount above the maximum")?;
+    let rule = DeedRule {
+        target: Some(Target::new(amount, "pages")?),
+        ..state.data.deeds[0]
+            .rule_on(today()?)
+            .ok_or("missing rule")?
+            .clone()
+    };
+    state.data.deeds[0] = Deed::new(id, today()?, rule.clone());
+
+    let mut draft = state.draft_for(id).ok_or("missing draft")?;
+    draft.name = "Review".to_owned();
+    state.save_deed(Some(id), &draft)?;
+
+    assert_eq!(state.data.deeds[0].rule_on(today()?), Some(&rule));
+    Ok(())
+}
+
+#[test]
+fn adding_a_pages_target_to_a_half_done_deed_writes_a_whole_count() -> TestResult {
+    let mut state = started(&MemoryStore::default())?;
+    let id = DeedId(1);
+    state.tap(id, Tap::Partial);
+    let mut draft = state.draft_for(id).ok_or("missing draft")?;
+    draft.target_enabled = true;
+    draft.target_amount = Amount::whole(1);
+    draft.target_unit = "pages".to_owned();
+
+    state.save_deed(Some(id), &draft)?;
+
+    // Half a page would be a decimal, which nothing here writes yet (#530).
+    assert_eq!(state.mark(id), Some(Mark::Count(Amount::whole(1))));
     Ok(())
 }
 
@@ -2476,38 +2516,79 @@ fn a_tap_sets_the_mark_and_a_second_tap_clears_it() {
 fn a_tap_on_another_button_switches_the_mark() {
     assert_eq!(tapped(Some(Mark::Done), Tap::Missed), Some(Mark::Missed));
     assert_eq!(
-        tapped(Some(Mark::Count(3)), Tap::Missed),
+        tapped(Some(Mark::Count(Amount::whole(3))), Tap::Missed),
         Some(Mark::Missed)
     );
-    assert_eq!(tapped(Some(Mark::Count(0)), Tap::Missed), None);
+    assert_eq!(
+        tapped(Some(Mark::Count(Amount::whole(0))), Tap::Missed),
+        None
+    );
 }
 
 #[test]
 fn done_on_a_counted_deed_stores_the_target_and_a_second_tap_clears_it() {
     // ADR 0040: done stores the target as the count.
-    assert_eq!(tapped_counted(None, Tap::Done, 100), Some(Mark::Count(100)));
     assert_eq!(
-        tapped_counted(Some(Mark::Count(40)), Tap::Done, 100),
-        Some(Mark::Count(100))
+        tapped_counted(None, Tap::Done, Amount::whole(100)),
+        Some(Mark::Count(Amount::whole(100)))
     );
     assert_eq!(
-        tapped_counted(Some(Mark::Missed), Tap::Done, 100),
-        Some(Mark::Count(100))
+        tapped_counted(
+            Some(Mark::Count(Amount::whole(40))),
+            Tap::Done,
+            Amount::whole(100)
+        ),
+        Some(Mark::Count(Amount::whole(100)))
+    );
+    assert_eq!(
+        tapped_counted(Some(Mark::Missed), Tap::Done, Amount::whole(100)),
+        Some(Mark::Count(Amount::whole(100)))
     );
     // A count at or above the target already shows as done, so a tap clears it.
-    assert_eq!(tapped_counted(Some(Mark::Count(100)), Tap::Done, 100), None);
-    assert_eq!(tapped_counted(Some(Mark::Count(120)), Tap::Done, 100), None);
+    assert_eq!(
+        tapped_counted(
+            Some(Mark::Count(Amount::whole(100))),
+            Tap::Done,
+            Amount::whole(100)
+        ),
+        None
+    );
+    assert_eq!(
+        tapped_counted(
+            Some(Mark::Count(Amount::whole(120))),
+            Tap::Done,
+            Amount::whole(100)
+        ),
+        None
+    );
 }
 
 #[test]
 fn missed_on_a_counted_deed_stores_missed_and_a_second_tap_clears_it() {
-    assert_eq!(tapped_counted(None, Tap::Missed, 100), Some(Mark::Missed));
     assert_eq!(
-        tapped_counted(Some(Mark::Count(120)), Tap::Missed, 100),
+        tapped_counted(None, Tap::Missed, Amount::whole(100)),
         Some(Mark::Missed)
     );
-    assert_eq!(tapped_counted(Some(Mark::Missed), Tap::Missed, 100), None);
-    assert_eq!(tapped_counted(Some(Mark::Count(0)), Tap::Missed, 100), None);
+    assert_eq!(
+        tapped_counted(
+            Some(Mark::Count(Amount::whole(120))),
+            Tap::Missed,
+            Amount::whole(100)
+        ),
+        Some(Mark::Missed)
+    );
+    assert_eq!(
+        tapped_counted(Some(Mark::Missed), Tap::Missed, Amount::whole(100)),
+        None
+    );
+    assert_eq!(
+        tapped_counted(
+            Some(Mark::Count(Amount::whole(0))),
+            Tap::Missed,
+            Amount::whole(100)
+        ),
+        None
+    );
 }
 
 #[test]
@@ -2515,20 +2596,40 @@ fn done_or_missed_with_the_count_field_open_sets_the_mark_and_never_clears_it() 
     // #353: the typed draft gives way to the tapped button, even when that
     // button already showed as on when the field opened.
     for (current, done, missed) in [
-        (None, Mark::Count(100), Mark::Missed),
-        (Some(Mark::Count(0)), Mark::Count(100), Mark::Count(0)),
-        (Some(Mark::Count(40)), Mark::Count(100), Mark::Missed),
-        (Some(Mark::Count(100)), Mark::Count(100), Mark::Missed),
-        (Some(Mark::Count(150)), Mark::Count(150), Mark::Missed),
-        (Some(Mark::Missed), Mark::Count(100), Mark::Missed),
+        (None, Mark::Count(Amount::whole(100)), Mark::Missed),
+        (
+            Some(Mark::Count(Amount::whole(0))),
+            Mark::Count(Amount::whole(100)),
+            Mark::Count(Amount::whole(0)),
+        ),
+        (
+            Some(Mark::Count(Amount::whole(40))),
+            Mark::Count(Amount::whole(100)),
+            Mark::Missed,
+        ),
+        (
+            Some(Mark::Count(Amount::whole(100))),
+            Mark::Count(Amount::whole(100)),
+            Mark::Missed,
+        ),
+        (
+            Some(Mark::Count(Amount::whole(150))),
+            Mark::Count(Amount::whole(150)),
+            Mark::Missed,
+        ),
+        (
+            Some(Mark::Missed),
+            Mark::Count(Amount::whole(100)),
+            Mark::Missed,
+        ),
     ] {
         assert_eq!(
-            set_counted(current, Tap::Done, 100),
+            set_counted(current, Tap::Done, Amount::whole(100)),
             Some(done),
             "{current:?}"
         );
         assert_eq!(
-            set_counted(current, Tap::Missed, 100),
+            set_counted(current, Tap::Missed, Amount::whole(100)),
             Some(missed),
             "{current:?}"
         );
@@ -2538,24 +2639,36 @@ fn done_or_missed_with_the_count_field_open_sets_the_mark_and_never_clears_it() 
 #[test]
 fn set_counted_leaves_partial_alone() {
     assert_eq!(
-        set_counted(Some(Mark::Count(40)), Tap::Partial, 100),
-        Some(Mark::Count(40))
+        set_counted(
+            Some(Mark::Count(Amount::whole(40))),
+            Tap::Partial,
+            Amount::whole(100)
+        ),
+        Some(Mark::Count(Amount::whole(40)))
     );
-    assert_eq!(set_counted(None, Tap::Partial, 100), None);
+    assert_eq!(set_counted(None, Tap::Partial, Amount::whole(100)), None);
 }
 
 #[test]
 fn counted_buttons_show_as_on_by_count_against_target() {
     for (mark, done, missed) in [
         (None, false, false),
-        (Some(Mark::Count(0)), false, true),
+        (Some(Mark::Count(Amount::whole(0))), false, true),
         (Some(Mark::Missed), false, true),
-        (Some(Mark::Count(99)), false, false),
-        (Some(Mark::Count(100)), true, false),
-        (Some(Mark::Count(120)), true, false),
+        (Some(Mark::Count(Amount::whole(99))), false, false),
+        (Some(Mark::Count(Amount::whole(100))), true, false),
+        (Some(Mark::Count(Amount::whole(120))), true, false),
     ] {
-        assert_eq!(is_on_counted(mark, Tap::Done, 100), done, "{mark:?}");
-        assert_eq!(is_on_counted(mark, Tap::Missed, 100), missed, "{mark:?}");
+        assert_eq!(
+            is_on_counted(mark, Tap::Done, Amount::whole(100)),
+            done,
+            "{mark:?}"
+        );
+        assert_eq!(
+            is_on_counted(mark, Tap::Missed, Amount::whole(100)),
+            missed,
+            "{mark:?}"
+        );
     }
 }
 
@@ -2600,11 +2713,11 @@ fn typed_count_keeps_the_real_number_and_scores_capped_at_one() -> TestResult {
         };
         state.data.deeds[0] = Deed::new(id, today()?, rule.clone());
         assert!(state.type_count(id, &count.to_string()));
-        assert_eq!(state.mark(id), Some(Mark::Count(count)));
+        assert_eq!(state.mark(id), Some(Mark::Count(Amount::whole(count))));
         assert_eq!(state.mark(id).map(|mark| mark.value(&rule)), Some(value));
         state.save_to(&store);
         let restored = AppState::start(&store, today()?, slot_order());
-        assert_eq!(restored.mark(id), Some(Mark::Count(count)));
+        assert_eq!(restored.mark(id), Some(Mark::Count(Amount::whole(count))));
     }
     Ok(())
 }
@@ -2616,10 +2729,10 @@ fn invalid_typed_count_keeps_old_mark() -> TestResult {
     assert!(state.type_count(id, "1"));
     for text in ["", "-1", "1.5", "4294967296"] {
         assert!(!state.type_count(id, text));
-        assert_eq!(state.mark(id), Some(Mark::Count(1)));
+        assert_eq!(state.mark(id), Some(Mark::Count(Amount::whole(1))));
     }
     assert!(state.type_count(id, "4294967295"));
-    assert_eq!(state.mark(id), Some(Mark::Count(u32::MAX)));
+    assert_eq!(state.mark(id), Some(Mark::Count(Amount::whole(u32::MAX))));
     Ok(())
 }
 
@@ -2628,7 +2741,7 @@ fn only_the_matching_button_shows_as_on() {
     assert!(is_on(Some(Mark::Done), Tap::Done));
     assert!(!is_on(Some(Mark::Done), Tap::Partial));
     assert!(is_on(Some(Mark::partial_without_target()), Tap::Partial));
-    assert!(is_on(Some(Mark::Count(0)), Tap::Missed));
+    assert!(is_on(Some(Mark::Count(Amount::whole(0))), Tap::Missed));
     assert!(!is_on(None, Tap::Missed));
 }
 

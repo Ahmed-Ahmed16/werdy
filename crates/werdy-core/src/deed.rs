@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{CalendarSettings, Error, HijriRange, MarkEntry, Weekday, WerdyDay};
+use crate::{Amount, CalendarSettings, Error, HijriRange, MarkEntry, Weekday, WerdyDay};
 
 /// Rule that says which calendar days a deed is due.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -123,17 +123,18 @@ impl SlotKey {
 
 /// Positive daily amount with a short unit key, not translated UI text.
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(try_from = "crate::stored::TargetData"))]
 pub struct Target {
-    amount: u32,
+    amount: Amount,
     unit: String,
 }
 
 impl Target {
     /// Creates a target with a positive amount and a nonempty unit key.
-    pub fn new(amount: u32, unit: &str) -> Result<Self, Error> {
-        if amount == 0 {
+    pub fn new(amount: impl Into<Amount>, unit: &str) -> Result<Self, Error> {
+        let amount = amount.into();
+        if amount == Amount::ZERO {
             return Err(Error::InvalidTargetAmount);
         }
         if unit.is_empty() {
@@ -146,7 +147,7 @@ impl Target {
     }
 
     /// Returns the daily amount.
-    pub fn amount(&self) -> u32 {
+    pub fn amount(&self) -> Amount {
         self.amount
     }
 
@@ -157,13 +158,17 @@ impl Target {
 }
 
 /// Raises a target amount by one without overflow.
-pub fn increase_target_amount(amount: u32) -> u32 {
-    amount.saturating_add(1)
+pub fn increase_target_amount(amount: Amount) -> Amount {
+    amount.saturating_add(Amount::whole(1))
 }
 
-/// Lowers a target amount by one while keeping it positive.
-pub fn decrease_target_amount(amount: u32) -> u32 {
-    amount.saturating_sub(1).max(1)
+/// Lowers a target amount by one. An amount of one or less stays as it is.
+pub fn decrease_target_amount(amount: Amount) -> Amount {
+    if amount > Amount::whole(1) {
+        amount.saturating_sub(Amount::whole(1))
+    } else {
+        amount
+    }
 }
 
 /// Fields that may change for a deed.

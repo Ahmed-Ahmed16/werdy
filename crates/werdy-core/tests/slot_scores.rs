@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit,
-    Mark, MarkEntry, Marks, NoteId, OwnerRecords, Period, Schedule, Score, ScoreBands, ScoreValue,
-    SlotKey, Target, Weekday, WerdyDay, build_report, pooled_score, slot_scores,
+    Amount, CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedNote, DeedRule, Error,
+    ExcuseCredit, Mark, MarkEntry, Marks, NoteId, OwnerRecords, Period, Schedule, Score,
+    ScoreBands, ScoreValue, SlotKey, Target, Weekday, WerdyDay, build_report, pooled_score,
+    slot_scores,
 };
 
 fn day(number: u8) -> Result<WerdyDay, Error> {
@@ -115,8 +116,14 @@ fn a_moved_deed_keeps_its_dated_slot_and_exact_credited_values() -> Result<(), E
     let mut deed = Deed::new(id, fri, target_rule("fajr", 3)?);
     deed.change_rule(sat, target_rule("asr", 7)?)?;
     let marks = BTreeMap::from([
-        ((id, fri), MarkEntry::new(Mark::Count(1), fri)),
-        ((id, sat), MarkEntry::new(Mark::Count(2), sat)),
+        (
+            (id, fri),
+            MarkEntry::new(Mark::Count(Amount::whole(1)), fri),
+        ),
+        (
+            (id, sat),
+            MarkEntry::new(Mark::Count(Amount::whole(2)), sat),
+        ),
     ]);
     let notes = BTreeMap::from([(sun, DayNote::new("Sick", ExcuseCredit::Half, sun)?)]);
     let deed_notes = [DeedNote::new(

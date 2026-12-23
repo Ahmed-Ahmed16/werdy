@@ -3,7 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use werdy_core::{CategoryKey, DeedId, DeedRule, Schedule, SlotKey, Target, Weekday, WerdyDay};
+use werdy_core::{
+    Amount, CategoryKey, DeedId, DeedRule, Schedule, SlotKey, Target, Weekday, WerdyDay,
+};
 use werdy_store::{ClockTime, DeedName, MemoryStore, OwnerData, Store};
 
 use super::{AppState, EditorDraft, FailOnceStore, SaveStatus, old_dhuhr_sheet};
@@ -30,7 +32,7 @@ fn open_editor(state: &AppState) -> TestResult<EditorDraft> {
 
 fn with_target(mut draft: EditorDraft) -> EditorDraft {
     draft.target_enabled = true;
-    draft.target_amount = 4;
+    draft.target_amount = Amount::whole(4);
     draft.target_unit = "rakah".to_owned();
     draft
 }

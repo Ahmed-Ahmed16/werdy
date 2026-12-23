@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    BadReason, DeedId, Error, IMPORT_MAX_BYTES, ImportDay, ImportDeed, ImportRefused, ImportValue,
-    Mark, MarkEntry, WerdyDay, convert, normalise_name, read_import, read_import_daily,
-    similar_deed,
+    Amount, BadReason, DeedId, Error, IMPORT_MAX_BYTES, ImportDay, ImportDeed, ImportRefused,
+    ImportValue, Mark, MarkEntry, WerdyDay, convert, normalise_name, read_import,
+    read_import_daily, similar_deed,
 };
 
 fn day(month: u8, day: u8) -> Result<WerdyDay, Error> {
@@ -22,7 +22,7 @@ fn deeds() -> Vec<ImportDeed> {
         ImportDeed {
             id: DeedId(2),
             names: vec!["الاستغفار".into(), "Istighfar".into()],
-            goal: Some(100),
+            goal: Some(Amount::whole(100)),
         },
     ]
 }
@@ -75,7 +75,7 @@ fn reads_marks_for_known_deeds_in_either_language() -> Result<(), Error> {
     assert_eq!(preview.fills.len(), 3);
     assert_eq!(preview.days.len(), 2);
     assert_eq!(preview.fills[1].deed, DeedId(2));
-    assert_eq!(preview.fills[1].mark, Mark::Count(70));
+    assert_eq!(preview.fills[1].mark, Mark::Count(Amount::whole(70)));
     assert_eq!(preview.fills[2].mark, Mark::Missed);
     assert!(preview.bad.is_empty() && preview.unknown_names.is_empty());
     Ok(())
@@ -98,20 +98,23 @@ fn names_match_without_diacritics_letter_forms_or_extra_spaces() {
 fn converts_values_by_the_deed_goal() {
     assert_eq!(convert(ImportValue::Done, None), Some(Mark::Done));
     assert_eq!(
-        convert(ImportValue::Done, Some(100)),
-        Some(Mark::Count(100))
+        convert(ImportValue::Done, Some(Amount::whole(100))),
+        Some(Mark::Count(Amount::whole(100)))
     );
     assert_eq!(convert(ImportValue::Number(3), None), Some(Mark::Done));
     assert_eq!(convert(ImportValue::Number(0), None), Some(Mark::Missed));
     assert_eq!(
-        convert(ImportValue::Number(0), Some(100)),
+        convert(ImportValue::Number(0), Some(Amount::whole(100))),
         Some(Mark::Missed)
     );
     assert_eq!(
         convert(ImportValue::Partial, None),
         Some(Mark::partial_without_target())
     );
-    assert_eq!(convert(ImportValue::Partial, Some(100)), None);
+    assert_eq!(
+        convert(ImportValue::Partial, Some(Amount::whole(100))),
+        None
+    );
     assert_eq!(convert(ImportValue::Blank, None), None);
 }
 
@@ -242,7 +245,7 @@ fn reads_arabic_digits_and_ignores_text_outside_the_block() -> Result<(), Error>
     )
     .map_err(|_| Error::InvalidDate)?;
     assert_eq!(preview.fills.len(), 1);
-    assert_eq!(preview.fills[0].mark, Mark::Count(40));
+    assert_eq!(preview.fills[0].mark, Mark::Count(Amount::whole(40)));
     Ok(())
 }
 
@@ -364,7 +367,7 @@ fn each_day_reads_with_the_goal_it_had_that_day() -> Result<(), Error> {
     let december = day(12, 1)?;
     let goal_on = |_: DeedId, on: WerdyDay| {
         Some(ImportDay {
-            goal: (on >= december).then_some(100),
+            goal: (on >= december).then_some(Amount::whole(100)),
             once_a_week: false,
         })
     };
@@ -378,7 +381,7 @@ fn each_day_reads_with_the_goal_it_had_that_day() -> Result<(), Error> {
     )
     .map_err(|_| Error::InvalidDate)?;
     let marks: Vec<Mark> = preview.fills.iter().map(|fill| fill.mark).collect();
-    assert_eq!(marks, vec![Mark::Done, Mark::Count(100)]);
+    assert_eq!(marks, vec![Mark::Done, Mark::Count(Amount::whole(100))]);
     Ok(())
 }
 
@@ -437,7 +440,7 @@ fn a_once_a_week_deed_takes_its_best_line_each_week() -> Result<(), Error> {
     // Istighfar is once a week with a count goal; 2026-12-05 is a Saturday.
     let weekly = |_: DeedId, _: WerdyDay| {
         Some(ImportDay {
-            goal: Some(100),
+            goal: Some(Amount::whole(100)),
             once_a_week: true,
         })
     };
@@ -463,8 +466,8 @@ fn a_once_a_week_deed_takes_its_best_line_each_week() -> Result<(), Error> {
     assert_eq!(
         filled,
         vec![
-            (day(12, 9)?, Mark::Count(40)),
-            (day(12, 12)?, Mark::Count(50))
+            (day(12, 9)?, Mark::Count(Amount::whole(40))),
+            (day(12, 12)?, Mark::Count(Amount::whole(50)))
         ],
         "the best line of the week wins, and the next week starts on Saturday"
     );
@@ -615,7 +618,7 @@ fn a_weekly_best_line_compares_counts_exactly() -> Result<(), Error> {
             u32::MAX
         };
         Some(ImportDay {
-            goal: Some(goal),
+            goal: Some(Amount::whole(goal)),
             once_a_week: true,
         })
     };
@@ -632,7 +635,10 @@ fn a_weekly_best_line_compares_counts_exactly() -> Result<(), Error> {
         .iter()
         .map(|fill| (fill.day, fill.mark))
         .collect();
-    assert_eq!(filled, vec![(day(11, 8)?, Mark::Count(u32::MAX - 1))]);
+    assert_eq!(
+        filled,
+        vec![(day(11, 8)?, Mark::Count(Amount::whole(u32::MAX - 1)))]
+    );
     let bad: Vec<(usize, BadReason)> = preview
         .bad
         .iter()
@@ -647,7 +653,7 @@ fn a_refused_line_does_not_keep_a_later_good_one_out() -> Result<(), Error> {
     // Istighfar counts toward a goal here, so partial is refused.
     let counted = |_: DeedId, _: WerdyDay| {
         Some(ImportDay {
-            goal: Some(100),
+            goal: Some(Amount::whole(100)),
             once_a_week: false,
         })
     };
@@ -663,7 +669,13 @@ fn a_refused_line_does_not_keep_a_later_good_one_out() -> Result<(), Error> {
     )
     .map_err(|_| Error::InvalidDate)?;
     let filled: Vec<Mark> = preview.fills.iter().map(|fill| fill.mark).collect();
-    assert_eq!(filled, vec![Mark::Count(60), Mark::Count(70)]);
+    assert_eq!(
+        filled,
+        vec![
+            Mark::Count(Amount::whole(60)),
+            Mark::Count(Amount::whole(70))
+        ]
+    );
     let reasons: Vec<BadReason> = preview.bad.iter().map(|bad| bad.reason).collect();
     assert_eq!(reasons, vec![BadReason::PartialOnCount]);
     Ok(())
@@ -690,7 +702,10 @@ fn a_blank_under_an_unknown_name_does_not_keep_a_later_line_out() -> Result<(), 
 fn a_typed_zero_and_an_imported_missed_agree() -> Result<(), Error> {
     let mut marks = Marks::new();
     let on = day(12, 3)?;
-    marks.insert((DeedId(2), on), MarkEntry::new(Mark::Count(0), on));
+    marks.insert(
+        (DeedId(2), on),
+        MarkEntry::new(Mark::Count(Amount::whole(0)), on),
+    );
     let text = block("2026-12-03 | Istighfar | missed");
     let preview = read_import(
         &text,

@@ -3,8 +3,8 @@
 //! core reads it into a preview, and only a confirm writes anything.
 
 use werdy_core::{
-    DayStatus, DeedId, ImportDay, ImportDeed, ImportPreview, ImportRefused, LATE_SIGN_UP_DAYS,
-    MarkEntry, Schedule, WerdyDay, first_markable_day, read_import_daily,
+    Amount, DayStatus, DeedId, ImportDay, ImportDeed, ImportPreview, ImportRefused,
+    LATE_SIGN_UP_DAYS, MarkEntry, Schedule, WerdyDay, first_markable_day, read_import_daily,
 };
 use werdy_store::{DeedName, Store};
 
@@ -274,7 +274,7 @@ impl AppState {
                     let draft = EditorDraft {
                         name: name.clone(),
                         target_enabled: goal.is_some(),
-                        target_amount: goal.unwrap_or(1).max(1),
+                        target_amount: Amount::whole(goal.unwrap_or(1).max(1)),
                         ..EditorDraft::default()
                     };
                     added.push(self.save_deed(None, &draft)?);

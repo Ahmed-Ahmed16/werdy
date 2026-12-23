@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, Consistency, DEFAULT_CONSISTENCY_WINDOW, DayNote, Deed, DeedId,
-    DeedRule, Error, ExcuseCredit, Mark, MarkEntry, OwnerRecords, Schedule, SlotKey, Target,
-    Weekday, WerdyDay, consistency, kept_days, milestone_to_show, welcome_after_gap,
+    Amount, CalendarSettings, CategoryKey, Consistency, DEFAULT_CONSISTENCY_WINDOW, DayNote, Deed,
+    DeedId, DeedRule, Error, ExcuseCredit, Mark, MarkEntry, OwnerRecords, Schedule, SlotKey,
+    Target, Weekday, WerdyDay, consistency, kept_days, milestone_to_show, welcome_after_gap,
 };
 
 type Marks = BTreeMap<(DeedId, WerdyDay), MarkEntry>;
@@ -199,8 +199,8 @@ fn consistency_uses_target_values_and_full_day_credit() -> Result<(), Error> {
         },
     )];
     let mut marks = Marks::new();
-    marked(&mut marks, 1, day(10, 24)?, Mark::Count(5));
-    marked(&mut marks, 1, day(10, 25)?, Mark::Count(4));
+    marked(&mut marks, 1, day(10, 24)?, Mark::Count(Amount::whole(5)));
+    marked(&mut marks, 1, day(10, 25)?, Mark::Count(Amount::whole(4)));
     let notes = BTreeMap::from([(
         day(10, 26)?,
         DayNote::new("Ill", ExcuseCredit::Full, day(10, 26)?)?,

@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, Fraction, Mark, MarkEntry,
-    OwnerRecords, Schedule, Score, SlotKey, Target, TodaySummary, WerdyDay, score as score_records,
-    today_summary,
+    Amount, CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, Fraction, Mark,
+    MarkEntry, OwnerRecords, Schedule, Score, SlotKey, Target, TodaySummary, WerdyDay,
+    score as score_records, today_summary,
 };
 
 type Marks = BTreeMap<(DeedId, WerdyDay), MarkEntry>;
@@ -42,7 +42,7 @@ fn three_of_five_pages_is_worth_point_six() -> Result<(), Error> {
     let target = Target::new(5, "pages")?;
     let marked_day = day(23)?;
     let deed = Deed::new(DeedId(1), marked_day, daily(Some(target.clone())));
-    let mark = Mark::Count(3);
+    let mark = Mark::Count(Amount::whole(3));
     let marks = BTreeMap::from([((deed.id, marked_day), MarkEntry::new(mark, marked_day))]);
 
     assert_eq!(mark.value(&daily(Some(target))), 3.0 / 5.0);
@@ -66,11 +66,11 @@ fn count_over_three_stays_exact() -> Result<(), Error> {
     let marks = BTreeMap::from([
         (
             (DeedId(1), marked_day),
-            MarkEntry::new(Mark::Count(1), marked_day),
+            MarkEntry::new(Mark::Count(Amount::whole(1)), marked_day),
         ),
         (
             (DeedId(2), marked_day),
-            MarkEntry::new(Mark::Count(2), marked_day),
+            MarkEntry::new(Mark::Count(Amount::whole(2)), marked_day),
         ),
     ]);
 
@@ -106,7 +106,7 @@ fn owner_counter_rule_scores_zero_short_target_and_above_target() -> Result<(), 
         (101, 1.0, 1, 0, 0),
         (u32::MAX, 1.0, 1, 0, 0),
     ] {
-        let mark = Mark::Count(count);
+        let mark = Mark::Count(Amount::whole(count));
         let marks = BTreeMap::from([((deed.id, marked_day), MarkEntry::new(mark, marked_day))]);
         assert_eq!(mark.value(&rule), fraction);
         assert_eq!(
@@ -137,14 +137,17 @@ fn owner_counter_rule_scores_zero_short_target_and_above_target() -> Result<(), 
 fn count_at_target_is_done() -> Result<(), Error> {
     let target = Target::new(5, "pages")?;
 
-    assert_eq!(Mark::Count(5).value(&daily(Some(target))), 1.0);
+    assert_eq!(
+        Mark::Count(Amount::whole(5)).value(&daily(Some(target))),
+        1.0
+    );
     Ok(())
 }
 
 #[test]
 fn count_above_target_is_done_and_capped_at_one() -> Result<(), Error> {
     let target = Target::new(5, "pages")?;
-    let mark = Mark::Count(6);
+    let mark = Mark::Count(Amount::whole(6));
 
     assert_eq!(mark.value(&daily(Some(target))), 1.0);
     Ok(())
@@ -153,7 +156,7 @@ fn count_above_target_is_done_and_capped_at_one() -> Result<(), Error> {
 #[test]
 fn count_of_zero_is_missed() -> Result<(), Error> {
     let target = Target::new(5, "pages")?;
-    let mark = Mark::Count(0);
+    let mark = Mark::Count(Amount::whole(0));
 
     assert_eq!(mark.value(&daily(Some(target))), 0.0);
     Ok(())
@@ -183,7 +186,10 @@ fn target_change_does_not_move_past_scores() -> Result<(), Error> {
     let old_target = Target::new(5, "pages")?;
     let new_target = Target::new(10, "pages")?;
     let mut deed = Deed::new(DeedId(1), first, daily(Some(old_target.clone())));
-    let marks = BTreeMap::from([((deed.id, first), MarkEntry::new(Mark::Count(3), day(25)?))]);
+    let marks = BTreeMap::from([(
+        (deed.id, first),
+        MarkEntry::new(Mark::Count(Amount::whole(3)), day(25)?),
+    )]);
     let before = score(&[deed.clone()], &marks, &[first], day(25)?);
     assert_eq!(before.earned.as_f64(), 3.0 / 5.0);
 
@@ -192,7 +198,10 @@ fn target_change_does_not_move_past_scores() -> Result<(), Error> {
     assert_eq!(deed.rule_on(first), Some(&daily(Some(old_target))));
     assert_eq!(deed.rule_on(second), Some(&daily(Some(new_target))));
     assert_eq!(score(&[deed.clone()], &marks, &[first], day(25)?), before);
-    let later_marks = BTreeMap::from([((deed.id, second), MarkEntry::new(Mark::Count(3), second))]);
+    let later_marks = BTreeMap::from([(
+        (deed.id, second),
+        MarkEntry::new(Mark::Count(Amount::whole(3)), second),
+    )]);
     assert_eq!(
         score(&[deed], &later_marks, &[second], day(25)?)
             .earned
@@ -208,15 +217,18 @@ fn count_is_kept_for_display() -> Result<(), Error> {
     let deed = Deed::new(DeedId(1), marked_day, daily(Some(Target::new(5, "pages")?)));
     let marks = BTreeMap::from([(
         (deed.id, marked_day),
-        MarkEntry::new(Mark::Count(3), marked_day),
+        MarkEntry::new(Mark::Count(Amount::whole(3)), marked_day),
     )]);
 
-    assert_eq!(marks[&(deed.id, marked_day)].mark, Mark::Count(3));
+    assert_eq!(
+        marks[&(deed.id, marked_day)].mark,
+        Mark::Count(Amount::whole(3))
+    );
     assert_eq!(
         deed.rule_on(marked_day)
             .and_then(|rule| rule.target.as_ref())
             .map(Target::amount),
-        Some(5)
+        Some(Amount::whole(5))
     );
     Ok(())
 }
@@ -229,10 +241,22 @@ fn today_counts_zero_partial_and_full_counts() -> Result<(), Error> {
         .map(|id| Deed::new(DeedId(id), today, daily(Some(target.clone()))))
         .collect();
     let marks = BTreeMap::from([
-        ((DeedId(1), today), MarkEntry::new(Mark::Count(0), today)),
-        ((DeedId(2), today), MarkEntry::new(Mark::Count(3), today)),
-        ((DeedId(3), today), MarkEntry::new(Mark::Count(5), today)),
-        ((DeedId(4), today), MarkEntry::new(Mark::Count(6), today)),
+        (
+            (DeedId(1), today),
+            MarkEntry::new(Mark::Count(Amount::whole(0)), today),
+        ),
+        (
+            (DeedId(2), today),
+            MarkEntry::new(Mark::Count(Amount::whole(3)), today),
+        ),
+        (
+            (DeedId(3), today),
+            MarkEntry::new(Mark::Count(Amount::whole(5)), today),
+        ),
+        (
+            (DeedId(4), today),
+            MarkEntry::new(Mark::Count(Amount::whole(6)), today),
+        ),
     ]);
 
     assert_eq!(
@@ -253,12 +277,18 @@ fn count_without_target_uses_binary_value() -> Result<(), Error> {
     let second = day(24)?;
     let deed = Deed::new(DeedId(1), first, daily(None));
     let marks = BTreeMap::from([
-        ((deed.id, first), MarkEntry::new(Mark::Count(0), first)),
-        ((deed.id, second), MarkEntry::new(Mark::Count(3), second)),
+        (
+            (deed.id, first),
+            MarkEntry::new(Mark::Count(Amount::whole(0)), first),
+        ),
+        (
+            (deed.id, second),
+            MarkEntry::new(Mark::Count(Amount::whole(3)), second),
+        ),
     ]);
 
-    assert_eq!(Mark::Count(0).value(&daily(None)), 0.0);
-    assert_eq!(Mark::Count(3).value(&daily(None)), 1.0);
+    assert_eq!(Mark::Count(Amount::whole(0)).value(&daily(None)), 0.0);
+    assert_eq!(Mark::Count(Amount::whole(3)).value(&daily(None)), 1.0);
     assert_eq!(
         score(
             std::slice::from_ref(&deed),
@@ -298,10 +328,22 @@ fn empty_target_unit_is_an_error() {
 }
 #[test]
 fn target_stepper_stays_positive_and_does_not_overflow() {
-    assert_eq!(werdy_core::decrease_target_amount(1), 1);
-    assert_eq!(werdy_core::decrease_target_amount(5), 4);
-    assert_eq!(werdy_core::increase_target_amount(5), 6);
-    assert_eq!(werdy_core::increase_target_amount(u32::MAX), u32::MAX);
+    assert_eq!(
+        werdy_core::decrease_target_amount(Amount::whole(1)),
+        Amount::whole(1)
+    );
+    assert_eq!(
+        werdy_core::decrease_target_amount(Amount::whole(5)),
+        Amount::whole(4)
+    );
+    assert_eq!(
+        werdy_core::increase_target_amount(Amount::whole(5)),
+        Amount::whole(6)
+    );
+    assert_eq!(
+        werdy_core::increase_target_amount(Amount::whole(u32::MAX)),
+        Amount::whole(u32::MAX)
+    );
 }
 
 /// Hours (#175) are whole numbers like every other unit, and the unit key
@@ -312,7 +354,7 @@ fn hours_score_like_any_other_unit_and_saved_units_stay() -> Result<(), Error> {
     let marked_day = day(23)?;
     let pages = Deed::new(DeedId(1), marked_day, daily(Some(Target::new(3, "pages")?)));
     let hours = Deed::new(DeedId(2), marked_day, daily(Some(Target::new(3, "hours")?)));
-    let entry = MarkEntry::new(Mark::Count(2), marked_day);
+    let entry = MarkEntry::new(Mark::Count(Amount::whole(2)), marked_day);
     let pages_marks = BTreeMap::from([((pages.id, marked_day), entry)]);
     let hours_marks = BTreeMap::from([((hours.id, marked_day), entry)]);
 
@@ -349,12 +391,12 @@ fn a_mark_is_complete_exactly_when_it_scores_as_full() -> Result<(), Error> {
         (Mark::Partial(Fraction::ONE), &plain, true),
         (Mark::partial_without_target(), &plain, false),
         (Mark::Partial(Fraction::from_ratio(9, 10)?), &pages, false),
-        (Mark::Count(0), &plain, false),
-        (Mark::Count(3), &plain, true),
-        (Mark::Count(0), &pages, false),
-        (Mark::Count(4), &pages, false),
-        (Mark::Count(5), &pages, true),
-        (Mark::Count(9), &pages, true),
+        (Mark::Count(Amount::whole(0)), &plain, false),
+        (Mark::Count(Amount::whole(3)), &plain, true),
+        (Mark::Count(Amount::whole(0)), &pages, false),
+        (Mark::Count(Amount::whole(4)), &pages, false),
+        (Mark::Count(Amount::whole(5)), &pages, true),
+        (Mark::Count(Amount::whole(9)), &pages, true),
     ];
     for (mark, rule, complete) in cases {
         assert_eq!(mark.is_complete(rule), complete, "{mark:?}");

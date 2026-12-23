@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{DeedId, RowTag, SheetRow, SheetSlot, SlotKey, WerdyDay};
+use werdy_core::{Amount, DeedId, RowTag, SheetRow, SheetSlot, SlotKey, WerdyDay};
 use werdy_store::DeedName;
 
 use super::context::{use_actions, use_i18n};
@@ -438,7 +438,7 @@ fn SlotChip(
 /// Returns the deed ids and optional count targets for unmarked due deeds in
 /// a slot. Skips already marked deeds (Done, Partial, Missed, Count) and
 /// unmarked when it comes up deeds that are not due unless marked.
-fn unmarked_slot_deed_ids(rows: &[SheetRow]) -> Vec<(DeedId, Option<u32>)> {
+fn unmarked_slot_deed_ids(rows: &[SheetRow]) -> Vec<(DeedId, Option<Amount>)> {
     rows.iter()
         .filter(|row| row.mark.is_none() && row.counts_in_section())
         .map(|row| {
@@ -453,7 +453,11 @@ fn unmarked_slot_deed_ids(rows: &[SheetRow]) -> Vec<(DeedId, Option<u32>)> {
 /// Marks only currently unmarked deeds from the target list as Done on
 /// `expected_day`, leaving any already marked deed untouched and ignoring the
 /// tap if the viewed day changed before it ran.
-fn mark_rest_done(state: &mut AppState, expected_day: WerdyDay, targets: &[(DeedId, Option<u32>)]) {
+fn mark_rest_done(
+    state: &mut AppState,
+    expected_day: WerdyDay,
+    targets: &[(DeedId, Option<Amount>)],
+) {
     if state.viewing != expected_day {
         return;
     }
@@ -832,7 +836,7 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn unmarked_slot_deed_ids_skips_marked_and_non_due_rows() {
-        use werdy_core::{DeedId, Mark, RowTag, SheetRow, Target};
+        use werdy_core::{Amount, DeedId, Mark, RowTag, SheetRow, Target};
 
         let make_row =
             |id: u64, mark: Option<Mark>, target: Option<u32>, tag: Option<RowTag>| SheetRow {
@@ -849,7 +853,7 @@ mod tests {
             make_row(1, Some(Mark::Done), None, None),
             make_row(2, Some(Mark::partial_without_target()), None, None),
             make_row(3, Some(Mark::Missed), None, None),
-            make_row(4, Some(Mark::Count(0)), Some(5), None),
+            make_row(4, Some(Mark::Count(Amount::whole(0))), Some(5), None),
         ];
         assert!(super::unmarked_slot_deed_ids(&all_marked).is_empty());
 
@@ -864,7 +868,11 @@ mod tests {
         ];
         assert_eq!(
             super::unmarked_slot_deed_ids(&mixed),
-            vec![(DeedId(2), None), (DeedId(5), Some(10)), (DeedId(7), None)]
+            vec![
+                (DeedId(2), None),
+                (DeedId(5), Some(Amount::whole(10))),
+                (DeedId(7), None)
+            ]
         );
     }
 
@@ -872,7 +880,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn mark_rest_done_marks_only_unmarked_deeds_without_overwriting_existing_marks() {
         use werdy_core::{
-            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
+            Amount, CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
         };
         use werdy_store::{MemoryStore, OwnerData, Store};
 
@@ -912,7 +920,7 @@ mod tests {
                 (DeedId(2), None),
                 (DeedId(3), None),
                 (DeedId(4), None),
-                (DeedId(5), Some(10)),
+                (DeedId(5), Some(Amount::whole(10))),
             ],
         );
 
@@ -920,14 +928,14 @@ mod tests {
         assert_eq!(state.mark(DeedId(2)), Some(Mark::partial_without_target()));
         assert_eq!(state.mark(DeedId(3)), Some(Mark::Missed));
         assert_eq!(state.mark(DeedId(4)), Some(Mark::Done));
-        assert_eq!(state.mark(DeedId(5)), Some(Mark::Count(10)));
+        assert_eq!(state.mark(DeedId(5)), Some(Mark::Count(Amount::whole(10))));
     }
 
     #[test]
     #[allow(clippy::unwrap_used)]
     fn mark_rest_done_ignores_tap_when_viewed_day_changed() {
         use werdy_core::{
-            CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
+            Amount, CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target, WerdyDay,
         };
         use werdy_store::{MemoryStore, OwnerData, Store};
 
@@ -964,7 +972,7 @@ mod tests {
         state.today = next_day;
         state.viewing = next_day;
 
-        let targets = [(DeedId(1), None), (DeedId(2), Some(10))];
+        let targets = [(DeedId(1), None), (DeedId(2), Some(Amount::whole(10)))];
         super::mark_rest_done(&mut state, day, &targets);
         assert_eq!(state.mark(DeedId(1)), None);
         assert_eq!(state.mark(DeedId(2)), None);
@@ -972,7 +980,7 @@ mod tests {
 
         super::mark_rest_done(&mut state, next_day, &targets);
         assert_eq!(state.mark(DeedId(1)), Some(Mark::Done));
-        assert_eq!(state.mark(DeedId(2)), Some(Mark::Count(10)));
+        assert_eq!(state.mark(DeedId(2)), Some(Mark::Count(Amount::whole(10))));
     }
 
     #[test]

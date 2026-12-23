@@ -150,6 +150,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::Amount;
     use crate::{
         CalendarSettings, CategoryKey, DayNote, DeedNote, DeedRule, ExcuseCredit, HijriOffset,
         Mark, MarkEntry, Marks, NoteId, Schedule, Target, Weekday,
@@ -242,9 +243,9 @@ mod tests {
         mark(&mut sheet.marks, 1, day(1), Mark::Done);
         mark(&mut sheet.marks, 1, day(2), Mark::Partial(Fraction::HALF));
         mark(&mut sheet.marks, 1, day(3), Mark::Missed);
-        mark(&mut sheet.marks, 1, day(4), Mark::Count(10));
-        mark(&mut sheet.marks, 1, day(5), Mark::Count(0));
-        mark(&mut sheet.marks, 1, day(6), Mark::Count(3));
+        mark(&mut sheet.marks, 1, day(4), Mark::Count(Amount::whole(10)));
+        mark(&mut sheet.marks, 1, day(5), Mark::Count(Amount::whole(0)));
+        mark(&mut sheet.marks, 1, day(6), Mark::Count(Amount::whole(3)));
         assert_eq!(
             sheet.cells(1, 7),
             [

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit, Mark,
-    MarkEntry, OwnerRecords, Schedule, Score, SlotKey, Target, WerdyDay, score,
+    Amount, CalendarSettings, CategoryKey, DayNote, Deed, DeedId, DeedRule, Error, ExcuseCredit,
+    Mark, MarkEntry, OwnerRecords, Schedule, Score, SlotKey, Target, WerdyDay, score,
 };
 
 fn day(number: u8) -> Result<WerdyDay, Error> {
@@ -95,7 +95,7 @@ fn half_credit_keeps_a_higher_partial() -> Result<(), Error> {
     let deeds = [deed(1, scored_day, Some(Target::new(5, "pages")?))];
     let marks = Marks::from([(
         (DeedId(1), scored_day),
-        MarkEntry::new(Mark::Count(3), scored_day),
+        MarkEntry::new(Mark::Count(Amount::whole(3)), scored_day),
     )]);
     let day_notes = DayNotes::from([(
         scored_day,

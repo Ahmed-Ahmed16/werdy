@@ -594,7 +594,7 @@ fn mark_label(i18n: &super::context::I18n, mark: Mark) -> String {
         Mark::Done => i18n.t("mark-done"),
         Mark::Partial(_) => i18n.t("mark-partial"),
         Mark::Missed => i18n.t("mark-missed"),
-        Mark::Count(count) => i18n.num(count),
+        Mark::Count(count) => i18n.amount(count),
     }
 }
 
