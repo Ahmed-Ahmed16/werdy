@@ -13,7 +13,7 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 * #490: merged `main` into its branch `claude/happy-curie-29lz5y`, solved the conflicts and added the render test the review asked for. App tests (792) and native clippy pass.
 * Later the same day: #490 has green CI, and its debate review (Claude and Codex) found nothing. It was waiting for the owner's look at the row. It merged later on 2026-12-23, and its review thread is resolved.
 * Transcribed the adhkar pictures into `docs/context/adhkar-texts.md` and installed the `ui-research` skill.
-* 2026-12-24: the owner read the lists and answered (Part 1). An agent checked the tashkil against hadith and Hisn al Muslim pages and added a proposed text to `docs/context/adhkar-texts.md`.
+* 2026-12-24: the owner read the lists, answered (Part 1), and approved the corrected text in `docs/context/adhkar-texts.md`.
 
 **Next, in order**
 
@@ -26,8 +26,7 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 
 **Still open with the owner**
 
-* The adhkar texts: his proofreading of `docs/context/adhkar-texts.md`, and whether he accepts the proposed marks in it. Do not fix or fill them from memory.
-* The adhkar sources: the pictures print none. The file lists what source pages report. Some items carry a weak label there, and «حسبي الله» (7 times) is labelled fabricated on one page while others accept it. He decides what stays.
+* The Quran text of Ayat al Kursi and المعوذات for the adhkar screen, from a verified Quran source: ___.
 * The wording the app shows for «الصلاة على النبي»: ___.
 
 ## Found
@@ -47,7 +46,7 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 * **#379:** the deed editor gets a "counts toward" list where the person picks the habit. No guessing from the name.
 * **#301:** two roles, confirmed: a normal user and a cohort watcher (mentor). The other three are dropped.
 * **Google sign in:** the Google Cloud console says "In production".
-* **Adhkar texts and counts:** given as two pictures on 2026-12-23, transcribed in `docs/context/adhkar-texts.md`, waiting for his proofreading. No source is printed on them.
+* **Adhkar texts and counts:** given as two pictures on 2026-12-23, now in `docs/context/adhkar-texts.md`. He approved the text on 2026-12-24. His pictures are the source: agents do not grade the adhkar or look for proofs.
 * **UI research skill** (https://aiforui.dev/skills/ui-research): read, judged safe, installed in `.claude/skills/ui-research/`.
 * **Working method:** he asked the orchestrator to delegate to Sonnet 5.6 subagents at medium or high effort, by how serious the task is.
 
@@ -63,7 +62,7 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 
 ### Adhkar screen (#173)
 
-The texts, counts and his 2026-12-24 answers are in `docs/context/adhkar-texts.md`, not yet proofread. A full screen of its own. Morning and evening only. No custom dhikr in the first version. When a category is finished, one button offers to mark the matching deed, never silently. Counters stay on the phone and start fresh each werdy day. It opens from a card on Today and from the adhkar deed, with no new item in the bottom bar. An earlier plan is in `docs/design/athkar-and-print.md`; these answers win where they differ. Prototype first.
+The texts, counts and his 2026-12-24 answers are in `docs/context/adhkar-texts.md`, approved. He likes the checklist version of the prototype, where a tap on the circle checks a whole item from the list, counted items too, and a tap on the text opens the counter. A full screen of its own. Morning and evening only. No custom dhikr in the first version. When a category is finished, one button offers to mark the matching deed, never silently. Counters stay on the phone and start fresh each werdy day. It opens from a card on Today and from the adhkar deed, with no new item in the bottom bar. An earlier plan is in `docs/design/athkar-and-print.md`; these answers win where they differ. Prototype first.
 
 ### Quran tracking (#423)
 
