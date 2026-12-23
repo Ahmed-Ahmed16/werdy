@@ -62,7 +62,7 @@ Morning has 21 counted adhkar and 3 optional hundreds. Evening has 19 and 3.
 
 The owner approved it on 2026-12-24. All of it, the hundreds included, is copied by script, byte for byte, from the three tables in `docs/context/adhkar-texts.md`: text, counts and stars. That file also holds his rules.
 
-Two things are still to come, and the screen says so: the Quran text of Ayat al Kursi and the Mu'awwidhat, and the wording to show for «الصلاة على النبي», which is shown as a name for now. «سبحان الله وبحمده» has its star in the morning only.
+Two things are still to come, and the screen says so: the Quran text of Ayat al Kursi and the Mu'awwidhat, and the wording to show for «الصلاة على النبي», which is shown as a name for now. In the hundreds, only the tahlil has the star, morning and evening (the owner, 2026-12-24).
 
 ## What the real app should keep as data
 
