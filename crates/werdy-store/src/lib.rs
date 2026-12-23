@@ -704,8 +704,6 @@ impl OwnerData {
         }
     }
 
-    /// Replays rule edits made on the copy. An edit dated before the kept
-    /// deed's latest rule leaves the kept history in place.
     /// The kept deed counts every day the copy counted, so a sign up window
     /// gap on one copy never hides the other copy's marks.
     fn fold_active_days(&mut self, copy: DeedId, kept: DeedId) {
@@ -717,6 +715,9 @@ impl OwnerData {
         }
     }
 
+    /// Replays rule edits made on the copy, taking only the fields each one
+    /// changed. An edit on the copy's creation day replaced its first rule in
+    /// place, so it cannot be told apart from the starter rule and stays out.
     fn fold_rule_edits(&mut self, copy: DeedId, kept: DeedId) {
         let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
             return;
@@ -744,16 +745,22 @@ impl OwnerData {
                     {
                         *kept_deed = revised;
                     }
-                } else if before.is_some()
-                    && kept_deed.rule_on(day) != Some(rule)
-                    && let Err(error) = kept_deed.change_rule(day, rule.clone())
+                    // The upgrade never changes a target or category, so a
+                    // change to either that day is the owner's own edit.
+                    if let Some(old) = before {
+                        let owner_edit = DeedRule {
+                            schedule: old.schedule.clone(),
+                            slot: old.slot.clone(),
+                            ..rule.clone()
+                        };
+                        if let Some(revised) = fold_edit(kept_deed, day, old, &owner_edit) {
+                            *kept_deed = revised;
+                        }
+                    }
+                } else if let Some(old) = before
+                    && let Some(revised) = fold_edit(kept_deed, day, old, rule)
                 {
-                    // An edit dated before the kept deed's latest rule leaves
-                    // the kept history in place. The kept deed is the oldest
-                    // copy, so no edit starts before it and no other error is
-                    // expected. A debug build stops on one, so a test finds
-                    // it; a release keeps the history.
-                    debug_assert_eq!(error, werdy_core::Error::RuleBeforeLatest);
+                    *kept_deed = revised;
                 }
             }
             if let Some(friday) = upgrade_day.and_then(friday_on_or_after) {
@@ -767,6 +774,19 @@ impl OwnerData {
             }
         }
     }
+}
+
+/// Puts one edit of the removed copy onto the kept deed from `day`. A field
+/// the kept deed changed on a later day keeps the kept history.
+fn fold_edit(kept: &Deed, day: WerdyDay, before: &DeedRule, after: &DeedRule) -> Option<Deed> {
+    let current = kept.rule_on(day)?;
+    let edited = kept
+        .rule_versions()
+        .filter(|(from, _)| *from > day)
+        .fold(current.with_changes(before, after), |edited, (_, later)| {
+            edited.with_changes(later, current)
+        });
+    kept.with_field_edit(day, current, &edited)
 }
 
 fn excludes_friday(schedule: &Schedule) -> bool {

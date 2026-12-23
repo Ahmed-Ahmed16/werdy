@@ -1,4 +1,5 @@
 mod reminders;
+mod stale_edits;
 
 use std::cell::Cell;
 use std::collections::BTreeSet;

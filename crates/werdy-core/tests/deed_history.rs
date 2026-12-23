@@ -300,3 +300,48 @@ fn a_past_archive_that_ends_later_leaves_the_deed_active_later() -> Result<(), E
     assert!(deed.is_active_on_or_after(day(21)?));
     Ok(())
 }
+
+#[test]
+fn a_field_edit_carries_forward_until_a_later_rule_has_its_own_value() -> Result<(), Error> {
+    let mut deed = Deed::new(DeedId(1), day(20)?, daily());
+    let slot = |key: &str| SlotKey::new(key);
+    let weekdays = DeedRule {
+        schedule: Schedule::Weekdays(BTreeSet::from([Weekday::Saturday])),
+        ..daily()
+    };
+    let asr = DeedRule {
+        slot: slot("asr"),
+        ..weekdays.clone()
+    };
+    deed.change_rule(day(22)?, weekdays.clone())?;
+    deed.change_rule(day(23)?, asr.clone())?;
+    // Back to the old slot on purpose, so the edit does not return here.
+    deed.change_rule(day(24)?, weekdays.clone())?;
+    let moved = DeedRule {
+        slot: slot("fajr"),
+        ..daily()
+    };
+
+    let edited = deed
+        .with_field_edit(day(21)?, &daily(), &moved)
+        .ok_or(Error::RuleBeforeCreation)?;
+
+    assert_eq!(edited.rule_on(day(20)?), Some(&daily()));
+    assert_eq!(edited.rule_on(day(21)?), Some(&moved));
+    assert_eq!(
+        edited.rule_on(day(22)?),
+        Some(&DeedRule {
+            slot: slot("fajr"),
+            ..weekdays.clone()
+        })
+    );
+    assert_eq!(edited.rule_on(day(23)?), Some(&asr));
+    assert_eq!(edited.rule_on(day(24)?), Some(&weekdays));
+    // An edit that changes nothing adds no rule version.
+    assert_eq!(
+        deed.with_field_edit(day(25)?, &daily(), &daily()),
+        Some(deed.clone())
+    );
+    assert_eq!(deed.with_field_edit(day(19)?, &daily(), &moved), None);
+    Ok(())
+}
