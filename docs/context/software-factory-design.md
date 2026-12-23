@@ -159,7 +159,7 @@ Each of these needs the owner's yes, because it changes a rule he wrote.
 
 Step 3 reports before it blocks because a mistake in the gate would otherwise stop the other sessions working on werdy. If the gate breaks after step 4, the owner removes it from the required checks in the GitHub settings.
 
-**The part the owner types himself:** the function in step 2 that takes the changed files and the risky list and returns the level. It is short, and it is the centre of the factory.
+The owner writes no code here. The agent writes it and explains it (owner, 2026-12-24).
 
 **The trial issue.** No open issue fits today. #506 is small, but another session has started it. The others are parked, wait for a prototype, need a migration or a phone, or touch risky paths. The trial should be a visible change of one or two files with no risky path, picked when step 5 starts.
 
