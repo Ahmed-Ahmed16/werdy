@@ -1,0 +1,60 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "werdy-web",
+      "runtimeExecutable": "dx",
+      "runtimeArgs": [
+        "serve",
+        "--platform",
+        "web",
+        "--package",
+        "werdy-app",
+        "--port",
+        "8080",
+        "--open",
+        "false"
+      ],
+      "port": 8080,
+      "env": {
+        "RUSTUP_TOOLCHAIN": "stable-x86_64-pc-windows-msvc",
+        "CARGO_TARGET_DIR": "D:\\werdy\\target-codex"
+      }
+    },
+    {
+      "name": "werdy-unmarked",
+      "runtimeExecutable": "dx",
+      "runtimeArgs": [
+        "serve",
+        "--platform",
+        "web",
+        "--package",
+        "werdy-app",
+        "--port",
+        "8081",
+        "--open",
+        "false"
+      ],
+      "cwd": ".claude/worktrees/unmarked",
+      "port": 8081,
+      "env": {
+        "RUSTUP_TOOLCHAIN": "stable-x86_64-pc-windows-msvc",
+        "CARGO_TARGET_DIR": "D:\\werdy\\target-codex"
+      }
+    },
+    {
+      "name": "quran-build",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8123",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ahmad/AppData/Local/Temp/claude/s/431381359815/scratchpad/site095"
+      ],
+      "port": 8123
+    }
+  ]
+}
