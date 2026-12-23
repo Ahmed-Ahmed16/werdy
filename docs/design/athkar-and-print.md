@@ -4,6 +4,8 @@ Two independent proposals for the existing tickets. A reader can use the Athkar 
 
 ## Athkar reader
 
+**Replaced.** The adhkar screen spec, [issue #528](https://github.com/Ahmed-Ahmed16/werdy/issues/528), replaces this section (decision 0076). Where the two differ, the spec wins. The text below is kept as the earlier proposal.
+
 Someone opens **Athkar** from Today, chooses Morning or Evening, reads each dhikr in full and sees the prescribed count alongside it. For a single recitation, one tap checks it off. For a repeated recitation, one tap advances the count by one. Show “2 of 3”, an accessible button name and an Undo action. Stop at the target. Preserve the reading position and progress when the user leaves and returns. The current five navigation items can stay in place. Sleep is an additional preset once its texts and counts are approved. [Reader requirements and reference app](https://github.com/Ahmed-Ahmed16/werdy/issues/173)
 
 * Package the approved Arabic text, item order, target and source credit with the app. Give categories and items stable keys. Separate the original Arabic from translated interface labels and any reviewed translation of the recitation. The current starter catalog supplies deed names and identifiers. The full reader text, references, targets and permission to redistribute that collection are still needed from the owner. The reference app supplies interaction ideas. [Owner's clarification](https://github.com/Ahmed-Ahmed16/werdy/issues/173#issuecomment-6930707528)
@@ -27,6 +29,8 @@ Start with a local HTML print view and system Save as PDF. Set paper to A4 lands
 **Acceptance.** Build a synthetic week and month with starter and custom deeds, a long Arabic name, a count target, an archived deed, a dated rule change, a Friday deed and both a legacy day excuse and a later deed note. Verify the printed signs and credit explain the score without including the note text. Compare printed cell values and totals to the on screen sheet and Reports. Test a month crossing a year, a partial week and an empty range. Print in Arabic and English, offline after opening the app once. Check page breaks, repeated dates, selectable Arabic text, legibility in grayscale and at normal print size, and that no word or row disappears. Save and reopen one PDF on iPhone Safari and one on Android. Verify cancel leaves local marks and filters intact.
 
 ## Order and owner choices
+
+The reader steps below (2 and 4) are replaced too: [issue #528](https://github.com/Ahmed-Ahmed16/werdy/issues/528) has the reader's tickets and hand checks, and decision 0076 says reading progress never syncs.
 
 1. Inspect one approved original Academy sheet with its instructor credit and collect the reviewed Morning and Evening texts with counts. The transcription already supports the layout spike. Use synthetic recitations and fictitious deeds in early tests.
 2. Under #173, prototype a category, persistent counters and Undo. Then add custom items and optional tracker linking. Confirm whether Sleep and synced reader progress belong in the first release.

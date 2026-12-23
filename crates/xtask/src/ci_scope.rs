@@ -5,8 +5,12 @@ use std::process::Command;
 /// Documentation and the landing site: files no app check reads. The site
 /// has its own `site` job in CI.
 fn outside_app(path: &str) -> bool {
-    // The Rust style tests compile this file into their test binary.
-    if path == "docs/design/tokens.md" {
+    // Rust tests compile these files into their test binaries: the style
+    // tests read the tokens and werdy-data reads the approved adhkar.
+    if matches!(
+        path,
+        "docs/design/tokens.md" | "docs/context/adhkar-texts.md"
+    ) {
         return false;
     }
     path == "README.md"
@@ -52,6 +56,12 @@ mod tests {
         assert!(!needs_app_checks(
             b"README.md\0docs/readme/today.png\0docs/readme/mark.svg\0docs/design/plan.md\0"
         ));
+    }
+
+    #[test]
+    fn approved_adhkar_texts_run_app_checks() {
+        // A test in werdy-data compares these tables with the app's data.
+        assert!(needs_app_checks(b"docs/context/adhkar-texts.md\0"));
     }
 
     #[test]

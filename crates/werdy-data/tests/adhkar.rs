@@ -1,0 +1,256 @@
+use werdy_data::adhkar::{Adhkar, Dhikr, Error, builtin, load, parse};
+
+const APPROVED: &str = include_str!("../../../docs/context/adhkar-texts.md");
+
+/// The text and count of every row in the table under `heading`.
+/// `str::lines` drops the `\r` of a CRLF checkout.
+#[allow(clippy::expect_used, clippy::panic)]
+fn approved(heading: &str) -> Vec<(&'static str, u32)> {
+    let mut rows = Vec::new();
+    for line in APPROVED
+        .lines()
+        .skip_while(|line| !line.starts_with(heading))
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
+        .filter(|line| line.starts_with('|'))
+        // The header and divider rows.
+        .skip(2)
+    {
+        let cells: Vec<&str> = line
+            .strip_prefix("| ")
+            .and_then(|line| line.strip_suffix(" |"))
+            .map(|cells| cells.split(" | ").collect())
+            .unwrap_or_default();
+        let [number, text, count] = cells[..] else {
+            panic!("a badly formed table row: {line}");
+        };
+        assert_eq!(number.parse(), Ok(rows.len() + 1), "row under {heading}");
+        rows.push((text, count.parse().expect("a count")));
+    }
+    assert!(!rows.is_empty(), "no table under {heading}");
+    rows
+}
+
+fn shipped(items: &[Dhikr]) -> Vec<(&str, u32)> {
+    items
+        .iter()
+        .map(|item| (item.text.as_str(), item.count))
+        .collect()
+}
+
+#[allow(clippy::expect_used)]
+fn shipped_adhkar() -> Adhkar {
+    builtin().expect("the shipped adhkar load")
+}
+
+#[test]
+fn the_shipped_text_and_counts_match_the_approved_tables() {
+    let adhkar = shipped_adhkar();
+    let keys: Vec<&str> = adhkar.lists.iter().map(|list| list.key.as_str()).collect();
+    assert_eq!(keys, ["morning", "evening"]);
+    assert_eq!(shipped(&adhkar.lists[0].items), approved("## Morning"));
+    assert_eq!(shipped(&adhkar.lists[1].items), approved("## Evening"));
+    assert_eq!(shipped(&adhkar.hundreds.items), approved("## The hundreds"));
+    // The tables approve no wording for the names, so none may ship.
+    let mut all = adhkar.lists.iter().flat_map(|list| &list.items);
+    assert!(all.all(|item| item.full_text.is_none()));
+    assert!(
+        adhkar
+            .hundreds
+            .items
+            .iter()
+            .all(|item| item.full_text.is_none())
+    );
+}
+
+/// A small valid file. Tests break one part of it at a time.
+const SMALL: &str = r#"
+move_on_ms = 700
+bead_group = 10
+tashkil_on = true
+text_step = 2
+
+[hundreds]
+position = "end"
+required = false
+
+[[hundreds.items]]
+key = "h_one"
+text = "hundred"
+count = 100
+
+[[lists]]
+key = "morning"
+deeds = ["morning_adhkar"]
+
+[[lists.items]]
+key = "m_one"
+text = "first"
+count = 1
+
+[[lists]]
+key = "evening"
+deeds = ["evening_adhkar"]
+
+[[lists.items]]
+key = "e_one"
+text = "second"
+count = 3
+"#;
+
+const SMALL_FTL: &str = "adhkar-list-morning = Morning\nadhkar-list-evening = Evening\n";
+
+/// The error for `SMALL` with `from` replaced by `to`.
+#[allow(clippy::expect_used)]
+fn broken(from: &str, to: &str) -> Error {
+    assert!(SMALL.contains(from), "{from}");
+    let catalog = werdy_data::builtin().expect("the shipped starter sets load");
+    parse(&SMALL.replacen(from, to, 1), &catalog).expect_err(to)
+}
+
+#[test]
+fn the_small_file_loads() {
+    let catalog = werdy_data::builtin().expect("the shipped starter sets load");
+    let adhkar = load(SMALL, &catalog, SMALL_FTL, SMALL_FTL).expect("a valid file");
+    assert_eq!(adhkar.hundreds.items[0].count, 100);
+}
+
+#[test]
+fn an_unknown_field_is_refused() {
+    assert!(matches!(
+        broken("count = 1\n", "count = 1\nstarred = true\n"),
+        Error::Parse(_)
+    ));
+}
+
+#[test]
+fn a_key_is_used_once_in_the_whole_file() {
+    let repeated = |kind, key: &str| Error::DuplicateKey {
+        kind,
+        key: key.into(),
+    };
+    // Across two lists, and between a list and the hundreds.
+    assert_eq!(broken("e_one", "m_one"), repeated("dhikr", "m_one"));
+    assert_eq!(broken("m_one", "h_one"), repeated("dhikr", "h_one"));
+    assert_eq!(
+        broken("key = \"evening\"", "key = \"morning\""),
+        repeated("list", "morning")
+    );
+}
+
+#[test]
+fn every_list_has_a_dhikr() {
+    assert_eq!(
+        broken(
+            "[[lists.items]]\nkey = \"m_one\"\ntext = \"first\"\ncount = 1\n",
+            "items = []\n"
+        ),
+        Error::EmptyList {
+            list: "morning".into()
+        }
+    );
+}
+
+#[test]
+fn a_count_is_at_least_one() {
+    assert_eq!(
+        broken("count = 100", "count = 0"),
+        Error::ZeroCount {
+            key: "h_one".into()
+        }
+    );
+}
+
+#[test]
+fn a_text_is_never_empty() {
+    let empty = |key: &str| Error::EmptyText { key: key.into() };
+    assert_eq!(broken("text = \"first\"", "text = \" \""), empty("m_one"));
+    assert_eq!(
+        broken("count = 3\n", "count = 3\nfull_text = \"\"\n"),
+        empty("e_one")
+    );
+}
+
+#[test]
+fn a_list_marks_only_starter_deeds_no_other_list_has() {
+    assert_eq!(
+        broken("\"morning_adhkar\"", "\"no_such_deed\""),
+        Error::UnknownDeed {
+            list: "morning".into(),
+            deed: "no_such_deed".into()
+        }
+    );
+    assert_eq!(
+        broken("\"evening_adhkar\"", "\"morning_adhkar\""),
+        Error::DeedInTwoLists {
+            deed: "morning_adhkar".into()
+        }
+    );
+}
+
+#[test]
+fn the_behaviour_numbers_are_in_range() {
+    assert_eq!(
+        broken("bead_group = 10", "bead_group = 0"),
+        Error::ZeroBeadGroup
+    );
+    assert_eq!(
+        broken("text_step = 2", "text_step = 5"),
+        Error::TextStep { step: 5 }
+    );
+}
+
+#[test]
+fn every_list_has_a_name_in_both_languages() {
+    let catalog = werdy_data::builtin().expect("the shipped starter sets load");
+    let morning_only = "adhkar-list-morning = Morning\n";
+    let missing = |locale| Error::MissingName {
+        locale,
+        name: "adhkar-list-evening".into(),
+    };
+    assert_eq!(
+        load(SMALL, &catalog, morning_only, SMALL_FTL),
+        Err(missing("ar"))
+    );
+    assert_eq!(
+        load(SMALL, &catalog, SMALL_FTL, morning_only),
+        Err(missing("en"))
+    );
+    // A message with no value names nothing.
+    let no_value = "adhkar-list-morning = Morning\nadhkar-list-evening = \n";
+    assert_eq!(
+        load(SMALL, &catalog, SMALL_FTL, no_value),
+        Err(missing("en"))
+    );
+}
+
+#[test]
+fn the_shipped_lists_mark_their_adhkar_deeds_and_the_names_are_flagged() {
+    let adhkar = shipped_adhkar();
+    assert_eq!(
+        adhkar.lists[0].deeds,
+        ["morning_adhkar", "lv_morning_adhkar"]
+    );
+    assert_eq!(
+        adhkar.lists[1].deeds,
+        ["evening_adhkar", "lv_evening_adhkar"]
+    );
+    let names_only: Vec<&str> = adhkar
+        .lists
+        .iter()
+        .flat_map(|list| &list.items)
+        .chain(&adhkar.hundreds.items)
+        .filter(|item| item.name_only)
+        .map(|item| item.key.as_str())
+        .collect();
+    assert_eq!(
+        names_only,
+        [
+            "m_kursi",
+            "m_muawwidhat",
+            "e_kursi",
+            "e_muawwidhat",
+            "h_salah"
+        ]
+    );
+}
