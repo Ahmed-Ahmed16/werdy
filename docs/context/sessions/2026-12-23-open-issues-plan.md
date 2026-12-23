@@ -32,7 +32,7 @@ Say "yes to all" or name the exceptions.
 1. **Pull request #516** (import works once): green and ready to merge. Look at the screenshots and say yes.
 2. **Pull request #490** (a student whose numbers failed is listed, not dropped): it conflicts with `main` and lacks a render test. An agent fixes both, then you look at the row in Arabic and English.
 3. **Google sign in mode** (#422): in the Google Cloud console, check that the consent screen is "In production" and not "Testing". In Testing, only listed test users can sign in, which would stop the 10 to 20 Quran students.
-4. **Reminders**: the phone checks listed in pull request #520.
+4. **Reminders** (#520): on your phone, set the battery use of Chrome to unrestricted and take it off any sleeping apps list. The server sends on time, so what is still late after that fix is likely the phone. Tell us if any reminder is late or missing after 2026-12-22.
 5. **Adhkar texts** (#173): the morning and evening texts, the count of each and the source you trust. No agent will write these from memory.
 6. **An Android phone** for #484 (printing) and **an iPhone** for #384 (IPA), when those builds exist.
 7. Optional: add the repository variable `SUPABASE_PROJECT_REF`. A fallback works until then.
