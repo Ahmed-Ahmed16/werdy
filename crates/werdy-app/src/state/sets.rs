@@ -87,6 +87,7 @@ impl AppState {
             deed: Box::new(deed.clone()),
             name: name.clone(),
             created: true,
+            edits: None,
         };
         if !self.data.first_run_complete {
             self.data.first_run.setup_deed_ids.insert(id);
