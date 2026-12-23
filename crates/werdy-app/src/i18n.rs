@@ -262,6 +262,7 @@ impl Texts {
         };
         Self::format(
             entry.get_or_init(|| bundle(language, sources, digits)),
+            language,
             key,
             args,
         )
@@ -269,6 +270,7 @@ impl Texts {
 
     fn format(
         bundle: &FluentBundle<FluentResource>,
+        language: Language,
         key: &str,
         args: &[(&str, FluentValue<'_>)],
     ) -> String {
@@ -278,6 +280,9 @@ impl Texts {
         let mut fluent_args = FluentArgs::new();
         for (name, value) in args {
             fluent_args.set(*name, value.clone());
+            if language == Language::Arabic {
+                fluent_args.set(format!("{name}-form"), arabic_plural_selector(value));
+            }
         }
         let mut errors = Vec::new();
         bundle
@@ -298,13 +303,63 @@ fn bundle(language: Language, sources: &[&str], digits: Digits) -> FluentBundle<
         }));
     }
     for source in sources {
-        let resource = match FluentResource::try_new((*source).to_owned()) {
+        let source = match language {
+            Language::Arabic => select_on_plural_form(source),
+            Language::English => (*source).to_owned(),
+        };
+        let resource = match FluentResource::try_new(source) {
             Ok(resource) => resource,
             Err((partial, _errors)) => partial,
         };
         bundle.add_resource_overriding(resource);
     }
     bundle
+}
+
+/// Points every `$name ->` selector at `$name-form`. Only the selector moves,
+/// so `{ $name }` still shows the real number (#506).
+fn select_on_plural_form(source: &str) -> String {
+    let mut pieces = source.split("->").peekable();
+    let mut rewritten = String::with_capacity(source.len());
+    while let Some(piece) = pieces.next() {
+        if pieces.peek().is_none() {
+            rewritten.push_str(piece);
+            break;
+        }
+        let head = piece.trim_end();
+        let before_name =
+            head.trim_end_matches(|ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'));
+        if before_name.ends_with('$') && before_name.len() < head.len() {
+            rewritten.push_str(head);
+            rewritten.push_str("-form");
+            rewritten.push_str(&piece[head.len()..]);
+        } else {
+            rewritten.push_str(piece);
+        }
+        rewritten.push_str("->");
+    }
+    rewritten
+}
+
+/// What an Arabic selector matches on. Arabic picks the noun by the last two
+/// digits, but the plural library compares the whole number (#506). So from
+/// 100 up we name the form here. Every other value goes to the library as is.
+fn arabic_plural_selector<'a>(value: &FluentValue<'a>) -> FluentValue<'a> {
+    match value {
+        FluentValue::Number(number)
+            if number.value.fract() == 0.0 && number.value.abs() >= 100.0 =>
+        {
+            let last_two = number.value.abs() % 100.0;
+            FluentValue::from(if (3.0..=10.0).contains(&last_two) {
+                "few"
+            } else if (11.0..=99.0).contains(&last_two) {
+                "many"
+            } else {
+                "other"
+            })
+        }
+        _ => value.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -682,6 +737,101 @@ mod tests {
                     let rendered = rendered.replace(['\u{2068}', '\u{2069}'], "");
                     assert!(rendered.contains(english[index]), "{key}: {rendered}");
                 }
+            }
+        }
+    }
+
+    /// Arabic picks the noun by the last two digits, so 103 reads like 3 and
+    /// 117 like 17 (#506). The plural library compares the whole number.
+    #[test]
+    fn arabic_counts_above_one_hundred_follow_the_last_two_digits() {
+        let texts = Texts::load();
+        let count = |digits, count: u32| {
+            texts
+                .get_with_digits(
+                    Language::Arabic,
+                    digits,
+                    "first-run-set-count",
+                    &[("count", FluentValue::from(count))],
+                )
+                .replace(['\u{2068}', '\u{2069}'], "")
+        };
+        for (number, noun) in [
+            (3, "أعمال"),
+            (10, "أعمال"),
+            (11, "عملًا"),
+            (99, "عملًا"),
+            (100, "عمل"),
+            (101, "عمل"),
+            (102, "عمل"),
+            (103, "أعمال"),
+            (110, "أعمال"),
+            (111, "عملًا"),
+            (117, "عملًا"),
+            (199, "عملًا"),
+            (200, "عمل"),
+            (203, "أعمال"),
+            (211, "عملًا"),
+            (1000, "عمل"),
+            (1005, "أعمال"),
+        ] {
+            assert_eq!(count(Digits::Western, number), format!("{number} {noun}"));
+        }
+        assert_eq!(count(Digits::Western, 0), "لا أعمال");
+        assert_eq!(count(Digits::Western, 1), "عمل واحد");
+        assert_eq!(count(Digits::Western, 2), "عملان");
+        assert_eq!(count(Digits::ArabicIndic, 117), "١١٧ عملًا");
+    }
+
+    #[test]
+    fn every_arabic_selector_reads_the_plural_form() -> Result<(), String> {
+        let mut selectors = 0;
+        for source in ARABIC {
+            let rewritten = super::select_on_plural_form(source);
+            message_ids(&rewritten)?;
+            let mut heads = rewritten.split("->").collect::<Vec<_>>();
+            heads.pop();
+            for head in heads {
+                let selector = head.trim_end().rsplit('{').next().unwrap_or_default();
+                let selector = selector.trim();
+                assert!(
+                    selector.starts_with('$') && selector.ends_with("-form"),
+                    "selector not rewritten: {selector}"
+                );
+                selectors += 1;
+            }
+        }
+        assert!(selectors > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn sheet_and_streak_plurals_above_one_hundred_use_few_and_many() {
+        let texts = Texts::load();
+        for (key, argument, few, many) in [
+            ("note-count", "count", "103 ملاحظات", "117 ملاحظة"),
+            (
+                "sheet-milestone-chip",
+                "days",
+                "103 أيام من التدوين",
+                "117 يومًا من التدوين",
+            ),
+            ("streak-days-unit", "days", "أيام", "يومًا"),
+            (
+                "streak-best",
+                "days",
+                "أفضل ستريك لك: 103 أيام",
+                "أفضل ستريك لك: 117 يومًا",
+            ),
+        ] {
+            for (number, expected) in [(103, few), (117, many)] {
+                let args = [(argument, FluentValue::from(number))];
+                let rendered = texts.get(Language::Arabic, key, &args);
+                assert_eq!(
+                    rendered.replace(['\u{2068}', '\u{2069}'], ""),
+                    expected,
+                    "{key}"
+                );
             }
         }
     }
