@@ -217,6 +217,12 @@
       "skillPath": "skills/engineering/triage/SKILL.md",
       "computedHash": "453a7a098edcbec2a6ef67f8aa6720433672ebdf93023c90cefa79f160c72599"
     },
+    "ui-research": {
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "skillPath": "skills/ui-research/SKILL.md",
+      "computedHash": "877abca3cb25cee9eb4d2d7846e851977f30929fc02b954be5524f98ce29735e"
+    },
     "vibe-delegate": {
       "source": "amElnagdy/delegate-skills",
       "sourceType": "github",
