@@ -13,6 +13,7 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 * #490: merged `main` into its branch `claude/happy-curie-29lz5y`, solved the conflicts and added the render test the review asked for. App tests (792) and native clippy pass.
 * Later the same day: #490 has green CI, and its debate review (Claude and Codex) found nothing. It was waiting for the owner's look at the row. It merged later on 2026-12-23, and its review thread is resolved.
 * Transcribed the adhkar pictures into `docs/context/adhkar-texts.md` and installed the `ui-research` skill.
+* 2026-12-24: the owner read the lists and answered (Part 1). An agent checked the tashkil against hadith and Hisn al Muslim pages and added a proposed text to `docs/context/adhkar-texts.md`.
 
 **Next, in order**
 
@@ -25,8 +26,9 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 
 **Still open with the owner**
 
-* The adhkar texts: his proofreading of `docs/context/adhkar-texts.md`. Do not fix or fill them from memory.
-* The adhkar hadith source: ___. The pictures print no source and no reviewer.
+* The adhkar texts: his proofreading of `docs/context/adhkar-texts.md`, and whether he accepts the proposed marks in it. Do not fix or fill them from memory.
+* The adhkar sources: the pictures print none. The file lists what source pages report. Some items carry a weak label there, and «حسبي الله» (7 times) is labelled fabricated on one page while others accept it. He decides what stays.
+* The wording the app shows for «الصلاة على النبي»: ___.
 
 ## Found
 
@@ -49,11 +51,19 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 * **UI research skill** (https://aiforui.dev/skills/ui-research): read, judged safe, installed in `.claude/skills/ui-research/`.
 * **Working method:** he asked the orchestrator to delegate to Sonnet 5.6 subagents at medium or high effort, by how serious the task is.
 
+**Decided by the owner, 2026-12-24:**
+
+* **The 3** covers only المعوذات. Ayat al Kursi is said once, so they are two items. **«سبحان الله وبحمده»** 100 is for morning and evening.
+* **Three adhkar of 100** for both lists: «سبحان الله وبحمده», «الصلاة على النبي» and the tahlil. Source: his message, not the pictures.
+* **They are optional** in the first version, at the very end (or the very beginning), never in the middle, with counters. They are not needed to finish the adhkar or mark the deed. Keep that as a data flag. Our reading, not said in words: the two items printed as 10 stay in the main list as normal items.
+* **Tashkil** can be shown or hidden. One vocalised text per item is stored and the plain form is derived in code.
+* **Quran page (#423):** prototype variant A is approved. Amounts, units and labels are data, not hard coded, and he wants decimals such as 20.5. Counts are whole numbers in the app and on the server today, so this needs a migration and belongs to the Quran spec.
+
 ## Part 2: answers per feature
 
 ### Adhkar screen (#173)
 
-The texts and counts are in `docs/context/adhkar-texts.md`, not yet proofread. A full screen of its own. Morning and evening only. No custom dhikr in the first version. When a category is finished, one button offers to mark the matching deed, never silently. Counters stay on the phone and start fresh each werdy day. It opens from a card on Today and from the adhkar deed, with no new item in the bottom bar. An earlier plan is in `docs/design/athkar-and-print.md`; these answers win where they differ. Prototype first.
+The texts, counts and his 2026-12-24 answers are in `docs/context/adhkar-texts.md`, not yet proofread. A full screen of its own. Morning and evening only. No custom dhikr in the first version. When a category is finished, one button offers to mark the matching deed, never silently. Counters stay on the phone and start fresh each werdy day. It opens from a card on Today and from the adhkar deed, with no new item in the bottom bar. An earlier plan is in `docs/design/athkar-and-print.md`; these answers win where they differ. Prototype first.
 
 ### Quran tracking (#423)
 
@@ -65,7 +75,7 @@ A separate screen where a person tracks pages, a surah or a juz. His answers:
 * A teacher sees the same screen, read only.
 * It has a revision plan with daily amounts the person sets, for example memorise one page (or half a page) and revise 20 pages a day.
 
-Not asked clearly enough the first time: how someone enters what they had memorised before using werdy. Show it in the prototype, for example ticking whole surahs or juz once. Prototype first, then a spec.
+Not asked clearly enough the first time: how someone enters what they had memorised before using werdy. Show it in the prototype, for example ticking whole surahs or juz once. Prototype first, then a spec. On 2026-12-24 he approved variant A of the prototype (Part 1).
 
 ### View as another role (#301)
 
