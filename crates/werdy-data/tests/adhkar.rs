@@ -12,22 +12,20 @@ fn approved(heading: &str) -> Vec<(&'static str, u32)> {
         .skip_while(|line| !line.starts_with(heading))
         .skip(1)
         .take_while(|line| !line.starts_with("## "))
+        .filter(|line| line.starts_with('|'))
+        // The header and divider rows.
+        .skip(2)
     {
-        let Some(cells) = line
+        let cells: Vec<&str> = line
             .strip_prefix("| ")
             .and_then(|line| line.strip_suffix(" |"))
-        else {
-            continue;
-        };
-        let cells: Vec<&str> = cells.split(" | ").collect();
+            .map(|cells| cells.split(" | ").collect())
+            .unwrap_or_default();
         let [number, text, count] = cells[..] else {
-            panic!("a table row needs three cells: {line}");
+            panic!("a badly formed table row: {line}");
         };
-        // The header and divider rows have no number.
-        if let Ok(number) = number.parse::<usize>() {
-            assert_eq!(number, rows.len() + 1, "row numbers under {heading}");
-            rows.push((text, count.parse().expect("a count")));
-        }
+        assert_eq!(number.parse(), Ok(rows.len() + 1), "row under {heading}");
+        rows.push((text, count.parse().expect("a count")));
     }
     assert!(!rows.is_empty(), "no table under {heading}");
     rows
@@ -53,6 +51,16 @@ fn the_shipped_text_and_counts_match_the_approved_tables() {
     assert_eq!(shipped(&adhkar.lists[0].items), approved("## Morning"));
     assert_eq!(shipped(&adhkar.lists[1].items), approved("## Evening"));
     assert_eq!(shipped(&adhkar.hundreds.items), approved("## The hundreds"));
+    // The tables approve no wording for the names, so none may ship.
+    let mut all = adhkar.lists.iter().flat_map(|list| &list.items);
+    assert!(all.all(|item| item.full_text.is_none()));
+    assert!(
+        adhkar
+            .hundreds
+            .items
+            .iter()
+            .all(|item| item.full_text.is_none())
+    );
 }
 
 /// A small valid file. Tests break one part of it at a time.
@@ -206,6 +214,12 @@ fn every_list_has_a_name_in_both_languages() {
     );
     assert_eq!(
         load(SMALL, &catalog, SMALL_FTL, morning_only),
+        Err(missing("en"))
+    );
+    // A message with no value names nothing.
+    let no_value = "adhkar-list-morning = Morning\nadhkar-list-evening = \n";
+    assert_eq!(
+        load(SMALL, &catalog, SMALL_FTL, no_value),
         Err(missing("en"))
     );
 }
