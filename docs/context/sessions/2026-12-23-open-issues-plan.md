@@ -11,12 +11,12 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 * Closed as done: #498, #426, #216, #215, #171, #442, #443, #445, #448. Closed as not planned: #218 and #422. Pull request #487 (Excel and CSV import) was closed without merging.
 * Merged #516 (import works once). The owner said import works.
 * #490: merged `main` into its branch `claude/happy-curie-29lz5y`, solved the conflicts and added the render test the review asked for. App tests (792) and native clippy pass.
-* Later the same day: #490 has green CI, and its debate review (Claude and Codex) found nothing. It waits for the owner's look at the row.
+* Later the same day: #490 has green CI, and its debate review (Claude and Codex) found nothing. It was waiting for the owner's look at the row. It merged later on 2026-12-23, and its review thread is resolved.
 * Transcribed the adhkar pictures into `docs/context/adhkar-texts.md` and installed the `ui-research` skill.
 
 **Next, in order**
 
-1. #490: CI is green and the review found nothing. Show the owner the row in Arabic and English, then merge. Resolve the CodeRabbit thread about the missing render test.
+1. #490: merged. Nothing left to do on it.
 2. #506, then #411 (part 3 below has the cause and the first test of each).
 3. Release 0.9.0. The model is #477: version, What's new, release notes, then the tag. `main` had 28 commits after 0.8.6 before this session. The owner marks a release stable himself (0065).
 4. #495, sync the sign up window. It needs a migration, and #301 may need one too, so do them one at a time.
@@ -25,7 +25,6 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 
 **Still open with the owner**
 
-* #490: his look at the row in Arabic and English.
 * The adhkar texts: his proofreading of `docs/context/adhkar-texts.md`. Do not fix or fill them from memory.
 * The adhkar hadith source: ___. The pictures print no source and no reviewer.
 
