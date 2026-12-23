@@ -117,7 +117,10 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
     Ok(state)
 }
 
-fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
+fn reset_demo(
+    store: &dyn werdy_store::Store,
+    reading: &werdy_store::AdhkarPhone,
+) -> Result<AppState, String> {
     let today = demo_today()?;
     let mut records = demo::demo_records(today).map_err(|error| error.to_string())?;
     records.demo_generation = Some(platform::demo_generation());
@@ -129,6 +132,8 @@ fn reset_demo(store: &dyn werdy_store::Store) -> Result<AppState, String> {
     let mut settled = AppState::start(&scratch, today, starter::slot_order());
     settled.settle_badges_on_open(&scratch);
     records.celebrated_badges = settled.data.celebrated_badges.clone();
+    // The demo's adhkar counts go with its records.
+    reading.clear().map_err(|error| error.to_string())?;
     store.save(&records).map_err(|error| error.to_string())?;
     Ok(AppState::start(store, today, starter::slot_order()))
 }
@@ -193,11 +198,11 @@ fn worker_look_script(palette: &str) -> String {
 mod tests {
     use std::rc::Rc;
     use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey};
-    use werdy_store::{MemoryStore, Store};
+    use werdy_store::{AdhkarPhone, MemoryStore, MemoryText, Store};
 
     use super::{
-        reset_demo, start_app_state, sync_document_theme_script, theme_color_pair, theme_colors,
-        theme_script, worker_look_script,
+        demo_today, reset_demo, start_app_state, sync_document_theme_script, theme_color_pair,
+        theme_colors, theme_script, worker_look_script,
     };
     use crate::account::{AccountStore, storage::MemoryVault};
     use crate::platform::DataMode;
@@ -362,7 +367,7 @@ mod tests {
         first.save_to(&store);
         assert_eq!(first.mark(marked), Some(Mark::Done));
 
-        second = reset_demo(&store)?;
+        second = reset_demo(&store, &demo_reading())?;
         let fresh = store.load()?.ok_or("missing demo records")?;
         first.reload_from(&store);
         second.reload_from(&store);
@@ -381,7 +386,7 @@ mod tests {
     #[test]
     fn a_reset_demo_opens_calmly_like_a_cold_start() -> Result<(), Box<dyn std::error::Error>> {
         let store = demo_store();
-        let fresh = reset_demo(&store)?;
+        let fresh = reset_demo(&store, &demo_reading())?;
         assert!(fresh.data.celebrated_badges.is_some(), "badges settled");
         assert_eq!(fresh.badge_moment(), None);
         assert_eq!(
@@ -389,6 +394,22 @@ mod tests {
             fresh.data.celebrated_badges,
             "the settled list is saved"
         );
+        Ok(())
+    }
+
+    fn demo_reading() -> AdhkarPhone {
+        AdhkarPhone::new(Rc::new(MemoryText::default()))
+    }
+
+    #[test]
+    fn a_reset_demo_also_forgets_the_demo_counts() -> Result<(), Box<dyn std::error::Error>> {
+        let reading = demo_reading();
+        let today = demo_today()?;
+        reading
+            .update(today, |record| record.prefs.text_step = Some(4))
+            .1?;
+        reset_demo(&demo_store(), &reading)?;
+        assert_eq!(reading.load(today).prefs.text_step, None);
         Ok(())
     }
 
@@ -420,7 +441,7 @@ mod tests {
             inner: demo_store(),
             writes_left: std::cell::Cell::new(1),
         };
-        let fresh = reset_demo(&store)?;
+        let fresh = reset_demo(&store, &demo_reading())?;
         let saved = store.load()?.ok_or("missing demo records")?;
         assert!(saved.celebrated_badges.is_some(), "baseline saved");
         assert_eq!(saved.celebrated_badges, fresh.data.celebrated_badges);
@@ -441,7 +462,7 @@ mod tests {
         let before = store.load()?;
 
         store.writes_left.set(0);
-        assert!(reset_demo(&store).is_err());
+        assert!(reset_demo(&store, &demo_reading()).is_err());
         assert!(store.load()? == before, "the old demo stays");
         Ok(())
     }
@@ -454,7 +475,7 @@ mod tests {
         stale.tap(deed_id, Tap::Done);
         stale.save_to(&store);
 
-        let fresh = reset_demo(&store)?;
+        let fresh = reset_demo(&store, &demo_reading())?;
         stale.save_to(&store);
 
         assert!(stale.data == fresh.data, "stale save kept old demo data");
@@ -1188,7 +1209,9 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                             class: "demo-action",
                             onclick: move |_| {
                                 let saved = store.read().clone();
-                                match reset_demo(saved.as_ref()) {
+                                let reading =
+                                    werdy_store::AdhkarPhone::new(platform::open_adhkar_store(mode));
+                                match reset_demo(saved.as_ref(), &reading) {
                                     Ok(fresh) => state.set(fresh),
                                     Err(_) => state.write().save_status = SaveStatus::SaveFailed,
                                 }

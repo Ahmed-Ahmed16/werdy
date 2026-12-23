@@ -9,13 +9,16 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod file_store;
 #[cfg(not(target_arch = "wasm32"))]
-pub use file_store::FileStore;
+pub use file_store::{FileStore, TextFile};
 
 mod version;
 pub use version::{AppVersion, greater_app_version};
 
 #[cfg(test)]
 mod json_reference_tests;
+
+mod adhkar;
+pub use adhkar::{AdhkarPhone, AdhkarPrefs, AdhkarRecord, MemoryText, TextStore};
 
 mod reminders;
 pub use reminders::{ClockTime, PrayerDelay, ReminderSettings, SlotReminder};
