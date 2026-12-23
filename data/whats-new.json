@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "version": "0.9.0",
+      "groups": [
+        {
+          "section": "settings",
+          "notes": [
+            "whats-new-0-9-0-import",
+            "whats-new-0-9-0-glass"
+          ]
+        },
+        {
+          "section": "sheet",
+          "notes": [
+            "whats-new-0-9-0-past-days",
+            "whats-new-0-9-0-quran-student",
+            "whats-new-0-9-0-fixes"
+          ]
+        },
+        {
+          "section": "reports",
+          "notes": [
+            "whats-new-0-9-0-tracker"
+          ]
+        },
+        {
+          "section": "support",
+          "notes": [
+            "whats-new-0-9-0-mentor-deed"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.8.6",
       "groups": [
         {

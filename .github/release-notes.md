@@ -2,13 +2,13 @@
 
 ### الجديد في {version}
 
-* **السماع في مجموعة القرآن:** عمل جديد يُعدّ بعدد المرات التي استمعت فيها إلى القرآن في اليوم.
-* **أسرع في كل خطوة:** صار وضع العلامة والمزامنة والتقارير وفتح التطبيق أسرع، خاصة حين يطول سجلك.
-* **الأفق الذهبي في كل مكان:** «أفق ذهبي» هو المظهر الافتراضي، وأيقونة التطبيق ذهبية.
-* **أيقونة تتبع ألوانك:** على أندرويد تتبع أيقونة الشاشة الرئيسية لوحة الألوان التي تختارها، وتتغير حين تغادر التطبيق.
-* **شاشة البداية:** يفتح تطبيق أندرويد بشاشة البداية نفسها التي في المتصفح.
-* **تذكير الصلاة بلون السماء:** صورة تذكير كل صلاة بلون السماء في وقتها، مع رسم صغير للصلاة.
-* **إضافة عمل أوضح:** تظهر وحدة العمل نفسه في قائمة وحدات الهدف، ويبقى العمل الذي كتبته في البداية حين تضغط «التالي».
+* **استيراد سجلك السابق:** من الإعدادات أضف سجلك من قبل وِردي: انسخ الأمر الجاهز إلى أي محادثة ذكاء اصطناعي، ثم الصق الرد أو ارفعه في ملف. يمكنك ملء الأشهر الثلاثة الماضية، ولا يُحفظ شيء حتى تؤكد. الاستيراد متاح مرة واحدة.
+* **ملء ما فات عند البداية:** حين تبدأ استخدام وِردي يمكنك تسجيل ما يصل إلى ثلاثة أشهر سابقة، ولا يُحسب إلا يوم سجلت فيه شيئًا. وعادت مستويات الأكاديمية إلى خطوات البداية.
+* **ورد طالب القرآن:** مجموعة جاهزة جديدة: التكرار والقراءة والاستماع والتفسير ومراجعة المحفوظ، والتسميع يومي الجمعة والسبت.
+* **جدول للطباعة:** في المتصفح، تعرض التقارير جدولًا لأعمالك يومًا بيوم لمدة شهر أو أقل، تطبعه أو تحفظه ملف PDF.
+* **ورد بهدف وأيام محددة:** في دعم الدفعة، يمكن للداعم أن يضيف وردًا جديدًا له هدف بالعدد وأيام محددة من الأسبوع.
+* **مظهر زجاجي:** يظهر الشريط السفلي واللوحات المنبثقة كالزجاج المصنفر، ويمكنك إيقافه من الإعدادات.
+* **إصلاحات:** تُقرأ الأعداد فوق المئة بصيغتها العربية الصحيحة، والحفظ من صفحة تعديل تُركت مفتوحة لم يعد يمحو تعديلًا أحدث، ولا يختفي طالب من لوحة الدفعة إذا تعذر حساب أرقامه.
 
 ### التثبيت
 
@@ -22,13 +22,13 @@
 
 ### What's new in {version}
 
-* **Listening in the Quran set:** a new deed, counted in the times you listened to the Quran that day.
-* **Faster everywhere:** marking a deed, syncing, reports and opening the app are faster, most of all with a long history.
-* **Golden horizon everywhere:** it is the default look now, and the app icon is golden.
-* **An icon that follows your colours:** on Android the home screen icon follows the palette you pick, and changes when you leave the app.
-* **Start screen:** the Android app opens with the same start screen as the browser.
-* **Prayer reminders in the sky's colour:** each prayer reminder's picture has the sky's colour at that hour, with a small drawing of the prayer.
-* **Clearer new deed steps:** the deed's own unit shows in the target unit list, and a deed you typed in the first run stays when you press Next.
+* **Import your past record:** In Settings, bring in your record from before werdy: copy the ready prompt into any AI chat, then paste the reply or upload it as a file. It can fill the last three months, and nothing is saved until you confirm. Import works once.
+* **Fill past days when you start:** When you start using werdy you can fill up to three months back, and only days you mark are counted. The Academy levels are back in setup.
+* **A set for Quran students:** A new ready set: repetition, reading, listening, tafsir, review, and recitation to the teacher on Friday and Saturday.
+* **Printable tracker:** In the browser, Reports can show your deeds day by day for a month or less, to print or save as a PDF.
+* **Goals and weekdays for mentors:** In cohort Support, a mentor can give a new deed a count goal and chosen weekdays.
+* **Glass look:** The bottom bar and pop up sheets now look like frosted glass. You can turn it off in Settings.
+* **Fixes:** Arabic counts above 100 read correctly, saving from an editor left open no longer undoes a newer change, and a student whose numbers can not be worked out stays on the cohort dashboard.
 
 ### Install
 
