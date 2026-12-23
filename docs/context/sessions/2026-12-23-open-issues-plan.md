@@ -53,7 +53,7 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 **Decided by the owner, 2026-12-24:**
 
 * **The 3** covers only المعوذات. Ayat al Kursi is said once, so they are two items. **«سبحان الله وبحمده»** 100 is for morning and evening.
-* **Three adhkar of 100** for both lists: «سبحان الله وبحمده», «الصلاة على النبي» and the tahlil. Source: his message, not the pictures. Only the tahlil has the star.
+* **Three adhkar of 100** for both lists: «سبحان الله وبحمده», «الصلاة على النبي» and the tahlil. Source: his message, not the pictures. No star anywhere in the adhkar: he removed it on 2026-12-24.
 * **They are optional** in the first version, at the very end (or the very beginning), never in the middle, with counters. They are not needed to finish the adhkar or mark the deed. Keep that as a data flag. Our reading, not said in words: the two items printed as 10 stay in the main list as normal items.
 * **Tashkil** can be shown or hidden. One vocalised text per item is stored and the plain form is derived in code.
 * **Quran page (#423):** prototype variant A is approved. Amounts, units and labels are data, not hard coded, and he wants decimals such as 20.5. Counts are whole numbers in the app and on the server today, so this needs a migration and belongs to the Quran spec.
