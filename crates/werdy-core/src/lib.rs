@@ -77,6 +77,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+mod adhkar;
 mod badges;
 mod consistency;
 mod day;
@@ -102,6 +103,7 @@ mod stored;
 mod streak;
 mod tracker;
 
+pub use adhkar::{ListDhikr, ListProgress, without_tashkil};
 pub use badges::{BADGES, Badge, BadgeIcon, BadgeKind, BadgeRule, FinishedBadges, badges};
 pub use consistency::{
     Consistency, DEFAULT_CONSISTENCY_WINDOW, consistency, kept_days, milestone_to_show,
