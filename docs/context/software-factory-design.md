@@ -1,6 +1,6 @@
 # Software factory: design and first version
 
-Status: proposed on 2026-12-24, waiting for the owner's approval. Nothing here is built yet.
+Status: approved by the owner on 2026-12-24, including the rule changes in section 8. Section 9 lists the build steps.
 
 ## 1. What it is
 
@@ -20,6 +20,7 @@ The main idea: **a rule that matters gets a check that fails when the rule is sk
 | 4 | An area becomes stricter at once, and looser only under the conditions in section 4 | Trusting too much can cost someone their data. Trusting too little costs minutes |
 | 5 | The reusable parts live in their own repo, `software-factory` | CI and cloud sessions can not read a folder on the owner's PC. His own OS can build on the repo later |
 | 6 | That repo is public and written fresh | A public repo can not call a shared workflow from a private one. No text from the owner's workplace goes into either repo |
+| 7 | The factory is tied to no language, framework or tool | The next project may use any stack |
 
 A separate GitHub account for agents is postponed. Until it exists, no risky area can move to Level 3.
 
@@ -57,6 +58,14 @@ It uses the existing `pr` template plus four lines: what changes for a person us
 The number 10 is a judgment, not a measurement. Review it once there is data.
 
 **Never Level 3:** migrations, access rules, sign in and secrets, and the factory's own rules.
+
+### The outer loop: retro, correct, prove
+
+After every 2 to 4 merges, by hand at first:
+
+1. **Retro.** Collect what went wrong from worker notes, review findings and failed checks. Keep what happened twice or was high risk.
+2. **Correct.** Fix each kind of mistake as high on this list as possible: change the design so it can not happen, then types or lint, then a test, and only last a written rule.
+3. **Prove.** Show that the new check fails on the old bug and passes on the fix.
 
 ## 5. How the gate works
 
@@ -102,9 +111,11 @@ gate(pull request)
 | `gate/`: the gate and its tests, in Python with no packages to install | `.github/workflows/factory-gate.yml`: a few lines that call the shared gate |
 | `.github/workflows/gate.yml`: the shared workflow | `cargo xtask gates` and `ci.yml`, unchanged |
 | `templates/`: worker brief, reviewer brief, review record, owner summary, `factory.toml` | Updated rules in `CLAUDE.md`, `AGENTS.md` and `.coderabbit.yaml` |
-| `README.md`: how to add the factory to a project | A decision entry in `docs/decisions.md` |
+| `README.md` and `examples/`: how to add the factory to a project, with settings for two different stacks | A decision entry in `docs/decisions.md` |
 
-Test for the split: if a file in `software-factory` names werdy, Rust or Supabase outside an example, it is in the wrong repo.
+The factory knows three things about a project, all from its `factory.toml`: the command that runs its checks, the CI checks that must be green, and its risky paths. It never knows the language. A new stack needs new settings, not new factory code.
+
+Test for the split: if a file in `software-factory` names a project, a language, a framework or a database outside `examples/`, it is in the wrong repo. The gate itself has to be written in some language, but that language never matters to the project using it. Step 2 adds a check for this rule.
 
 The worker brief has five parts: the goal, the files it may and may not touch, the commands that must pass, when to stop and hand back, and the evidence to return. That evidence includes the test failing before the change and passing after it.
 
@@ -162,7 +173,7 @@ Step 3 reports before it blocks because a mistake in the gate would otherwise st
 | Local hooks | The gate on GitHub covers every session, cloud ones included. Add a hook when a mistake repeats that the gate can not see |
 | A list of features with their checks, and a reviewer checklist | Useful, but each should grow from real misses |
 | The debate review running in CI | It needs model keys stored in a public repo's CI. Decide that on its own |
-| Automatic retros | After every 2 to 4 merges, run the existing `retro` skill by hand. A mistake seen twice gets a check |
+| Automatic retros | The outer loop in section 4 starts by hand, with the existing `retro` skill |
 
 ## 11. Not verified yet
 
