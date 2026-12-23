@@ -234,10 +234,14 @@ fn check_dhikr(adhkar: &Adhkar) -> Result<(), Error> {
 }
 
 fn check_names(adhkar: &Adhkar, locale: &'static str, ftl: &str) -> Result<(), Error> {
-    let defined = crate::message_ids(ftl);
     for list in &adhkar.lists {
         let name = list.name_key();
-        if !defined.contains(name.as_str()) {
+        // A list name is one line, so an empty rest of the line is no name.
+        let named = ftl.lines().any(|line| {
+            line.split_once('=')
+                .is_some_and(|(id, value)| id.trim_end() == name && !value.trim().is_empty())
+        });
+        if !named {
             return Err(Error::MissingName { locale, name });
         }
     }

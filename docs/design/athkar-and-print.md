@@ -30,6 +30,8 @@ Start with a local HTML print view and system Save as PDF. Set paper to A4 lands
 
 ## Order and owner choices
 
+The reader steps below (2 and 4) are replaced too: [issue #528](https://github.com/Ahmed-Ahmed16/werdy/issues/528) has the reader's tickets and hand checks, and decision 0076 says reading progress never syncs.
+
 1. Inspect one approved original Academy sheet with its instructor credit and collect the reviewed Morning and Evening texts with counts. The transcription already supports the layout spike. Use synthetic recitations and fictitious deeds in early tests.
 2. Under #173, prototype a category, persistent counters and Undo. Then add custom items and optional tracker linking. Confirm whether Sleep and synced reader progress belong in the first release.
 3. Under #172, implement the projection with fixtures, then prototype printing on each supported platform. Confirm whether month means a calendar month or a rolling period, which calendar labels the owner wants, and whether an unfilled worksheet is wanted in addition to the requested filled tracker.
