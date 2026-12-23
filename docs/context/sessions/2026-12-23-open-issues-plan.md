@@ -2,95 +2,85 @@
 
 ## Asked
 
-Plan all open issues that nothing outside our hands blocks, and prepare them so the owner can answer questions, get interviewed and do his own checks when he is home. Implementation starts after that. No code, issue or pull request was changed in this session.
+Plan all open issues that nothing outside our hands blocks, and prepare them so the owner can answer questions, get interviewed and do his own checks when he is home. The owner answered the same evening, then asked for a handoff so he can continue from his PC.
+
+## Start here (handoff)
+
+**Done in this session**
+
+* Closed as done: #498, #426, #216, #215, #171, #442, #443, #445, #448. Closed as not planned: #218 and #422. Pull request #487 (Excel and CSV import) was closed without merging.
+* Merged #516 (import works once). The owner said import works.
+* #490: merged `main` into its branch `claude/happy-curie-29lz5y`, solved the conflicts and added the render test the review asked for. App tests (792) and native clippy pass.
+
+**Next, in order**
+
+1. #490: wait for green CI, run the review on the new commit, show the owner the row in Arabic and English, then merge. Resolve the CodeRabbit thread about the missing render test.
+2. #506, then #411 (part 3 below has the cause and the first test of each).
+3. Release 0.9.0. The model is #477: version, What's new, release notes, then the tag. `main` had 28 commits after 0.8.6 before this session. The owner marks a release stable himself (0065).
+4. #495, sync the sign up window. It needs a migration, and #301 may need one too, so do them one at a time.
+5. Prototypes for adhkar (#173) and Quran tracking (#423) before any code.
+6. #484 printing trial, #384 iPhone build trial, #301 and #379, each on its own.
+
+**Still open with the owner**
+
+* The adhkar texts, counts and source. He will send them. Do not write them from memory.
+* #379, question 1: he asked what it means. See part 2.
+* #301: confirm the two roles. See part 2.
+* The UI research skill he wants used for UI work: https://aiforui.dev/skills/ui-research. The cloud session could not open that site, so nobody has read or installed it yet. Read it before installing, then add it to the tool kit table in `AGENTS.md`.
+* Whether Google sign in is "In production" in the Google Cloud console. He did not answer this one. In Testing mode only listed test users can sign in.
 
 ## Found
 
-35 issues and 3 pull requests are open. Many issues are already built and only need closing.
+* Weights (#224, #225, #227, #228, #230) are fully built and reviewed on `feature/weights`, held since 2026-12-10. A trial merge into `main` conflicts in 27 files.
+* Import, streaks and cohorts had all their tickets closed, and most of the refactor was done.
+* The newest stable Android release is 0.8.1.
 
-* The weights feature (#224, #225, #227, #228, #230) is fully built and reviewed. It sits on `feature/weights`, held since 2026-12-10. A trial merge into `main` conflicts in 27 files.
-* Import (#498), streaks (#426) and cohorts (#215, through spec #222) have all their tickets closed.
-* Most of the refactor issues (#442 to #452) are done. The table in part 5 lists what is left.
-* `main` has 28 commits that are in no release. Import, the three month window and the push reminder fix are among them. The newest stable Android release is 0.8.1.
+## Part 1: decided by the owner, 2026-12-23
 
-## Part 1: quick yes or no
+* **Weights are parked.** Do not merge `feature/weights`. Leave its issues open (#105, #214, #221, #224, #225, #227, #228, #230).
+* **#243** (more marks per prayer) stays parked.
+* **Release 0.9.0** comes before the new features.
+* **Reminders** (#520) work on his phone.
+* **`SUPABASE_PROJECT_REF`**: he adds the variable later.
+* **Refactor:** close most of it, park what was planned for after weights, and use a separate session only if some of it is still needed.
 
-Say "yes to all" or name the exceptions.
-
-| # | Proposal | Why |
-| --- | --- | --- |
-| A1 | Close #498, #426, #216, #215 | All tickets are done and merged |
-| A2 | Close pull request #487 (Excel and CSV import) without merging, then close #171 | Import through the AI prompt (0075) replaced it three days later. It conflicts with `main`, and spec #498 puts reading Excel and CSV out of scope |
-| A3 | Close #105, #214 and #221 when weights go live | They are the question, the request and the spec for the same feature |
-| A4 | Close #442, #443, #445, #448 | The costly parts are fixed. What is left is small, and part 5 says what it is |
-| A5 | Close #218 (notes on Missed deeds) as `wontfix` | You were leaning no on 2026-12-11 |
-| A6 | Leave #243 (more marks per prayer) parked | You parked it on 2026-12-11 |
-| A7 | Release 0.9.0 from `main` before the new features | Android users get import and the reminder fix now, and later steps below need a release first |
-
-## Part 2: only you can do these
-
-1. **Pull request #516** (import works once): green and ready to merge. Look at the screenshots and say yes.
-2. **Pull request #490** (a student whose numbers failed is listed, not dropped): it conflicts with `main` and lacks a render test. An agent fixes both, then you look at the row in Arabic and English.
-3. **Google sign in mode** (#422): in the Google Cloud console, check that the consent screen is "In production" and not "Testing". In Testing, only listed test users can sign in, which would stop the 10 to 20 Quran students.
-4. **Reminders** (#520): on your phone, set the battery use of Chrome to unrestricted and take it off any sleeping apps list. The server sends on time, so what is still late after that fix is likely the phone. Tell us if any reminder is late or missing after 2026-12-22.
-5. **Adhkar texts** (#173): the morning and evening texts, the count of each and the source you trust. No agent will write these from memory.
-6. **An Android phone** for #484 (printing) and **an iPhone** for #384 (IPA), when those builds exist.
-7. Optional: add the repository variable `SUPABASE_PROJECT_REF`. A fallback works until then.
-
-## Part 3: interview
-
-Each question has a recommended answer. "Take your recommendations" is a valid reply for a whole topic.
-
-### Weights go live (#221, #224, #225, #227, #228, #230)
-
-1. **Do you still want weights?** They were asked for before streaks and cohorts existed. Recommended: yes. They are built, and with every weight at 1 the scores stay the same.
-2. **One release or two?** An app version without weights that edits a weighted deed sets its weight back to 1. Recommended: two. The first release reads, keeps and syncs weights but hides the editor. The second shows the editor, once people have updated.
-3. **Accept the known limit for students who leave a cohort?** A weight a mentor set stays locked for them until a mentor of a later cohort releases it. Recommended: accept for now and file an issue.
+## Part 2: answers per feature
 
 ### Adhkar screen (#173)
 
-1. **Which categories first?** Recommended: morning and evening only. Sleep comes later.
-2. **What happens when a category is finished?** Recommended: offer one button that marks the matching deed, and never mark it silently.
-3. **Can people add their own dhikr in the first version?** Recommended: no. Presets and counters first, custom dhikr as the second ticket.
-4. **Does counter progress sync between devices?** Recommended: no. It stays on the phone and starts fresh each werdy day. The deed mark syncs as usual.
-5. **Where does it open from?** Recommended: a card on Today, and a tap on the adhkar deed itself. No new item in the bottom bar.
+A full screen of its own. Morning and evening only. No custom dhikr in the first version. When a category is finished, one button offers to mark the matching deed, never silently. Counters stay on the phone and start fresh each werdy day. It opens from a card on Today and from the adhkar deed, with no new item in the bottom bar. An earlier plan is in `docs/design/athkar-and-print.md`; these answers win where they differ. Prototype first.
 
 ### Quran tracking (#423)
 
-1. **What is the unit?** Recommended: the page, on the 604 page Madani mushaf, with surah and juz worked out from pages.
-2. **What does a page record?** Recommended: memorised or not, and the last day it was revised. No quality grade at first.
-3. **How does someone enter what they already know?** Recommended: tick whole surahs or juz once at the start.
-4. **How does it feed the daily deeds?** Recommended: logging pages here fills the matching deed's count for that day, after a confirm.
-5. **What does the teacher see?** Recommended: the same map, read only.
-6. **Should werdy suggest what to revise?** Recommended: show the pages not revised for the longest time, with no fixed plan.
+A separate screen where a person tracks pages, a surah or a juz. His answers:
+
+* The person can log by page, by surah or by juz.
+* An entry is either memorising or revising, since the same page can be both at different times.
+* Logging here fills the matching deed's count for that day, after a confirm.
+* A teacher sees the same screen, read only.
+* It has a revision plan with daily amounts the person sets, for example memorise one page (or half a page) and revise 20 pages a day.
+
+Not asked clearly enough the first time: how someone enters what they had memorised before using werdy. Show it in the prototype, for example ticking whole surahs or juz once. Prototype first, then a spec.
 
 ### View as another role (#301)
 
-1. **Real accounts or made up ones?** Recommended: made up only. The demo already has a sample cohort (`FakeCohorts::demo`), so each role can be a demo version. Nobody's real record is opened, and there is no admin right on the server to protect.
-2. **Is it fine if anyone can open it?** Recommended: yes, since it holds only sample data. If not, it needs a server role and its own security review.
-3. **Which roles?** Recommended: the five in the issue.
+Made up accounts only, and only the owner can open it, as super admin. He wants fewer roles than the five in the issue: a normal user and a cohort watcher (mentor). He asked what the fifth was: a person who follows several people and also supports a cohort. Proposed: build the two, and drop the other three.
+
+Since only he may open it, the server must say who he is. The view itself holds sample data (`FakeCohorts::demo` already has a sample cohort), so no real record is ever opened.
 
 ### Custom deeds in a habit score (#379)
 
-1. **Picker or matching by name?** Recommended: a "counts toward" picker in the deed editor, off by default. Names differ too much to guess.
-2. **Can a mentor set it on a cohort deed?** Recommended: yes, like the other fields of that deed.
+A mentor can set it on a cohort deed: yes. Question 1 in plain words: Reports show one score for a habit such as the rawatib, counted from werdy's own deeds. If a person writes their own rawatib deed, it is left out. Should the deed editor have a "counts toward" list where they pick the habit (recommended), or should werdy guess from the name?
 
-### Quran students and their teachers (#422, part 2)
+### Printing on Android (#484) and the iPhone build (#384)
 
-Part 1 (the simpler first run and the Quran students set) is merged.
-
-1. **Add a "send this to your teacher" message** with the link and the steps, shared from the phone? Recommended: yes. No email reaches the teacher today, so a request goes unseen until they open werdy.
-2. **Push a notification when a request arrives?** Recommended: later. It only helps a teacher who already has werdy.
-
-### iPhone IPA (#384)
-
-1. **Still wanted, knowing the cost?** With a free Apple ID it stops opening after 7 days unless refreshed, it loses web push reminders, and Google sign in needs new native work (`docs/context/ios-install-options.md`). Recommended: one short trial in CI on a macOS runner to learn whether werdy builds for iOS, then decide. Keep the home screen web app as the main path.
+Start both. For the iPhone he accepts the costs in `docs/context/ios-install-options.md` and has no Mac. None is needed for the trial: GitHub's macOS runners are free for public repositories. The trial answers one question, whether werdy builds for iOS. Installing it still needs a tool such as Sideloadly on his PC, a free Apple ID and an iPhone.
 
 ### Second device (#495)
 
-1. **Should "import works once" also sync, with the sign up window?** Recommended: yes. Today a second device can offer one more import.
+"Import works once" syncs together with the sign up window.
 
-## Part 4: ready to build, no questions
+## Part 3: ready to build, no questions
 
 **#506, Arabic counts above 100.** Confirmed, and wider than the issue says. The plural library `intl_pluralrules` 7.0.2 (`src/rules.rs:60` and `:62`) compares the whole number to 3 to 10 and 11 to 99, where Arabic uses the last two digits. So 103, 111, 117, 199 and 211 all get «عمل», in every message with plural forms. 7.0.2 is the newest version, so an update does not fix it. Fix it once in `Texts::format` (`i18n.rs`) or patch the library, not per message. First test: 103 gives «أعمال» and 117 gives «عملًا».
 
@@ -100,37 +90,19 @@ Part 1 (the simpler first run and the Quran students set) is merged.
 
 **#495, sync the sign up window.** A new synced row plus a new migration that replaces the flat `sync_valid`. First test: finish setup on device A, fill a window day on device B, and the day counts on both.
 
-## Part 5: what is left of the refactor (#453)
+## Part 4: what is left of the refactor (#453)
 
-| Issue | Left | Proposal |
+| Issue | Left | State |
 | --- | --- | --- |
-| #442 | Only the repository variable | Close |
-| #443 | Flame colours written twice in CSS; the clean fix needs iOS Safari 17.5 | Close |
-| #445 | Project only the rows a page changed | Close, reopen if sync feels slow |
-| #447 | Turn on `SAVE_NESTED_RECORDS` | The code that reads the new format (#483) came after 0.8.6. Release 0.9.0 first, turn it on in the release after, then close |
-| #448 | Split the single `AppState` signal | Close. Numbers are now built once per change (#461), so the gain is small and the change is large |
-| #449 | Write cohort changes once; page the flag check | Keep open for later. There were 2 cohorts when 0053 was written |
-| #450 | Split `OwnerData`; split `ui/sharing.rs` (1,401 lines) | Build after weights, since both touch `OwnerData` |
-| #451 | Shared SQL helpers; one path for appending changes | Build last. It touches security functions and changes nothing a person sees |
-| #452 | Check the catalog once at startup, so about 40 call sites lose their error path | Build after weights |
+| #447 | Turn on `SAVE_NESTED_RECORDS` | The code that reads the new format (#483) came after 0.8.6, so do it in the release after 0.9.0, then close |
+| #449 | #490, then write cohort changes once and page the flag check | Parked after #490. There were 2 cohorts when 0053 was written |
+| #450 | Split `OwnerData`; split `ui/sharing.rs` | Parked until weights are settled, since both touch `OwnerData` |
+| #451 | Shared SQL helpers; one path for appending changes | Parked. Nothing a person sees changes |
+| #452 | Check the catalog once at startup | Parked until weights are settled |
 
-## Part 6: order
-
-Each step is its own pull request with tests, green CI and the review from `CLAUDE.md`. Changes with SQL go one at a time, because each one replaces `sync_valid`.
-
-1. **Finish what is open:** #516, #490, #506, #411. Then release 0.9.0.
-2. **Sync window:** #495.
-3. **Weights, hidden:** merge `main` into `feature/weights`, rename its three migrations to newer dates, and rewrite their `sync_valid` parts for the flat function that replaced the old chain. #411 goes first because it changes the same save path. Release.
-4. **Features, side by side:** #173 adhkar, #301 roles, #379 habit picker, #422 teacher message, #484 printing. Each gets a short spec from your answers first.
-5. **Weights, visible,** once people have updated. Turn on `SAVE_NESTED_RECORDS` here too.
-6. **Quran tracking (#423):** the largest one. It gets its own spec and a prototype to look at before any code.
-7. **Tidy:** #450, #452, #451. The iPhone trial (#384) can run at any point.
+If weights come back: merge `main` into `feature/weights`, give its three migrations newer dates, and rewrite their `sync_valid` parts for the flat function. Ship it in two releases, first reading and syncing weights with the editor hidden, then the editor. An app without weights resets a weighted deed to 1 when it edits it.
 
 ## Checked, and not checked
 
 * Checked: every open issue and pull request, the merged pull requests behind them, and the code for the claims above. #506 was reproduced with werdy's own Arabic file in a small scratch program.
-* Not checked: the test suite was not run, since nothing changed. The 27 weights conflicts were counted, not read. Google Cloud and the live database were not opened.
-
-## Pending
-
-The owner's answers to parts 1 and 3 and his checks in part 2. Then record the decisions, write the specs and start at step 1.
+* Not checked: the wasm clippy and the browser smoke tests for #490 run only in CI. The 27 weights conflicts were counted, not read. Google Cloud and the live database were not opened.
