@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F7F3E6">
+<title>PROTOTYPE: werdy Quran tracking (issue 423)</title>
+<style>
+/* PROTOTYPE, throwaway. Colours and sizes copied from crates/werdy-app/assets/tokens.css. */
+:root, [data-theme="light"] {
+  --bg:#F7F3E6; --surface:#FBFDFF; --surface-muted:#E6F2FA; --track:#DAEBF7; --border:#E2D7B9;
+  --border-strong:#C5B68C; --text:#182633; --text-muted:#4A5B69; --primary:#135D87; --primary-soft:#F6EED6;
+  --on-primary:#FFFFFF; --mark-done:#1E7A4C; --on-mark-done:#FFFFFF; --mark-partial:#E9A92E; --on-mark-partial:#3B2A00;
+  --overlay:#16201B; color-scheme:light;
+}
+[data-theme="dark"] {
+  --bg:#101318; --surface:#181C22; --surface-muted:#212730; --track:#272F39; --border:#353632;
+  --border-strong:#544E3D; --text:#CED4DB; --text-muted:#969FA9; --primary:#DFBD72; --primary-soft:#2A251B;
+  --on-primary:#171308; --mark-done:#4FB582; --on-mark-done:#08140D; --mark-partial:#F0B64D; --on-mark-partial:#2A1D00;
+  --overlay:#000000; color-scheme:dark;
+}
+:root {
+  --font-family:"IBM Plex Sans Arabic", system-ui, sans-serif;
+  --size-caption:0.8125rem; --size-label:0.9375rem; --size-title:1.0625rem; --size-screen:1.5rem;
+  --touch:48px; --gap-xs:4px; --gap-s:8px; --gap-m:12px; --gap-l:16px;
+  --radius-control:14px; --radius-card:16px; --radius-pill:999px; --radius-mark:8px;
+}
+*,*::before,*::after { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:var(--font-family); line-height:1.5; -webkit-text-size-adjust:100%; }
+button, select, input { font:inherit; color:inherit; font-size:1rem; touch-action:manipulation; }
+button { cursor:pointer; min-height:44px; min-width:44px; -webkit-tap-highlight-color:transparent; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+h1,h2,h3,p { margin:0; }
+.wrap { max-width:720px; margin:0 auto; min-height:100vh; min-height:100dvh;
+  padding:env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  display:flex; flex-direction:column; gap:var(--gap-m); }
+.proto { border:2px dashed var(--mark-partial); border-radius:var(--radius-control); padding:var(--gap-s); margin-top:var(--gap-s); display:flex; flex-direction:column; gap:var(--gap-xs); }
+.proto b { font-size:var(--size-caption); letter-spacing:.04em; }
+.proto-row { display:flex; flex-wrap:wrap; gap:var(--gap-xs); align-items:center; }
+.proto button { border:1px solid var(--border-strong); background:var(--surface); border-radius:var(--radius-pill); padding:0 var(--gap-m); font-size:var(--size-caption); }
+.proto button[aria-pressed="true"] { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
+.title-row { display:flex; justify-content:space-between; align-items:center; gap:var(--gap-s); flex-wrap:wrap; }
+h1 { font-size:var(--size-screen); }
+h2 { font-size:var(--size-title); }
+h3 { font-size:var(--size-label); }
+.muted { color:var(--text-muted); font-size:var(--size-caption); }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-card); padding:var(--gap-l); display:flex; flex-direction:column; gap:var(--gap-s); }
+.btn { min-height:var(--touch); padding:0 var(--gap-l); border:1px solid var(--border-strong); border-radius:var(--radius-control); background:var(--surface); }
+.btn.primary { background:var(--primary); border-color:var(--primary); color:var(--on-primary); font-weight:600; }
+.btn.block { width:100%; }
+.btn:disabled { opacity:.4; cursor:default; }
+.row { display:flex; gap:var(--gap-s); align-items:center; flex-wrap:wrap; }
+.row.between { justify-content:space-between; }
+.grow { flex:1 1 8rem; min-width:0; }
+.seg { display:flex; gap:var(--gap-xs); padding:var(--gap-xs); border-radius:var(--radius-control); background:var(--track); }
+.seg button { flex:1; border:0; background:transparent; border-radius:10px; min-height:44px; }
+.seg button[aria-pressed="true"] { background:var(--surface); font-weight:700; color:var(--primary); }
+.chip { border:1px solid var(--border-strong); background:var(--surface); border-radius:var(--radius-pill); padding:0 var(--gap-m); min-height:44px; }
+.chip[aria-pressed="true"] { background:var(--primary); border-color:var(--primary); color:var(--on-primary); }
+.bar { height:10px; border-radius:var(--radius-pill); background:var(--track); overflow:hidden; }
+.bar i { display:block; height:100%; background:var(--mark-done); }
+.big { font-size:2.25rem; font-weight:700; line-height:1.2; }
+.ro-banner { background:var(--primary-soft); border-radius:var(--radius-control); padding:var(--gap-s) var(--gap-m); font-size:var(--size-label); }
+select, input[type=number], input[type=search] { min-height:var(--touch); border:1px solid var(--border-strong); border-radius:var(--radius-control); background:var(--surface); padding:0 var(--gap-m); width:100%; }
+input[type=checkbox] { width:22px; height:22px; accent-color:var(--primary); }
+label.check { display:flex; align-items:center; gap:var(--gap-s); min-height:44px; }
+
+/* deed rows, as on the daily sheet */
+.deeds { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-card); overflow:hidden; }
+.deeds h3 { background:var(--primary-soft); color:var(--primary); padding:var(--gap-s) var(--gap-m); font-size:var(--size-caption); }
+.deed { display:flex; justify-content:space-between; align-items:center; gap:var(--gap-s); min-height:var(--touch); padding:var(--gap-xs) var(--gap-m); border-top:1px solid var(--border); }
+.face { width:32px; height:32px; border-radius:var(--radius-mark); background:var(--surface-muted); display:grid; place-items:center; flex:none; font-weight:700; }
+.face.done { background:var(--mark-done); color:var(--on-mark-done); }
+.face.partial { background:var(--mark-partial); color:var(--on-mark-partial); }
+
+/* page cells and juz rows */
+.cells { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:var(--gap-xs); }
+@media (min-width:600px) { .cells { grid-template-columns:repeat(10, minmax(0,1fr)); } }
+.cell { min-height:48px; padding:0; border:1px solid var(--border); border-radius:var(--radius-mark); background:var(--track); font-size:var(--size-caption); font-weight:600; position:relative; }
+span.cell { display:grid; place-items:center; }
+.cell[aria-pressed="true"] { outline:3px solid var(--primary); outline-offset:-1px; }
+.juz-row { display:flex; align-items:center; gap:var(--gap-s); width:100%; min-height:44px; padding:0 var(--gap-xs); border:0; background:transparent; border-bottom:1px solid var(--border); }
+.juz-row .n { width:2.25rem; flex:none; font-size:var(--size-caption); font-weight:600; text-align:start; }
+.strip { display:flex; gap:1px; flex:1; height:22px; }
+.strip i { flex:1; border-radius:2px; background:var(--track); }
+.juz-row .c { width:2.5rem; flex:none; font-size:var(--size-caption); color:var(--text-muted); text-align:end; }
+.thirty { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:var(--gap-xs); }
+@media (min-width:600px) { .thirty { grid-template-columns:repeat(10, minmax(0,1fr)); } }
+.legend { display:flex; flex-wrap:wrap; gap:var(--gap-m); font-size:var(--size-caption); color:var(--text-muted); }
+.legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-inline-end:4px; vertical-align:-1px; }
+.list { max-height:19rem; overflow:auto; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); -webkit-overflow-scrolling:touch; }
+.list > button, .list > div.item { display:flex; justify-content:space-between; align-items:center; gap:var(--gap-s); width:100%; min-height:48px; padding:var(--gap-xs) var(--gap-m); border:0; border-bottom:1px solid var(--border); background:transparent; text-align:start; }
+.list > button[aria-pressed="true"] { background:var(--primary-soft); box-shadow:inset 0 0 0 2px var(--primary); }
+.mini { width:64px; flex:none; }
+.hist { display:flex; justify-content:space-between; gap:var(--gap-s); padding:var(--gap-s) 0; border-bottom:1px solid var(--border); }
+
+.actionbar { position:sticky; bottom:calc(72px + env(safe-area-inset-bottom)); z-index:4; background:var(--surface); border:2px solid var(--primary); border-radius:var(--radius-card); padding:var(--gap-s); display:flex; flex-direction:column; gap:var(--gap-s); }
+.overlay { position:fixed; inset:0; z-index:20; display:flex; align-items:flex-end; justify-content:center; }
+.overlay .shade { position:absolute; inset:0; background:var(--overlay); opacity:.45; }
+.sheet { position:relative; width:100%; max-width:36rem; max-height:88vh; max-height:88dvh; overflow:auto; overscroll-behavior:contain; background:var(--bg); border-radius:var(--radius-card) var(--radius-card) 0 0; padding:var(--gap-l) var(--gap-l) calc(var(--gap-l) + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:var(--gap-m); }
+.toast { position:fixed; inset-inline:var(--gap-l); bottom:calc(76px + env(safe-area-inset-bottom)); max-width:28rem; margin:0 auto; z-index:15; background:var(--text); color:var(--bg); border-radius:var(--radius-control); padding:var(--gap-xs) var(--gap-m); display:flex; align-items:center; justify-content:space-between; gap:var(--gap-s); }
+.toast button { background:transparent; border:0; color:inherit; font-weight:700; text-decoration:underline; }
+.switcher { position:fixed; z-index:30; left:50%; transform:translateX(-50%); bottom:calc(10px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:var(--gap-xs); background:#000; color:#fff; border:2px solid #fff; border-radius:var(--radius-pill); padding:2px; box-shadow:0 4px 16px rgba(0,0,0,.4); direction:ltr; white-space:nowrap; }
+.switcher[hidden] { display:none; }
+.switcher button { background:transparent; border:0; color:#fff; font-size:1.25rem; }
+.switcher span { font-size:var(--size-caption); min-width:11rem; text-align:center; }
+details.state { font-size:var(--size-caption); color:var(--text-muted); }
+details.state pre { direction:ltr; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--surface-muted); padding:var(--gap-s); border-radius:var(--radius-mark); }
+summary { min-height:44px; display:flex; align-items:center; cursor:pointer; touch-action:manipulation; }
+</style>
+</head>
+<body>
+<div id="app" class="wrap"></div>
+<script>
+"use strict";
+/* PROTOTYPE, throwaway. Question: what is the fastest honest way for one person to log
+   "memorised X" or "revised Y" on a phone and see progress over 604 pages?
+   Three variants, switched with ?variant=A|B|C. State is in memory only.
+
+   Quran structure metadata (names, ayah counts, juz and page starts): Tanzil Quran Metadata 1.0,
+   (C) 2008-2009 Tanzil.info, licence CC BY, https://tanzil.net/docs/quran_metadata
+   Page numbers are those of the Medina (Madani) mushaf, 604 pages. No Quran text is included. */
+const RAW_S = "7|الفاتحة|Al-Faatiha;286|البقرة|Al-Baqara;200|آل عمران|Aal-i-Imraan;176|النساء|An-Nisaa;120|المائدة|Al-Maaida;165|الأنعام|Al-An'aam;206|الأعراف|Al-A'raaf;75|الأنفال|Al-Anfaal;129|التوبة|At-Tawba;109|يونس|Yunus;123|هود|Hud;111|يوسف|Yusuf;43|الرعد|Ar-Ra'd;52|ابراهيم|Ibrahim;99|الحجر|Al-Hijr;128|النحل|An-Nahl;111|الإسراء|Al-Israa;110|الكهف|Al-Kahf;98|مريم|Maryam;135|طه|Taa-Haa;112|الأنبياء|Al-Anbiyaa;78|الحج|Al-Hajj;118|المؤمنون|Al-Muminoon;64|النور|An-Noor;77|الفرقان|Al-Furqaan;227|الشعراء|Ash-Shu'araa;93|النمل|An-Naml;88|القصص|Al-Qasas;69|العنكبوت|Al-Ankaboot;60|الروم|Ar-Room;34|لقمان|Luqman;30|السجدة|As-Sajda;73|الأحزاب|Al-Ahzaab;54|سبإ|Saba;45|فاطر|Faatir;83|يس|Yaseen;182|الصافات|As-Saaffaat;88|ص|Saad;75|الزمر|Az-Zumar;85|غافر|Al-Ghaafir;54|فصلت|Fussilat;53|الشورى|Ash-Shura;89|الزخرف|Az-Zukhruf;59|الدخان|Ad-Dukhaan;37|الجاثية|Al-Jaathiya;35|الأحقاف|Al-Ahqaf;38|محمد|Muhammad;29|الفتح|Al-Fath;18|الحجرات|Al-Hujuraat;45|ق|Qaaf;60|الذاريات|Adh-Dhaariyat;49|الطور|At-Tur;62|النجم|An-Najm;55|القمر|Al-Qamar;78|الرحمن|Ar-Rahmaan;96|الواقعة|Al-Waaqia;29|الحديد|Al-Hadid;22|المجادلة|Al-Mujaadila;24|الحشر|Al-Hashr;13|الممتحنة|Al-Mumtahana;14|الصف|As-Saff;11|الجمعة|Al-Jumu'a;11|المنافقون|Al-Munaafiqoon;18|التغابن|At-Taghaabun;12|الطلاق|At-Talaaq;12|التحريم|At-Tahrim;30|الملك|Al-Mulk;52|القلم|Al-Qalam;52|الحاقة|Al-Haaqqa;44|المعارج|Al-Ma'aarij;28|نوح|Nooh;28|الجن|Al-Jinn;20|المزمل|Al-Muzzammil;56|المدثر|Al-Muddaththir;40|القيامة|Al-Qiyaama;31|الانسان|Al-Insaan;50|المرسلات|Al-Mursalaat;40|النبإ|An-Naba;46|النازعات|An-Naazi'aat;42|عبس|Abasa;29|التكوير|At-Takwir;19|الإنفطار|Al-Infitaar;36|المطففين|Al-Mutaffifin;25|الإنشقاق|Al-Inshiqaaq;22|البروج|Al-Burooj;17|الطارق|At-Taariq;19|الأعلى|Al-A'laa;26|الغاشية|Al-Ghaashiya;30|الفجر|Al-Fajr;20|البلد|Al-Balad;15|الشمس|Ash-Shams;21|الليل|Al-Lail;11|الضحى|Ad-Dhuhaa;8|الشرح|Ash-Sharh;8|التين|At-Tin;19|العلق|Al-Alaq;5|القدر|Al-Qadr;8|البينة|Al-Bayyina;8|الزلزلة|Az-Zalzala;11|العاديات|Al-Aadiyaat;11|القارعة|Al-Qaari'a;8|التكاثر|At-Takaathur;3|العصر|Al-Asr;9|الهمزة|Al-Humaza;5|الفيل|Al-Fil;4|قريش|Quraish;7|الماعون|Al-Maa'un;3|الكوثر|Al-Kawthar;6|الكافرون|Al-Kaafiroon;3|النصر|An-Nasr;5|المسد|Al-Masad;4|الإخلاص|Al-Ikhlaas;5|الفلق|Al-Falaq;6|الناس|An-Naas";
+const RAW_J = "0,148,259,385,516,640,750,899,1041,1200,1327,1478,1648,1802,2029,2214,2483,2673,2875,3214,3385,3563,3732,4089,4264,4510,4705,5104,5241,5672";
+const RAW_Z = "7,5,11,8,5,8,11,9,4,8,7,7,5,5,8,4,7,7,7,8,7,4,8,10,6,7,5,5,4,6,6,8,5,4,5,6,3,4,8,3,4,4,3,5,5,5,7,1,4,9,6,7,7,8,8,7,9,9,7,6,8,9,8,7,6,11,8,8,5,4,8,8,7,6,8,6,6,5,3,5,4,3,7,4,7,7,8,6,9,5,7,5,3,7,4,8,8,6,7,6,7,7,8,8,5,3,3,4,4,4,6,8,5,5,4,5,7,7,6,6,6,7,6,8,5,5,7,8,10,9,8,9,8,7,9,5,8,9,4,7,9,8,6,7,6,5,4,5,6,8,11,11,8,7,6,8,6,10,6,8,6,8,9,16,10,7,6,6,6,4,4,7,8,9,8,11,8,8,9,8,7,5,7,9,8,6,6,7,7,6,5,5,4,7,7,7,7,4,7,7,7,6,7,5,6,5,7,6,8,6,5,8,9,11,8,9,8,10,9,9,8,7,7,9,9,8,8,9,9,10,7,9,11,9,10,10,8,8,7,6,9,11,6,9,8,9,8,8,5,8,5,10,6,8,6,5,8,6,9,9,10,15,16,20,19,20,15,8,12,8,8,12,10,8,7,8,6,9,8,8,10,7,10,10,11,11,9,8,9,11,10,8,11,11,5,7,7,11,8,8,13,9,14,13,11,14,13,13,13,12,19,15,25,14,13,12,11,11,15,12,10,10,14,11,9,13,15,9,9,11,11,5,10,8,7,8,8,9,9,8,6,17,10,15,17,15,15,15,14,10,10,7,4,5,7,10,5,3,5,9,9,12,11,12,12,10,19,20,21,23,28,25,23,24,23,21,13,9,13,9,11,8,13,12,10,8,8,7,7,8,7,9,11,7,7,10,8,9,7,8,7,7,11,11,10,9,8,9,9,10,11,8,9,6,11,9,10,6,9,7,8,5,8,7,4,8,11,7,7,8,9,8,9,9,8,7,12,8,6,13,15,13,14,16,13,24,27,25,26,24,27,29,16,10,16,19,22,10,5,11,10,9,7,9,11,7,8,9,9,8,7,9,9,8,11,8,11,9,9,9,8,8,10,5,7,9,13,7,12,12,11,14,13,13,16,18,21,20,13,9,10,10,9,6,8,7,11,8,10,9,9,6,8,5,5,7,7,15,20,16,24,21,23,17,18,26,18,24,21,22,22,24,27,27,34,26,23,8,7,6,5,6,5,10,4,6,7,8,5,6,7,9,8,7,7,9,9,5,7,7,5,12,14,19,27,18,26,28,29,15,18,13,15,19,18,30,28,26,20,25,31,30,25,31,42,29,25,28,27,22,32,30,23,27,29,26,27,12,18,21,17,14,14,15";
+const SOURCE_CHECKSUM = "d0713e3a"; /* FNV 1a of the values as read from quran-data.xml */
+
+/* ---------- data and its checks ---------- */
+const S = RAW_S.split(";").map(x => { const p = x.split("|"); return [Number(p[0]), p[1], p[2]]; });
+const J = RAW_J.split(",").map(Number);
+const Z = RAW_Z.split(",").map(Number);
+const fnv = str => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
+const SS = []; let total = 0; for (const s of S) { SS.push(total); total += s[0]; }
+const P = []; let acc = 0; for (const z of Z) { P.push(acc); acc += z; } P.push(acc); J.push(total);
+const PAGE_OF = new Uint16Array(total);
+for (let p = 0; p < 604; p++) for (let a = P[p]; a < P[p + 1]; a++) PAGE_OF[a] = p;
+const rising = a => a.every((v, i) => !i || v > a[i - 1]);
+const DATA_OK = S.length === 114 && J.length === 31 && Z.length === 604 && total === 6236 && acc === 6236 &&
+  rising(P) && rising(J) &&
+  fnv(JSON.stringify({ s: S, j: J.slice(0, 30), z: Z })) === SOURCE_CHECKSUM;
+
+/* ---------- ranges ----------
+   Each ayah has two half slots, so a page with n ayahs has 2n slots and its first half is
+   exactly the first n. A surah, juz or page is one [from, to) range of slots. */
+const SLOTS = total * 2;
+const WEIGHT = new Float64Array(SLOTS);
+for (let k = 0; k < SLOTS; k++) WEIGHT[k] = 1 / (2 * Z[PAGE_OF[k >> 1]]);
+const pageRange = (p, part) => {
+  const a = 2 * P[p], n = Z[p], b = 2 * P[p + 1];
+  return part === 1 ? [a, a + n] : part === 2 ? [a + n, b] : [a, b];
+};
+const surahRange = s => [2 * SS[s], 2 * (SS[s] + S[s][0])];
+const juzRange = j => [2 * J[j], 2 * J[j + 1]];
+function merge(ranges) {
+  const out = [];
+  for (const [a, b] of [...ranges].sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b); else out.push([a, b]);
+  }
+  return out;
+}
+function weigh(ranges, test) {
+  let n = 0;
+  for (const [a, b] of merge(ranges)) for (let k = a; k < b; k++) if (!test || test(k)) n += WEIGHT[k];
+  return n;
+}
+const r1 = n => Math.floor(n * 10 + 1e-6) / 10; /* never overstates */
+const fmt = n => String(n > 0 && n < 0.1 ? 0.1 : r1(n));
+
+/* ---------- state ---------- */
+const TODAY = 1000; /* day numbers are relative; only ages are shown */
+const url = new URLSearchParams(location.search);
+const pick = (k, list, d) => list.includes(url.get(k)) ? url.get(k) : d;
+const ui = {
+  variant: pick("variant", ["A", "B", "C"], "A"),
+  lang: pick("lang", ["ar", "en"], "ar"),
+  theme: pick("theme", ["light", "dark"], "light"),
+  sample: pick("state", ["empty", "part", "near"], "part"),
+  role: pick("role", ["me", "teacher"], "me")
+};
+let db, undoSnap = null, sheet = null, toast = null;
+let openJuz = 29, selection = [], paint = false, draft = new Set();
+let comp = { verb: "mem", unit: "page", page: 582, part: 0, surah: 66, juz: 29 };
+let ledger = "surah";
+
+function freshDb(kind) {
+  const d = {
+    held: new Uint8Array(SLOTS), last: new Int32Array(SLOTS), log: [],
+    plan: { mem: 0.5, rev: 20, dir: "end" }, today: { read: 0, mem: 0, rev: 0 }
+  };
+  const hold = (range, age) => { for (let k = range[0]; k < range[1]; k++) { d.held[k] = 1; d.last[k] = age === null ? 0 : TODAY - age; } };
+  if (kind === "part") {
+    hold(juzRange(29), 3); hold(juzRange(28), 16); hold(juzRange(27), null);
+    hold(surahRange(56), 40); hold(surahRange(55), 40); hold(surahRange(54), 3);
+  }
+  if (kind === "near") {
+    for (let j = 3; j < 30; j++) hold(juzRange(j), j % 5 === 0 ? 45 : (30 - j));
+  }
+  if (kind !== "empty") {
+    d.log.push({ day: TODAY - 1, verb: "rev", ranges: [juzRange(29)], pages: weigh([juzRange(29)]) });
+    d.log.push({ day: TODAY - 3, verb: "mem", ranges: [surahRange(54)], pages: weigh([surahRange(54)]) });
+  }
+  return d;
+}
+function reset() {
+  db = freshDb(ui.sample); undoSnap = null; sheet = null; toast = null; selection = []; paint = false; draft = new Set();
+  openJuz = ui.sample === "near" ? 2 : ui.sample === "empty" ? 29 : 27;
+  const next = portion();
+  comp = { verb: "mem", unit: "page", page: next.length ? PAGE_OF[next[0][0] >> 1] + 1 : 604, part: 0, surah: 66, juz: 29 };
+}
+
+const isHeld = k => db.held[k] === 1;
+const totalHeld = () => weigh([[0, SLOTS]], isHeld);
+
+/* the next new part to memorise, following the chosen direction */
+function portion() {
+  const out = []; let got = 0;
+  const amount = db.plan.mem;
+  for (let i = 0; i < 114 && got < amount - 1e-9; i++) {
+    const s = db.plan.dir === "end" ? 113 - i : i;
+    const [a, b] = surahRange(s);
+    for (let k = a; k < b && got < amount - 1e-9; k++) {
+      if (db.held[k]) continue;
+      out.push([k, k + 1]); got += WEIGHT[k];
+    }
+  }
+  return merge(out);
+}
+/* the oldest revised memorised pages first, up to the daily amount */
+function revision() {
+  const pages = [];
+  for (let p = 0; p < 604; p++) {
+    const [a, b] = pageRange(p, 0);
+    let age = Infinity;
+    for (let k = a; k < b; k++) if (db.held[k] && db.last[k] !== TODAY) age = Math.min(age, db.last[k]);
+    if (age !== Infinity) pages.push({ p, age });
+  }
+  pages.sort((x, y) => x.age - y.age || x.p - y.p);
+  const out = []; let got = 0;
+  const left = Math.max(0, db.plan.rev - db.today.rev);
+  for (const { p } of pages) {
+    if (got >= left - 1e-9) break;
+    const [a, b] = pageRange(p, 0);
+    for (let k = a; k < b; k++) if (db.held[k] && db.last[k] !== TODAY) { out.push([k, k + 1]); got += WEIGHT[k]; }
+  }
+  return merge(out);
+}
+
+/* ---------- words ---------- */
+const T = {
+  ar: {
+    title: "متابعة القرآن", mem: "حفظ جديد", rev: "مراجعة", read: "قراءة القرآن", memDeed: "حفظ جديد", revDeed: "مراجعة المحفوظ",
+    page: "صفحة", unit: n => "صفحة", pages: "الصفحات", surah: "سورة", juz: "جزء", whole: "الصفحة كلها", first: "النصف الأول", second: "النصف الثاني",
+    of604: n => "من 604 صفحات", held: "محفوظ", today: "اليوم", plan: "خطة اليوم", editPlan: "تعديل الخطة", memPerDay: "الحفظ الجديد كل يوم (بالصفحات)",
+    revPerDay: "المراجعة كل يوم (بالصفحات)", dir: "اتجاه الحفظ", fromEnd: "من الناس نحو البقرة", fromStart: "من الفاتحة نحو الناس", none: "لا شيء",
+    nextNew: "الحفظ القادم", nextRev: "المراجعة القادمة", didMem: "حفظته", didRev: "راجعته", other: "سجّل غير ذلك",
+    doneToday: "تمت خطة اليوم", nothingRev: "لا يوجد محفوظ للمراجعة بعد.", nothingNew: "لا يوجد حفظ جديد في الخطة.",
+    prior: "ما حفظته من قبل", priorWhy: "أضفه مرة واحدة. لا يُسجّل لأي يوم ولا يغيّر أعمالك.", priorOpen: "أضف ما حفظته من قبل",
+    backTo: "من سورة الناس رجوعًا إلى سورة", upTo: "من الفاتحة حتى نهاية سورة", orPick: "أو اختر أجزاء وسورًا", choose: "اختر",
+    save: "حفظ", cancel: "إلغاء", confirm: "تأكيد", done: "تم", willMark: "سيُعلَّم محفوظًا", deeds: "أعمال القرآن اليوم",
+    addsTo: (d, a, b) => `يُضاف إلى «${d}» لليوم: من ${a} إلى ${b}`, planIs: n => `الخطة ${n}`, alsoRead: "أضف أيضًا إلى «قراءة القرآن»",
+    notHeld: n => `${n} صفحة هنا غير معلَّمة محفوظة. المراجعة لن تضيفها.`, already: n => `${n} صفحة هنا محفوظة من قبل. التقدم لن يزيد منها.`,
+    saved: "سُجّل", undo: "تراجع", teacher: "عرض المعلّم (الدعم). للقراءة فقط.", student: "طالب تجريبي", map: "المصحف",
+    tapJuz: "اضغط جزءًا لترى صفحاته.", wholeJuz: "الجزء كله", surahsHere: "سور هذا الجزء", selected: "المحدد", clear: "مسح",
+    paintOn: "وضع التعليم: اضغط صفحة أو جزءًا كاملًا أو سورة لتعليمها محفوظة.", recent: "روجع خلال 7 أيام", older: "منذ 8 إلى 30 يومًا", stale: "أكثر من 30 يومًا أو لم يُراجع", not: "غير محفوظ",
+    log: "السجل", noLog: "لا يوجد تسجيل بعد.", record: "سجّل", fromPlan: "من الخطة", search: "ابحث عن سورة", progress: "التقدم",
+    bySurah: "حسب السورة", byJuz: "حسب الجزء", toEnd: "من هنا إلى الآخر", ago: n => n === 0 ? "اليوم" : n === 1 ? "أمس" : `قبل ${n} يوم`,
+    never: "لم يُراجع بعد", emptyHint: "ابدأ بإضافة ما حفظته من قبل، أو سجّل أول حفظ.", edit: "تعديل"
+  },
+  en: {
+    title: "Quran tracking", mem: "New memorisation", rev: "Revision", read: "Quran reading", memDeed: "New memorisation", revDeed: "Review what I memorised",
+    page: "Page", unit: n => n === "1" ? "page" : "pages", pages: "Pages", surah: "Surah", juz: "Juz", whole: "Whole page", first: "First half", second: "Second half",
+    of604: n => "of 604 pages", held: "memorised", today: "Today", plan: "Today's plan", editPlan: "Edit plan", memPerDay: "New memorisation per day (pages)",
+    revPerDay: "Revision per day (pages)", dir: "Memorising direction", fromEnd: "From An Naas towards Al Baqara", fromStart: "From Al Faatiha towards An Naas", none: "None",
+    nextNew: "Next to memorise", nextRev: "Next to revise", didMem: "I memorised it", didRev: "I revised it", other: "Log something else",
+    doneToday: "Done for today", nothingRev: "Nothing memorised to revise yet.", nothingNew: "No new memorisation in the plan.",
+    prior: "What I had memorised before", priorWhy: "Add it once. It is not dated and does not change your deeds.", priorOpen: "Add what I had memorised before",
+    backTo: "From An Naas back to surah", upTo: "From Al Faatiha to the end of surah", orPick: "Or pick juz and surahs", choose: "Choose",
+    save: "Save", cancel: "Cancel", confirm: "Confirm", done: "Done", willMark: "Will be marked memorised", deeds: "Today's Quran deeds",
+    addsTo: (d, a, b) => `Adds to "${d}" for today: ${a} to ${b}`, planIs: n => `plan ${n}`, alsoRead: "Also add to \"Quran reading\"",
+    notHeld: n => `${n} pages here are not marked memorised. Revising will not add them.`, already: n => `${n} pages here were already memorised. They add no new progress.`,
+    saved: "Logged", undo: "Undo", teacher: "Teacher (Support) view. Read only.", student: "Sample student", map: "Mushaf",
+    tapJuz: "Tap a juz to see its pages.", wholeJuz: "Whole juz", surahsHere: "Surahs in this juz", selected: "Selected", clear: "Clear",
+    paintOn: "Marking mode: tap a page, a whole juz or a surah to mark it memorised.", recent: "Revised within 7 days", older: "8 to 30 days ago", stale: "Over 30 days or never", not: "Not memorised",
+    log: "Log", noLog: "Nothing logged yet.", record: "Log it", fromPlan: "From the plan", search: "Find a surah", progress: "Progress",
+    bySurah: "By surah", byJuz: "By juz", toEnd: "From here to the end", ago: n => n === 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`,
+    never: "not revised yet", emptyHint: "Start by adding what you already know, or log your first memorisation.", edit: "Edit"
+  }
+};
+const t = () => T[ui.lang];
+const sName = s => ui.lang === "ar" ? S[s][1] : S[s][2].replace(/-/g, " ");
+const sep = () => ui.lang === "ar" ? "، " : ", ";
+const surahAt = k => { const a = k >> 1; let s = 113; while (SS[s] > a) s--; return s; };
+function pagesLabel(a, b) {
+  const x = PAGE_OF[a >> 1] + 1, y = PAGE_OF[(b - 1) >> 1] + 1;
+  return x === y ? `${t().page} ${x}` : ui.lang === "ar" ? `الصفحات ${x} إلى ${y}` : `pages ${x} to ${y}`;
+}
+function label(ranges) {
+  const m = merge(ranges);
+  if (!m.length) return "";
+  if (m.length === 1) {
+    const [a, b] = m[0];
+    const s = S.findIndex((_, i) => surahRange(i)[0] === a && surahRange(i)[1] === b);
+    if (s >= 0) return `${t().surah} ${sName(s)}`;
+    const j = J.findIndex((_, i) => i < 30 && juzRange(i)[0] === a && juzRange(i)[1] === b);
+    if (j >= 0) return `${t().juz} ${j + 1}`;
+    const p = PAGE_OF[a >> 1];
+    for (const part of [0, 1, 2]) {
+      const r = pageRange(p, part);
+      if (r[0] === a && r[1] === b) return `${t().page} ${p + 1}${part ? sep() + (part === 1 ? t().first : t().second) : ""}`;
+    }
+  }
+  if (m.length === 1) {
+    const [a, b] = m[0], s = surahAt(a);
+    if (surahAt(b - 1) === s) {
+      const x = (a >> 1) - SS[s] + 1, y = ((b - 1) >> 1) - SS[s] + 1;
+      const ayahs = ui.lang === "ar" ? (x === y ? `الآية ${x}` : `الآيات ${x} إلى ${y}`) : (x === y ? `ayah ${x}` : `ayahs ${x} to ${y}`);
+      return `${sName(s)}${sep()}${ayahs}${sep()}${pagesLabel(a, b)}`;
+    }
+  }
+  const names = [...new Set(m.flatMap(r => [surahAt(r[0]), surahAt(r[1] - 1)]))].sort((x, y) => x - y);
+  const who = names.length > 2 ? `${sName(names[0])} … ${sName(names[names.length - 1])}` : names.map(sName).join(sep());
+  return `${pagesLabel(m[0][0], m[m.length - 1][1])}${sep()}${who}`;
+}
+
+/* ---------- pieces shared by the variants ---------- */
+const ro = () => ui.role === "teacher";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+const btn = (act, text, cls = "btn", extra = "") => `<button type="button" class="${cls}" data-act="${act}" ${extra}>${text}</button>`;
+const pressed = on => `aria-pressed="${on}"`;
+const seg = (act, items, value) => `<div class="seg" role="group">${items.map(([v, l]) => btn(`${act}:${v}`, l, "", pressed(v === value))).join("")}</div>`;
+
+function cellStyle(ranges) {
+  let held = 0, all = 0, newest = 0;
+  for (const [a, b] of ranges) for (let k = a; k < b; k++) {
+    all += WEIGHT[k];
+    if (db.held[k]) { held += WEIGHT[k]; newest = Math.max(newest, db.last[k]); }
+  }
+  const frac = all ? held / all : 0;
+  if (!frac) return "";
+  const age = newest ? TODAY - newest : Infinity;
+  const colour = age <= 7 ? "var(--mark-done)" : age <= 30 ? "color-mix(in srgb, var(--mark-done) 55%, var(--track))" : "var(--mark-partial)";
+  const ink = age <= 7 ? "var(--on-mark-done)" : age <= 30 ? "var(--text)" : "var(--on-mark-partial)";
+  if (frac > 0.999) return `background:${colour};color:${ink}`;
+  return `background:linear-gradient(to top, ${colour} ${Math.round(frac * 100)}%, var(--track) 0)`;
+}
+const legend = () => `<div class="legend">
+  <span><i style="background:var(--mark-done)"></i>${t().recent}</span>
+  <span><i style="background:color-mix(in srgb, var(--mark-done) 55%, var(--track))"></i>${t().older}</span>
+  <span><i style="background:var(--mark-partial)"></i>${t().stale}</span>
+  <span><i style="background:var(--track);border:1px solid var(--border-strong)"></i>${t().not}</span></div>`;
+
+function progressHead() {
+  const h = totalHeld();
+  return `<div class="row"><span class="big">${fmt(h)}</span><span>${t().of604()}${sep()}${t().held}</span></div>
+  <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="604" aria-valuenow="${r1(h)}"><i style="width:${h / 604 * 100}%"></i></div>`;
+}
+function deedRow(name, count, target) {
+  const state = count <= 0 ? "" : count >= target - 1e-9 ? "done" : "partial";
+  const icon = state === "done" ? "✓" : state === "partial" ? "◐" : "";
+  return `<div class="deed"><span class="grow">${name}<br><span class="muted">${fmt(count)} / ${target} ${t().unit(String(target))}</span></span><span class="face ${state}">${icon}</span></div>`;
+}
+const deeds = () => `<section class="deeds"><h3>${t().deeds}</h3>
+  ${deedRow(t().read, db.today.read, 20)}${db.plan.mem ? deedRow(t().memDeed, db.today.mem, db.plan.mem) : ""}${db.plan.rev ? deedRow(t().revDeed, db.today.rev, db.plan.rev) : ""}</section>`;
+
+const planLine = () => `<div class="row between"><span class="muted">${t().mem}: ${fmt(db.today.mem)} / ${db.plan.mem}${sep()}${t().rev}: ${fmt(db.today.rev)} / ${db.plan.rev}</span>${ro() ? "" : btn("plan", t().editPlan, "chip")}</div>`;
+
+const priorButton = cls => ro() ? "" : btn("prior", t().priorOpen, cls);
+
+function surahOptions(value) {
+  return S.map((_, i) => `<option value="${i}" ${i === value ? "selected" : ""}>${i + 1}. ${sName(i)}</option>`).join("");
+}
+function surahList(act, isOn, search = true) {
+  return `${search ? `<input type="search" data-filter placeholder="${t().search}" aria-label="${t().search}">` : ""}
+  <div class="list" data-keep="list">${S.map((_, i) => {
+    const r = [surahRange(i)];
+    return btn(`${act}:${i}`, `<span class="grow">${i + 1}. ${sName(i)}<br><span class="muted">${pagesLabel(...r[0])}</span></span><span class="mini bar"><i style="width:${weigh(r, isHeld) / weigh(r) * 100}%"></i></span>`, "item", `data-name="${esc(S[i][1] + " " + S[i][2].replace(/-/g, " ").toLowerCase())}" ${pressed(isOn(i))}`);
+  }).join("")}</div>`;
+}
+const thirty = (act, isOn) => `<div class="thirty">${J.slice(0, 30).map((_, i) => btn(`${act}:${i}`, i + 1, "cell", `${pressed(isOn(i))} style="${cellStyle([juzRange(i)])}"`)).join("")}</div>`;
+
+function composerRanges() {
+  if (comp.unit === "page") return [pageRange(comp.page - 1, comp.part)];
+  if (comp.unit === "surah") return [surahRange(comp.surah)];
+  return [juzRange(comp.juz)];
+}
+function composer() {
+  let picker;
+  if (comp.unit === "page") {
+    picker = `<div class="row">${btn("step:-1", "−", "btn", 'aria-label="−"')}
+      <input class="grow" type="number" inputmode="numeric" min="1" max="604" value="${comp.page}" data-input="page" aria-label="${t().page}" style="flex:1;width:6rem;text-align:center">
+      ${btn("step:1", "+", "btn", 'aria-label="+"')}</div>
+      ${seg("part", [[1, t().first], [2, t().second], [0, t().whole]], comp.part)}`;
+  } else if (comp.unit === "surah") picker = surahList("csurah", i => i === comp.surah);
+  else picker = thirty("cjuz", i => i === comp.juz);
+  return `${seg("verb", [["mem", t().mem], ["rev", t().rev]], comp.verb)}
+    ${seg("unit", [["page", t().page], ["surah", t().surah], ["juz", t().juz]], comp.unit)}
+    ${picker}
+    <p class="muted">${label(composerRanges())}${sep()}${t().pages}: ${fmt(weigh(composerRanges()))}</p>
+    ${btn("record", t().record, "btn primary block")}`;
+}
+
+/* ---------- variant A: today first ---------- */
+function variantA() {
+  const next = portion(), due = revision(), h = totalHeld();
+  const memDone = db.plan.mem && db.today.mem >= db.plan.mem - 1e-9;
+  const revDone = db.plan.rev && db.today.rev >= db.plan.rev - 1e-9;
+  const task = (kind, head, ranges, done, empty, action) => `<div class="card">
+    <div class="row between"><h2>${head}</h2><span class="muted">${fmt(db.today[kind])} / ${db.plan[kind]} ${t().unit(String(db.plan[kind]))}</span></div>
+    ${done ? `<p>✓ ${t().doneToday}</p>` : ranges.length ? `<p>${label(ranges)}<br><span class="muted">${t().pages}: ${fmt(weigh(ranges))}</span></p>${ro() ? "" : btn(`plan-do:${kind}`, action, "btn primary block")}` : `<p class="muted">${empty}</p>`}
+  </div>`;
+  return `${h === 0 ? `<div class="card"><h2>${t().prior}</h2><p class="muted">${t().emptyHint}</p>${priorButton("btn primary block")}</div>` : ""}
+    <div class="row between"><h2>${t().plan}</h2>${ro() ? "" : btn("plan", t().editPlan, "chip")}</div>
+    ${task("mem", t().nextNew, next, memDone, t().nothingNew, t().didMem)}
+    ${task("rev", t().nextRev, due, revDone, t().nothingRev, t().didRev)}
+    ${ro() ? "" : btn("other", t().other, "btn block")}
+    ${deeds()}
+    <div class="card"><h2>${t().progress}</h2>${progressHead()}
+      ${thirty("ajuz", i => i === openJuz)}
+      <p class="muted">${t().juz} ${openJuz + 1}${sep()}${fmt(weigh([juzRange(openJuz)], isHeld))} / ${fmt(weigh([juzRange(openJuz)]))}</p>
+      ${pageCells(openJuz, false)}${legend()}
+      ${h > 0 ? priorButton("chip") : ""}</div>`;
+}
+
+/* ---------- variant B: the mushaf is the input ---------- */
+const juzPages = j => { const out = []; for (let p = PAGE_OF[J[j]]; p <= PAGE_OF[J[j + 1] - 1]; p++) out.push(p); return out; };
+function clip(p, j) {
+  const [a, b] = pageRange(p, 0), [c, d] = juzRange(j);
+  return [Math.max(a, c), Math.min(b, d)];
+}
+function covered(r) {
+  if (!paint) return selection.some(x => x[0] <= r[0] && x[1] >= r[1]);
+  for (let k = r[0]; k < r[1]; k++) if (!draft.has(k) && !db.held[k]) return false;
+  return true;
+}
+function pageCells(j, selectable) {
+  return `<div class="cells">${juzPages(j).map(p => {
+    const r = clip(p, j);
+    const on = selectable && covered(r);
+    return selectable ? `<button type="button" class="cell" data-act="cell:${p}" ${pressed(on)} style="${cellStyle([r])}" title="${label([r])}">${p + 1}</button>`
+      : `<span class="cell" style="${cellStyle([r])}" title="${label([r])}">${p + 1}</span>`;
+  }).join("")}</div>`;
+}
+function variantB() {
+  const sel = merge(selection);
+  const surahsIn = j => S.map((_, i) => i).filter(i => SS[i] < J[j + 1] && SS[i] + S[i][0] > J[j]);
+  return `<div class="card">${progressHead()}${planLine()}</div>
+    ${ro() ? "" : paint ? `<div class="ro-banner">${t().paintOn}</div>` : ""}
+    <div class="row between"><h2>${t().map}</h2>${ro() ? "" : paint ? btn("paint-save", `${t().done} (${fmt(weigh([...draft].map(k => [k, k + 1])))})`, "btn primary") : btn("paint", t().priorOpen, "chip")}</div>
+    <p class="muted">${t().tapJuz}</p>
+    ${legend()}
+    <div>${J.slice(0, 30).map((_, j) => `
+      <button type="button" class="juz-row" data-act="bjuz:${j}" aria-expanded="${openJuz === j}" aria-label="${t().juz} ${j + 1}">
+        <span class="n">${j + 1}</span><span class="strip">${juzPages(j).map(p => `<i style="${cellStyle([clip(p, j)])}${paint && anyDraft(clip(p, j)) ? ";background:var(--primary)" : ""}"></i>`).join("")}</span>
+        <span class="c">${Math.floor(weigh([juzRange(j)], isHeld) / weigh([juzRange(j)]) * 100 + 1e-6)}%</span></button>
+      ${openJuz === j ? `<div class="card" style="margin:var(--gap-s) 0">
+        ${pageCells(j, !ro())}
+        ${ro() ? "" : `${btn(`whole:${j}`, t().wholeJuz, "btn", pressed(covered(juzRange(j))))}
+        <span class="muted">${t().surahsHere}</span><div class="row">${surahsIn(j).map(s => btn(`bsurah:${s}`, sName(s), "chip", pressed(covered(surahRange(s))))).join("")}</div>`}
+      </div>` : ""}`).join("")}</div>
+    ${sel.length && !ro() && !paint ? `<div class="actionbar"><div class="row between"><span class="grow">${t().selected}: ${label(sel)}<br><span class="muted">${t().pages}: ${fmt(weigh(sel))}</span></span>${btn("clear", t().clear, "chip")}</div>
+      ${halves(sel)}<div class="row">${btn("sel:mem", t().mem, "btn primary grow")}${btn("sel:rev", t().rev, "btn primary grow")}</div></div>` : ""}
+    ${deeds()}`;
+}
+function onePage(sel) {
+  if (sel.length !== 1) return null;
+  const page = PAGE_OF[sel[0][0] >> 1];
+  const part = [0, 1, 2].find(n => { const r = pageRange(page, n); return r[0] === sel[0][0] && r[1] === sel[0][1]; });
+  return part === undefined ? null : { page, part };
+}
+const halves = sel => { const one = onePage(sel); return one ? seg("bpart", [[1, t().first], [2, t().second], [0, t().whole]], one.part) : ""; };
+const anyDraft = r => { for (let k = r[0]; k < r[1]; k++) if (draft.has(k)) return true; return false; };
+
+/* ---------- variant C: log book ---------- */
+function lastText(ranges) {
+  let newest = 0, any = false;
+  for (const [a, b] of ranges) for (let k = a; k < b; k++) if (db.held[k]) { any = true; newest = Math.max(newest, db.last[k]); }
+  return !any ? "" : newest ? t().ago(TODAY - newest) : t().never;
+}
+function variantC() {
+  const next = portion(), due = revision();
+  const rows = ledger === "surah" ? S.map((_, i) => [`${i + 1}. ${sName(i)}`, surahRange(i)]) : J.slice(0, 30).map((_, i) => [`${t().juz} ${i + 1}`, juzRange(i)]);
+  return `${ro() ? "" : `<div class="card">
+      <div class="row"><span class="muted">${t().fromPlan}:</span>
+        ${next.length && db.today.mem < db.plan.mem ? btn("plan-do:mem", `${t().mem}: ${label(next)}`, "chip") : ""}
+        ${due.length && db.today.rev < db.plan.rev ? btn("plan-do:rev", `${t().rev}: ${label(due)}`, "chip") : ""}
+      </div>${composer()}</div>`}
+    <div class="card">${planLine()}${deeds()}</div>
+    <div class="card"><h2>${t().log}</h2>${db.log.length ? [...db.log].reverse().map(e => `<div class="hist"><span class="grow">${e.verb === "mem" ? t().mem : t().rev}<br><span class="muted">${label(e.ranges)}</span></span><span class="muted">${fmt(e.pages)} ${t().unit(fmt(e.pages))}<br>${t().ago(TODAY - e.day)}</span></div>`).join("") : `<p class="muted">${t().noLog}</p>`}</div>
+    <div class="card"><h2>${t().progress}</h2>${progressHead()}
+      <div class="strip" aria-hidden="true" style="height:28px">${J.slice(0, 30).map((_, j) => `<i style="${cellStyle([juzRange(j)])}"></i>`).join("")}</div>
+      ${legend()}
+      ${priorButton(totalHeld() === 0 ? "btn primary block" : "chip")}
+      ${seg("ledger", [["surah", t().bySurah], ["juz", t().byJuz]], ledger)}
+      <div class="list" data-keep="ledger">${rows.map(([name, r]) => `<div class="item"><span class="grow">${name}<br><span class="muted">${lastText([r])}</span></span><span class="mini bar"><i style="width:${weigh([r], isHeld) / weigh([r]) * 100}%"></i></span></div>`).join("")}</div>
+    </div>`;
+}
+
+/* ---------- sheets: confirm, plan, prior memorisation, other ---------- */
+let prior = { back: "", up: "", juz: new Set(), surah: new Set() };
+function priorRanges() {
+  const out = [];
+  if (prior.back !== "") for (let s = Number(prior.back); s < 114; s++) out.push(surahRange(s));
+  if (prior.up !== "") for (let s = 0; s <= Number(prior.up); s++) out.push(surahRange(s));
+  prior.juz.forEach(j => out.push(juzRange(j)));
+  prior.surah.forEach(s => out.push(surahRange(s)));
+  return out;
+}
+function planFill(kind) { return kind === "mem" ? portion() : revision(); }
+
+function sheetHtml() {
+  if (!sheet) return "";
+  let body = "";
+  if (sheet.kind === "confirm") {
+    const { verb, ranges, read } = sheet;
+    const pages = weigh(ranges), held = weigh(ranges, isHeld), before = db.today[verb], target = db.plan[verb];
+    const note = verb === "mem" ? (held > 0.001 ? t().already(fmt(held)) : "") : (pages - held > 0.001 ? t().notHeld(fmt(pages - held)) : "");
+    body = `<h2>${verb === "mem" ? t().mem : t().rev}</h2>
+      <p>${label(ranges)}<br><span class="muted">${t().pages}: ${fmt(pages)}</span></p>
+      <div class="ro-banner">${t().addsTo(verb === "mem" ? t().memDeed : t().revDeed, fmt(before), fmt(before + pages))}${target ? sep() + t().planIs(target) : ""}</div>
+      ${note ? `<p class="muted">${note}</p>` : ""}
+      <label class="check"><input type="checkbox" data-input="read" ${read ? "checked" : ""}>${t().alsoRead} (${fmt(db.today.read)} / 20)</label>
+      ${btn("apply", t().confirm, "btn primary block")}${btn("close", t().cancel, "btn block")}`;
+  } else if (sheet.kind === "plan") {
+    body = `<h2>${t().editPlan}</h2>
+      <p>${t().memPerDay}</p>${seg("pmem", [[0, t().none], [0.5, "0.5"], [1, "1"], [2, "2"]], db.plan.mem)}
+      <p>${t().revPerDay}</p>${seg("prev", [[5, "5"], [10, "10"], [20, "20"], [40, "40"]], db.plan.rev)}
+      <input type="number" inputmode="numeric" min="0" max="604" value="${db.plan.rev}" data-input="prev" aria-label="${t().revPerDay}">
+      <p>${t().dir}</p>${seg("pdir", [["end", t().fromEnd], ["start", t().fromStart]], db.plan.dir)}
+      ${btn("close", t().done, "btn primary block")}`;
+  } else if (sheet.kind === "prior") {
+    const n = weigh(priorRanges(), k => !db.held[k]);
+    body = `<h2>${t().prior}</h2><p class="muted">${t().priorWhy}</p>
+      <label>${t().backTo}<select data-input="back"><option value="">${t().choose}</option>${surahOptions(prior.back === "" ? -1 : Number(prior.back))}</select></label>
+      <label>${t().upTo}<select data-input="up"><option value="">${t().choose}</option>${surahOptions(prior.up === "" ? -1 : Number(prior.up))}</select></label>
+      <h3>${t().orPick}</h3>${thirty("qjuz", i => prior.juz.has(i))}${surahList("qsurah", i => prior.surah.has(i))}
+      <p>${t().willMark}: ${fmt(n)} ${t().unit(fmt(n))}</p>
+      ${btn("prior-save", t().save, "btn primary block", n ? "" : "disabled")}${btn("close", t().cancel, "btn block")}`;
+  } else if (sheet.kind === "other") {
+    body = `<h2>${t().other}</h2>${composer()}${btn("close", t().cancel, "btn block")}`;
+  }
+  return `<div class="overlay"><div class="shade" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true" data-keep="sheet">${body}</div></div>`;
+}
+
+/* ---------- render ---------- */
+const NAMES = { A: "A: Today first", B: "B: Mushaf map", C: "C: Log book" };
+const app = document.getElementById("app");
+function protoBar() {
+  const group = (key, items) => items.map(([v, l]) => btn(`ui-${key}:${v}`, l, "", pressed(ui[key] === v))).join("");
+  return `<div class="proto" dir="ltr"><b>PROTOTYPE (issue 423). Sample data, nothing is saved.</b>
+    <div class="proto-row">${group("lang", [["ar", "العربية"], ["en", "English"]])}${group("theme", [["light", "Light"], ["dark", "Dark"]])}</div>
+    <div class="proto-row">${group("sample", [["empty", "Empty"], ["part", "Part way"], ["near", "Nearly complete"]])}</div>
+    <div class="proto-row">${group("role", [["me", "My view"], ["teacher", "Teacher view"]])}</div></div>`;
+}
+function render(keepScroll = true) {
+  const y = window.scrollY;
+  const kept = {};
+  document.querySelectorAll("[data-keep]").forEach(e => kept[e.dataset.keep] = e.scrollTop);
+  const root = document.documentElement;
+  root.lang = ui.lang; root.dir = ui.lang === "ar" ? "rtl" : "ltr"; root.dataset.theme = ui.theme;
+  document.querySelector('meta[name="theme-color"]').content = ui.theme === "dark" ? "#101318" : "#F7F3E6";
+  const view = ui.variant === "A" ? variantA() : ui.variant === "B" ? variantB() : variantC();
+  app.innerHTML = `${protoBar()}
+    <div class="title-row"><h1>${t().title}</h1></div>
+    ${ro() ? `<div class="ro-banner">${t().teacher} ${t().student}.</div>` : ""}
+    ${view}
+    <details class="state" ${stateOpen ? "open" : ""}><summary data-act="statebox">State</summary><pre>${esc(JSON.stringify({
+      data_checks: DATA_OK ? "ok: 114 surahs, 30 juz, 604 pages, 6236 ayahs, rising, checksum matches source" : "FAILED",
+      variant: ui.variant, role: ui.role, held_pages: Math.round(totalHeld() * 100) / 100, plan: db.plan,
+      today: { read: +db.today.read.toFixed(2), mem: +db.today.mem.toFixed(2), rev: +db.today.rev.toFixed(2) },
+      log_entries: db.log.length, last_entry: db.log.length ? { verb: db.log[db.log.length - 1].verb, pages: +db.log[db.log.length - 1].pages.toFixed(2) } : null
+    }, null, 1))}</pre></details>
+    ${sheetHtml()}
+    ${toast && !sheet ? `<div class="toast" role="status"><span>${toast}</span>${undoSnap ? btn("undo", t().undo, "") : ""}</div>` : ""}
+    <div class="switcher" ${sheet ? "hidden" : ""}>${btn("prevv", "‹", "", 'aria-label="previous variant"')}<span>${NAMES[ui.variant]}</span>${btn("nextv", "›", "", 'aria-label="next variant"')}</div>`;
+  document.querySelectorAll("[data-keep]").forEach(e => e.scrollTop = kept[e.dataset.keep] || 0);
+  if (keepScroll) window.scrollTo(0, y);
+}
+let stateOpen = false;
+
+function syncUrl() {
+  const q = new URLSearchParams({ variant: ui.variant, lang: ui.lang, theme: ui.theme, state: ui.sample, role: ui.role });
+  try { history.replaceState(null, "", "?" + q.toString()); } catch (e) { /* some file viewers refuse this */ }
+}
+function cycle(step) {
+  const list = ["A", "B", "C"];
+  ui.variant = list[(list.indexOf(ui.variant) + step + 3) % 3];
+  selection = []; paint = false; draft = new Set(); sheet = null; syncUrl(); render(false); window.scrollTo(0, 0);
+}
+function snapshot() {
+  return { held: db.held.slice(), last: db.last.slice(), log: db.log.slice(), today: { ...db.today } };
+}
+function toggleSelect(r) {
+  const i = selection.findIndex(x => x[0] === r[0] && x[1] === r[1]);
+  if (i >= 0) { selection.splice(i, 1); return; }
+  if (selection.some(x => x[0] <= r[0] && x[1] >= r[1])) {
+    /* cut r out of the wider selection */
+    selection = selection.flatMap(([a, b]) => a <= r[0] && b >= r[1] ? [[a, r[0]], [r[1], b]].filter(z => z[1] > z[0]) : [[a, b]]);
+    return;
+  }
+  selection.push(r);
+}
+function toggleDraft(r) {
+  let all = true;
+  for (let k = r[0]; k < r[1]; k++) if (!draft.has(k) && !db.held[k]) all = false;
+  for (let k = r[0]; k < r[1]; k++) { if (all) draft.delete(k); else if (!db.held[k]) draft.add(k); }
+}
+function choose(r) { if (paint) toggleDraft(r); else toggleSelect(r); }
+
+app.addEventListener("click", ev => {
+  const el = ev.target.closest("[data-act]");
+  if (!el || el.disabled) return;
+  const [act, arg] = el.dataset.act.split(":");
+  if (act === "statebox") { stateOpen = !stateOpen; return; }
+  if (act.startsWith("ui-")) {
+    const key = act.slice(3); ui[key] = arg;
+    if (key === "sample") reset();
+    if (key === "role") { sheet = null; selection = []; paint = false; draft = new Set(); toast = null; }
+    syncUrl(); render(); return;
+  }
+  if (act === "prevv") return cycle(-1);
+  if (act === "nextv") return cycle(1);
+  if (act === "close") sheet = null;
+  else if (act === "ajuz") openJuz = +arg;
+  else if (act === "bjuz") openJuz = openJuz === +arg ? -1 : +arg;
+  else if (act === "ledger") ledger = arg;
+  else if (ro()) return;
+  else if (act === "plan") sheet = { kind: "plan" };
+  else if (act === "prior") { prior = { back: "", up: "", juz: new Set(), surah: new Set() }; sheet = { kind: "prior" }; }
+  else if (act === "qjuz") { const n = +arg; prior.juz.has(n) ? prior.juz.delete(n) : prior.juz.add(n); }
+  else if (act === "qsurah") { const n = +arg; prior.surah.has(n) ? prior.surah.delete(n) : prior.surah.add(n); }
+  else if (act === "prior-save") {
+    undoSnap = snapshot();
+    for (const [a, b] of priorRanges()) for (let k = a; k < b; k++) db.held[k] = 1;
+    sheet = null; toast = t().saved;
+  }
+  else if (act === "other") sheet = { kind: "other" };
+  else if (act === "plan-do") { const r = planFill(arg); if (r.length) sheet = { kind: "confirm", verb: arg, ranges: r, read: false }; }
+  else if (act === "verb") comp.verb = arg;
+  else if (act === "unit") comp.unit = arg;
+  else if (act === "part") comp.part = +arg;
+  else if (act === "step") comp.page = Math.min(604, Math.max(1, comp.page + +arg));
+  else if (act === "csurah") comp.surah = +arg;
+  else if (act === "cjuz") comp.juz = +arg;
+  else if (act === "record") sheet = { kind: "confirm", verb: comp.verb, ranges: composerRanges(), read: false };
+  else if (act === "cell") choose(clip(+arg, openJuz));
+  else if (act === "whole") choose(juzRange(+arg));
+  else if (act === "bsurah") choose(surahRange(+arg));
+  else if (act === "bpart") { const one = onePage(merge(selection)); if (one) selection = [pageRange(one.page, +arg)]; }
+  else if (act === "clear") selection = [];
+  else if (act === "sel") sheet = { kind: "confirm", verb: arg, ranges: merge(selection), read: false };
+  else if (act === "paint") { paint = true; selection = []; draft = new Set(); }
+  else if (act === "paint-save") {
+    if (draft.size) { undoSnap = snapshot(); draft.forEach(k => db.held[k] = 1); toast = t().saved; }
+    paint = false; draft = new Set();
+  }
+  else if (act === "apply") {
+    const { verb, ranges, read } = sheet, pages = weigh(ranges);
+    undoSnap = snapshot();
+    for (const [a, b] of ranges) for (let k = a; k < b; k++) {
+      if (verb === "mem") { db.held[k] = 1; db.last[k] = TODAY; }
+      else if (db.held[k]) db.last[k] = TODAY;
+    }
+    db.log.push({ day: TODAY, verb, ranges, pages });
+    db.today[verb] += pages;
+    if (read) db.today.read += pages;
+    sheet = null; selection = []; toast = `${t().saved}: ${label(ranges)}`;
+  }
+  else if (act === "undo" && undoSnap) { Object.assign(db, undoSnap); undoSnap = null; toast = null; }
+  else if (act === "pmem") db.plan.mem = +arg;
+  else if (act === "prev") db.plan.rev = +arg;
+  else if (act === "pdir") db.plan.dir = arg;
+  render();
+});
+app.addEventListener("change", ev => {
+  const key = ev.target.dataset.input;
+  if (!key) return;
+  const v = ev.target.value;
+  if (key === "page") comp.page = Math.min(604, Math.max(1, Math.round(+v) || 1));
+  else if (key === "read") { sheet.read = ev.target.checked; return; }
+  else if (key === "prev") db.plan.rev = Math.min(604, Math.max(0, Math.round(+v) || 0));
+  else if (key === "back" || key === "up") prior[key] = v;
+  render();
+});
+/* filtering hides rows in place, so the search field keeps focus and the keyboard stays open */
+app.addEventListener("input", ev => {
+  if (!ev.target.hasAttribute("data-filter")) return;
+  const q = ev.target.value.trim().toLowerCase();
+  ev.target.nextElementSibling.querySelectorAll("button").forEach(b => b.style.display = b.dataset.name.includes(q) ? "" : "none");
+});
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape" && sheet) { sheet = null; render(); return; }
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+  if (ev.key === "ArrowLeft") cycle(-1);
+  if (ev.key === "ArrowRight") cycle(1);
+});
+
+reset();
+render(false);
+</script>
+</body>
+</html>
