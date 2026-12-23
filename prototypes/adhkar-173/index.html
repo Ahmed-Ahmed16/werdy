@@ -1,0 +1,1309 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. werdy issue 173, the adhkar screen.
+  Question and research: README.md next to this file.
+  Three variants: ?variant=A|B|C. State lives in memory only; a reload starts over.
+  Never merge this into main.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F7F3E6">
+<title>PROTOTYPE: adhkar (werdy 173)</title>
+<style>
+/* werdy tokens, copied from crates/werdy-app/assets/tokens.css without the web font faces. */
+/*TOKENS:BEGIN*/
+:root,
+[data-theme="light"] {
+  --bg: #F7F3E6;
+  --surface: #FBFDFF;
+  --surface-muted: #E6F2FA;
+  --track: #DAEBF7;
+  --border: #E2D7B9;
+  --border-strong: #C5B68C;
+  --text: #182633;
+  --text-muted: #4A5B69;
+  --primary: #135D87;
+  --primary-soft: #F6EED6;
+  --on-primary: #FFFFFF;
+  --mark-done: #1E7A4C;
+  --on-mark-done: #FFFFFF;
+  --mark-partial: #E9A92E;
+  --on-mark-partial: #3B2A00;
+  --mark-missed: #C2413A;
+  --on-mark-missed: #FFFFFF;
+  --mark-open: #8A958E;
+  --danger: #A3332C;
+  --qr-ink: #16201B;
+  --qr-paper: #FFFFFF;
+  --overlay: #16201B;
+  --overlay-opacity: 45%;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #101318;
+  --surface: #181C22;
+  --surface-muted: #212730;
+  --track: #272F39;
+  --border: #353632;
+  --border-strong: #544E3D;
+  --text: #CED4DB;
+  --text-muted: #969FA9;
+  --primary: #DFBD72;
+  --primary-soft: #2A251B;
+  --on-primary: #171308;
+  --mark-done: #4FB582;
+  --on-mark-done: #08140D;
+  --mark-partial: #F0B64D;
+  --on-mark-partial: #2A1D00;
+  --mark-missed: #E5736A;
+  --on-mark-missed: #1C0705;
+  --mark-open: #7C8983;
+  --danger: #E5736A;
+  --overlay: #000000;
+  --overlay-opacity: 65%;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]),
+  [data-theme="system"] {
+    --bg: #101318;
+    --surface: #181C22;
+    --surface-muted: #212730;
+    --track: #272F39;
+    --border: #353632;
+    --border-strong: #544E3D;
+    --text: #CED4DB;
+    --text-muted: #969FA9;
+    --primary: #DFBD72;
+    --primary-soft: #2A251B;
+    --on-primary: #171308;
+    --mark-done: #4FB582;
+    --on-mark-done: #08140D;
+    --mark-partial: #F0B64D;
+    --on-mark-partial: #2A1D00;
+    --mark-missed: #E5736A;
+    --on-mark-missed: #1C0705;
+    --mark-open: #7C8983;
+    --danger: #E5736A;
+    --overlay: #000000;
+    --overlay-opacity: 65%;
+    color-scheme: dark;
+  }
+}
+
+:root {
+  /* Type. Sizes in rem follow the text size the person set on the phone. */
+  --font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --line-height-body: 1.5;
+  /* Small print under a number or a day, such as a weekday letter. */
+  --size-caption-small: 0.6875rem;
+  /* The smallest text: a count inside a tiny day cell. */
+  --size-micro: 0.625rem;
+  --size-caption: 0.8125rem;
+  --size-body: 1rem;
+  --size-label: 0.9375rem;
+  --size-title: 1.0625rem;
+  --size-screen: 1.5rem;
+  /* The reports headline, a little smaller than the score (#112). */
+  --size-headline: 2.25rem;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  /* The warm tip and the light core the flame mixes with the primary. */
+  --flame-warm: #FFE9A8;
+  --flame-light: #FFF6D8;
+
+  /* Size and space */
+  --touch-min: 48px;
+  /* Sheet rows (#73): a 32px face inside a tap area of at least 44px. */
+  --mark-touch: max(44px, min(2.75rem, 25vw));
+  --mark-face: 2rem;
+  --mark-icon: 1.25rem;
+  --radius-mark: 8px;
+  --strip-block: calc(var(--mark-touch) + var(--gap-s));
+  --bar-thickness: 0.375rem;
+  --name-min: 7rem;
+  /* Reports (#112): a bar per day, with a day note dot under it. */
+  --day-bars-height: 5rem;
+  --bar-gap: 2px;
+  --radius-bar: 3px;
+  --sign-dot: 4px;
+  --count-input: 6rem;
+  --rail-width: 96px;
+  --gap-xs: 4px;
+  --gap-s: 8px;
+  --gap-m: 12px;
+  --gap-l: 16px;
+  --page-gutter: 16px;
+  --content-max: 72rem;
+  --radius-control: 14px;
+  --radius-card: 16px;
+  --radius-pill: 999px;
+  --dialog-max-width: 36rem;
+  --stroke-thin: 1px;
+  --stroke-strong: 2px;
+
+  /* Badge colours (decision 0068), the same in both themes. */
+  --badge-green: #3FB97C;
+  --badge-amber: #F2A93B;
+  --badge-sky: #4FB3E8;
+  --badge-violet: #8C7CF0;
+  --badge-gold: #E5C15A;
+  --badge-plum: #B06AD9;
+  --badge-teal: #2EC4B6;
+  --badge-coral: #FF8A5B;
+  --badge-shine: #FFFFFF;
+  --badge-shade: #050A10;
+
+  /* Breakpoints, for reference: media queries cannot read variables.
+     bp-medium is 600px and bp-expanded is 840px. */
+}
+
+@media (min-width: 600px) {
+  :root {
+    --size-screen: 1.625rem;
+    --page-gutter: 28px;
+  }
+}
+
+/* Colour palettes replace surfaces and controls. Marks, warnings and QR codes
+   retain their shared semantic colours. Each palette rule sets the light
+   value and a --dark- value of every token; the two rules after them switch
+   to the dark values in the dark theme. */
+/* palettes css begin: generated by cargo xtask palettes from data/palettes.toml. Edit that file, not these rules. */
+[data-palette="gold"] {
+  --bg: #F7F3E6;
+  --dark-bg: #101318;
+  --surface: #FBFDFF;
+  --dark-surface: #181C22;
+  --surface-muted: #E6F2FA;
+  --dark-surface-muted: #212730;
+  --track: #DAEBF7;
+  --dark-track: #272F39;
+  --border: #E2D7B9;
+  --dark-border: #353632;
+  --border-strong: #C5B68C;
+  --dark-border-strong: #544E3D;
+  --text: #182633;
+  --dark-text: #CED4DB;
+  --text-muted: #4A5B69;
+  --dark-text-muted: #969FA9;
+  --primary: #135D87;
+  --dark-primary: #DFBD72;
+  --primary-soft: #F6EED6;
+  --dark-primary-soft: #2A251B;
+  --on-primary: #FFFFFF;
+  --dark-on-primary: #171308;
+}
+
+[data-palette="fajr"] {
+  --bg: #EEF6FC;
+  --dark-bg: #11151A;
+  --surface: #FFFDF8;
+  --dark-surface: #191F26;
+  --surface-muted: #E4EFF8;
+  --dark-surface-muted: #222A33;
+  --track: #DCEAF5;
+  --dark-track: #29323D;
+  --border: #E4D7B7;
+  --dark-border: #343C44;
+  --border-strong: #CBB684;
+  --dark-border-strong: #524A38;
+  --text: #172533;
+  --dark-text: #D3D8DE;
+  --text-muted: #495A69;
+  --dark-text-muted: #99A3AD;
+  --primary: #75550E;
+  --dark-primary: #DFBE76;
+  --primary-soft: #F7EFE0;
+  --dark-primary-soft: #2B261C;
+  --on-primary: #FFFFFF;
+  --dark-on-primary: #16120A;
+}
+
+[data-palette="green"] {
+  --bg: #F4F6F3;
+  --dark-bg: #0E1411;
+  --surface: #FFFFFF;
+  --dark-surface: #17201B;
+  --surface-muted: #EDF0EC;
+  --dark-surface-muted: #222C27;
+  --track: #E6EAE6;
+  --dark-track: #26312B;
+  --border: #E1E6E2;
+  --dark-border: #26312B;
+  --border-strong: #C9D1CB;
+  --dark-border-strong: #2C3832;
+  --text: #16201B;
+  --dark-text: #E7EDE9;
+  --text-muted: #56625B;
+  --dark-text-muted: #A2AFA7;
+  --primary: #0F5C45;
+  --dark-primary: #7FD3A8;
+  --primary-soft: #EAF4EE;
+  --dark-primary-soft: #15281D;
+  --on-primary: #FFFFFF;
+  --dark-on-primary: #08140D;
+}
+
+[data-palette="cream"] {
+  --bg: #F8F3E9;
+  --dark-bg: #1B1713;
+  --surface: #FFFBF3;
+  --dark-surface: #251E18;
+  --surface-muted: #F2EADB;
+  --dark-surface-muted: #30271F;
+  --track: #EAE0CF;
+  --dark-track: #372E25;
+  --border: #DDD1BB;
+  --dark-border: #43372C;
+  --border-strong: #C7B79A;
+  --dark-border-strong: #66533F;
+  --text: #34291F;
+  --dark-text: #F5EBDD;
+  --text-muted: #665544;
+  --dark-text-muted: #C9B8A5;
+  --primary: #734B2B;
+  --dark-primary: #E7BE91;
+  --primary-soft: #F3E7D6;
+  --dark-primary-soft: #31261B;
+  --on-primary: #FFFFFF;
+  --dark-on-primary: #27190D;
+}
+
+[data-palette="sky"] {
+  --bg: #F1F7FC;
+  --dark-bg: #0F1922;
+  --surface: #FFFFFF;
+  --dark-surface: #162531;
+  --surface-muted: #E8F2FA;
+  --dark-surface-muted: #1D2E3C;
+  --track: #DCEAF5;
+  --dark-track: #233747;
+  --border: #D7E5F1;
+  --dark-border: #2B4050;
+  --border-strong: #AABFD1;
+  --dark-border-strong: #476078;
+  --text: #132D42;
+  --dark-text: #E4F2FF;
+  --text-muted: #405B70;
+  --dark-text-muted: #AFC6D9;
+  --primary: #175B86;
+  --dark-primary: #95CFF8;
+  --primary-soft: #E5F2FC;
+  --dark-primary-soft: #172F42;
+  --on-primary: #FFFFFF;
+  --dark-on-primary: #102637;
+}
+
+[data-palette="gray"] {
+  --bg: #F4F4F4;
+  --dark-bg: #101010;
+  --surface: #FFFFFF;
+  --dark-surface: #191919;
+  --surface-muted: #EDEDED;
+  --dark-surface-muted: #222222;
+  --track: #E5E5E5;
+  --dark-track: #292929;
+  --border: #DCDCDC;
+  --dark-border: #303030;
+  --border-strong: #BFBFBF;
+  --dark-border-strong: #535353;
+  --text: #191919;
+  --dark-text: #F2F2F2;
+  --text-muted: #505050;
+  --dark-text-muted: #BDBDBD;
+  --primary: #303030;
+  --dark-primary: #E0E0E0;
+  --primary-soft: #EFEFEF;
+  --dark-primary-soft: #252525;
+  --on-primary: #FFFFFF;
+  --dark-on-primary: #151515;
+}
+
+[data-theme="dark"][data-palette] {
+  --bg: var(--dark-bg);
+  --surface: var(--dark-surface);
+  --surface-muted: var(--dark-surface-muted);
+  --track: var(--dark-track);
+  --border: var(--dark-border);
+  --border-strong: var(--dark-border-strong);
+  --text: var(--dark-text);
+  --text-muted: var(--dark-text-muted);
+  --primary: var(--dark-primary);
+  --primary-soft: var(--dark-primary-soft);
+  --on-primary: var(--dark-on-primary);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme])[data-palette],
+  [data-theme="system"][data-palette] {
+    --bg: var(--dark-bg);
+    --surface: var(--dark-surface);
+    --surface-muted: var(--dark-surface-muted);
+    --track: var(--dark-track);
+    --border: var(--dark-border);
+    --border-strong: var(--dark-border-strong);
+    --text: var(--dark-text);
+    --text-muted: var(--dark-text-muted);
+    --primary: var(--dark-primary);
+    --primary-soft: var(--dark-primary-soft);
+    --on-primary: var(--dark-on-primary);
+  }
+}
+
+.palette-choice[data-sample="gold"] { --swatch-1: #DFBD72; --swatch-2: #135D87; --swatch-3: #F7F3E6; }
+.palette-choice[data-sample="fajr"] { --swatch-1: #DCEAF5; --swatch-2: #75550E; --swatch-3: #FFFDF8; }
+.palette-choice[data-sample="green"] { --swatch-1: #0F5C45; --swatch-2: #7FD3A8; --swatch-3: #EAF4EE; }
+.palette-choice[data-sample="cream"] { --swatch-1: #734B2B; --swatch-2: #E7BE91; --swatch-3: #F8F3E9; }
+.palette-choice[data-sample="sky"] { --swatch-1: #175B86; --swatch-2: #95CFF8; --swatch-3: #E8F2FA; }
+.palette-choice[data-sample="gray"] { --swatch-1: #303030; --swatch-2: #BFBFBF; --swatch-3: #EDEDED; }
+/* palettes css end */
+/*TOKENS:END*/
+
+/* Reader tokens. In the real app these join tokens.css: change them there, not in the rules. */
+:root {
+  --dhikr-size: 1.5rem;
+  --dhikr-line: 2.15;
+  --count-height: 6rem;
+  --count-height-big: 9rem;
+  --count-number: 2.75rem;
+  --tap: 48px;
+  --bead: 0.875rem;
+  --ring: min(58vw, 15rem);
+  --frame-width: 30rem;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  display: flex; flex-direction: column; align-items: center;
+  height: 100vh; height: 100dvh;
+  background: var(--track); color: var(--text);
+  font-family: var(--font-family); font-size: var(--size-body); line-height: var(--line-height-body);
+  -webkit-text-size-adjust: 100%;
+}
+button, select {
+  font: inherit; color: inherit; touch-action: manipulation; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button { -webkit-user-select: none; user-select: none; }
+button:disabled { opacity: 0.4; cursor: default; }
+button:focus-visible, select:focus-visible { outline: var(--stroke-strong) solid var(--primary); outline-offset: var(--stroke-strong); }
+h1, h2, h3, p { margin: 0; }
+svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.flip:dir(rtl) { transform: scaleX(-1); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+#app {
+  flex: 1; min-height: 0; width: 100%; max-width: var(--frame-width);
+  display: flex; flex-direction: column; position: relative;
+  background: var(--bg);
+}
+
+/* Buttons */
+.icon-btn { flex: none; width: var(--tap); height: var(--tap); display: grid; place-items: center; padding: 0; border: none; background: transparent; border-radius: var(--radius-control); }
+.icon-btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); }
+.primary { min-height: var(--tap); padding: var(--gap-s) var(--gap-l); border: var(--stroke-thin) solid var(--primary); border-radius: var(--radius-control); background: var(--primary); color: var(--on-primary); font-weight: var(--weight-semibold); }
+.secondary { min-height: var(--tap); padding: var(--gap-s) var(--gap-l); border: var(--stroke-thin) solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); }
+
+/* Today, the way in */
+.today { flex: 1; min-height: 0; overflow-y: auto; padding: var(--gap-m) var(--page-gutter); padding-top: calc(var(--gap-m) + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: var(--gap-m); }
+.today h1 { font-size: var(--size-screen); }
+.card { border: var(--stroke-thin) solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
+.card h2 { font-size: var(--size-label); padding: var(--gap-s) var(--gap-m); }
+.adhkar-line { width: 100%; min-height: 3.5rem; display: flex; align-items: center; gap: var(--gap-m); padding: var(--gap-s) var(--gap-m); border: none; border-top: var(--stroke-thin) solid var(--border); background: transparent; text-align: start; }
+.adhkar-line .grow { flex: 1; min-width: 0; }
+.adhkar-line small { display: block; font-size: var(--size-caption); color: var(--text-muted); }
+.bar { height: var(--bar-thickness); border-radius: var(--radius-pill); background: var(--track); overflow: hidden; margin-top: var(--gap-xs); }
+.bar span { display: block; height: 100%; background: var(--primary); }
+.go { color: var(--primary); font-weight: var(--weight-semibold); font-size: var(--size-label); }
+.slot h2 { background: var(--primary-soft); font-size: var(--size-caption); }
+.deed-row { display: flex; align-items: center; gap: var(--gap-s); min-height: var(--mark-touch); padding-inline: var(--gap-m) var(--gap-xs); border-inline-start: 3px solid transparent; }
+.deed-row.done { border-inline-start-color: var(--mark-done); background: color-mix(in srgb, var(--mark-done) 6%, transparent); }
+.deed-open { flex: 1; min-width: 0; min-height: var(--mark-touch); display: flex; align-items: center; gap: var(--gap-xs); border: none; background: transparent; padding: 0; text-align: start; font-size: var(--size-label); font-weight: var(--weight-medium); }
+.deed-open svg { width: var(--mark-icon); height: var(--mark-icon); color: var(--primary); }
+.marks { display: flex; direction: ltr; }
+.mark { width: var(--mark-touch); height: var(--mark-touch); display: grid; place-items: center; border: none; background: transparent; padding: 0; color: var(--text-muted); }
+.mark span { width: var(--mark-face); height: var(--mark-face); display: grid; place-items: center; border-radius: var(--radius-mark); background: var(--surface-muted); }
+.mark[aria-pressed="true"] span { background: var(--mark-done); color: var(--on-mark-done); }
+.mark svg { width: var(--mark-icon); height: var(--mark-icon); }
+.nav { display: grid; grid-template-columns: repeat(4, 1fr); border-top: var(--stroke-thin) solid var(--border); background: var(--surface); padding: var(--gap-xs); }
+.nav span { display: grid; place-items: center; min-height: var(--tap); font-size: var(--size-caption); font-weight: var(--weight-semibold); color: var(--text-muted); }
+.nav span[aria-current] { color: var(--primary); }
+
+/* Reader, shared parts */
+.reader-head { flex: none; display: flex; align-items: center; gap: var(--gap-xs); padding: var(--gap-xs) var(--gap-s); padding-top: calc(var(--gap-xs) + env(safe-area-inset-top)); }
+.reader-head .title { flex: 1; min-width: 0; }
+.reader-head h1 { font-size: var(--size-title); font-weight: var(--weight-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-head .title p { font-size: var(--size-caption); color: var(--text-muted); }
+.aa { font-weight: var(--weight-semibold); }
+.tashkil { font-size: var(--size-caption); line-height: 2; }
+.parts { flex: none; display: flex; gap: var(--gap-s); padding: 0 var(--gap-s) var(--gap-xs); }
+.part { flex: 1; min-width: 0; min-height: var(--tap); padding: var(--gap-xs); border: var(--stroke-thin) solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); font-size: var(--size-label); font-weight: var(--weight-semibold); line-height: 1.25; }
+.part small { font-weight: var(--weight-regular); color: var(--text-muted); white-space: nowrap; }
+.part[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.part-title { list-style: none; font-size: var(--size-label); font-weight: var(--weight-semibold); color: var(--primary); padding-top: var(--gap-s); }
+.part-title .finish { color: var(--text); font-weight: var(--weight-regular); font-size: var(--size-body); }
+.skip { align-self: center; }
+.adhkar-sub { width: 100%; min-height: var(--tap); display: flex; align-items: center; gap: var(--gap-s); padding-inline: var(--gap-l) var(--gap-m); border: none; background: transparent; color: var(--text-muted); font-size: var(--size-caption); }
+.adhkar-sub span:first-child { flex: 1; text-align: start; }
+.adhkar-sub svg { width: var(--mark-icon); height: var(--mark-icon); }
+.count.big { min-height: var(--count-height-big); }
+.pips { display: flex; gap: 3px; margin-top: var(--gap-xs); }
+.pips i { width: var(--bead); height: var(--bead); border-radius: var(--radius-pill); border: var(--stroke-thin) solid var(--primary); background: linear-gradient(var(--primary) 0 0) bottom / 100% calc(var(--part) * 100%) no-repeat; }
+.draft { margin: 0; flex: none; text-align: center; font-size: var(--size-caption); color: var(--text-muted); border-block: var(--stroke-thin) dashed var(--border-strong); padding: 1px var(--gap-s); }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; position: relative; }
+.dhikr { font-size: var(--dhikr-size); line-height: var(--dhikr-line); text-align: center; overflow-wrap: break-word; }
+.missing { font-size: var(--size-caption); color: var(--text-muted); border: var(--stroke-thin) dashed var(--border-strong); border-radius: var(--radius-control); padding: var(--gap-s) var(--gap-m); text-align: center; }
+.tags { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--gap-s); font-size: var(--size-caption); color: var(--text-muted); }
+.tag { padding: 0 var(--gap-s); border: var(--stroke-thin) solid var(--border-strong); border-radius: var(--radius-pill); }
+.star { color: var(--mark-missed); }
+.legend { font-size: var(--size-caption); color: var(--text-muted); text-align: center; }
+
+.count { position: relative; overflow: hidden; isolation: isolate; min-height: var(--count-height); display: flex; flex-direction: column; align-items: center; justify-content: center; border: var(--stroke-strong) solid var(--primary); border-radius: var(--radius-card); background: var(--surface); line-height: 1.1; }
+.count::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: calc(var(--fraction, 0) * 100%); background: var(--primary-soft); z-index: -1; }
+.count b { font-size: var(--count-number); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
+.count small { font-size: var(--size-label); color: var(--text-muted); }
+.count.full { border-color: var(--mark-done); background: var(--mark-done); color: var(--on-mark-done); }
+.count.full::before { display: none; }
+.count.full small { color: var(--on-mark-done); }
+.count.full:disabled { opacity: 1; }
+.count.full svg { width: var(--count-number); height: var(--count-number); }
+.count.tick { animation: tick 140ms ease-out; }
+.count.decade { animation: tick 320ms ease-out; }
+@keyframes tick { 40% { transform: scale(0.975); } }
+
+.dock { flex: none; padding: var(--gap-s) var(--page-gutter); border-top: var(--stroke-thin) solid var(--border); background: var(--bg); display: flex; flex-direction: column; gap: var(--gap-s); }
+.dock-row { display: flex; align-items: stretch; gap: var(--gap-s); }
+.dock-row .count { flex: 1; min-width: 0; }
+.side { flex: none; width: 4rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--gap-xs); border: var(--stroke-thin) solid var(--border-strong); border-radius: var(--radius-card); background: var(--surface); font-size: var(--size-caption); padding: 0; }
+.pager { display: flex; align-items: center; justify-content: space-between; font-size: var(--size-caption); color: var(--text-muted); }
+
+.finish { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--gap-m); padding: var(--gap-l); }
+.finish .seal { width: 4.5rem; height: 4.5rem; display: grid; place-items: center; border-radius: var(--radius-pill); background: var(--mark-done); color: var(--on-mark-done); }
+.finish .seal svg { width: 2.5rem; height: 2.5rem; }
+.finish h2 { font-size: var(--size-screen); }
+.finish p { color: var(--text-muted); }
+.finish .primary { align-self: stretch; min-height: 3.5rem; }
+.link { min-height: var(--tap); min-width: var(--tap); border: none; background: transparent; color: var(--primary); font-size: var(--size-label); }
+
+/* A: one dhikr at a time */
+.segments { flex: none; display: flex; gap: 2px; padding: var(--gap-xs) var(--page-gutter); }
+.segments span { flex: 1; height: var(--bar-thickness); border-radius: var(--radius-pill); background: var(--track); }
+.segments span.done { background: var(--primary); }
+.segments span.current { background: var(--primary); opacity: 0.45; height: calc(var(--bar-thickness) * 2); margin-top: calc(var(--bar-thickness) / -2); }
+.one { min-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: var(--gap-l); padding: var(--gap-l) var(--page-gutter); }
+
+/* B: one reading page */
+.page { padding: var(--gap-s) var(--page-gutter) 45vh; display: flex; flex-direction: column; gap: var(--gap-s); }
+.block { border: var(--stroke-thin) solid var(--border); border-radius: var(--radius-card); background: var(--surface); padding: var(--gap-m); display: flex; flex-direction: column; gap: var(--gap-s); }
+.block.current { border: var(--stroke-strong) solid var(--primary); }
+.block .dhikr { text-align: start; }
+.block .tags { justify-content: flex-start; }
+.folded { width: 100%; min-height: var(--tap); display: flex; align-items: center; gap: var(--gap-s); padding: var(--gap-xs) var(--gap-m); border: var(--stroke-thin) solid var(--border); border-radius: var(--radius-control); background: transparent; color: var(--text-muted); text-align: start; }
+.folded .line { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.folded svg { color: var(--mark-done); flex: none; }
+.return { position: absolute; inset-inline: 0; bottom: calc(100% + var(--gap-s)); margin-inline: auto; width: fit-content; box-shadow: 0 2px 8px color-mix(in srgb, var(--overlay) 30%, transparent); }
+.dock.rel { position: relative; }
+.peek { font-size: var(--size-caption); color: var(--text-muted); display: flex; gap: var(--gap-s); }
+.peek .line { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+
+/* C: checklist, then tap anywhere */
+.list { list-style: none; margin: 0; padding: 0 var(--page-gutter) var(--gap-l); }
+.row { display: flex; direction: rtl; align-items: stretch; gap: var(--gap-l); border-bottom: var(--stroke-thin) solid var(--border); }
+.row-text { flex: 1; min-width: 0; min-height: 4rem; border: none; background: transparent; padding: var(--gap-s) 0; text-align: right; }
+.row-text .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: calc(var(--dhikr-size) * 0.75); line-height: var(--dhikr-line); }
+.row-text small { display: block; font-size: var(--size-caption); color: var(--text-muted); }
+.row.done .clamp { color: var(--text-muted); }
+.dot { flex: none; align-self: center; width: 3.5rem; height: 3.5rem; display: grid; place-items: center; border-radius: var(--radius-pill); border: var(--stroke-strong) solid var(--border-strong); background: var(--surface); font-size: var(--size-label); font-weight: var(--weight-semibold); direction: ltr; padding: 0; }
+.dot.done { border-color: var(--mark-done); background: var(--mark-done); color: var(--on-mark-done); }
+.surface { flex: 1; min-height: 0; display: flex; flex-direction: column; cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.surface .scroll { flex: 1 1 0; }
+.surface .one { gap: var(--gap-m); }
+.ring-zone { flex: none; position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--gap-xs); padding: var(--gap-s) 0 var(--gap-m); }
+.ring { position: relative; width: var(--ring); height: var(--ring); max-height: 30vh; max-width: 30vh; border: none; background: transparent; padding: 0; border-radius: var(--radius-pill); }
+.ring .bead { position: absolute; width: var(--bead); height: var(--bead); margin: calc(var(--bead) / -2); border-radius: var(--radius-pill); border: var(--stroke-strong) solid var(--primary); }
+.ring .bead.on { background: var(--primary); }
+.ring .bead.some { background: linear-gradient(var(--primary) 0 0) bottom / 100% calc(var(--part) * 100%) no-repeat; }
+.ring .num { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.ring .num b { font-size: calc(var(--count-number) * 1.25); font-variant-numeric: tabular-nums; }
+.ring .num small { color: var(--text-muted); }
+.ring.full .num { color: var(--mark-done); }
+.ring.full svg { width: 3.5rem; height: 3.5rem; }
+.ring-actions { display: flex; align-self: stretch; justify-content: space-between; align-items: center; padding-inline: var(--page-gutter); font-size: var(--size-caption); color: var(--text-muted); }
+.ring-actions button { display: flex; align-items: center; gap: var(--gap-xs); min-height: var(--tap); padding-inline: var(--gap-m); border: var(--stroke-thin) solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); }
+.thumb { flex: none; padding: var(--gap-s) var(--page-gutter); border-top: var(--stroke-thin) solid var(--border); display: flex; direction: rtl; gap: var(--gap-s); }
+.thumb .primary { flex: 1; min-height: 3.5rem; }
+.list-hint { padding: var(--gap-s) var(--page-gutter) 0; }
+
+/* Prototype controls. They take their own row, so they never cover the counter. */
+.proto {
+  flex: none; width: 100%; max-width: var(--frame-width); direction: ltr;
+  display: flex; align-items: center; gap: var(--gap-xs);
+  padding: var(--gap-xs) var(--gap-s); padding-bottom: calc(var(--gap-xs) + env(safe-area-inset-bottom));
+  background: #111; color: #fff; font: 500 0.8125rem/1.2 system-ui, sans-serif;
+}
+.proto button { min-width: 44px; min-height: 44px; border: 1px solid #555; border-radius: 10px; background: #222; color: #fff; }
+.proto .name { flex: 1; min-width: 0; text-align: center; }
+.proto .name b { display: block; color: #ffd54a; letter-spacing: 0.08em; font-size: 0.6875rem; }
+.tools { position: absolute; inset-inline: var(--gap-s); bottom: var(--gap-s); z-index: 5; direction: ltr; background: #111; color: #fff; border-radius: 14px; padding: var(--gap-m); display: grid; grid-template-columns: 8rem 1fr; gap: var(--gap-s); align-items: center; font: 500 0.875rem/1.2 system-ui, sans-serif; }
+.tools[hidden] { display: none; }
+.tools select { font-size: 16px; min-height: 44px; border-radius: 10px; background: #222; color: #fff; border: 1px solid #555; padding-inline: 8px; }
+.tools pre { grid-column: 1 / -1; margin: 0; font-size: 0.6875rem; white-space: pre-wrap; color: #bbb; max-height: 8rem; overflow: auto; }
+.wrap { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; position: relative; }
+.wrap > .tools { max-width: calc(var(--frame-width) - 2 * var(--gap-s)); margin-inline: auto; }
+
+/* Small phones: keep the text readable. */
+@media (max-height: 700px) {
+  :root { --ring: 24vh; --count-height: 5rem; --count-height-big: 7rem; --count-number: 2.25rem; }
+  .ring-actions span { display: none; }
+}
+@media (max-width: 360px) { .reader-head { gap: 0; padding-inline: var(--gap-xs); } .reader-head .icon-btn { width: 44px; } }
+@media (prefers-reduced-motion: reduce) { .count.tick, .count.decade { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <main id="app"></main>
+  <div class="tools" id="tools" hidden></div>
+</div>
+<div class="proto" id="proto"></div>
+<p class="sr" id="live" role="status" aria-live="polite"></p>
+
+<script>
+"use strict";
+
+/* ===== DATA: in the real app this is a data file, not code. =====
+   "categories" is generated from docs/context/adhkar-texts.md, byte for byte.
+   "hundreds" is the owner's own message of 2026-12-24, spacing and typing slips fixed.
+   Do not edit the Arabic text by hand. */
+const DATA =
+/*DATA:BEGIN*/
+{"hundreds":{"position":"end","required":false,"items":[
+{"key": "h-tasbih", "text": "سبحان الله وبحمده", "count": 100},
+{"key": "h-salah", "text": "الصلاة على النبي", "count": 100, "isName": true},
+{"key": "h-tahlil", "text": "لا إله إلا الله وحده لا شريك له له الملك وله الحمد وهو على كل شيء قدير", "count": 100}
+]},
+"categories":[
+{"key":"morning","deedKey":"morning_adhkar","legend":"أصح وأهم الأذكار","groupStars":["h-tasbih"],"items":[
+{"key": "m-kursi", "text": "آية الكرسي", "count": 1, "star": false, "textMissing": true},
+{"key": "m-muawwidhat", "text": "المعوذات", "count": 3, "star": false, "textMissing": true},
+{"key": "m03", "text": "أَصْبَحْنَا وَأَصْبَح الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ لَا إِلَهَ إِلَّا اللهُ، وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ، رَبِّ أَسْأَلُكَ خَيْرَ مَا فِي هَذِا اليوم وَخَيْرَ مَا بَعْدَهَ، وَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِي هَذِا اليوم وَشَرِّ مَا بَعْدَه، رَبِّ أَعُوذُ بِكَ مِنَ الْكَسَلِ وَسُوءِ الْكِبَرِ، رَبِّ أَعُوذُ بِكَ مِنْ عَذَابٍ فِي النَّارِ وَعَذَابٍ فِي الْقَبْرِ.", "count": 1, "star": true},
+{"key": "m04", "text": "اللَّهُمَّ بِكَ أصْبَحْنَا، وبِكَ أمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وإلَيْكَ النُّشُورُ.", "count": 1, "star": true},
+{"key": "m05", "text": "اللَّهُمَّ أنْتَ رَبِّي لا إلَهَ إلاَّ أَنْتَ، خَلَقْتَنِي وأنَا عَبْدُكَ، وأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أعُوْذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أبُوْءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وأبُوْءُ بِذَنْبِي فَاغْفِر لِي، فَإنَّه لا يَغْفِرُ الذُّنُوبَ إلاَّ أَنْتَ.", "count": 1, "star": true},
+{"key": "m06", "text": "اللَّهُمَّ إنِّي أصْبَحْتُ أُشْهِدُكَ، وأُشْهِدُ حَمَلَةَ عَرْشِكَ، ومَلائِكَتَكَ، وجَميْعَ خَلْقِكَ، أنَّكَ أنْتَ اللهُ لا إلَهَ إلاَّ أنْتَ وَحْدَكَ لا شَرِيْكَ لَكَ، وأنَّ مُحَمَّدًا عَبْدُكَ ورَسُولُكَ.", "count": 4, "star": false},
+{"key": "m07", "text": "اللَّهُمَّ مَا أصْبَحَ بِي مِنْ نِعْمَةٍ، أوْ بِأحَدٍ مِنْ خَلقِكَ، فَمِنْكَ وَحْدَكَ لا شَرِيْكَ لَكَ، فَلَكَ الحَمْدُ ولَكَ الشُّكْرُ.", "count": 1, "star": false},
+{"key": "m08", "text": "اللَّهُمَّ عَافِنِي فِي بَدَنِي، اللَّهُمَّ عَافِنِي فِي سَمْعِي، اللَّهُمَّ عَافِنِي فِي بَصَرِي، لَا إِلَهَ إِلَّا أَنْتَ، اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنَ الْكُفْرِ، وَالْفَقْرِ، وأَعُوذُ بِكَ مِنْ عَذَابِ الْقَبْرِ، لَا إِلَهَ إِلَّا أَنْتَ.", "count": 3, "star": false},
+{"key": "m09", "text": "اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنْ الْهَمِّ وَالْحَزَنِ، وأَعُوذُ بِكَ مِنْ الْعَجْزِ وَالْكَسَلِ، وأَعُوذُ بِكَ مِنْ الْجُبْنِ وَالْبُخْلِ، وأَعُوذُ بِكَ مِنْ غَلَبَةِ الدَّيْنِ وَقَهْرِ الرِّجَالِ.", "count": 1, "star": false},
+{"key": "m10", "text": "حَسْبِيَ اللهُ لاَ إلَهَ إلاَّ هُوَ عَلَيْهِ تَوَكَّلْتُ، وَهُوَ رَبُّ العَرْشِ العَظِيمِ.", "count": 7, "star": false},
+{"key": "m11", "text": "أَصْبَحْنَا عَلَى فِطْرَةِ الْإِسْلَامِ، وَعَلَى كَلِمَةِ الْإِخْلَاصِ، وَعَلَى دِينِ نَبِيِّنَا مُحَمَّدٍ صَلَّى اللهُ عَلَيْهِ وَسَلَّمَ، وَعَلَى مِلَّةِ أَبِينَا إِبْرَاهِيمَ، حَنِيفًا مُسْلِمًا وَمَا كَانَ مِنَ الْمُشْرِكِينَ.", "count": 1, "star": true},
+{"key": "m12", "text": "اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي الدُّنْيَا وَالْآخِرَةِ، اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي دِينِي وَدُنْيَايَ وَأَهْلِي وَمَالِي، اللَّهُمَّ اسْتُرْ عَوْرَاتِي، وَآمِنْ رَوْعَاتِي، اللهُمَّ احْفَظْنِي مِنْ بَيْنِ يَدَيَّ، وَمِنْ خَلْفِي، وَعَنْ يَمِينِي، وَعَنْ شِمَالِي، وَمِنْ فَوْقِي، وَأَعُوذُ بِعَظَمَتِكَ أَنْ أُغْتَالَ مِنْ تَحْتِي.", "count": 1, "star": true},
+{"key": "m13", "text": "اللَّهُمَّ عَالِمَ الغَيْبِ والشَّهَادَةِ، فَاطِرَ السَّموَاتِ والأرْضِ، رَبَّ كُلِّ شَيءٍ ومَلِيْكَهُ، أشْهَدُ أنْ لا إلَهَ إلاَّ أنْتَ، أعُوذُ بِكَ مِنْ شَرِّ نَفْسِي، وَمِنْ شَرِّ الشَّيْطَانِ وَشِرْكِهِ، وأنْ أقْتَرِفَ عَلَى نَفْسِي سُوءًا، أوْ أجُرَّهُ إلَى مُسْلِمٍ.", "count": 1, "star": true},
+{"key": "m14", "text": "بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ، فِي الْأَرْضِ، وَلَا فِي السَّمَاءِ، وَهُوَ السَّمِيعُ الْعَلِيمُ.", "count": 3, "star": true},
+{"key": "m15", "text": "رَضِيتُ بِاللهِ رَبًّا، وَبِالْإِسْلَامِ دِينًا، وَبِمُحَمَّدٍ صَلَّى اللهُ عَلَيْهِ وَسَلَّمَ نَبِيًّا.", "count": 3, "star": false},
+{"key": "m16", "text": "يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أسْتَغِيثُ، أصْلِحْ لِي شَأْنِي كُلَّهُ، وَلاَ تَكِلْنِي إلَى نَفْسِي طَرْفَةَ عَيْنٍ.", "count": 1, "star": false},
+{"key": "m17", "text": "لا إله إلا الله وحده لا شريك له له الملك وله الحمد يحيي و يميت وهو على كل شيء قدير", "count": 10, "star": true},
+{"key": "m18", "text": "سُبْحَانَ اللهِ وَبِحَمْدِهِ، عَدَدَ خَلْقِهِ وَرِضَا نَفْسِهِ وَزِنَةَ عَرْشِهِ وَمِدَادَ كَلِمَاتِهِ.", "count": 3, "star": true},
+{"key": "m19", "text": "اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْمًا نَافِعًا، وَرِزْقًا طَيِّبًا، وَعَمَلًا مُتَقَبَّلًا.", "count": 1, "star": false},
+{"key": "m20", "text": "أَعُوْذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ.", "count": 3, "star": false},
+{"key": "m21", "text": "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ.", "count": 10, "star": false}
+]},
+{"key":"evening","deedKey":"evening_adhkar","legend":"أهم وأصح الأذكار","groupStars":[],"items":[
+{"key": "e-kursi", "text": "آية الكرسي", "count": 1, "star": true, "textMissing": true},
+{"key": "e-muawwidhat", "text": "المعوذات", "count": 3, "star": true, "textMissing": true},
+{"key": "e02", "text": "أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ لَا إِلَهَ إِلَّا اللهُ، وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ، رَبِّ أَسْأَلُكَ خَيْرَ مَا فِي هَذِهِ اللَّيْلَةِ وَخَيْرَ مَا بَعْدَهَا، وَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِي هَذِهِ اللَّيْلَةِ وَشَرِّ مَا بَعْدَهَا، رَبِّ أَعُوذُ بِكَ مِنَ الْكَسَلِ وَسُوءِ الْكِبَرِ، رَبِّ أَعُوذُ بِكَ مِنْ عَذَابٍ فِي النَّارِ وَعَذَابٍ فِي الْقَبْرِ.", "count": 1, "star": true},
+{"key": "e03", "text": "اللَّهُمَّ بِكَ أمْسَيْنَا، وَبِكَ أصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوْتُ، وَإليْكَ المَصِيْرُ.", "count": 1, "star": true},
+{"key": "e04", "text": "اللَّهُمَّ أنْتَ رَبِّي لا إلَهَ إلاَّ أَنْتَ، خَلَقْتَنِي وأنَا عَبْدُكَ، وأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أعُوْذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أبُوْءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وأبُوْءُ بِذَنْبِي فَاغْفِر لِي، فَإنَّه لا يَغْفِرُ الذُّنُوبَ إلاَّ أَنْتَ.", "count": 1, "star": true},
+{"key": "e05", "text": "اللَّهُمَّ إنِّي أمسيتُ أُشْهِدُكَ، وأُشْهِدُ حَمَلَةَ عَرْشِكَ، ومَلائِكَتَكَ، وجَميْعَ خَلْقِكَ، أنَّكَ أنْتَ اللهُ لا إلَهَ إلاَّ أنْتَ وَحْدَكَ لا شَرِيْكَ لَكَ، وأنَّ مُحَمَّدًا عَبْدُكَ ورَسُولُكَ.", "count": 4, "star": false},
+{"key": "e06", "text": "اللَّهُمَّ مَا أمسَى بِي مِنْ نِعْمَةٍ، أوْ بِأحَدٍ مِنْ خَلقِكَ، فَمِنْكَ وَحْدَكَ لا شَرِيْكَ لَكَ، فَلَكَ الحَمْدُ ولَكَ الشُّكْرُ.", "count": 1, "star": false},
+{"key": "e07", "text": "اللَّهُمَّ عَافِنِي فِي بَدَنِي، اللَّهُمَّ عَافِنِي فِي سَمْعِي، اللَّهُمَّ عَافِنِي فِي بَصَرِي، لَا إِلَهَ إِلَّا أَنْتَ، اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنَ الْكُفْرِ، وَالْفَقْرِ، وأَعُوذُ بِكَ مِنْ عَذَابِ الْقَبْرِ، لَا إِلَهَ إِلَّا أَنْتَ.", "count": 3, "star": false},
+{"key": "e08", "text": "اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنْ الْهَمِّ وَالْحَزَنِ، وأَعُوذُ بِكَ مِنْ الْعَجْزِ وَالْكَسَلِ، وأَعُوذُ بِكَ مِنْ الْجُبْنِ وَالْبُخْلِ، وأَعُوذُ بِكَ مِنْ غَلَبَةِ الدَّيْنِ وَقَهْرِ الرِّجَالِ.", "count": 1, "star": false},
+{"key": "e09", "text": "حَسْبِيَ اللهُ لاَ إلَهَ إلاَّ هُوَ عَلَيْهِ تَوَكَّلْتُ، وَهُوَ رَبُّ العَرْشِ العَظِيمِ.", "count": 7, "star": false},
+{"key": "e10", "text": "أَمسينَا عَلَى فِطْرَةِ الْإِسْلَامِ، وَعَلَى كَلِمَةِ الْإِخْلَاصِ، وَعَلَى دِينِ نَبِيِّنَا مُحَمَّدٍ صَلَّى اللهُ عَلَيْهِ وَسَلَّمَ، وَعَلَى مِلَّةِ أَبِينَا إِبْرَاهِيمَ، حَنِيفًا مُسْلِمًا وَمَا كَانَ مِنَ الْمُشْرِكِينَ.", "count": 1, "star": true},
+{"key": "e11", "text": "اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي الدُّنْيَا وَالْآخِرَةِ، اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي دِينِي وَدُنْيَايَ وَأَهْلِي وَمَالِي، اللَّهُمَّ اسْتُرْ عَوْرَاتِي، وَآمِنْ رَوْعَاتِي، اللهُمَّ احْفَظْنِي مِنْ بَيْنِ يَدَيَّ، وَمِنْ خَلْفِي، وَعَنْ يَمِينِي، وَعَنْ شِمَالِي، وَمِنْ فَوْقِي، وَأَعُوذُ بِعَظَمَتِكَ أَنْ أُغْتَالَ مِنْ تَحْتِي.", "count": 1, "star": true},
+{"key": "e12", "text": "اللَّهُمَّ عَالِمَ الغَيْبِ والشَّهَادَةِ، فَاطِرَ السَّموَاتِ والأرْضِ، رَبَّ كُلِّ شَيءٍ ومَلِيْكَهُ، أشْهَدُ أنْ لا إلَهَ إلاَّ أنْتَ، أعُوذُ بِكَ مِنْ شَرِّ نَفْسِي، وَمِنْ شَرِّ الشَّيْطَانِ وَشِرْكِهِ، وأنْ أقْتَرِفَ عَلَى نَفْسِي سُوءًا، أوْ أجُرَّهُ إلَى مُسْلِمٍ.", "count": 1, "star": true},
+{"key": "e13", "text": "بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ، فِي الْأَرْضِ، وَلَا فِي السَّمَاءِ، وَهُوَ السَّمِيعُ الْعَلِيمُ.", "count": 3, "star": true},
+{"key": "e14", "text": "رَضِيتُ بِاللهِ رَبًّا، وَبِالْإِسْلَامِ دِينًا، وَبِمُحَمَّدٍ صَلَّى اللهُ عَلَيْهِ وَسَلَّمَ نَبِيًّا.", "count": 3, "star": false},
+{"key": "e15", "text": "يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أسْتَغِيثُ، أصْلِحْ لِي شَأْنِي كُلَّهُ، وَلاَ تَكِلْنِي إلَى نَفْسِي طَرْفَةَ عَيْنٍ.", "count": 1, "star": false},
+{"key": "e16", "text": "لا إله إلا الله وحده لا شريك له له الملك وله الحمد يحيي و يميت وهو على كل شيء قدير", "count": 10, "star": true},
+{"key": "e17", "text": "أَعُوْذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ.", "count": 3, "star": true},
+{"key": "e18", "text": "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ.", "count": 10, "star": false}
+]}
+]}
+/*DATA:END*/
+;
+
+/* Behaviour that is likely to change after feedback. Also data in the real app. */
+const SETTINGS = {
+  autoAdvanceMs: 700,          // pause on a finished dhikr before the next one; taps are ignored meanwhile
+  autoAdvance: true,
+  digits: "western",           // "western" or "arabic", as the app's digits setting
+  textSizes: [1.125, 1.3125, 1.5, 1.75, 2.0625],   // rem
+  defaultTextSize: 2,
+  group: 10,                   // a stronger buzz and pulse every this many
+  offerMarkWhenStarredOnly: true,
+  showTashkil: true,           // the default of the tashkil toggle
+  tapAnywhereFrom: 100         // from this count up, the whole reading area counts too
+};
+
+/* The plain form is derived, never stored: harakat (U+064B to U+0652), the small alef
+   (U+0670) and tatweel (U+0640) are removed. Letters and hamza stay. */
+const plain = text => text.replace(/[\u064B-\u0652\u0670\u0640]/g, "");
+const show = text => state.tashkil ? text : plain(text);
+
+/* One ordered list per category. The group of hundreds goes where DATA says, never in the middle. */
+function buildLists() {
+  for (const cat of DATA.categories) {
+    const group = DATA.hundreds.items.map(i => ({ ...i, part: "hundreds", star: cat.groupStars.includes(i.key) }));
+    const rest = cat.items.map(i => ({ ...i, part: "rest" }));
+    cat.list = DATA.hundreds.position === "start" ? group.concat(rest) : rest.concat(group);
+  }
+}
+/* Only these count for progress, finishing and the offer to mark the deed. */
+const needed = item => item.part === "rest" || DATA.hundreds.required;
+
+const STRINGS = {
+  ar: {
+    today: "اليوم", reports: "التقارير", deeds: "أعمالي", settings: "الإعدادات",
+    adhkar: "الأذكار", morning: "أذكار الصباح", evening: "أذكار المساء", slotMorning: "الصباح", slotEvening: "العصر",
+    start: "ابدأ", resume: "أكمل", read: "تمت القراءة", of: "{a} من {b}", done: "تم", missed: "فات", partial: "جزئي",
+    close: "إغلاق", undo: "تراجع", next: "التالي", prev: "السابق", iRead: "قرأتها", tapCount: "اضغط للعد", tapAnywhere: "اضغط في أي مكان للعد",
+    starOnly: "ذوات النجمة فقط", star: "عليه نجمة", bigger: "تكبير الخط", smaller: "تصغير الخط",
+    draft: "مسودة: النص لم يُراجع بعد", missing: "النص الكامل لم يُضف بعد",
+    finished: "أتممت {name}", mark: "علّم «{deed}» تم", marked: "علّمت «{deed}» تم", already: "«{deed}» معلّم من قبل",
+    starredNote: "قرأت ذوات النجمة فقط. بقي بلا نجمة: {n}", back: "العودة إلى اليوم", current: "العودة إلى الذكر الحالي",
+    left: "الباقي: {n}", item: "ذكر {a} من {b}", open: "اقرأ {name}",
+    hundreds: "المئات", rest: "الأذكار", optional: "اختياري", skip: "تخطَّ المئات", tashkil: "تشكيل", tashkilLabel: "إظهار التشكيل", isName: "هذا اسم الذكر، لا لفظه", parts: "أقسام الأذكار", checkWhole: "علّم الذكر {n} كله تم", listHint: "الدائرة تعلّم الذكر كله، والنص يفتح العدّاد"
+  },
+  en: {
+    today: "Today", reports: "Reports", deeds: "My deeds", settings: "Settings",
+    adhkar: "Adhkar", morning: "Morning adhkar", evening: "Evening adhkar", slotMorning: "Morning", slotEvening: "Asr",
+    start: "Start", resume: "Continue", read: "Read", of: "{a} of {b}", done: "Done", missed: "Missed", partial: "Partial",
+    close: "Close", undo: "Undo", next: "Next", prev: "Previous", iRead: "I read it", tapCount: "Tap to count", tapAnywhere: "Tap anywhere to count",
+    starOnly: "Starred only", star: "Starred", bigger: "Larger text", smaller: "Smaller text",
+    draft: "Draft text, not proofread", missing: "The full text is still to be added",
+    finished: "{name} finished", mark: "Mark “{deed}” done", marked: "“{deed}” marked done", already: "“{deed}” is already marked",
+    starredNote: "You read the starred ones only. Not read: {n}", back: "Back to Today", current: "Back to the current dhikr",
+    left: "Left: {n}", item: "Dhikr {a} of {b}", open: "Read {name}",
+    hundreds: "The hundreds", rest: "Adhkar", optional: "Optional", skip: "Skip the hundreds", tashkil: "Tashkil", tashkilLabel: "Show tashkil", isName: "The name of the dhikr, not its wording", parts: "Parts of the adhkar", checkWhole: "Mark the whole of dhikr {n} done", listHint: "The circle marks the whole dhikr. The text opens the counter."
+  }
+};
+
+const VARIANTS = { A: { ar: "واحد واحد", en: "One at a time" }, B: { ar: "صفحة قراءة", en: "Reading page" }, C: { ar: "قائمة ثم لمس", en: "Checklist, then tap" } };
+
+/* ===== State, in memory only ===== */
+const query = new URLSearchParams(location.search);
+const pick = (name, allowed, fallback) => allowed.includes(query.get(name)) ? query.get(name) : fallback;
+const state = {
+  variant: pick("variant", ["A", "B", "C"], "C"),
+  lang: pick("lang", ["ar", "en"], "ar"),
+  theme: pick("theme", ["system", "light", "dark"], "system"),
+  screen: pick("screen", ["today", "reader"], "today"),
+  cat: pick("cat", ["morning", "evening"], "morning"),
+  preset: pick("state", ["fresh", "half", "half100", "oneleft", "finished"], "fresh"),
+  textSize: SETTINGS.defaultTextSize,
+  tashkil: query.has("tashkil") ? query.get("tashkil") !== "0" : SETTINGS.showTashkil,
+  starOnly: false,
+  focus: false,               // variant C: the tap anywhere screen is open
+  expanded: null,             // variant B: a finished dhikr opened again
+  pending: null,              // key of a dhikr that just finished, waiting to advance
+  timer: 0,
+  marked: { morning: query.get("marked") === "1", evening: query.get("marked") === "1" },
+  markedHere: { morning: false, evening: false },
+  session: {}                 // per category: counts, history, current key, scroll
+};
+
+const category = (key = state.cat) => DATA.categories.find(c => c.key === key);
+const visible = (key = state.cat) => category(key).list.filter(i => !state.starOnly || i.star);
+const session = (key = state.cat) => state.session[key];
+const countOf = (item, key = state.cat) => session(key).counts[item.key] || 0;
+const isDone = (item, key = state.cat) => countOf(item, key) >= item.count;
+const mainItems = (key = state.cat) => visible(key).filter(needed);
+const doneCount = (key = state.cat) => mainItems(key).filter(i => isDone(i, key)).length;
+const finished = (key = state.cat) => doneCount(key) === mainItems(key).length;
+/* The order a person walks through. null is the finish panel: before an end group, after a start one. */
+function sequence() {
+  const main = mainItems(), extra = visible().filter(i => !needed(i)), end = finished() ? [null] : [];
+  return DATA.hundreds.position === "start" ? extra.concat(main, end) : main.concat(end, extra);
+}
+const current = () => visible().find(i => i.key === session().current) || null;
+
+function applyPreset(name) {
+  state.preset = name;
+  for (const cat of DATA.categories) {
+    const main = cat.list.filter(needed);
+    const s = { counts: {}, before: {}, history: [], current: cat.list[0].key, last: {} };
+    const add = (item, n) => { s.counts[item.key] = n; for (let i = 0; i < n; i++) s.history.push({ key: item.key, from: i }); };
+    const last = main.length - 1;
+    if (name === "half") {
+      let at = Math.floor(main.length / 2);
+      while (at < last && main[at].count === 1) at++;
+      main.slice(0, at).forEach(i => add(i, i.count));
+      add(main[at], Math.floor(main[at].count / 2));
+      s.current = main[at].key;
+    } else if (name === "half100") {
+      const [first, second] = cat.list.filter(i => i.part === "hundreds");
+      add(first, first.count);
+      add(second, 57);
+      s.current = second.key;
+    } else if (name === "oneleft") {
+      main.forEach((i, n) => add(i, n === last ? i.count - 1 : i.count));
+      s.current = main[last].key;
+    } else if (name === "finished") {
+      main.forEach(i => add(i, i.count));
+      s.current = null;
+    }
+    state.session[cat.key] = s;
+    state.markedHere[cat.key] = false;
+  }
+  cancelAdvance();
+  state.expanded = null;
+  state.focus = false;
+}
+
+/* ===== Actions ===== */
+function cancelAdvance() { clearTimeout(state.timer); state.pending = null; }
+
+/* From a main dhikr, only main ones are next, so nobody is led into the optional group.
+   Inside the group, stay in it until it is done. */
+function nextUndone(fromKey) {
+  const items = category().list;
+  const from = items.findIndex(i => i.key === fromKey);
+  const order = items.slice(from + 1).concat(items.slice(0, from + 1));
+  const open = order.filter(i => (!state.starOnly || i.star) && !isDone(i));
+  const inGroup = from >= 0 && !needed(items[from]);
+  const found = (inGroup && open.find(i => !needed(i))) || open.find(needed);
+  return found ? found.key : null;
+}
+
+function count(key) {
+  const item = visible().find(i => i.key === key);
+  if (!item || state.pending || isDone(item)) return;
+  const n = countOf(item) + 1;
+  session().counts[item.key] = n;
+  session().history.push({ key: item.key, from: n - 1 });
+  session().current = item.key;
+  const decade = n % SETTINGS.group === 0 && n < item.count;
+  if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(n === item.count ? [40, 60, 40] : decade ? 40 : 10);
+  say(tr("of", { a: num(n), b: num(item.count) }));
+  if (n === item.count) {
+    if (SETTINGS.autoAdvance) {
+      state.pending = item.key;
+      state.timer = setTimeout(advance, SETTINGS.autoAdvanceMs);
+    }
+  }
+  render({ pulse: decade ? "decade" : "tick" });
+}
+
+function advance() {
+  const from = state.pending;
+  state.pending = null;
+  session().current = nextUndone(from);
+  if (!session().current) { state.focus = false; if (finished()) say(tr("finished", { name: tr(state.cat) })); }
+  render({ moved: true });
+}
+
+/* C: the circle marks a whole dhikr from the list, or takes the mark off again.
+   Unchecking brings back the count from before the check; a dhikr finished by counting goes to 0.
+   Either way it is one undo step. */
+function check(key) {
+  const item = visible().find(i => i.key === key);
+  if (!item) return;
+  cancelAdvance();
+  const s = session(), was = countOf(item), wasFinished = finished();
+  s.history.push({ key, from: was, before: s.before[key] });
+  if (was >= item.count) {
+    s.counts[key] = s.before[key] || 0;
+    delete s.before[key];
+    if (s.current === null) s.current = key;
+    say(tr("undo"));
+  } else {
+    s.before[key] = was;
+    s.counts[key] = item.count;
+    if (s.current === key) s.current = nextUndone(key);
+    say(tr("done"));
+  }
+  const justFinished = !wasFinished && finished();
+  if (justFinished) { s.current = null; say(tr("finished", { name: tr(state.cat) })); }
+  render(justFinished ? { moved: true } : { stay: true });
+}
+
+/* Undo takes back the last step (a tap, a check or an uncheck), and goes to that dhikr. */
+function undo() {
+  const last = session().history.pop();
+  if (!last) return;
+  const key = last.key;
+  cancelAdvance();
+  session().counts[key] = last.from;
+  if (last.before === undefined) delete session().before[key]; else session().before[key] = last.before;
+  if (state.starOnly && !category().list.find(i => i.key === key).star) state.starOnly = false;
+  session().current = key;
+  state.expanded = null;
+  say(tr("undo"));
+  render({ moved: true });
+}
+
+function step(by) {
+  cancelAdvance();
+  const seq = sequence();
+  const at = seq.findIndex(x => (x ? x.key : null) === session().current);
+  const to = seq[Math.min(Math.max(at + by, 0), seq.length - 1)];
+  session().current = to ? to.key : null;
+  render({ moved: true });
+}
+
+/* Go into the group, or back to the adhkar, where the person left it. */
+function goToPart(part) {
+  cancelAdvance();
+  const items = visible().filter(i => i.part === part);
+  if (!items.length) return;
+  const left = items.find(i => i.key === session().last[part] && !isDone(i));
+  const to = left || items.find(i => !isDone(i));
+  session().current = to ? to.key : part === "rest" ? null : items[0].key;
+  state.focus = false;
+  state.expanded = null;
+  render({ moved: true });
+}
+
+function openReader(cat) {
+  cancelAdvance();
+  state.cat = cat;
+  state.screen = "reader";
+  state.focus = false;
+  if (session().current && !current()) session().current = nextUndone(session().current);
+  if (current() && isDone(current())) session().current = nextUndone(current().key);
+  render({ entered: true });
+}
+
+const ACTIONS = {
+  openReader: el => openReader(el.dataset.cat),
+  openHundreds: el => { openReader(el.dataset.cat); goToPart("hundreds"); },
+  part: el => goToPart(el.dataset.part),
+  skip: () => goToPart("rest"),
+  tashkil: () => { state.tashkil = !state.tashkil; render({ moved: true }); },
+  close: () => { cancelAdvance(); if (state.focus) state.focus = false; else state.screen = "today"; render({}); },
+  count: el => count(el.dataset.key),
+  undo: () => undo(),
+  next: () => step(1),
+  prev: () => step(-1),
+  smaller: () => { state.textSize = Math.max(0, state.textSize - 1); render({ moved: true }); },
+  bigger: () => { state.textSize = Math.min(SETTINGS.textSizes.length - 1, state.textSize + 1); render({ moved: true }); },
+  star: () => {
+    cancelAdvance();
+    state.starOnly = !state.starOnly;
+    if (!current()) session().current = finished() ? null : nextUndone(session().current);
+    render({ moved: true });
+  },
+  select: el => { cancelAdvance(); session().current = el.dataset.key; state.expanded = null; render({ moved: true }); },
+  expand: el => { state.expanded = state.expanded === el.dataset.key ? null : el.dataset.key; render({}); },
+  focus: el => { cancelAdvance(); state.focus = true; session().current = el.dataset.key; render({ entered: true }); },
+  check: el => check(el.dataset.key),
+  returnToCurrent: () => render({ moved: true }),
+  mark: () => { if (!state.marked[state.cat]) { state.marked[state.cat] = true; state.markedHere[state.cat] = true; say(tr("marked", { deed: tr(state.cat) })); render({}); } },
+  toggleMark: el => { const c = el.dataset.cat; state.marked[c] = !state.marked[c]; state.markedHere[c] = false; render({}); },
+  variantPrev: () => cycle(-1),
+  variantNext: () => cycle(1),
+  tools: () => { const t = document.getElementById("tools"); t.hidden = !t.hidden; if (!t.hidden) renderTools(); }
+};
+
+function cycle(by) {
+  const keys = Object.keys(VARIANTS);
+  state.variant = keys[(keys.indexOf(state.variant) + by + keys.length) % keys.length];
+  state.focus = false;
+  cancelAdvance();
+  if (current() && isDone(current())) session().current = nextUndone(current().key);
+  render({ entered: true });
+}
+
+/* ===== Words and icons ===== */
+function num(n) {
+  const text = String(n);
+  return SETTINGS.digits === "arabic" && state.lang === "ar" ? text.replace(/\d/g, d => "٠١٢٣٤٥٦٧٨٩"[d]) : text;
+}
+function tr(key, values = {}) {
+  return STRINGS[state.lang][key].replace(/\{(\w+)\}/g, (m, name) => values[name]);
+}
+/* Arabic number words change with the number: 3 to 10 take the plural. */
+function times(n) {
+  if (state.lang === "en") return n === 1 ? "Once" : num(n) + " times";
+  if (n === 1) return "مرة واحدة";
+  if (n === 2) return "مرتان";
+  return num(n) + (n % 100 >= 3 && n % 100 <= 10 ? " مرات" : " مرة");
+}
+const say = text => { document.getElementById("live").textContent = text; };
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+const PATHS = {
+  close: "M6 6l12 12M18 6L6 18",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  undo: "M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12",
+  back: "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2",
+  next: "M9 5l7 7-7 7",
+  prev: "M15 5l-7 7 7 7",
+  star: "M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.3 7.2 18.9l1-5.4-4-3.8 5.4-.7z",
+  partial: "M5 12h14",
+  book: "M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5zm0 0v13"
+};
+const icon = (name, cls = "") => `<svg viewBox="0 0 24 24" aria-hidden="true" class="${cls}"><path d="${PATHS[name]}"/></svg>`;
+const undoIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" class="flip"><path d="M9 6L4 11l5 5M4 11h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`;
+
+/* ===== Today: the way in ===== */
+function todayScreen() {
+  const line = cat => {
+    const items = category(cat.key).list.filter(needed);
+    const done = items.filter(i => isDone(i, cat.key)).length;
+    const started = session(cat.key).history.length > 0;
+    const word = done === items.length ? tr("read") : started ? tr("resume") : tr("start");
+    return `<button type="button" class="adhkar-line" data-act="openReader" data-cat="${cat.key}">
+      <span class="grow">${tr(cat.key)}<small>${tr("of", { a: num(done), b: num(items.length) })}</small>
+      <span class="bar" aria-hidden="true"><span style="width:${done / items.length * 100}%;display:block"></span></span></span>
+      <span class="go">${word}</span>${icon("next", "flip")}</button>${hundredsLine(cat)}`;
+  };
+  const hundredsLine = cat => {
+    const items = cat.list.filter(i => i.part === "hundreds");
+    const done = items.filter(i => isDone(i, cat.key)).length;
+    return `<button type="button" class="adhkar-sub" data-act="openHundreds" data-cat="${cat.key}">
+      <span>${tr("hundreds")}${DATA.hundreds.required ? "" : " · " + tr("optional")}</span><span>${tr("of", { a: num(done), b: num(items.length) })}</span>${icon("next", "flip")}</button>`;
+  };
+  const deed = (cat, slot) => {
+    const on = state.marked[cat];
+    return `<section class="card slot"><h2>${tr(slot)}</h2>
+      <div class="deed-row ${on ? "done" : ""}">
+        <button type="button" class="deed-open" data-act="openReader" data-cat="${cat}" aria-label="${esc(tr("open", { name: tr(cat) }))}">${tr(cat)} ${icon("book")}</button>
+        <div class="marks">
+          <button type="button" class="mark" disabled aria-label="${tr("missed")}"><span>${icon("close")}</span></button>
+          <button type="button" class="mark" disabled aria-label="${tr("partial")}"><span>${icon("partial")}</span></button>
+          <button type="button" class="mark" data-act="toggleMark" data-cat="${cat}" aria-pressed="${on}" aria-label="${tr("done")}"><span>${icon("check")}</span></button>
+        </div>
+      </div></section>`;
+  };
+  return `<div class="today" data-scroll="today">
+      <h1>${tr("today")}</h1>
+      <section class="card"><h2>${tr("adhkar")}</h2>${DATA.categories.map(line).join("")}</section>
+      ${deed("morning", "slotMorning")}
+      ${deed("evening", "slotEvening")}
+    </div>
+    <nav class="nav" aria-hidden="true"><span aria-current="page">${tr("today")}</span><span>${tr("reports")}</span><span>${tr("deeds")}</span><span>${tr("settings")}</span></nav>`;
+}
+
+/* ===== Shared reader pieces ===== */
+const partName = part => tr(part) + (part === "hundreds" && !DATA.hundreds.required ? " · " + tr("optional") : "");
+function partButton(part) {
+  const items = visible().filter(i => i.part === part);
+  if (!items.length) return "";
+  const done = items.filter(i => isDone(i)).length;
+  const here = current() ? current().part === part : part === "rest";
+  return `<button type="button" class="part" data-act="part" data-part="${part}" aria-pressed="${here}">
+      <span>${partName(part)}</span> <small>${tr("of", { a: num(done), b: num(items.length) })}</small></button>`;
+}
+function head() {
+  const order = DATA.hundreds.position === "start" ? ["hundreds", "rest"] : ["rest", "hundreds"];
+  return `<header class="reader-head">
+      <button type="button" class="icon-btn" data-act="close" aria-label="${tr("close")}">${icon("close")}</button>
+      <div class="title"><h1>${tr(state.cat)}</h1><p>${tr("of", { a: num(doneCount()), b: num(mainItems().length) })}</p></div>
+      <button type="button" class="icon-btn tashkil" data-act="tashkil" aria-pressed="${state.tashkil}" aria-label="${tr("tashkilLabel")}" title="${tr("tashkilLabel")}"><span>${state.lang === "ar" ? (state.tashkil ? "تَشْكِيل" : "تشكيل") : tr("tashkil")}</span></button>
+      <button type="button" dir="ltr" class="icon-btn aa" data-act="smaller" aria-label="${tr("smaller")}" ${state.textSize === 0 ? "disabled" : ""}>A−</button>
+      <button type="button" dir="ltr" class="icon-btn aa" data-act="bigger" aria-label="${tr("bigger")}" ${state.textSize === SETTINGS.textSizes.length - 1 ? "disabled" : ""}>A+</button>
+    </header>
+    <div class="parts" role="group" aria-label="${tr("parts")}">
+      ${order.map(partButton).join("")}
+      <button type="button" class="icon-btn" data-act="star" aria-pressed="${state.starOnly}" aria-label="${tr("starOnly")}" title="${tr("starOnly")}">${icon("star")}</button>
+    </div>
+    <p class="draft">${tr("draft")}${state.starOnly ? ` · <span class="star">*</span> <span lang="ar" dir="rtl">${category().legend}</span>` : ""}</p>`;
+}
+const dhikrText = item => `<p class="dhikr" lang="ar" dir="rtl" data-item="${item.key}">${show(item.text)}</p>`;
+const noteKey = item => item.textMissing ? "missing" : item.isName ? "isName" : "";
+const missingNote = item => noteKey(item) ? `<p class="missing">${tr(noteKey(item))}</p>` : "";
+const skipLine = item => needed(item) ? "" : `<button type="button" class="link skip" data-act="skip">${tr("optional")} · ${tr("skip")}</button>`;
+const tags = item => `<div class="tags"><span class="tag">${times(item.count)}</span>${item.star ? `<span class="tag"><span class="star" aria-hidden="true">*</span> ${tr("star")}</span>` : ""}</div>`;
+const undoable = () => session().history.length > 0;
+
+/* For counts above one group: a pip for each ten, so 57 reads as five full and one part full. */
+function pips(item) {
+  if (item.count <= SETTINGS.group) return "";
+  const n = countOf(item);
+  let out = "";
+  for (let i = 0; i < Math.ceil(item.count / SETTINGS.group); i++) {
+    const got = Math.min(Math.max(n - i * SETTINGS.group, 0), SETTINGS.group);
+    out += `<i style="--part:${got / SETTINGS.group}"></i>`;
+  }
+  return `<span class="pips" aria-hidden="true">${out}</span>`;
+}
+const bigTap = item => item && item.count >= SETTINGS.tapAnywhereFrom && !isDone(item);
+
+function countButton(item, pulse) {
+  const n = countOf(item), full = n >= item.count;
+  const label = full ? tr("done") : item.count === 1 ? tr("iRead") : `${tr("tapCount")}، ${tr("of", { a: num(n), b: num(item.count) })}`;
+  const face = full ? icon("check")
+    : item.count === 1 ? `<b>${icon("check")}</b><small>${tr("iRead")}</small>`
+    : `<b>${num(n)}</b><small>${tr("of", { a: num(n), b: num(item.count) })}</small>${pips(item)}`;
+  return `<button type="button" class="count ${item.count >= SETTINGS.tapAnywhereFrom ? "big" : ""} ${full ? "full" : ""} ${pulse || ""}" style="--fraction:${n / item.count}" data-act="count" data-key="${item.key}" aria-label="${esc(label)}" ${full ? "disabled" : ""}>${face}</button>`;
+}
+
+function finishPanel() {
+  const deed = tr(state.cat);
+  const unread = category().list.filter(i => needed(i) && !isDone(i)).length;
+  const group = visible().filter(i => !needed(i));
+  const more = state.variant === "A" && DATA.hundreds.position === "end" && group.some(i => !isDone(i))
+    ? `<button type="button" class="secondary" data-act="part" data-part="hundreds">${partName("hundreds")}</button>` : "";
+  let offer;
+  if (state.marked[state.cat]) {
+    offer = `<p>${tr(state.markedHere[state.cat] ? "marked" : "already", { deed })}</p>
+      <button type="button" class="secondary" data-act="close">${tr("back")}</button>`;
+  } else if (!unread || SETTINGS.offerMarkWhenStarredOnly) {
+    offer = `<button type="button" class="primary" data-act="mark">${tr("mark", { deed })}</button>`;
+  } else offer = "";
+  return `<section class="finish" id="finish">
+      <span class="seal">${icon("check")}</span>
+      <h2>${tr("finished", { name: deed })}</h2>
+      ${unread ? `<p>${tr("starredNote", { n: num(unread) })}</p>` : ""}
+      ${offer}
+      ${more}
+      ${undoable() ? `<button type="button" class="link" data-act="undo">${tr("undo")}</button>` : ""}
+    </section>`;
+}
+
+/* ===== Variant A: one dhikr at a time ===== */
+function variantA(opts) {
+  const item = current(), part = item ? item.part : "rest";
+  const items = visible().filter(i => i.part === part);
+  const segments = `<div class="segments" aria-hidden="true">${items.map(i => `<span class="${isDone(i) ? "done" : ""} ${item && item.key === i.key ? "current" : ""}"></span>`).join("")}</div>`;
+  const seq = sequence();
+  const where = seq.findIndex(x => (x ? x.key : null) === session().current);
+  const prev = `<button type="button" class="link" data-act="prev" ${where <= 0 ? "disabled" : ""}>${tr("prev")}</button>`;
+  const next = `<button type="button" class="link" data-act="next" ${where === seq.length - 1 ? "disabled" : ""}>${tr("next")}</button>`;
+  if (!item) {
+    return head() + segments + `<div class="scroll" data-scroll="A-finish"><div class="one">${finishPanel()}</div></div>
+      <div class="dock"><div class="pager">${prev}<span></span>${next}</div></div>`;
+  }
+  const at = items.findIndex(i => i.key === item.key);
+  return head() + segments + `
+    <div class="scroll" data-scroll="A-${state.cat}-${item.key}" ${bigTap(item) ? `data-act="count" data-key="${item.key}"` : ""}><div class="one">
+      ${skipLine(item)}${tags(item)}${dhikrText(item)}${missingNote(item)}${bigTap(item) ? `<p class="legend">${tr("tapAnywhere")}</p>` : ""}
+    </div></div>
+    <div class="dock">
+      <div class="pager">${prev}<span>${tr("item", { a: num(at + 1), b: num(items.length) })}</span>${next}</div>
+      <div class="dock-row">
+        <button type="button" class="side" data-act="undo" ${undoable() ? "" : "disabled"}>${undoIcon}${tr("undo")}</button>
+        ${countButton(item, opts.pulse)}
+      </div>
+    </div>`;
+}
+
+/* ===== Variant B: one reading page, one docked counter ===== */
+function variantB(opts) {
+  const item = current();
+  const blockOf = i => {
+    const active = item && item.key === i.key;
+    if (isDone(i) && !active) {
+      const open = state.expanded === i.key;
+      return `<div data-block="${i.key}"><button type="button" class="folded" data-act="expand" data-key="${i.key}" aria-expanded="${open}">
+          ${icon("check")}<span class="line" lang="ar" dir="rtl">${show(i.text)}</span></button>
+        ${open ? `<div class="block">${dhikrText(i)}${missingNote(i)}${tags(i)}</div>` : ""}</div>`;
+    }
+    const act = !active ? `data-act="select" data-key="${i.key}" tabindex="0" role="button"`
+      : `aria-current="true" ${bigTap(i) ? `data-act="count" data-key="${i.key}"` : ""}`;
+    return `<article class="block ${active ? "current" : ""}" data-block="${i.key}" ${act}>
+        ${dhikrText(i)}${missingNote(i)}${active && bigTap(i) ? `<p class="legend">${tr("tapAnywhere")}</p>` : ""}${tags(i)}</article>`;
+  };
+  const blocks = sectioned(blockOf, "h2", finished() ? finishPanel() : "");
+  const part = item ? visible().filter(i => i.part === item.part) : [];
+  const dock = item ? `<div class="dock rel">
+      <button type="button" class="secondary return" data-act="returnToCurrent" hidden>${tr("current")}</button>
+      <div class="peek"><span>${tr("item", { a: num(part.findIndex(i => i.key === item.key) + 1), b: num(part.length) })}</span><span class="line" lang="ar" dir="rtl">${show(item.text)}</span></div>
+      <div class="dock-row">
+        <button type="button" class="side" data-act="undo" ${undoable() ? "" : "disabled"}>${undoIcon}${tr("undo")}</button>
+        ${countButton(item, opts.pulse)}
+      </div>
+    </div>` : "";
+  return head() + `<div class="scroll" data-scroll="B-${state.cat}"><div class="page">${blocks}</div></div>${dock}`;
+}
+
+/* The adhkar, the finish panel, and the group at the start or the end. */
+function sectioned(draw, tag, finish) {
+  const main = mainItems().map(draw).join("");
+  const extra = visible().filter(i => !needed(i));
+  const title = `<${tag} class="part-title">${partName("hundreds")}${DATA.hundreds.position === "start" ? ` <button type="button" class="link skip" data-act="skip">${tr("skip")}</button>` : ""}</${tag}>`;
+  const group = extra.length ? title + extra.map(draw).join("") : "";
+  const done = tag === "li" && finish ? `<li class="part-title">${finish}</li>` : finish;
+  return DATA.hundreds.position === "start" ? group + `<${tag} class="part-title">${tr("rest")}</${tag}>` + main + done : main + done + group;
+}
+
+/* ===== Variant C: checklist first, then tap anywhere ===== */
+function beads(item) {
+  const n = countOf(item);
+  const per = item.count > SETTINGS.group ? SETTINGS.group : 1;
+  const total = Math.ceil(item.count / per);
+  let out = "";
+  for (let i = 0; i < total; i++) {
+    const angle = (i / total) * Math.PI * 2 - Math.PI / 2;
+    const got = Math.min(Math.max(n - i * per, 0), per);
+    const cls = got === per ? "on" : got > 0 ? "some" : "";
+    out += `<span class="bead ${cls}" style="left:${50 + 46 * Math.cos(angle)}%;top:${50 + 46 * Math.sin(angle)}%;--part:${got / per}"></span>`;
+  }
+  return out;
+}
+
+function variantC(opts) {
+  const items = visible(), item = current();
+  if (state.focus && item) {
+    const n = countOf(item), full = n >= item.count;
+    return head() + `
+      <div class="surface" data-act="count" data-key="${item.key}">
+        <div class="scroll" data-scroll="C-${state.cat}-${item.key}"><div class="one">${skipLine(item)}${tags(item)}${dhikrText(item)}${missingNote(item)}</div></div>
+        <div class="ring-zone">
+          <button type="button" class="ring ${full ? "full" : ""}" data-act="count" data-key="${item.key}" aria-label="${esc(`${tr("tapCount")}، ${tr("of", { a: num(n), b: num(item.count) })}`)}">
+            <span aria-hidden="true">${beads(item)}</span>
+            <span class="num ${opts.pulse ? "count " + opts.pulse : ""}" style="border:0;background:none;min-height:100%;justify-content:center">${full ? icon("check") : `<b>${num(n)}</b><small>${tr("of", { a: num(n), b: num(item.count) })}</small>`}</span>
+          </button>
+          <div class="ring-actions">
+            <button type="button" data-act="undo" ${undoable() ? "" : "disabled"}>${undoIcon}${tr("undo")}</button>
+            <span>${tr("tapAnywhere")}</span>
+          </div>
+        </div>
+      </div>`;
+  }
+  const rowOf = i => {
+    const n = countOf(i), done = isDone(i);
+    const at = items.filter(x => x.part === i.part).findIndex(x => x.key === i.key);
+    const label = esc(tr("checkWhole", { n: num(at + 1) }));
+    return `<li class="row ${done ? "done" : ""}" data-block="${i.key}">
+        <button type="button" class="dot ${done ? "done" : ""}" data-act="check" data-key="${i.key}" aria-pressed="${done}" aria-label="${label}" title="${label}">${done ? icon("check") : i.count === 1 ? "" : `${num(n)}/${num(i.count)}`}</button>
+        <button type="button" class="row-text" data-act="focus" data-key="${i.key}">
+          <span class="clamp" lang="ar" dir="rtl">${show(i.text)}</span>
+          <small dir="${state.lang === "ar" ? "rtl" : "ltr"}">${times(i.count)}${i.star ? ' · <span class="star">*</span>' : ""}${noteKey(i) ? " · " + tr(noteKey(i)) : ""}</small>
+        </button></li>`;
+  };
+  const rows = sectioned(rowOf, "li", finished() ? finishPanel() : "");
+  const resume = item ? `<button type="button" class="primary" data-act="focus" data-key="${item.key}">${tr(session().history.length ? "resume" : "start")} · ${item.part === "hundreds" ? partName("hundreds") : tr("left", { n: num(mainItems().length - doneCount()) })}</button>` : "";
+  const back = undoable() ? `<button type="button" class="side" data-act="undo">${undoIcon}${tr("undo")}</button>` : "";
+  const bottom = resume || back ? `<div class="thumb">${back}${resume}</div>` : "";
+  return head() + `<div class="scroll" data-scroll="C-list-${state.cat}"><p class="legend list-hint">${tr("listHint")}</p><ul class="list">${rows}</ul></div>${bottom}`;
+}
+
+/* ===== Render ===== */
+const scrolls = {};
+let shownCurrent = "";
+
+function render(opts) {
+  const app = document.getElementById("app");
+  const focused = document.activeElement && app.contains(document.activeElement) ? { act: document.activeElement.dataset.act, key: document.activeElement.dataset.key } : null;
+  app.querySelectorAll("[data-scroll]").forEach(el => { scrolls[el.dataset.scroll] = el.scrollTop; });
+
+  const root = document.documentElement;
+  root.lang = state.lang;
+  root.dir = state.lang === "ar" ? "rtl" : "ltr";
+  if (state.theme === "system") root.removeAttribute("data-theme"); else root.dataset.theme = state.theme;
+  root.style.setProperty("--dhikr-size", SETTINGS.textSizes[state.textSize] + "rem");
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--bg").trim();
+
+  if (current()) session().last[current().part] = current().key;
+  app.innerHTML = state.screen === "today" ? todayScreen() : { A: variantA, B: variantB, C: variantC }[state.variant](opts);
+  app.querySelectorAll("[data-scroll]").forEach(el => { el.scrollTop = scrolls[el.dataset.scroll] || 0; });
+
+  if (state.screen === "reader" && state.variant !== "A" && !(state.variant === "C" && state.focus)) {
+    const scroller = app.querySelector(".scroll");
+    const now = `${state.variant}:${state.cat}:${session().current}`;
+    if (!opts.stay && (opts.moved || (opts.entered && !scrolls[scroller.dataset.scroll]) || (now !== shownCurrent && !state.pending))) scrollToCurrent(scroller);
+    shownCurrent = now;
+    if (state.variant === "B") watchCurrent(scroller);
+  }
+  if (focused && focused.act) {
+    const again = app.querySelector(`[data-act="${focused.act}"]${focused.key ? `[data-key="${focused.key}"]` : ""}:not([disabled])`);
+    if (again) again.focus({ preventScroll: true });
+  }
+  renderProto();
+  if (!document.getElementById("tools").hidden) renderTools();
+}
+
+function scrollToCurrent(scroller) {
+  if (!current()) {
+    const f = scroller.querySelector("#finish");
+    scroller.scrollTop = f ? Math.max(f.offsetTop - 8, 0) : 0;
+    return;
+  }
+  const block = scroller.querySelector(`[data-block="${current().key}"]`);
+  if (block) scroller.scrollTop = Math.max(block.offsetTop - 8, 0);
+}
+
+/* B: if the reader has scrolled the current dhikr away, offer the way back. */
+function watchCurrent(scroller) {
+  const button = document.querySelector('[data-act="returnToCurrent"]');
+  if (!button || !current()) return;
+  const check = () => {
+    const b = current() && scroller.querySelector(`[data-block="${current().key}"]`);
+    if (!b) return;
+    button.hidden = b.offsetTop < scroller.scrollTop + scroller.clientHeight - 40 && b.offsetTop + b.offsetHeight > scroller.scrollTop + 40;
+  };
+  scroller.addEventListener("scroll", check, { passive: true });
+  check();
+}
+
+function renderProto() {
+  document.getElementById("proto").innerHTML = `
+    <button type="button" data-act="variantPrev" aria-label="Previous variant">←</button>
+    <div class="name"><b>PROTOTYPE</b><span>${state.variant}: ${VARIANTS[state.variant].en}</span></div>
+    <button type="button" data-act="variantNext" aria-label="Next variant">→</button>
+    <button type="button" data-act="tools" aria-label="Prototype controls">⚙</button>`;
+}
+
+function renderTools() {
+  const select = (name, label, options, value) => `<label for="t-${name}">${label}</label><select id="t-${name}" data-tool="${name}">${options.map(([v, t]) => `<option value="${v}" ${String(value) === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  const s = session();
+  document.getElementById("tools").innerHTML =
+    select("state", "State", [["fresh", "Fresh"], ["half", "Half way"], ["half100", "Half way through a 100"], ["oneleft", "One tap left"], ["finished", "Finished"]], state.preset) +
+    select("marked", "Deed already marked", [["false", "No"], ["true", "Yes"]], state.marked[state.cat]) +
+    select("cat", "List", [["morning", "Morning"], ["evening", "Evening"]], state.cat) +
+    select("screen", "Screen", [["today", "Today (way in)"], ["reader", "Reader"]], state.screen) +
+    select("lang", "Language", [["ar", "العربية"], ["en", "English"]], state.lang) +
+    select("theme", "Theme", [["system", "Phone setting"], ["light", "Light"], ["dark", "Dark"]], state.theme) +
+    select("digits", "Digits", [["western", "0 1 2 3"], ["arabic", "٠ ١ ٢ ٣"]], SETTINGS.digits) +
+    select("hundreds", "Hundreds group", [["end", "At the end"], ["start", "At the start"]], DATA.hundreds.position) +
+    select("advance", "Move on by itself", [["true", "Yes"], ["false", "No"]], SETTINGS.autoAdvance) +
+    `<pre>${esc(JSON.stringify({ current: s.current, taps: s.history.length, done: doneCount(), of: mainItems().length, starOnly: state.starOnly, marked: state.marked[state.cat] }))}</pre>`;
+}
+
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (!el || el.disabled) return;
+  ACTIONS[el.dataset.act](el);
+});
+document.addEventListener("change", e => {
+  const name = e.target.dataset.tool, value = e.target.value;
+  if (!name) return;
+  if (name === "state") applyPreset(value);
+  else if (name === "marked") { state.marked[state.cat] = value === "true"; state.markedHere[state.cat] = false; }
+  else if (name === "cat") { cancelAdvance(); state.cat = value; state.focus = false; }
+  else if (name === "screen") { cancelAdvance(); state.screen = value; state.focus = false; }
+  else if (name === "digits") SETTINGS.digits = value;
+  else if (name === "hundreds") { DATA.hundreds.position = value; buildLists(); applyPreset(state.preset); }
+  else if (name === "advance") { cancelAdvance(); SETTINGS.autoAdvance = value === "true"; }
+  else state[name] = value;
+  render({ entered: true });
+  document.getElementById("t-" + name)?.focus();
+});
+document.addEventListener("keydown", e => {
+  if (e.target.matches("select, input, textarea, [contenteditable]")) return;
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches('[role="button"]')) { e.preventDefault(); e.target.click(); return; }
+  if (e.key === "ArrowLeft") cycle(-1);
+  if (e.key === "ArrowRight") cycle(1);
+});
+window.addEventListener("popstate", () => render({}));
+document.addEventListener("click", () => {
+  const q = new URLSearchParams({ tashkil: state.tashkil ? "1" : "0", hundreds: DATA.hundreds.position, variant: state.variant, lang: state.lang, theme: state.theme, screen: state.screen, cat: state.cat, state: state.preset });
+  try { history.replaceState(null, "", "?" + q); } catch (e) { /* some file URLs refuse this */ }
+});
+
+if (query.get("hundreds") === "start") DATA.hundreds.position = "start";
+buildLists();
+applyPreset(state.preset);
+render({ entered: true });
+</script>
+</body>
+</html>
