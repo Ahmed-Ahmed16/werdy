@@ -141,4 +141,4 @@ whats-new-0-9-0-mentor-deed = In cohort Support, a mentor can give a new deed a 
 whats-new-0-9-0-glass-title = Glass look
 whats-new-0-9-0-glass = The bottom bar and pop up sheets now look like frosted glass. You can turn it off in Settings.
 whats-new-0-9-0-fixes-title = Fixes
-whats-new-0-9-0-fixes = Arabic counts above 100 read correctly, saving from an editor left open no longer undoes a newer change, and a student whose numbers can not be worked out stays on the cohort dashboard.
+whats-new-0-9-0-fixes = Arabic counts above 100 read correctly, saving a deed from an editor left open keeps newer changes to the parts you did not edit, and a student whose numbers can not be worked out stays on the cohort dashboard.
