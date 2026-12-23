@@ -17,6 +17,7 @@ use crate::cohort::{
     BlockMemo, CalendarDay, CohortInfo, CohortSource, CohortSummary, CustomDeedDraft,
     CustomDeedError, DeedRow, DeedScope, MarkKind, NewDeed, PrayerBlock, RowsMemo, StudentInfo,
     StudentRow, Tone, cohort_summary, dashboard_rows, deed_rows, month_calendar, prayer_block,
+    students_without_rows,
 };
 use crate::{account::runtime::AccountView, state::AppState};
 
@@ -641,6 +642,25 @@ fn last_week(records: &werdy_store::OwnerData, today: WerdyDay) -> Vec<CalendarD
     )
 }
 
+/// Students whose numbers could not be worked out, by id and name. They stay
+/// listed under one status line. Shows nothing when there are none.
+#[component]
+fn FailedStudents(students: Vec<(String, String)>) -> Element {
+    let i18n = use_i18n();
+    if students.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        p { class: "cohort-caption", role: "status", {i18n.t("support-students-row-errors")} }
+        for (id, name) in students {
+            div { key: "{id}", class: "cohort-student",
+                span { class: "cohort-student-name", "{name}" }
+                small { class: "cohort-caption", {i18n.t("support-student-row-error")} }
+            }
+        }
+    }
+}
+
 /// One cohort's dashboard (decision 0053): the cohort switch, the prayers
 /// card, then the students.
 #[component]
@@ -673,6 +693,7 @@ pub fn CohortDashboard() -> Element {
         .as_ref()
         .and_then(|live| live.snapshot.flag_context.as_ref());
     let rows = handle.dashboard_rows(&students, today, flag_context);
+    let failed = students_without_rows(&students, &rows);
     let summary = if unavailable.is_empty() && rows.len() == students.len() {
         cohort_summary(&rows).ok()
     } else {
@@ -693,7 +714,8 @@ pub fn CohortDashboard() -> Element {
         })
         .collect();
     let flagged_count = flagged.len();
-    let nobody = others.is_empty() && flagged.is_empty() && unavailable.is_empty();
+    let nobody =
+        others.is_empty() && flagged.is_empty() && unavailable.is_empty() && failed.is_empty();
     rsx! {
         div { class: "cohort-screen",
             header { class: "cohort-header",
@@ -730,7 +752,7 @@ pub fn CohortDashboard() -> Element {
                     }
                 }
             }
-            if !others.is_empty() || !unavailable.is_empty() || nobody {
+            if !others.is_empty() || !unavailable.is_empty() || !failed.is_empty() || nobody {
                 section { class: "cohort-students", aria_labelledby: "support-students-title",
                     div { class: "cohort-students-head",
                         h2 { id: "support-students-title", class: "cohort-card-title cohort-title-icon",
@@ -751,6 +773,7 @@ pub fn CohortDashboard() -> Element {
                             }
                         }
                     }
+                    FailedStudents { students: failed }
                     for row in others {
                         DashboardStudent { key: "{row.id}", row }
                     }
@@ -1341,6 +1364,37 @@ mod tests {
             Some("a")
         );
         assert!(ui.chosen(&[]).is_none());
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn students_whose_row_failed_are_listed_under_one_status_line() {
+        #[component]
+        fn Harness(students: Vec<(String, String)>) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let state = use_signal(|| {
+                AppState::start(
+                    &MemoryStore::default(),
+                    WerdyDay::new(2026, 11, 30).unwrap(),
+                    Vec::new(),
+                )
+            });
+            use_context_provider(|| state);
+            rsx! { FailedStudents { students } }
+        }
+        let render = |students: Vec<(String, String)>| {
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { students });
+            dom.rebuild_in_place();
+            dioxus_ssr::render(&dom)
+        };
+        let html = render(vec![
+            ("a".into(), "First student".into()),
+            ("b".into(), "Second student".into()),
+        ]);
+        assert!(html.contains("First student") && html.contains("Second student"));
+        assert_eq!(html.matches("role=\"status\"").count(), 1);
+        assert_eq!(html.matches("class=\"cohort-student\"").count(), 2);
+        assert!(!render(Vec::new()).contains("role=\"status\""));
     }
 
     #[test]
