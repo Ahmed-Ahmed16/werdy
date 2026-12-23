@@ -11,10 +11,12 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 * Closed as done: #498, #426, #216, #215, #171, #442, #443, #445, #448. Closed as not planned: #218 and #422. Pull request #487 (Excel and CSV import) was closed without merging.
 * Merged #516 (import works once). The owner said import works.
 * #490: merged `main` into its branch `claude/happy-curie-29lz5y`, solved the conflicts and added the render test the review asked for. App tests (792) and native clippy pass.
+* Later the same day: #490 has green CI, and its debate review (Claude and Codex) found nothing. It waits for the owner's look at the row.
+* Transcribed the adhkar pictures into `docs/context/adhkar-texts.md` and installed the `ui-research` skill.
 
 **Next, in order**
 
-1. #490: wait for green CI, run the review on the new commit, show the owner the row in Arabic and English, then merge. Resolve the CodeRabbit thread about the missing render test.
+1. #490: CI is green and the review found nothing. Show the owner the row in Arabic and English, then merge. Resolve the CodeRabbit thread about the missing render test.
 2. #506, then #411 (part 3 below has the cause and the first test of each).
 3. Release 0.9.0. The model is #477: version, What's new, release notes, then the tag. `main` had 28 commits after 0.8.6 before this session. The owner marks a release stable himself (0065).
 4. #495, sync the sign up window. It needs a migration, and #301 may need one too, so do them one at a time.
@@ -23,11 +25,9 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 
 **Still open with the owner**
 
-* The adhkar texts, counts and source. He will send them. Do not write them from memory.
-* #379, question 1: he asked what it means. See part 2.
-* #301: confirm the two roles. See part 2.
-* The UI research skill he wants used for UI work: https://aiforui.dev/skills/ui-research. The cloud session could not open that site, so nobody has read or installed it yet. Read it before installing, then add it to the tool kit table in `AGENTS.md`.
-* Whether Google sign in is "In production" in the Google Cloud console. He did not answer this one. In Testing mode only listed test users can sign in.
+* #490: his look at the row in Arabic and English.
+* The adhkar texts: his proofreading of `docs/context/adhkar-texts.md`. Do not fix or fill them from memory.
+* The adhkar hadith source: ___. The pictures print no source and no reviewer.
 
 ## Found
 
@@ -43,12 +43,18 @@ Plan all open issues that nothing outside our hands blocks, and prepare them so 
 * **Reminders** (#520) work on his phone.
 * **`SUPABASE_PROJECT_REF`**: he adds the variable later.
 * **Refactor:** close most of it, park what was planned for after weights, and use a separate session only if some of it is still needed.
+* **#379:** the deed editor gets a "counts toward" list where the person picks the habit. No guessing from the name.
+* **#301:** two roles, confirmed: a normal user and a cohort watcher (mentor). The other three are dropped.
+* **Google sign in:** the Google Cloud console says "In production".
+* **Adhkar texts and counts:** given as two pictures on 2026-12-23, transcribed in `docs/context/adhkar-texts.md`, waiting for his proofreading. No source is printed on them.
+* **UI research skill** (https://aiforui.dev/skills/ui-research): read, judged safe, installed in `.claude/skills/ui-research/`.
+* **Working method:** he asked the orchestrator to delegate to Sonnet 5.6 subagents at medium or high effort, by how serious the task is.
 
 ## Part 2: answers per feature
 
 ### Adhkar screen (#173)
 
-A full screen of its own. Morning and evening only. No custom dhikr in the first version. When a category is finished, one button offers to mark the matching deed, never silently. Counters stay on the phone and start fresh each werdy day. It opens from a card on Today and from the adhkar deed, with no new item in the bottom bar. An earlier plan is in `docs/design/athkar-and-print.md`; these answers win where they differ. Prototype first.
+The texts and counts are in `docs/context/adhkar-texts.md`, not yet proofread. A full screen of its own. Morning and evening only. No custom dhikr in the first version. When a category is finished, one button offers to mark the matching deed, never silently. Counters stay on the phone and start fresh each werdy day. It opens from a card on Today and from the adhkar deed, with no new item in the bottom bar. An earlier plan is in `docs/design/athkar-and-print.md`; these answers win where they differ. Prototype first.
 
 ### Quran tracking (#423)
 
@@ -64,13 +70,13 @@ Not asked clearly enough the first time: how someone enters what they had memori
 
 ### View as another role (#301)
 
-Made up accounts only, and only the owner can open it, as super admin. He wants fewer roles than the five in the issue: a normal user and a cohort watcher (mentor). He asked what the fifth was: a person who follows several people and also supports a cohort. Proposed: build the two, and drop the other three.
+Made up accounts only, and only the owner can open it, as super admin. He wants fewer roles than the five in the issue. Confirmed: a normal user and a cohort watcher (mentor). Build the two and drop the other three.
 
 Since only he may open it, the server must say who he is. The view itself holds sample data (`FakeCohorts::demo` already has a sample cohort), so no real record is ever opened.
 
 ### Custom deeds in a habit score (#379)
 
-A mentor can set it on a cohort deed: yes. Question 1 in plain words: Reports show one score for a habit such as the rawatib, counted from werdy's own deeds. If a person writes their own rawatib deed, it is left out. Should the deed editor have a "counts toward" list where they pick the habit (recommended), or should werdy guess from the name?
+A mentor can set it on a cohort deed: yes. Reports show one score for a habit such as the rawatib, counted from werdy's own deeds, so a rawatib deed that a person writes is left out. Decided: the deed editor gets a "counts toward" list where the person picks the habit. werdy does not guess from the name.
 
 ### Printing on Android (#484) and the iPhone build (#384)
 
