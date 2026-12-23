@@ -62,7 +62,12 @@ impl AppState {
         for id in changes.edited {
             self.record_friday_selection_edit(id);
         }
-        for id in added.into_iter().chain(changes.created) {
+        let new_deeds: Vec<DeedId> = added.into_iter().chain(changes.created).collect();
+        if self.data.first_run_complete {
+            // A set added after sign up can be filled on the window days too.
+            self.join_sign_up_window(&new_deeds);
+        }
+        for id in new_deeds {
             self.record_new_starter(id)?;
         }
         self.data.chosen_sets = selected;

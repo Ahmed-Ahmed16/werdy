@@ -35,6 +35,8 @@ fn to_json_by_copy(data: &OwnerData) -> Result<String, StoreError> {
             .collect(),
         level_group_move_handled: data.level_group_move_handled.clone(),
         friday_upgrade_handled: data.friday_upgrade_handled.clone(),
+        sign_up_window: data.sign_up_window.clone(),
+        history_imported: data.history_imported,
         deeds: data.deeds.clone(),
         last_deed_id: data
             .last_deed_id

@@ -6,8 +6,8 @@ use werdy_core::{
     build_report,
 };
 use werdy_store::{
-    DeedName, Digits, MemoryStore, OwnerData, SCHEMA_VERSION, Settings, Store, StoreError, Theme,
-    from_json, to_json,
+    DeedName, Digits, MemoryStore, OwnerData, SCHEMA_VERSION, Settings, SignUpWindow, Store,
+    StoreError, Theme, from_json, to_json,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -84,6 +84,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
         level_group_move_handled: Default::default(),
         friday_upgrade_handled: Default::default(),
+        sign_up_window: None,
         deeds: vec![fajr, quran],
         last_deed_id: 2,
         deleted_deeds: Default::default(),
@@ -102,6 +103,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         cleared_deed_notes: BTreeMap::new(),
         dismissed_milestones: [7, 30].into(),
         streak_intro_seen: true,
+        history_imported: true,
         celebrated_badges: Some(["record-3".to_owned()].into()),
         streak_moment_seen: Some(WerdyDay::new(2026, 10, 18)?),
         last_welcome_day: Some(WerdyDay::new(2026, 10, 20)?),
@@ -262,6 +264,59 @@ fn starter_upgrade_markers_round_trip_and_old_saves_load() -> TestResult {
         assert!(fields.remove(name).is_some());
     }
     assert_eq!(from_json(&legacy.to_string())?, old);
+    Ok(())
+}
+
+#[test]
+fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult {
+    let old = sample()?;
+    let mut updated = old.clone();
+    updated.sign_up_window = Some(SignUpWindow {
+        end: WerdyDay::new(2026, 12, 15)?,
+        deeds: [DeedId(1), DeedId(2), DeedId(3)].into(),
+        sit_out: [(DeedId(3), [WerdyDay::new(2026, 12, 1)?].into())].into(),
+    });
+    let json = to_json(&updated)?;
+    assert_eq!(from_json(&json)?, updated);
+    assert!(!to_json(&old)?.contains("sign_up_window"));
+    assert_eq!(from_json(&to_json(&old)?)?, old);
+
+    // A save over a copy stored before setup ended keeps the window.
+    let merged = werdy_store::merge_records(&old, &updated)?;
+    assert_eq!(merged.sign_up_window, updated.sign_up_window);
+    let kept = werdy_store::merge_records(&updated, &old)?;
+    assert_eq!(kept.sign_up_window, updated.sign_up_window);
+
+    // A set that joined later on one tab survives a save over a stored copy
+    // whose window lacks it, and deeds another tab added stay in too.
+    let mut joined = updated.clone();
+    if let Some(window) = joined.sign_up_window.as_mut() {
+        window.deeds.insert(DeedId(4));
+        window
+            .sit_out
+            .insert(DeedId(4), [WerdyDay::new(2026, 12, 2)?].into());
+        window
+            .sit_out
+            .entry(DeedId(3))
+            .or_default()
+            .insert(WerdyDay::new(2026, 12, 3)?);
+    }
+    let mut other_tab = updated.clone();
+    if let Some(window) = other_tab.sign_up_window.as_mut() {
+        window.deeds.insert(DeedId(5));
+    }
+    let merged = werdy_store::merge_records(&other_tab, &joined)?;
+    let window = merged.sign_up_window.ok_or("no window")?;
+    assert_eq!(window.end, WerdyDay::new(2026, 12, 15)?);
+    assert_eq!(window.deeds, [1, 2, 3, 4, 5].map(DeedId).into());
+    assert_eq!(
+        window.sit_out[&DeedId(4)],
+        [WerdyDay::new(2026, 12, 2)?].into()
+    );
+    assert_eq!(
+        window.sit_out[&DeedId(3)],
+        [WerdyDay::new(2026, 12, 1)?, WerdyDay::new(2026, 12, 3)?].into()
+    );
     Ok(())
 }
 
@@ -933,5 +988,26 @@ fn the_streak_intro_stays_seen_after_a_merge_from_a_stale_tab() -> TestResult {
     stale.streak_intro_seen = false;
     assert!(werdy_store::merge_records(&seen, &stale)?.streak_intro_seen);
     assert!(werdy_store::merge_records(&stale, &seen)?.streak_intro_seen);
+    Ok(())
+}
+
+#[test]
+fn a_file_without_the_import_flag_loads_as_not_imported() -> TestResult {
+    let mut old: serde_json::Value = serde_json::from_str(&to_json(&sample()?)?)?;
+    let object = old.as_object_mut().ok_or("expected object")?;
+    object.remove("history_imported");
+    let loaded = from_json(&old.to_string())?;
+    assert!(!loaded.history_imported);
+    Ok(())
+}
+
+#[test]
+fn an_import_stays_used_after_a_merge_from_a_stale_tab() -> TestResult {
+    let mut imported = sample()?;
+    let mut stale = imported.clone();
+    imported.history_imported = true;
+    stale.history_imported = false;
+    assert!(werdy_store::merge_records(&imported, &stale)?.history_imported);
+    assert!(werdy_store::merge_records(&stale, &imported)?.history_imported);
     Ok(())
 }

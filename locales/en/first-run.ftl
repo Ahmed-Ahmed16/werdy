@@ -3,6 +3,8 @@ first-run-lang-toggle = العربية
 first-run-lang-toggle-label = Switch language to Arabic
 first-run-sets-title = What would you like to track?
 first-run-sets-help = Pick one set or more. You can change them later.
+first-run-levels-title = For Academy students
+first-run-levels-help = If you study at the Academy, pick your level.
 first-run-set-count =
     { $count ->
         [one] { $count } deed
@@ -121,3 +123,6 @@ country-ID = Indonesia
 country-PK = Pakistan
 country-US = United States
 
+first-run-import-title = Fill in your past days
+first-run-import-help = Used another app before werdy? Bring its marks in for the 3 months before today. You can also do this later from Settings.
+first-run-import-skip = Skip for now

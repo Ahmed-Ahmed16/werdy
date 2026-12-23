@@ -86,6 +86,7 @@ mod flag_progress;
 mod flags;
 mod habit_score;
 mod hijri;
+mod import;
 mod logged_on_time;
 mod mark;
 mod mark_split;
@@ -120,6 +121,11 @@ pub use flags::{
 };
 pub use habit_score::{HabitPrayer, HabitScore, HabitSource, habit_scores};
 pub use hijri::{CalendarSettings, HijriDate, HijriOffset, HijriRange, RAMADAN};
+pub use import::{
+    BadLine, BadReason, IMPORT_END, IMPORT_MAX_BYTES, IMPORT_MAX_LINES, IMPORT_START,
+    ImportConflict, ImportDay, ImportDeed, ImportFill, ImportPreview, ImportRefused, ImportValue,
+    convert, normalise_name, read_import, read_import_daily, similar_deed,
+};
 pub use logged_on_time::{LoggedOnTime, logged_on_time};
 pub use mark::{Fraction, Mark, MarkEntry, convert_mark_for_target};
 pub use mark_split::{

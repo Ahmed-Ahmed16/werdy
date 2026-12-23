@@ -89,7 +89,6 @@ support-add-student-label = Student
 support-add-name = Deed name
 support-add-schedule = Schedule
 support-add-every-day = Every day
-support-add-mon-thu = Monday and Thursday
 support-add-submit = Add
 support-add-done = Added.
 support-add-note-cohort = New copies are locked and start today. Students keep matching ready deeds they already track.

@@ -87,3 +87,129 @@ update-error = تعذر تحديث الذاكرة المؤقتة. سيبقى ا�
 update-dismiss = إخفاء تنبيه التحديث
 settings-glass = مظهر زجاجي
 settings-glass-help = تظهر الأشرطة واللوحات كالزجاج المصنفر. أوقفه إن شعرت ببطء التطبيق على هذا الجهاز. يبقى هذا الاختيار على هذا الجهاز فقط.
+
+## استيراد السجل السابق (#171)
+settings-import = استيراد سجلك السابق
+settings-import-summary = أضف سجلّك من قبل وِردي
+import-help = الصق الرد الذي يبدأ بسطر WERDY IMPORT 1 وينتهي بسطر END. لن يُحفظ شيء حتى تؤكد. الاستيراد متاح مرة واحدة، فأدخل كل سجلك في رد واحد.
+import-closed = استوردت سجلك السابق من قبل، والاستيراد متاح مرة واحدة فقط.
+import-unavailable = الاستيراد غير متاح لهذا الحساب بعد.
+import-done-closed = الاستيراد متاح مرة واحدة، ولذلك أُغلق الآن.
+import-paste-label = الرد
+import-read = عرض المعاينة
+import-preview-title = المعاينة
+import-preview = جاهز للإضافة: { $marks ->
+        [one] علامة واحدة
+        [two] علامتان
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    } في { $days ->
+        [one] يوم واحد
+        [two] يومين
+        [few] { $days } أيام
+        [many] { $days } يومًا
+       *[other] { $days } يوم
+    }.
+import-nothing = لا يوجد جديد للإضافة.
+import-blanks = خانات فارغة لن يُضاف لها شيء: { $count }.
+import-left-out = أسطر لم تُضف الآن: { $count }. هي أسماء لم تختر لها بعد، أو أسطر لم يقرأها وِردي.
+import-confirm = أضف { $marks ->
+        [one] علامة واحدة
+        [two] علامتين
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    }
+import-done = تمت إضافة { $marks ->
+        [one] علامة واحدة
+        [two] علامتين
+        [few] { $marks } علامات
+        [many] { $marks } علامةً
+       *[other] { $marks } علامة
+    } في { $days ->
+        [one] يوم واحد
+        [two] يومين
+        [few] { $days } أيام
+        [many] { $days } يومًا
+       *[other] { $days } يوم
+    }. علامات الأيام التي مضى عليها أكثر من يومين تظهر بعلامة «أضيف لاحقًا».
+import-no-block = لم أجد بيانات للاستيراد. تأكد أن الرد فيه سطر WERDY IMPORT 1.
+import-too-large = حجم النص أكبر من 1 ميجابايت، لذلك لم يُستورد شيء. أبقِ كتلة الاستيراد وحدها أو اختصر السجل، ثم حاول من جديد.
+import-too-many-lines = النص فيه أكثر من 20,000 سطر، لذلك لم يُستورد شيء. أبقِ كتلة الاستيراد وحدها أو اختصر السجل، ثم حاول من جديد.
+
+## Import: pick the source and copy the prompt (#500)
+import-step-prompt = 1. انسخ الأمر
+import-step-paste = 2. الصق الرد
+import-source-title = ما شكل سجلك القديم؟
+import-source-spreadsheet = جدول بيانات أو CSV
+import-source-spreadsheet-hint = Excel أو Google Sheets أو Numbers
+import-source-computer-pdf = ملف PDF من الحاسوب
+import-source-computer-pdf-hint = جدول صدّرته أو طبعته إلى PDF
+import-source-scanned-pdf = PDF ممسوح ضوئيًا أو مطبوع
+import-source-scanned-pdf-hint = جدول ورقي مسحته ضوئيًا
+import-source-photo = صورة لورقة
+import-source-photo-hint = مكتوبة باليد أو مطبوعة
+import-prompt-title = الأمر جاهز
+import-prompt-label = الأمر
+import-prompt-how = افتح أي محادثة ذكاء اصطناعي تستخدمها، والصق الأمر، وأرفق ملفك. ثم عد إلى هنا بالرد.
+import-copy = انسخ الأمر
+import-copied = تم النسخ
+import-copy-failed = تعذّر النسخ. حدّد النص وانسخه بنفسك.
+import-nothing-to-fill = لا توجد أيام سابقة للملء بعد.
+import-prompt-name-separator = {"، "}
+import-prompt-intro = حوّل سجل أعمالي إلى قائمة لتطبيق وِردي. اقرأ الملف المرفق.
+import-prompt-source-spreadsheet = الملف جدول بيانات. عناوين الصفوف أو الأعمدة أسماء أعمال أو تواريخ، والخلايا هي القيم. علامة صح أو نعم أو 1 أو خلية ملونة تعني done، وعلامة خطأ أو لا تعني missed، والرقم عدد.
+import-prompt-source-computer-pdf = الملف PDF فيه جدول. اقرأ الجدول وحده دون رأس الصفحة وتذييلها، وعامل العلامات كما في جدول البيانات.
+import-prompt-source-scanned-pdf = الملف صورة ممسوحة لجدول مطبوع. اقرأ كل خانة: علامة صح تعني done، والخانة المظللة نصفها أو الخط المائل يعني partial، وعلامة خطأ تعني missed، والرقم المكتوب عدد، والخانة الفارغة فارغة. وإن تعذّرت قراءة خانة فاترك قيمتها فارغة.
+import-prompt-source-photo = الملف صورة لورقة مكتوبة باليد أو مطبوعة. اقرأ كل خانة كما في الصورة الممسوحة، وتجاهل ما هو خارج الجدول.
+import-prompt-deeds = أعمالي في وِردي هي: { $deeds }. استخدم هذه الأسماء نفسها عندما يقصد عمود أو سطر العمل نفسه، واترك أي عمل آخر بالاسم المكتوب في السجل.
+import-prompt-days = اكتب فقط الأيام من { $first } إلى { $last }، واترك ما سواها.
+import-prompt-dates = اكتب التاريخ بالميلادي بصيغة YYYY-MM-DD. إن كان السجل بالتاريخ الهجري فحوّله. وإن كان فيه أرقام الأيام فقط أو لا يذكر الشهر أو السنة، فتوقف واسألني عن الشهر والسنة وأول يوم قبل أن تجيب.
+import-prompt-lines = لكل يوم وعمل اكتب سطرًا واحدًا: التاريخ | اسم العمل | القيمة. القيمة هي done أو partial أو missed أو رقم صحيح، أو لا شيء إذا كانت الخانة فارغة. لا تخمّن قيمة لخانة فارغة.
+import-prompt-wrap = ابدأ إجابتك بسطر WERDY IMPORT 1 واختمها بسطر END، ولا تكتب بينهما غير هذه الأسطر.
+
+## Import: names werdy does not know (#501)
+import-names-title = أسماء لا يعرفها وِردي: { $count }
+import-names-help = اختر ما يعنيه كل اسم. حتى تختار، تبقى أسطره خارج الاستيراد. العمل الجديد يوضع في «أي وقت»، ويمكنك تغييره لاحقًا من «أعمالي».
+import-name-lines = الأسطر: { $count }
+import-name-looks-like = يشبه «{ $deed }»
+import-name-keep = العمل نفسه، أبقِ اسمي
+import-name-rename = العمل نفسه، استخدم هذا الاسم
+import-name-new = عمل جديد
+import-name-yes-no = أضفه عملًا بنعم أو لا
+import-name-count = أضفه عملًا بعدد
+import-name-drop = احذف أسطره
+import-choice-failed = لم ينجح هذا الاختيار. جرّب اختيارًا آخر.
+import-confirm-failed = تعذّرت الإضافة. لم يُحفظ شيء. حاول مرة أخرى.
+import-name-dropped = أسطر أسماء حذفتها ولن تُضاف: { $count }.
+
+## Import: marks that differ from yours (#502)
+import-conflicts-title = علامات تختلف عما سجلته: { $count }
+import-conflicts-help = تبقى علامتك ما لم تختر علامة الاستيراد.
+import-conflict-marks = علامتك: { $mine } · الاستيراد: { $imported }
+import-conflict-keep = أبقِ علامتي
+import-conflict-use = استخدم الاستيراد
+import-conflict-keep-all = أبقِ كل علاماتي
+import-conflict-use-all = استخدم الاستيراد للكل
+
+## Import: lines werdy could not read, and upload (#503)
+import-upload = ارفع ملف ‎.txt أو ‎.md
+import-upload-type = اختر ملفًا بامتداد ‎.txt أو ‎.md. احفظ الرد في ملف نصي أولًا.
+import-upload-failed = تعذّرت قراءة الملف. حاول مرة أخرى، أو الصق الرد بدلًا منه.
+import-bad-title = أسطر لم يقرأها وِردي: { $count }
+import-bad-help = صحّح السطر في خانته واضغط «صحّح» ليُقرأ من جديد، أو تخطَّه. السطر المتخطّى لا يُضاف.
+import-bad-line = السطر { $line }
+import-bad-fix = صحّح
+import-bad-skip = تخطَّ
+import-bad-skipped = أسطر تخطيتها: { $count }.
+import-bad-not-three-fields = يحتاج السطر ثلاثة أجزاء: التاريخ | العمل | القيمة.
+import-bad-no-date = التاريخ ليس تاريخًا صحيحًا بصيغة YYYY-MM-DD.
+import-bad-outside-window = اليوم خارج الأيام التي يمكنك استيرادها.
+import-bad-no-deed = اسم العمل غير موجود.
+import-bad-unknown-value = القيمة يجب أن تكون done أو partial أو missed أو رقمًا أو فارغة.
+import-bad-twice = هذا اليوم وهذا العمل جاءا في سطر سابق.
+import-bad-partial-on-count = هذا العمل بعدد، فيحتاج رقمًا لا partial.
+import-bad-not-due = هذا العمل ليس في ورقتك في ذلك اليوم.
+import-bad-week-taken = هذا العمل مرة في الأسبوع، وفي سطر آخر من الأسبوع نفسه علامة أفضل أو العلامة نفسها في يوم أسبق.
+import-bad-same-name = عملان من أعمالك بهذا الاسم، فلا يعرف وِردي أيهما المقصود. غيّر اسم أحدهما، ثم اعرض المعاينة من جديد.

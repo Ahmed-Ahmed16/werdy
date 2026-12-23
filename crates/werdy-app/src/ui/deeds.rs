@@ -363,7 +363,11 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
 /// state, because a select's value set before its options exist is lost and
 /// the browser then shows the first unit while the deed saves another.
 #[component]
-fn UnitSelect(units: Vec<String>, chosen: String, onchange: EventHandler<String>) -> Element {
+pub(crate) fn UnitSelect(
+    units: Vec<String>,
+    chosen: String,
+    onchange: EventHandler<String>,
+) -> Element {
     let i18n = use_i18n();
     rsx! {
         select { id: "target-unit", class: "editor-input", value: "{chosen}", onchange: move |event| onchange.call(event.value()),

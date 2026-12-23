@@ -39,6 +39,8 @@ pub enum SettingsPage {
     Appearance,
     Location,
     Install,
+    /// Import past history into the sign up window (#171).
+    Import,
     Account,
 }
 
@@ -50,6 +52,8 @@ pub enum Screen {
     FirstRunLocation,
     FirstRunWatcher,
     FirstRunSummary,
+    /// Import past history, shown once right after setup (#504).
+    FirstRunImport,
     SetPicker,
     /// Daily sheet.
     Sheet,
@@ -76,7 +80,7 @@ impl AppState {
     /// Returns the sheet for the day on screen.
     pub fn sheet(&self) -> DailySheet {
         let mut sheet = daily_sheet(
-            &self.data.deeds,
+            &self.sheet_deeds(),
             &self.data.marks,
             self.viewing,
             &self.slot_order,

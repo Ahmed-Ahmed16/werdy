@@ -114,6 +114,11 @@ impl AppState {
             self.move_level_deeds_to_groups(store, held_deed_ids);
         }
         self.apply_friday_jumuah(store, held_deed_ids);
+        // Marks from another device can fill a window day. Save the rebuilt
+        // periods now, so a reload before the next save keeps them.
+        if self.refresh_sign_up_window() {
+            self.save_to(store);
+        }
         self.settle_arrived_and_save(had_history, store);
     }
 
@@ -239,6 +244,14 @@ impl AppState {
         }
         if own_moved || setup_moved {
             self.first_run_dirty = true;
+        }
+        if let Some(window) = &mut self.data.sign_up_window {
+            if window.deeds.remove(&old_id) {
+                window.deeds.insert(new_id);
+            }
+            if let Some(days) = window.sit_out.remove(&old_id) {
+                window.sit_out.insert(new_id, days);
+            }
         }
         if let Some(key) = self.data.deed_keys.remove(&old_id) {
             self.data.deed_keys.insert(new_id, key);
@@ -739,6 +752,9 @@ impl AppState {
             merged.chosen_sets = self.data.chosen_sets.clone();
         }
         self.apply_deed_changes(&mut merged)?;
+        // A deed change carries this tab's periods; rebuild them from the
+        // merged marks so another tab's filled window day still counts.
+        super::sign_up_window::rebuild_window_archives(&mut merged);
         Ok(merged)
     }
 

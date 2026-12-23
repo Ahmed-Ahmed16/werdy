@@ -3848,6 +3848,8 @@ button.report-dot-button:focus-visible {
 }
 .set-card.selected { border-color: var(--primary); background: var(--primary-soft); }
 .first-run-set-card { min-width: 0; flex-wrap: wrap; }
+.first-run-levels-title { margin-block: var(--gap-l) 0; font-size: 1.05rem; }
+.first-run-levels-help { margin-block: var(--gap-xs) var(--gap-s); color: var(--text-muted); }
 .first-run-set-card .set-copy { min-width: min(100%, 12rem); overflow-wrap: anywhere; }
 .first-run-set-card .set-copy p + p { margin-block-start: var(--gap-xs); }
 .set-count { color: var(--text-muted); }
@@ -5050,7 +5052,6 @@ button.report-dot-button:focus-visible {
 }
 .cohort-scope-options small { color: var(--text-muted); }
 .cohort-custom { display: flex; flex-direction: column; gap: var(--gap-s); }
-.cohort-check { display: flex; align-items: center; gap: var(--gap-s); min-height: var(--touch-min); }
 .cohort-note { display: flex; align-items: center; gap: var(--gap-xs); }
 
 /* Support screens as drawn on the design canvas. */
@@ -5667,3 +5668,35 @@ button.report-dot-button:focus-visible {
   }
 }
 /* Printable tracker: end. */
+
+/* Import past history, issue 171 */
+.import-label { display: block; margin-block: var(--gap-s) var(--gap-xs); font-weight: var(--weight-semibold); }
+.import-text { width: 100%; font-family: inherit; font-size: max(16px, var(--size-body)); }
+.import-actions { display: flex; gap: var(--gap-s); margin-block: var(--gap-s); }
+.import-message { margin-block: var(--gap-s) 0; }
+.import-error { color: var(--danger); }
+.import-preview { margin-block-start: var(--gap-m); }
+.import-preview .primary-button { margin-block-start: var(--gap-s); }
+.import-step { margin-block: var(--gap-m) var(--gap-xs); }
+.import-step:first-child { margin-block-start: 0; }
+.import-sources { border: 0; padding: 0; margin: 0 0 var(--gap-s); display: grid; gap: var(--gap-xs); }
+.import-source { display: flex; align-items: flex-start; gap: var(--gap-s); padding: var(--gap-s); border: var(--stroke-thin) solid var(--border); border-radius: var(--radius-control); background: var(--surface); min-block-size: var(--touch-min); cursor: pointer; touch-action: manipulation; }
+.import-source.selected { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--primary-soft); }
+.import-source input { margin-block-start: 4px; inline-size: 18px; block-size: 18px; flex: none; }
+.import-source-text { display: grid; gap: 2px; }
+.import-source-text small { color: var(--text-muted); font-size: var(--size-caption); }
+.import-prompt { font-size: 16px; line-height: 1.6; }
+.import-group { margin-block-start: var(--gap-m); padding-block-start: var(--gap-s); border-block-start: var(--stroke-thin) solid var(--border); }
+.import-group-title { margin: 0 0 var(--gap-xs); font-size: var(--size-label); font-weight: var(--weight-semibold); }
+.import-row { padding-block: var(--gap-s); border-block-end: var(--stroke-thin) solid var(--border); }
+.import-row:last-child { border-block-end: 0; }
+.import-row-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--gap-xs) var(--gap-s); margin: 0; font-weight: var(--weight-semibold); }
+.import-row-meta { color: var(--text-muted); font-size: var(--size-caption); font-weight: normal; }
+.import-row .settings-help { margin-block: var(--gap-xs) 0; }
+.import-choices { display: flex; flex-wrap: wrap; gap: var(--gap-xs); margin-block-start: var(--gap-s); }
+.import-choices .choice-chip { max-width: 100%; overflow-wrap: anywhere; touch-action: manipulation; }
+.import-confirm { margin-block-start: var(--gap-m); }
+.import-upload { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+.import-upload:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.import-line-input { width: 100%; margin-block-start: var(--gap-xs); padding: var(--gap-xs) var(--gap-s); min-block-size: var(--touch-min); font-size: 16px; border: var(--stroke-thin) solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--text); }
+.import-count { font-weight: var(--weight-semibold); }

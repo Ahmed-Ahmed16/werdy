@@ -270,6 +270,21 @@ impl Default for Settings {
     }
 }
 
+/// Setup deeds that start in a late sign up window before the sign up day.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignUpWindow {
+    /// The sign up day. The window ends the day before it.
+    pub end: WerdyDay,
+    /// Setup deeds moved back into the window when setup finished, and
+    /// deeds from sets added later that joined it.
+    pub deeds: BTreeSet<DeedId>,
+    /// Window days each deed sits out unless it gets a mark of its own: the
+    /// days already filled when a set added later joined the window, so
+    /// joining never turns a filled day's score into Missed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sit_out: BTreeMap<DeedId, BTreeSet<WerdyDay>>,
+}
+
 /// Everything the app keeps for one owner, in the shapes core works with.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnerData {
@@ -287,6 +302,12 @@ pub struct OwnerData {
     pub first_run_complete: bool,
     /// Local progress through setup.
     pub first_run: FirstRunProgress,
+    /// The late sign up window, when setup deeds start before the sign up
+    /// day (#170). Days in it count only once marked.
+    pub sign_up_window: Option<SignUpWindow>,
+    /// The owner imported past history once, so import stays closed
+    /// (2026-12-16). Kept on this device, like the sign up window.
+    pub history_imported: bool,
     /// Set keys currently chosen by the owner.
     pub chosen_sets: BTreeSet<String>,
     /// Catalog key of each deed added from a set.
@@ -606,6 +627,7 @@ impl OwnerData {
     ) {
         self.fold_marks(copy, kept, unsent);
         self.fold_rule_edits(copy, kept);
+        self.fold_active_days(copy, kept);
         self.fold_live_state(copy, kept);
         self.keep_starter_deed_alias(copy, kept);
         // A name the owner typed on the copy beats a starter name.
@@ -684,6 +706,17 @@ impl OwnerData {
 
     /// Replays rule edits made on the copy. An edit dated before the kept
     /// deed's latest rule leaves the kept history in place.
+    /// The kept deed counts every day the copy counted, so a sign up window
+    /// gap on one copy never hides the other copy's marks.
+    fn fold_active_days(&mut self, copy: DeedId, kept: DeedId) {
+        let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
+            return;
+        };
+        if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept) {
+            kept_deed.reopen_days_active_in(&copy_deed);
+        }
+    }
+
     fn fold_rule_edits(&mut self, copy: DeedId, kept: DeedId) {
         let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
             return;
@@ -805,11 +838,24 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
     merged.last_welcome_day = merged.last_welcome_day.max(local.last_welcome_day);
     merged.streak_moment_seen = merged.streak_moment_seen.max(local.streak_moment_seen);
     merged.streak_intro_seen |= local.streak_intro_seen;
+    merged.history_imported |= local.history_imported;
     merged.last_seen_version = greater_app_version(
         merged.last_seen_version.as_deref(),
         local.last_seen_version.as_deref(),
     );
     merged.last_deed_id = merged.last_deed_id.max(local.last_deed_id);
+    // The window is set once, at the end of setup; a later copy keeps its
+    // end. Deeds that joined it later, on this tab or another, all stay in.
+    match (&mut merged.sign_up_window, &local.sign_up_window) {
+        (None, local_window) => merged.sign_up_window.clone_from(local_window),
+        (Some(stored), Some(local_window)) if stored.end == local_window.end => {
+            stored.deeds.extend(&local_window.deeds);
+            for (deed, days) in &local_window.sit_out {
+                stored.sit_out.entry(*deed).or_default().extend(days);
+            }
+        }
+        _ => {}
+    }
     merged.deleted_deeds.extend(&local.deleted_deeds);
     merge_live_marks(&mut merged, local);
     merge_clears(&mut merged, local);
@@ -989,6 +1035,10 @@ struct DataFile<S = Settings> {
     first_run_complete: bool,
     #[serde(default)]
     first_run: FirstRunProgress,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sign_up_window: Option<SignUpWindow>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    history_imported: bool,
     #[serde(default)]
     chosen_sets: Vec<String>,
     #[serde(default)]
@@ -1085,6 +1135,8 @@ impl<S> DataFile<S> {
             demo_generation: self.demo_generation,
             first_run_complete: self.first_run_complete,
             first_run: self.first_run,
+            sign_up_window: self.sign_up_window,
+            history_imported: self.history_imported,
             chosen_sets: self.chosen_sets,
             starter_keys: self.starter_keys,
             level_group_move_handled: self.level_group_move_handled,
@@ -1181,6 +1233,10 @@ struct DataFileOut<'a> {
     demo_generation: Option<&'a String>,
     first_run_complete: bool,
     first_run: &'a FirstRunProgress,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_up_window: Option<&'a SignUpWindow>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    history_imported: bool,
     chosen_sets: &'a BTreeSet<String>,
     starter_keys: Rows<'a, StarterKeyEntryOut<'a>>,
     #[serde(skip_serializing_if = "is_empty_set")]
@@ -1228,6 +1284,8 @@ impl<'a> DataFileOut<'a> {
             demo_generation: data.demo_generation.as_ref(),
             first_run_complete: data.first_run_complete,
             first_run: &data.first_run,
+            sign_up_window: data.sign_up_window.as_ref(),
+            history_imported: data.history_imported,
             chosen_sets: &data.chosen_sets,
             starter_keys: Rows::new(
                 data.starter_keys.len(),
@@ -1545,6 +1603,8 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         demo_generation: file.demo_generation,
         first_run_complete: file.first_run_complete,
         first_run: file.first_run,
+        sign_up_window: file.sign_up_window,
+        history_imported: file.history_imported,
         chosen_sets,
         starter_keys,
         level_group_move_handled: file.level_group_move_handled,

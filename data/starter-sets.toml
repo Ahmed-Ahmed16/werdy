@@ -789,6 +789,50 @@ slot = "night"
 category = "adhkar"
 schedule = { hijri = "last_ten_nights" }
 
+# Quran students: the set a Quran teacher hands to his students (owner,
+# 2026-12-14). Repetition, reading and listening count times the student
+# went over the day's portion: read it 20 times, repeat it 10 times from
+# memory, listen to it 10 times. Review is the Quran set's own deed.
+
+[[deeds]]
+key = "qs_repetition"
+name = "deed-qs-repetition"
+slot = "any_time"
+category = "quran"
+schedule = "every_day"
+target = { amount = 10, unit = "times" }
+
+[[deeds]]
+key = "qs_reading"
+name = "deed-qs-reading"
+slot = "any_time"
+category = "quran"
+schedule = "every_day"
+target = { amount = 20, unit = "times" }
+
+[[deeds]]
+key = "qs_listening"
+name = "deed-qs-listening"
+slot = "any_time"
+category = "quran"
+schedule = "every_day"
+target = { amount = 10, unit = "times" }
+
+[[deeds]]
+key = "qs_tafsir_meanings"
+name = "deed-qs-tafsir-meanings"
+slot = "any_time"
+category = "quran"
+schedule = "every_day"
+
+# Recitation from memory to the teacher, on his two days (owner, 2026-12-15).
+[[deeds]]
+key = "qs_recitation"
+name = "deed-qs-recitation"
+slot = "any_time"
+category = "quran"
+schedule = { weekdays = ["friday", "saturday"] }
+
 # Level sets: deeds from the instructors' sheets (#106), in sheet order.
 # Keys start with "lv_". A deed shared by two levels has one key when the
 # sheets word it the same (spelling aside), so moving up a level keeps its
@@ -2287,3 +2331,8 @@ deeds = [
     "last_ten_qiyam",
     "laylat_al_qadr_dua",
 ]
+
+[[sets]]
+key = "quran_students"
+name = "set-quran-students"
+deeds = ["qs_repetition", "qs_reading", "qs_listening", "qs_tafsir_meanings", "quran_review", "qs_recitation"]

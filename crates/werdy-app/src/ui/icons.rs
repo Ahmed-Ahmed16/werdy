@@ -222,5 +222,6 @@ pub mod line {
     pub const DIGITS: &str = "M5 9h14M5 15h14M10 3L8 21M16 3l-2 18";
     pub const MOON: &str = "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z";
     pub const CALENDAR: &str = "M4 6h16v14H4zM4 10h16M9 3v4M15 3v4";
+    pub const IMPORT: &str = "M4 4h10l4 4v4M14 4v4h4M4 4v16h7M17 14v7M14 18l3 3 3-3";
     pub const PIN: &str = "M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5a2.5 2.5 0 0 0 0 5";
 }

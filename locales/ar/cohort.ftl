@@ -95,7 +95,6 @@ support-add-student-label = الطالب
 support-add-name = اسم الورد
 support-add-schedule = الجدول
 support-add-every-day = كل يوم
-support-add-mon-thu = الاثنين والخميس
 support-add-submit = إضافة
 support-add-done = تمت الإضافة.
 support-add-note-cohort = تظهر النسخ الجديدة من اليوم، ولا يستطيع الطلاب تعديلها. ويحتفظ كل طالب بالورد الجاهز الذي يتابعه بالفعل.

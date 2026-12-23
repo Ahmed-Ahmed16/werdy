@@ -164,6 +164,11 @@ impl AppState {
             mark.map(|mark| MarkEntry::new(mark, self.today)),
             crate::platform::change_time(),
         );
+        // A mark can open a window day, so rebuild first: the note prompt
+        // must see the day as due.
+        if self.is_in_sign_up_window(day) {
+            self.refresh_sign_up_window();
+        }
         self.pending_note_prompt = (!before
             && werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day))
         .then_some(NotePrompt { day, deed: deed_id });

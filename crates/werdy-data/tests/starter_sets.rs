@@ -1099,6 +1099,19 @@ fn counted_level_deeds_carry_a_times_target() {
     }
 }
 
+/// The Level 2 night wird names its amount (one hizb) in its label and is
+/// marked done, partial or missed with no page goal. The owner chose this on
+/// 2026-12-18: people know how much a hizb is, so a counter adds steps
+/// (issue #517, reverting #518).
+#[test]
+fn level_two_wird_is_marked_without_a_page_goal() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let deed = catalog
+        .deed("lv_wird_hizb")
+        .expect("lv_wird_hizb is shipped");
+    assert_eq!(deed.target, None);
+}
+
 /// SMALL with one more deed that sits in the dua group.
 fn small_with_group_deed(place: &str) -> String {
     SMALL.replace(
@@ -1478,4 +1491,45 @@ fn other_sunnah_prayers_use_known_deeds() {
             deed: "witr".into()
         })
     );
+}
+
+/// The Quran students' set the owner asked for on 2026-12-14, for a Quran
+/// teacher to hand to his students: last in the list, five deeds in his order.
+#[test]
+fn quran_students_set_comes_last_with_the_teachers_six_deeds() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let last = catalog.sets.last().expect("there are sets");
+    assert_eq!(last.key, "quran_students");
+    let deeds: Vec<(&str, Option<(u32, &str)>)> = catalog
+        .deeds_in(last)
+        .into_iter()
+        .map(|deed| {
+            let target = deed
+                .target
+                .as_ref()
+                .map(|target| (target.amount, target.unit.as_str()));
+            (deed.key.as_str(), target)
+        })
+        .collect();
+    assert_eq!(
+        deeds,
+        [
+            ("qs_repetition", Some((10, "times"))),
+            ("qs_reading", Some((20, "times"))),
+            ("qs_listening", Some((10, "times"))),
+            ("qs_tafsir_meanings", None),
+            ("quran_review", None),
+            ("qs_recitation", None),
+        ]
+    );
+    for deed in catalog.deeds_in(last) {
+        assert_eq!(deed.category, "quran", "{}", deed.key);
+        assert_eq!(deed.place(), "any_time", "{}", deed.key);
+        let expected = if deed.key == "qs_recitation" {
+            Schedule::Weekdays(vec![Weekday::Friday, Weekday::Saturday])
+        } else {
+            Schedule::EveryDay
+        };
+        assert_eq!(deed.schedule, expected, "{}", deed.key);
+    }
 }

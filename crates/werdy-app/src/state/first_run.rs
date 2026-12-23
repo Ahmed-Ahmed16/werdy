@@ -99,8 +99,9 @@ impl AppState {
 
     pub fn finish_first_run(&mut self, screen: Screen) {
         if !self.data.first_run_complete {
-            // A late sign up may still mark the week before today (#170).
+            // A late sign up may still fill the days before today (#170).
             self.redate_setup_deeds(werdy_core::first_markable_day(self.today), self.today);
+            self.open_sign_up_window();
         }
         self.data.first_run_complete = true;
         self.data.first_run = Default::default();
@@ -108,17 +109,36 @@ impl AppState {
         self.screen = screen;
     }
 
-    /// Adds or removes one ready set on the first run sets step.
-    /// Academy level sets are not offered there (#422). A level that an
-    /// older first run already added can still be removed.
+    /// Ends setup from its summary. While the sign up window can still be
+    /// filled, the import step opens before the sheet (#504). Setup is saved
+    /// as complete first, so the window is open and the prompt lists the
+    /// right days and deeds, and a reload on this step opens the sheet.
+    pub fn finish_first_run_with_import(&mut self) {
+        self.finish_first_run(Screen::Sheet);
+        if self.import_window().is_some() {
+            self.screen = Screen::FirstRunImport;
+        }
+    }
+
+    /// Whether ending setup now would open the import step, so the summary
+    /// can say Next instead of Open today's sheet.
+    pub fn first_run_import_follows(&self) -> bool {
+        let mut trial = self.clone();
+        trial.finish_first_run_with_import();
+        trial.screen == Screen::FirstRunImport
+    }
+
+    /// Leaves the import step for the sheet, whether or not anything was
+    /// imported. Skip changes nothing else.
+    pub fn leave_first_run_import(&mut self) {
+        self.show_screen(Screen::Sheet);
+    }
+
+    /// Adds or removes one ready set or Academy level on the first run sets
+    /// step. The levels sit apart from the sets there (#496).
     pub fn toggle_first_run_set(&mut self, key: &str) -> Result<(), EditorError> {
         let catalog = crate::editor_data::catalog().map_err(|_| EditorError::RuleChange)?;
-        let Some(set) = catalog.set(key) else {
-            return Err(EditorError::RuleChange);
-        };
-        if self.screen != Screen::FirstRunSets
-            || (set.level.is_some() && !self.data.chosen_sets.contains(key))
-        {
+        if catalog.set(key).is_none() || self.screen != Screen::FirstRunSets {
             return Err(EditorError::RuleChange);
         }
         self.toggle_set(key)

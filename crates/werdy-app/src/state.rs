@@ -14,6 +14,8 @@ use derived::{Memo, Versioned};
 
 mod editor;
 mod first_run;
+mod import;
+pub use import::{ImportChoices, ImportSource, NameChoice};
 mod location;
 mod marks;
 mod navigation;
@@ -22,6 +24,7 @@ mod persistence;
 mod reports;
 mod sets;
 mod settings;
+mod sign_up_window;
 mod starter_rules;
 mod streak;
 
@@ -143,6 +146,9 @@ impl AppState {
 
 #[cfg(test)]
 mod friday_tests;
+
+#[cfg(test)]
+mod import_tests;
 
 #[cfg(test)]
 mod derived_tests;

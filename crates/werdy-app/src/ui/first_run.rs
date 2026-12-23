@@ -74,6 +74,7 @@ pub fn SetsStep() -> Element {
         return rsx! { p { class: "editor-error", role: "alert", {i18n.t("sets-data-error")} } };
     };
     let next_language = toggled_language_code(i18n.language);
+    let levels = catalog.level_sets();
 
     rsx! {
         section { class: "first-run-screen",
@@ -94,22 +95,34 @@ pub fn SetsStep() -> Element {
             }
             if error() { p { class: "editor-error", role: "alert", {i18n.t("sets-add-error")} } }
             div { class: "set-grid",
-                for set in catalog.sets.iter().filter(|set| set.level.is_none() || chosen.contains(&set.key)) {
-                    { let key = set.key.clone();
-                      let active = chosen.contains(&key);
-                      let contents = catalog.deeds_in(set).iter().map(|deed| i18n.t(&deed.name)).collect::<Vec<_>>().join(&i18n.t("sets-separator"));
-                      rsx! {
-                        article { class: if active { "set-card selected first-run-set-card" } else { "set-card first-run-set-card" }, key: "{key}",
-                            div { class: "set-copy",
-                                h2 { {i18n.t(&set.name)} }
-                                p { class: "set-count", {i18n.t_with("first-run-set-count", &[("count", FluentValue::from(set.deeds.len()))])} }
-                                p { "{contents}" }
-                            }
-                            button { class: "set-toggle", aria_label: i18n.t_with(if active { "sets-remove-named" } else { "sets-add-named" }, &[("set", FluentValue::from(i18n.t(&set.name)))]), aria_pressed: "{active}", onclick: move |_| {
-                                error.set(actions.change_deed(|state| state.toggle_first_run_set(&key)).is_err());
-                            }, {i18n.t(if active { "sets-remove" } else { "sets-add" })} }
+                for set in catalog.sets.iter().filter(|set| set.level.is_none()) {
+                    FirstRunSetCard {
+                        key: "{set.key}",
+                        set_key: set.key.clone(),
+                        name: i18n.t(&set.name),
+                        count: set.deeds.len(),
+                        text: catalog.deeds_in(set).iter().map(|deed| i18n.t(&deed.name)).collect::<Vec<_>>().join(&i18n.t("sets-separator")),
+                        active: chosen.contains(&set.key),
+                        error,
+                    }
+                }
+            }
+            // Academy students pick their level here too, apart from the
+            // ready sets so nobody else has to read about levels (#496).
+            if !levels.is_empty() {
+                h2 { class: "first-run-levels-title", {i18n.t("first-run-levels-title")} }
+                p { class: "first-run-levels-help", {i18n.t("first-run-levels-help")} }
+                div { class: "set-grid",
+                    for set in levels {
+                        FirstRunSetCard {
+                            key: "{set.key}",
+                            set_key: set.key.clone(),
+                            name: i18n.t(&set.name),
+                            count: set.deeds.len(),
+                            text: set.level.as_ref().map(|level| i18n.t(&level.summary)).unwrap_or_default(),
+                            active: chosen.contains(&set.key),
+                            error,
                         }
-                      }
                     }
                 }
             }
@@ -123,6 +136,35 @@ pub fn SetsStep() -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+/// One set on the first run sets step: its name, how many deeds, what is in
+/// it, and a button that adds or removes it at once.
+#[component]
+fn FirstRunSetCard(
+    set_key: String,
+    name: String,
+    count: usize,
+    text: String,
+    active: bool,
+    error: Signal<bool>,
+) -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let mut error = error;
+    rsx! {
+        article { class: if active { "set-card selected first-run-set-card" } else { "set-card first-run-set-card" },
+            div { class: "set-copy",
+                h2 { "{name}" }
+                p { class: "set-count", {i18n.t_with("first-run-set-count", &[("count", FluentValue::from(count))])} }
+                p { "{text}" }
+            }
+            button { class: "set-toggle", aria_label: i18n.t_with(if active { "sets-remove-named" } else { "sets-add-named" }, &[("set", FluentValue::from(name.clone()))]), aria_pressed: "{active}", onclick: move |_| {
+                let key = set_key.clone();
+                error.set(actions.change_deed(|state| state.toggle_first_run_set(&key)).is_err());
+            }, {i18n.t(if active { "sets-remove" } else { "sets-add" })} }
         }
     }
 }
@@ -227,6 +269,7 @@ pub fn SummaryStep() -> Element {
         return rsx! { p { class: "editor-error", role: "alert", {i18n.t("sets-data-error")} } };
     };
     let total = rows.iter().map(|row| row.1).sum::<usize>();
+    let import_next = state.read().first_run_import_follows();
     rsx! {
         section { class: "first-run-screen",
             header { class: "first-run-header",
@@ -248,7 +291,7 @@ pub fn SummaryStep() -> Element {
                 }
             }
             footer { class: "first-run-footer",
-                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.finish_first_run(Screen::Sheet)), {i18n.t("first-run-summary-open")} }
+                button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.finish_first_run_with_import()), {i18n.t(if import_next { "first-run-next" } else { "first-run-summary-open" })} }
                 div { class: "first-run-secondary-links",
                     button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_summary(watcher_step)), {i18n.t("first-run-back")} }
                 }
@@ -555,7 +598,7 @@ mod tests {
 
     #[test]
     #[allow(clippy::unwrap_used)]
-    fn sets_step_offers_ready_sets_without_academy_levels() {
+    fn sets_step_offers_ready_sets_then_academy_levels() {
         use std::rc::Rc;
 
         use dioxus::prelude::*;
@@ -597,7 +640,45 @@ mod tests {
         assert!(html.contains(&texts.get(Language::Arabic, "first-run-sets-title", &[])));
         assert!(html.contains(&texts.get(Language::Arabic, "set-quran", &[])));
         assert!(html.contains(&texts.get(Language::Arabic, "first-run-watch-only", &[])));
-        assert!(!html.contains(&texts.get(Language::Arabic, "set-level-1", &[])));
-        assert!(!html.contains("level-card"));
+        // The levels come after the ready sets, under their own heading.
+        let title = texts.get(Language::Arabic, "first-run-levels-title", &[]);
+        let quran = texts.get(Language::Arabic, "set-quran", &[]);
+        let level = texts.get(Language::Arabic, "set-level-1", &[]);
+        let (title_at, quran_at, level_at) = (
+            html.find(&title).unwrap(),
+            html.find(&quran).unwrap(),
+            html.find(&level).unwrap(),
+        );
+        assert!(quran_at < title_at && title_at < level_at);
+        assert!(html.contains(&texts.get(Language::Arabic, "set-levels-2-3", &[])));
+        assert!(html.contains(&texts.get(Language::Arabic, "set-level-advanced", &[])));
+    }
+}
+
+/// The last step of setup (#504): fill past days from another app, or skip.
+/// It is the same import as in Settings.
+#[component]
+pub fn FirstRunImportStep() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let mut imported = use_signal(|| false);
+    rsx! {
+        section { class: "first-run-screen",
+            header { class: "first-run-header",
+                span { class: "rail-brand", {i18n.t("app-name")} }
+                h1 { {i18n.t("first-run-import-title")} }
+                p { {i18n.t("first-run-import-help")} }
+            }
+            super::import::ImportSettings { on_done: move |_| imported.set(true) }
+            footer { class: "first-run-footer",
+                if imported() {
+                    button { r#type: "button", class: "primary-button", onclick: move |_| actions.change(|state| state.leave_first_run_import()), {i18n.t("first-run-summary-open")} }
+                } else {
+                    div { class: "first-run-secondary-links",
+                        button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.leave_first_run_import()), {i18n.t("first-run-import-skip")} }
+                    }
+                }
+            }
+        }
     }
 }
