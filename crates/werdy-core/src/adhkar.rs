@@ -16,6 +16,7 @@ pub struct ListDhikr {
 
 /// One dhikr as it was before a tap, a check or an uncheck.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct ReadingStep {
     key: String,
     count: u32,
@@ -24,6 +25,11 @@ struct ReadingStep {
 
 /// What a person has read of one list.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(default)
+)]
 pub struct ListProgress {
     counts: BTreeMap<String, u32>,
     /// The count each dhikr had before the circle marked it.
