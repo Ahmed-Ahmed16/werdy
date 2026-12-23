@@ -1,0 +1,85 @@
+# How the software factory treats this repo. Changing this file needs the owner.
+# The levels and this format: https://github.com/Ahmed-Ahmed16/software-factory
+version = 1
+
+# Agents merge code outside the risky paths below, after CI and a fresh review.
+default_level = 3
+
+[checks]
+local = "cargo xtask gates"
+ci = ["check"]
+
+[files]
+max = 35
+# Written by `cargo xtask icons` and `cargo xtask palettes`.
+generated = [
+    "crates/werdy-app/public/icons/**",
+    "crates/werdy-app/public/notify/**",
+    "crates/werdy-app/src/android/src/main/res/**/*.png",
+    "crates/werdy-store/src/palettes.gen.rs",
+]
+# Keep in step with `outside_app` in crates/xtask/src/ci_scope.rs.
+# docs/design/tokens.md is left out on purpose: a test reads it.
+docs = [
+    "README.md",
+    "docs/*.md",
+    "docs/agents/**/*.md",
+    "docs/context/**/*.md",
+    "docs/design/athkar-and-print.md",
+    "docs/design/settings-redesign/README.md",
+    "docs/store/**/*.md",
+    "docs/readme/*.png",
+    "docs/readme/*.svg",
+]
+
+[[risk]]
+name = "Database and access rules"
+why = "A migration goes live on merge, and a revert does not bring lost rows back"
+paths = ["supabase/**"]
+
+[[risk]]
+name = "Sign in, accounts and secrets"
+why = "A mistake can show one person's record to another"
+paths = ["crates/werdy-app/src/account/**", "crates/werdy-app/src/cohort/live.rs"]
+
+[[risk]]
+name = "Sync"
+why = "A mistake can overwrite marks on every device"
+paths = ["crates/werdy-sync/**", "crates/werdy-flag-scan/**"]
+
+[[risk]]
+name = "Saved data and import"
+why = "A mistake can lose or change marks a person already made"
+paths = [
+    "crates/werdy-store/**",
+    "crates/werdy-app/src/starter/migrations.rs",
+    "crates/werdy-app/src/state/persistence.rs",
+    "crates/werdy-app/src/state/import.rs",
+    "crates/werdy-app/src/state/marks.rs",
+    "crates/werdy-app/src/state/editor.rs",
+    "crates/werdy-app/src/state/sign_up_window.rs",
+]
+
+[[risk]]
+name = "Scores, statistics and day boundaries"
+why = "The numbers are the product, and a wrong one looks just like a right one"
+paths = ["crates/werdy-core/**", "crates/werdy-calendar/**"]
+
+[[risk]]
+name = "CI, deploys and scripts"
+why = "They hold secrets, publish the app, and decide which checks run"
+paths = [
+    ".github/workflows/**",
+    ".github/actions/**",
+    "scripts/**",
+    "crates/xtask/src/gates.rs",
+    "crates/xtask/src/ci_scope.rs",
+    "crates/xtask/src/workflows.rs",
+    "crates/xtask/src/release.rs",
+    "crates/xtask/src/clean.rs",
+]
+
+[[risk]]
+name = "The factory's own rules"
+why = "Loosening these loosens everything else"
+paths = ["factory.toml", "AGENTS.md", "CLAUDE.md", ".claude/**", ".coderabbit.yaml"]

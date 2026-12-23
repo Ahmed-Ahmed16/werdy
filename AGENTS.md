@@ -31,15 +31,31 @@ werdy is an open source, clean room tracker for daily Islamic deeds (and life wo
 
 The owner is learning Rust and AI assisted engineering through this project.
 * Before anything nontrivial, explain the approach and the why in plain language.
-* Flag "you should type this" moments: small, critical pieces he writes himself with guidance.
+* The agent writes all the code and then explains it in plain words. Do not ask him to type parts of it (owner, 2026-12-24).
 * After a task, he should be able to explain every change in the diff.
 * End every task with a short summary: what was done, files changed, what is verified versus pending, the next action.
 
 ## 5. Workflow (planned)
 
-Align (`grill-with-docs`) → design → spec (`to-spec`) → tickets (`to-tickets`) → implement one ticket (`tdd`) → guards (`clean-code-guard`, `test-guard`, `docs-guard`) → one independent Claude review as the final step → merge (rules in `CLAUDE.md`). Automation grows only as trust in the tests grows.
+Align (`grill-with-docs`) → design → spec (`to-spec`) → tickets (`to-tickets`) → implement one ticket (`tdd`) → guards (`clean-code-guard`, `test-guard`, `docs-guard`) → one independent Claude review as the final step → merge. Automation grows only as trust in the tests grows.
 
-CodeRabbit reviews every PR automatically and reads `.coderabbit.yaml`, which repeats the rules of this file for it. It is an extra reviewer; the independent Claude review is the gate before a merge. When a rule here changes, update `.coderabbit.yaml` too.
+### Merging
+
+The [software factory](https://github.com/Ahmed-Ahmed16/software-factory) decides what each pull request needs. `factory.toml` lists the risky paths, and the `factory/gate` status on the pull request says what is still missing. Its [levels](https://github.com/Ahmed-Ahmed16/software-factory/blob/main/LEVELS.md) explain why.
+
+| The change touches | Review | Who decides |
+| --- | --- | --- |
+| A risky path in `factory.toml` (Level 2) | One fresh Claude reviewer who did not write it | The owner, with the `owner-approved` label |
+| Any other code (Level 3) | One fresh Claude reviewer who did not write it | An agent may merge |
+| Only docs listed in `factory.toml` | None | An agent may merge |
+
+* Every change reaches `main` through a pull request, with `check` and `factory/gate` green. Docs wait for them too.
+* The reviewer posts a review record for the exact commit, written with `python -m gate.record` from a clone of the software factory repo. A new commit needs a new review, and a new yes at Level 2.
+* Only Claude models review (owner, 2026-12-24), so `factory.toml` sets `risky_review = "fresh"`. When a review agent can not be started, run `/code-review` from the Claude CLI and post its record with `--kind fresh`.
+* A reviewer who is unsure about the effect adds `--risky`, and the owner decides.
+* A serious bug that reaches `main` moves its area to Level 2 at once. Only the owner moves an area to Level 3.
+
+CodeRabbit reviews every PR automatically and reads `.coderabbit.yaml`, which repeats the rules of this file for it. It is an extra reviewer and does not replace the review record. When a rule here changes, update `.coderabbit.yaml` too.
 
 ## 6. Tool kit
 

@@ -19,7 +19,7 @@ The main idea: **a rule that matters gets a check that fails when the rule is sk
 | 3 | The debate review covers risky code. One fresh reviewer covers other code. Docs need none | A second model costs time and usage, so it goes where mistakes are hard to undo |
 | 4 | An area becomes stricter at once, and looser only under the conditions in section 4 | Trusting too much can cost someone their data. Trusting too little costs minutes |
 | 5 | The reusable parts live in their own repo, `software-factory` | CI and cloud sessions can not read a folder on the owner's PC. His own OS can build on the repo later |
-| 6 | That repo is public and written fresh | A public repo can not call a shared workflow from a private one. No text from the owner's workplace goes into either repo |
+| 6 | That repo is public and written fresh | A public repo can not use a shared action or workflow from a private one. No text from the owner's workplace goes into either repo |
 | 7 | The factory is tied to no language, framework or tool | The next project may use any stack |
 
 A separate GitHub account for agents is postponed. Until it exists, no risky area can move to Level 3.
@@ -99,7 +99,7 @@ gate(pull request)
 | The gate never checks out or runs the pull request's code | GitHub warns that doing so with this kind of trigger can expose secrets. The gate only needs file names, comments and labels |
 | Only comments from the owner's account count | werdy is public, so anyone can comment |
 | GitHub accepts the status only from GitHub Actions | A status posted by hand does not count |
-| Projects pin the shared workflow to an exact commit | A change in `software-factory` can not silently change a project's gate |
+| Projects pin the shared action to an exact commit | A change in `software-factory` can not silently change a project's gate |
 
 **What it does not stop.** Agents use the owner's GitHub account, so an agent could write a false review record, add the label without a yes, or change the protection settings. The gate catches skipped steps and leaves a record. Stopping a false approval needs the separate account.
 
@@ -109,7 +109,7 @@ gate(pull request)
 | --- | --- |
 | `LEVELS.md`: sections 3 and 4 | `factory.toml`: risky paths, docs paths, file cap, generated files |
 | `gate/`: the gate and its tests, in Python with no packages to install | `.github/workflows/factory-gate.yml`: a few lines that call the shared gate |
-| `.github/workflows/gate.yml`: the shared workflow | `cargo xtask gates` and `ci.yml`, unchanged |
+| `action.yml`: the shared action, and the small workflow a project copies | `cargo xtask gates` and `ci.yml`, unchanged |
 | `templates/`: worker brief, reviewer brief, review record, owner summary, `factory.toml` | Updated rules in `CLAUDE.md`, `AGENTS.md` and `.coderabbit.yaml` |
 | `README.md` and `examples/`: how to add the factory to a project, with settings for two different stacks | A decision entry in `docs/decisions.md` |
 
@@ -126,7 +126,7 @@ The worker brief has five parts: the goal, the files it may and may not touch, t
 | Database and access rules | `supabase/**` |
 | Sign in, accounts and secrets | `crates/werdy-app/src/account/**`, `crates/werdy-app/src/cohort/live.rs` |
 | Sync | `crates/werdy-sync/**`, `crates/werdy-flag-scan/**` |
-| Saved data and import | `crates/werdy-store/**` except the palette files, `crates/werdy-app/src/starter/migrations.rs`, and in `crates/werdy-app/src/state/`: `persistence.rs`, `import.rs`, `marks.rs`, `editor.rs`, `sign_up_window.rs` |
+| Saved data and import | `crates/werdy-store/**`, `crates/werdy-app/src/starter/migrations.rs`, and in `crates/werdy-app/src/state/`: `persistence.rs`, `import.rs`, `marks.rs`, `editor.rs`, `sign_up_window.rs` |
 | Scores, statistics and day boundaries | `crates/werdy-core/**`, `crates/werdy-calendar/**` |
 | CI, deploys and scripts | `.github/workflows/**`, `.github/actions/**`, `scripts/**`, and in `crates/xtask/src/`: `gates.rs`, `ci_scope.rs`, `workflows.rs`, `release.rs`, `clean.rs` |
 | The factory's own rules | `factory.toml`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.coderabbit.yaml` |
@@ -151,8 +151,8 @@ Each of these needs the owner's yes, because it changes a rule he wrote.
 
 | Step | Where | What | Done when |
 | --- | --- | --- | --- |
-| 1 | `software-factory` | Create the public repo with the README, levels and templates | A new project could follow the README |
-| 2 | `software-factory` | The gate with its tests, and the shared workflow | Every line of the gate in section 5 has a test, and breaking a rule on purpose turns a test red |
+| 1 (done) | `software-factory` | Create the public repo with the README, levels and templates | A new project could follow the README |
+| 2 | `software-factory` | The gate with its tests, and the shared action | Every line of the gate in section 5 has a test, and breaking a rule on purpose turns a test red |
 | 3 | werdy | `factory.toml`, the calling workflow and the rule changes. The gate reports but does not block | It gives the right level on real pull requests |
 | 4 | GitHub settings | Protect `main`: pull requests only, with `check` and `factory/gate` required | A test pull request with no review can not be merged |
 | 5 | werdy | One small Level 3 issue goes through the whole path | It is merged, and the owner has a list of what he still checked by hand |
