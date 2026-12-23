@@ -60,19 +60,16 @@ Morning has 21 counted adhkar and 3 optional hundreds. Evening has 19 and 3.
 
 ## The text
 
-It is a draft that the owner has not proofread, and the screen says so. No hadith source is given, so none is shown.
+The owner approved it on 2026-12-24. All of it, the hundreds included, is copied by script, byte for byte, from the three tables in `docs/context/adhkar-texts.md`: text, counts and stars. That file also holds his rules.
 
-* The adhkar and counts come from `docs/context/adhkar-texts.md`, copied by script, byte for byte.
-* The three hundreds come from the owner's message of 2026-12-24, not from the pictures. Please check the spelling fixes: the space in «وبحمده», the hamza in «إله إلا», «على» and «شيء».
-* «الصلاة على النبي» is the name of a dhikr, not its wording. The screen says so.
-* «سبحان الله وبحمده» replaces the morning only first line and keeps its star in the morning.
+Two things are still to come, and the screen says so: the Quran text of Ayat al Kursi and the Mu'awwidhat, and the wording to show for «الصلاة على النبي», which is shown as a name for now. «سبحان الله وبحمده» has its star in the morning only.
 
 ## What the real app should keep as data
 
 The owner wants feedback after release to be a data change.
 
 * Each dhikr: a stable key (not its position), Arabic text, count, star, and whether it is only a name or still missing its text.
-* Each category: order, the deed keys it can mark (`morning_adhkar` and `lv_morning_adhkar`, the same for evening), and the legend.
+* Each category: order, and the deed keys it can mark (`morning_adhkar` and `lv_morning_adhkar`, the same for evening).
 * The group: its members, position, stars per category and the `required` flag.
 * Settings: move on by itself and its pause, bead group size, from which count the reading area counts, text sizes, tashkil default, digits.
 * Labels in the locale files. Colours, sizes, line height, bead and ring sizes in tokens.
@@ -84,9 +81,8 @@ Saving progress, the Fajr day change, choosing between two matching deeds, a dee
 
 ## Questions for the owner
 
-1. Do the hundred tahlil and the hundred salawat replace the two lines printed as 10 times, or do you keep both?
-2. For «الصلاة على النبي», should the line stay a name, or do you want to give the wording to show?
-3. Only «سبحان الله وبحمده» in the morning has a star in the group. Should it, or the other two, have one in the evening or the morning as well?
-4. You uncheck a dhikr that you counted to the end. It goes back to 0, and Undo brings it back. Is that right?
-5. With the starred filter on, finishing the starred ones still offers to mark the deed and says how many were not read. Should it?
-6. Where should the full text of Ayat al Kursi and the Mu'awwidhat come from, and which surahs does the line cover?
+1. The two lines said 10 times stay in the main list beside the hundreds. Is that what you want?
+2. Which wording should «الصلاة على النبي» show, or should it stay a name?
+3. You uncheck a dhikr that you counted to the end. It goes back to 0, and Undo brings it back. Is that right?
+4. With the starred filter on, finishing the starred ones still offers to mark the deed and says how many were not read. Should it?
+5. Which surahs does «المعوذات» cover, and which Quran source should the full text come from?
