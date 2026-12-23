@@ -6,7 +6,7 @@
 
 The owner gave two pictures on 2026-12-23, «أذكار الصباح» and «أذكار المساء», and the three hundreds in a message on 2026-12-24. The words and counts are his. He decided that the pictures are the source: agents do not grade the adhkar, look for proofs or raise them again. The pictures are not in this repo, because their design belongs to someone else.
 
-The red star comes from the pictures. Their legend says the starred items are the most authentic and most important («أصح وأهم الأذكار»).
+The red star comes from the pictures, except in the hundreds. Their legend says the starred items are the most authentic and most important («أصح وأهم الأذكار»).
 
 ## Morning (أذكار الصباح)
 
@@ -60,13 +60,13 @@ The red star comes from the pictures. Their legend says the starred items are th
 
 ## The hundreds (المئات), morning and evening
 
-| # | Text | Count |
-| --- | --- | --- |
-| 1 | سُبْحَانَ اللَّهِ وَبِحَمْدِهِ | 100 |
-| 2 | الصَّلَاةُ عَلَى النَّبِيِّ | 100 |
-| 3 | لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ | 100 |
+| # | Text | Count | Red star |
+| --- | --- | --- | --- |
+| 1 | سُبْحَانَ اللَّهِ وَبِحَمْدِهِ | 100 | no |
+| 2 | الصَّلَاةُ عَلَى النَّبِيِّ | 100 | no |
+| 3 | لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ | 100 | yes |
 
-The morning picture gives «سبحان الله وبحمده» a red star.
+Only the last one, the tahlil, has the star, in both lists. The owner decided this on 2026-12-24. The morning picture had put it on «سبحان الله وبحمده».
 
 ## Rules the owner set
 
