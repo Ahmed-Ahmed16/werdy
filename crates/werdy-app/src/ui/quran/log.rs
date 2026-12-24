@@ -193,14 +193,30 @@ fn unit_key(unit: LogUnit) -> &'static str {
     }
 }
 
+/// What "log something else" starts with when a page or a juz was tapped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LogStart {
+    pub unit: LogUnit,
+    pub number: u32,
+    pub kind: QuranLogKind,
+}
+
 #[component]
-pub fn PickDialog(on_close: EventHandler<()>, on_pick: EventHandler<NewLog>) -> Element {
+pub fn PickDialog(
+    #[props(default)] start: Option<LogStart>,
+    on_close: EventHandler<()>,
+    on_pick: EventHandler<NewLog>,
+) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let mut kind = use_signal(|| QuranLogKind::Memorised);
-    let mut unit =
-        use_signal(|| quran::data().and_then(|data| data.page.log_units.first().copied()));
-    let mut number = use_signal(String::new);
+    let mut kind = use_signal(|| start.map_or(QuranLogKind::Memorised, |start| start.kind));
+    let mut unit = use_signal(|| {
+        start
+            .map(|start| start.unit)
+            .or_else(|| quran::data().and_then(|data| data.page.log_units.first().copied()))
+    });
+    let mut number =
+        use_signal(|| start.map_or_else(String::new, |start| start.number.to_string()));
     let mut part = use_signal(|| "whole".to_owned());
     let (Some(data), Some(chosen)) = (quran::data(), unit()) else {
         return rsx! {};

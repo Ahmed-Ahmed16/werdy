@@ -6,12 +6,12 @@ use std::ops::Range;
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{Direction, HalfAyahs, MemorisedPick};
-use werdy_data::quran::BeforeWay;
+use werdy_data::quran::{BeforeWay, Quran};
 
 use super::super::context::{use_actions, use_i18n};
 use super::super::icons::{CheckIcon, HalfIcon};
 use super::super::summary::StatusBanner;
-use super::surah_name;
+use super::{default_direction, surah_name};
 use crate::i18n::amount_value;
 use crate::state::{Answered, AppState};
 use crate::{platform, quran};
@@ -21,14 +21,40 @@ const DIALOG: &str = "quran-question";
 /// The choices for a saved answer.
 fn saved_pick(saved: Option<&HalfAyahs>) -> MemorisedPick {
     quran::data().map_or_else(MemorisedPick::default, |data| {
-        MemorisedPick::from_saved(&data.mushaf, saved.cloned().unwrap_or_default())
+        let saved = saved.cloned().unwrap_or_default();
+        MemorisedPick::from_saved(&data.mushaf, saved, default_direction(data))
     })
 }
 
+/// The ways to answer in the order of the data: a run from an end of the
+/// mushaf, or `None` for a pick of one's own.
+fn ways(data: &Quran) -> Vec<Option<Direction>> {
+    let mut ways = Vec::new();
+    for way in &data.page.before_ways {
+        match way {
+            BeforeWay::Ends => {
+                ways.extend(data.page.directions.iter().map(|choice| Some(choice.order)));
+            }
+            BeforeWay::Juz | BeforeWay::Surahs if !ways.contains(&None) => ways.push(None),
+            BeforeWay::Juz | BeforeWay::Surahs => {}
+        }
+    }
+    ways
+}
+
+/// The key of a way in the locale files.
+fn way_key(data: &Quran, way: Option<Direction>) -> &str {
+    let mut choices = data.page.directions.iter();
+    choices
+        .find(|choice| Some(choice.order) == way)
+        .map_or("choose", |choice| choice.key.as_str())
+}
+
 /// `first` is the question as the page asks it by itself, which can be
-/// skipped. Opened again, it can be cancelled.
+/// skipped. Opened again, it can be cancelled. Closing it says which end a
+/// saved answer runs from, when it is one run.
 #[component]
-pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
+pub fn BeforeQuestion(first: bool, on_close: EventHandler<Option<Direction>>) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
@@ -41,21 +67,23 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
         return rsx! {};
     };
     let held = pick.read().held(&data.mushaf);
-    let close = move || {
+    let way = pick.read().way();
+    let close = move |answered| {
         platform::close_modal(DIALOG);
-        on_close.call(());
+        on_close.call(answered);
     };
     let save = {
         let held = held.clone();
         move |_| {
             let held = held.clone();
+            let end = way.filter(|_| !held.is_empty());
             // Stays so when today's date cannot be read and nothing runs.
             let mut answered = Answered::default();
             actions.change_with_store(|app, store| {
                 answered = app.save_memorised_before(store, opened_with.peek().as_ref(), held);
             });
             match answered {
-                Answered::Saved => close(),
+                Answered::Saved => close(end),
                 Answered::Changed => {
                     let newer = state.peek().memorised_before().cloned();
                     pick.set(saved_pick(newer.as_ref()));
@@ -77,30 +105,47 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
             // Closing saves nothing, so the page asks again next time.
             oncancel: move |event| {
                 event.prevent_default();
-                close();
+                close(None);
             },
             onkeydown: move |event| {
                 if event.key() == Key::Escape {
                     event.prevent_default();
-                    close();
+                    close(None);
                 }
             },
             h2 { id: "quran-question-title", {i18n.t("quran-before-title")} }
             p { class: "quran-why", {i18n.t("quran-before-why")} }
-            for way in &data.page.before_ways {
-                match way {
-                    BeforeWay::Ends => rsx! {
-                        for choice in &data.page.directions {
-                            RunField {
-                                key: "{choice.key}",
-                                direction: choice.order,
-                                label: i18n.t(&format!("quran-run-{}", choice.key)),
-                                pick,
-                            }
+            div {
+                class: "quran-choices",
+                role: "radiogroup",
+                aria_labelledby: "quran-question-title",
+                for one in ways(data) {
+                    label { key: "{way_key(data, one)}",
+                        input {
+                            r#type: "radio",
+                            name: "quran-before-way",
+                            checked: way == one,
+                            onchange: move |_| pick.write().set_way(one),
                         }
-                    },
-                    BeforeWay::Juz => rsx! { JuzPicks { pick } },
-                    BeforeWay::Surahs => rsx! { SurahPicks { pick } },
+                        {i18n.t(&format!("quran-before-way-{}", way_key(data, one)))}
+                    }
+                }
+            }
+            // Only the chosen way shows its fields, and only they are saved.
+            if let Some(direction) = way {
+                RunField {
+                    key: "{way_key(data, way)}",
+                    direction,
+                    label: i18n.t("quran-before-reached"),
+                    pick,
+                }
+            } else {
+                for shown in &data.page.before_ways {
+                    match shown {
+                        BeforeWay::Ends => rsx! {},
+                        BeforeWay::Juz => rsx! { JuzPicks { pick } },
+                        BeforeWay::Surahs => rsx! { SurahPicks { pick } },
+                    }
                 }
             }
             div { class: "quran-question-foot",
@@ -127,7 +172,7 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
                             if first {
                                 actions.change_with_store(|app, store| app.skip_memorised_before(store));
                             }
-                            close();
+                            close(None);
                         },
                         {i18n.t(if first { "quran-before-skip" } else { "quran-before-cancel" })}
                     }
@@ -271,7 +316,7 @@ fn Toggle(
             class,
             aria_pressed: pressed,
             aria_label: label,
-            onclick: move |_| pick.write().toggle(&data.mushaf, &span),
+            onclick: move |_| pick.write().toggle(&span),
             span { "{text}" }
             span { class: "quran-pick-mark",
                 if pressed == "true" {

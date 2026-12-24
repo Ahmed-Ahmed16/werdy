@@ -8,9 +8,12 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use werdy_core::{Deed, Direction, HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
+use werdy_data::quran::LogUnit;
 use werdy_store::{Digits, MemoryStore, Store};
 
-use super::log::Saved;
+use super::before::BeforeQuestion;
+use super::log::{LogStart, PickDialog, Saved};
+use super::plan::PlanDialog;
 use super::{QuranScreen, QuranSwitch, QuranUi, direction};
 use crate::account::AccountStore;
 use crate::account::storage::MemoryVault;
@@ -213,25 +216,154 @@ fn the_first_visit_asks_what_was_memorised_before() {
     let html = page("en", None);
     for text in [
         "What had you already memorised?",
-        "From An Naas back to surah",
-        "From Al Faatiha to the end of surah",
+        "From An Naas back",
+        "From Al Faatiha",
+        "I will choose myself",
+        "I reached surah",
         "An-Naas",
-        "Find a surah",
         "Skip",
         "Marked as memorised: 0 pages",
     ] {
         assert!(html.contains(text), "{text}: {html}");
     }
     assert!(!html.contains(">Cancel<"), "{html}");
-    // Every data direction has its own field, and every surah a toggle.
-    assert_eq!(html.matches("<select").count(), 2, "{html}");
-    assert_eq!(html.matches("class=\"quran-surah\"").count(), 114, "{html}");
+    // One way is chosen, the usual end, and only its field shows.
+    assert_eq!(
+        html.matches("name=\"quran-before-way\"").count(),
+        3,
+        "{html}"
+    );
+    assert_eq!(chosen_way(&html), "From An Naas back", "{html}");
+    assert_eq!(html.matches("<select").count(), 1, "{html}");
+    assert!(!html.contains("class=\"quran-surah\""), "{html}");
+    assert!(!html.contains("class=\"quran-pick\""), "{html}");
 
     // Asked once: a skip is an answer too.
     for before in [HalfAyahs::default(), last_juz()] {
         let html = page("en", Some(before));
         assert!(!html.contains("<dialog"), "{html}");
     }
+}
+
+/// The text of the way that is checked.
+fn chosen_way(html: &str) -> &str {
+    let ways = html.split("name=\"quran-before-way\"").skip(1);
+    let mut checked = ways.filter(|way| way.split('>').next().unwrap().contains("checked=true"));
+    let way = checked.next().unwrap_or_default();
+    assert!(checked.next().is_none(), "{html}");
+    let text = way.split_once('>').map_or("", |(_, rest)| rest);
+    text.split('<').find(|part| !part.is_empty()).unwrap_or("")
+}
+
+/// A sheet of the page on its own.
+#[derive(Clone, PartialEq)]
+enum Sheet {
+    /// The question opened again over this answer.
+    Question(HalfAyahs),
+    Pick(LogStart),
+    Plan(Option<Direction>),
+}
+
+#[component]
+fn OneSheet(sheet: Sheet) -> Element {
+    use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+    let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+    let state = use_signal(|| {
+        let mut app = AppState::start(store.as_ref(), day(), crate::starter::slot_order());
+        app.data.settings.language = "en".into();
+        if let Sheet::Question(ranges) = &sheet {
+            let log = QuranLog {
+                kind: QuranLogKind::Before,
+                day: None,
+                ranges: ranges.clone(),
+            };
+            let entry = QuranLogEntry::new(QuranLogId::BEFORE, log, Vec::new(), app.today);
+            app.data
+                .set_quran_log(QuranLogId::BEFORE, Some(entry.unwrap()), 1)
+                .unwrap();
+        }
+        app
+    });
+    let store = use_signal(|| store);
+    use_context_provider(|| state);
+    use_context_provider(|| Actions::new(state, store));
+    match sheet {
+        Sheet::Question(_) => rsx! { BeforeQuestion { first: false, on_close: |_| {} } },
+        Sheet::Pick(start) => rsx! {
+            PickDialog { start, on_close: |()| {}, on_pick: |_| {} }
+        },
+        Sheet::Plan(answered) => rsx! {
+            PlanDialog { first: true, answered, on_close: |()| {} }
+        },
+    }
+}
+
+fn sheet(sheet: Sheet) -> String {
+    let mut dom = VirtualDom::new_with_props(OneSheet, OneSheetProps { sheet });
+    dom.rebuild_in_place();
+    drawn(&dom)
+}
+
+// Opening and saving an old answer never loses anything, and the total above
+// Save is what will be saved.
+#[test]
+fn a_saved_answer_opens_on_the_way_that_holds_all_of_it() {
+    let one_run = sheet(Sheet::Question(last_juz()));
+    assert_eq!(chosen_way(&one_run), "From An Naas back", "{one_run}");
+    assert!(one_run.contains("selected=true>78. An-Naba<"), "{one_run}");
+    assert!(
+        one_run.contains("Marked as memorised: 23 pages"),
+        "{one_run}"
+    );
+
+    let data = crate::quran::data().unwrap();
+    let juz_one = data.mushaf.juz(1);
+    let both_ends = HalfAyahs::new(last_juz().ranges().iter().cloned().chain(juz_one));
+    let mixed = sheet(Sheet::Question(both_ends));
+    assert_eq!(chosen_way(&mixed), "I will choose myself", "{mixed}");
+    assert!(mixed.contains("Marked as memorised: 44 pages"), "{mixed}");
+    assert_eq!(
+        mixed.matches("class=\"quran-surah\"").count(),
+        114,
+        "{mixed}"
+    );
+    assert_eq!(mixed.matches("class=\"quran-pick\"").count(), 30, "{mixed}");
+    assert!(!mixed.contains("<select"), "{mixed}");
+}
+
+#[test]
+fn the_sheet_starts_on_what_was_tapped() {
+    let html = sheet(Sheet::Pick(LogStart {
+        unit: LogUnit::Page,
+        number: 510,
+        kind: QuranLogKind::Revised,
+    }));
+    assert!(html.contains("value=\"510\""), "{html}");
+    let checked = |name: &str| {
+        let mark = format!("name=\"{name}\"");
+        let radios = html.split(mark.as_str()).skip(1);
+        let mut on =
+            radios.filter(|radio| radio.split('>').next().unwrap().contains("checked=true"));
+        on.next().unwrap().to_owned()
+    };
+    assert!(checked("quran-kind").contains("Revised"), "{html}");
+    assert!(checked("quran-unit").contains("A page"), "{html}");
+}
+
+#[test]
+fn the_plan_starts_with_the_end_just_answered() {
+    let checked = |html: String| {
+        let radios = html.split("name=\"quran-direction\"").skip(1);
+        let on: Vec<bool> = radios
+            .map(|radio| radio.split('>').next().unwrap().contains("checked=true"))
+            .collect();
+        on
+    };
+    assert_eq!(checked(sheet(Sheet::Plan(None))), [true, false]);
+    assert_eq!(
+        checked(sheet(Sheet::Plan(Some(Direction::FromStart)))),
+        [false, true]
+    );
 }
 
 #[test]
@@ -469,9 +601,13 @@ fn a_watched_page_shows_progress_and_logs_and_no_controls() {
         "id=\"quran-log-other\"",
         "id=\"quran-plan-open\"",
         ">Delete<",
+        "id=\"quran-log-juz\"",
+        "Tap a page to log that you memorised or revised it",
     ] {
         assert!(own.contains(shown), "{shown}: {own}");
     }
+    // A page is a button to its owner.
+    assert!(page_cell_tags(&own).all(|tag| tag == "button"), "{own}");
 
     let watched = demo_page(true);
     assert!(watched.contains("of 604 pages memorised"), "{watched}");
@@ -486,9 +622,27 @@ fn a_watched_page_shows_progress_and_logs_and_no_controls() {
         "<dialog",
         "<input",
         "<select",
+        "quran-log-juz",
+        "Tap a page",
     ] {
         assert!(!watched.contains(control), "{control}: {watched}");
     }
+    assert!(
+        page_cell_tags(&watched).all(|tag| tag == "span"),
+        "{watched}"
+    );
+}
+
+/// The element each page square of the grid is drawn as.
+fn page_cell_tags(html: &str) -> impl Iterator<Item = &str> {
+    let mut before = html.split("id=\"quran-page-").peekable();
+    assert!(html.matches("id=\"quran-page-").count() > 1, "{html}");
+    std::iter::from_fn(move || {
+        let part = before.next()?;
+        before.peek()?;
+        let open = &part[part.rfind('<')? + 1..];
+        open.split(' ').next()
+    })
 }
 
 // The surah to finish comes first, and pages not in the portion are not named.

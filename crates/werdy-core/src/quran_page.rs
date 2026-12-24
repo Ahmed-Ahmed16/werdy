@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
 use crate::quran::one_decimal;
-use crate::{Amount, Direction, HalfAyahs, Mushaf, QuranLog, WerdyDay, memorised};
+use crate::{Amount, Direction, HalfAyahs, Mushaf, QuranLog, QuranLogKind, WerdyDay, memorised};
 
 /// How much of a page or a juz is memorised.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,10 +29,14 @@ pub struct QuranCell {
     pub days: Option<u32>,
 }
 
-/// What a person is choosing as memorised before werdy: a run of surahs from
-/// either end of the mushaf, and juz and surahs picked one at a time.
+/// What a person is choosing as memorised before werdy, in one of two ways: a
+/// run of surahs from one end of the mushaf, or juz and surahs picked one at a
+/// time. Only the way that is chosen is held. The others keep what they were
+/// given, so going back to one loses nothing.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct MemorisedPick {
+    /// The end the run starts at. None picks juz and surahs one at a time.
+    way: Option<Direction>,
     /// The last surah of the run from Al Faatiha.
     from_start: Option<u32>,
     /// The last surah of the run from An Naas.
@@ -41,30 +45,48 @@ pub struct MemorisedPick {
 }
 
 impl MemorisedPick {
-    /// The choice that holds what was saved before. The whole surahs reaching
-    /// in from an end are named as a run again, so that a shorter run takes
-    /// them out. The whole mushaf is named as one run only.
-    pub fn from_saved(mushaf: &Mushaf, held: HalfAyahs) -> Self {
-        let whole = |surah: &u32| mushaf.surah(*surah).is_some_and(|span| held.covers(&span));
-        let surahs = 1..=mushaf.surah_count();
-        let from_end = surahs.clone().rev().take_while(whole).last();
-        let from_start = surahs
-            .take_while(whole)
-            .last()
-            .filter(|_| from_end != Some(1));
-        let mut pick = Self {
-            from_start,
-            from_end,
-            picked: held,
+    /// A first answer: a run going in `direction`, not yet named.
+    pub fn new(direction: Direction) -> Self {
+        Self {
+            way: Some(direction),
+            ..Self::default()
+        }
+    }
+
+    /// The choice that holds what was saved before. One run opens on the end
+    /// it starts at, `default` when it could be either. Anything else is the
+    /// person's own pick, so that saving it again loses nothing.
+    pub fn from_saved(mushaf: &Mushaf, held: HalfAyahs, default: Direction) -> Self {
+        if held.is_empty() {
+            return Self::new(default);
+        }
+        let other = match default {
+            Direction::FromStart => Direction::FromEnd,
+            Direction::FromEnd => Direction::FromStart,
         };
-        for direction in [Direction::FromStart, Direction::FromEnd] {
-            if let Some(to) = pick.run(direction) {
-                for span in mushaf.surah_run(direction, to).ranges() {
-                    pick.picked = pick.picked.without(span);
-                }
-            }
+        let run = [default, other].into_iter().find_map(|direction| {
+            (1..=mushaf.surah_count())
+                .find(|surah| mushaf.surah_run(direction, *surah) == held)
+                .map(|surah| (direction, surah))
+        });
+        let mut pick = Self {
+            picked: held,
+            ..Self::default()
+        };
+        if let Some((direction, surah)) = run {
+            pick.way = Some(direction);
+            pick.set_run(direction, Some(surah));
         }
         pick
+    }
+
+    /// The end of the run that is held, or None for a pick of one's own.
+    pub fn way(&self) -> Option<Direction> {
+        self.way
+    }
+
+    pub fn set_way(&mut self, way: Option<Direction>) {
+        self.way = way;
     }
 
     /// The last surah of the run going in `direction`.
@@ -83,33 +105,25 @@ impl MemorisedPick {
         }
     }
 
-    /// Everything chosen.
+    /// What is held by the way that is chosen.
     pub fn held(&self, mushaf: &Mushaf) -> HalfAyahs {
-        [Direction::FromStart, Direction::FromEnd]
-            .into_iter()
-            .filter_map(|direction| Some(mushaf.surah_run(direction, self.run(direction)?)))
-            .fold(self.picked.clone(), |held, run| held.union(&run))
+        match self.way {
+            Some(direction) => self
+                .run(direction)
+                .map(|surah| mushaf.surah_run(direction, surah))
+                .unwrap_or_default(),
+            None => self.picked.clone(),
+        }
     }
 
-    /// Takes `span` out when all of it is chosen, and adds all of it
-    /// otherwise. A run that loses a part is no longer named; the rest of it
-    /// stays chosen.
-    pub fn toggle(&mut self, mushaf: &Mushaf, span: &Range<u32>) {
-        if !self.held(mushaf).covers(span) {
-            self.picked = self.picked.with(span);
-            return;
-        }
-        for direction in [Direction::FromStart, Direction::FromEnd] {
-            let Some(to) = self.run(direction) else {
-                continue;
-            };
-            let run = mushaf.surah_run(direction, to);
-            if !run.within(span).is_empty() {
-                self.picked = self.picked.union(&run);
-                self.set_run(direction, None);
-            }
-        }
-        self.picked = self.picked.without(span);
+    /// Takes `span` out of the person's own pick when all of it is there, and
+    /// adds all of it otherwise.
+    pub fn toggle(&mut self, span: &Range<u32>) {
+        self.picked = if self.picked.covers(span) {
+            self.picked.without(span)
+        } else {
+            self.picked.with(span)
+        };
     }
 }
 
@@ -132,11 +146,6 @@ impl HalfAyahs {
                 range.start.max(span.end)..range.end,
             ]
         }))
-    }
-
-    /// The half ayahs in either set.
-    fn union(&self, other: &Self) -> Self {
-        Self::new(self.ranges().iter().chain(other.ranges()).cloned())
     }
 }
 
@@ -264,4 +273,14 @@ pub fn days_since(day: WerdyDay, today: WerdyDay) -> u32 {
 pub fn freshness(days: Option<u32>, limits: &[u32]) -> usize {
     days.and_then(|days| limits.iter().position(|&limit| days <= limit))
         .unwrap_or(limits.len())
+}
+
+/// What a tap on a page or a juz offers to log: memorising it until all of it
+/// is memorised, then revising it.
+pub fn suggested_log_kind(held: &HalfAyahs, portion: &HalfAyahs) -> QuranLogKind {
+    if portion.ranges().iter().all(|span| held.covers(span)) {
+        QuranLogKind::Revised
+    } else {
+        QuranLogKind::Memorised
+    }
 }

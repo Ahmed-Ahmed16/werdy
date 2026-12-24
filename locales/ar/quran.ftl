@@ -29,6 +29,8 @@ quran-juz-line = الجزء { $number }: محفوظ { $held } من { $of } { $of
        *[other] صفحة
     }
 quran-pages-grid = صفحات الجزء { $number }
+quran-tap-page = اضغط على صفحة لتسجيل حفظها أو مراجعتها
+quran-log-juz = سجّل الجزء { $number }
 # The spoken name of a cell: what it is, then when it was last seen.
 quran-label = { $what }، { $seen }
 quran-juz-all = الجزء { $number }، محفوظ
@@ -90,8 +92,11 @@ quran-before-add = أضف ما حفظته من قبل
 quran-before-change = غيّر ما حفظته من قبل
 quran-before-title = ماذا حفظت من قبل؟
 quran-before-why = لا يُحسب ليوم ولا يغيّر أعمالك. يمكنك تغييره لاحقًا من هذه الصفحة.
-quran-run-from_naas = من سورة الناس رجوعًا إلى سورة
-quran-run-from_faatiha = من الفاتحة حتى نهاية سورة
+# One of these ways to answer is chosen.
+quran-before-way-from_naas = من الناس رجوعًا
+quran-before-way-from_faatiha = من الفاتحة
+quran-before-way-choose = أختار بنفسي
+quran-before-reached = وصلت إلى سورة
 quran-run-none = بدون
 quran-before-juz = الأجزاء
 # The spoken name of a juz toggle.

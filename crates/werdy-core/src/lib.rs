@@ -164,7 +164,7 @@ pub use quran::{
 };
 pub use quran_fill::{Fill, PagesDeed, Passage, count_behind_logs, fill, out_of_reach};
 pub use quran_log::{MAX_FILLED_DEEDS, MAX_LOG_RANGES, QuranLogEntry, QuranLogId, check_log};
-pub use quran_page::{Held, MemorisedPick, QuranCell, days_since, freshness};
+pub use quran_page::{Held, MemorisedPick, QuranCell, days_since, freshness, suggested_log_kind};
 pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,
     PrayerTally, RankedDeeds, Report, ReportLead, ScoreBands, SeriesEntry, SlotDeed, SlotScore,
