@@ -734,3 +734,33 @@ fn a_deed_with_a_decimal_target_is_read_and_flags_when_unmarked()
     );
     Ok(())
 }
+
+#[test]
+fn quran_logs_and_the_plan_do_not_change_what_is_judged() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut rows = daily_deed();
+    rows.push((
+        serde_json::json!({"QuranLog": {"id": "0000000000000000000000000000000a", "log": {
+            "kind": "memorised", "day": 1, "ranges": [[0, 10]],
+            "filled": [{"install": "phone", "sequence": 1}], "entered_on": 1
+        }}}),
+        3,
+        DAY,
+    ));
+    rows.push((
+        serde_json::json!({"Setting": {"QuranPlan": {"direction": "from_naas", "new_paused": true}}}),
+        4,
+        DAY,
+    ));
+    let mut scan = FlagScan::new()?;
+
+    scan.apply_page(&page(&rows))?;
+
+    assert_eq!(scan.cursor(), "4");
+    let steps: serde_json::Value = serde_json::from_str(&scan.finish(&input_on(3))?)?;
+    assert_eq!(
+        steps,
+        serde_json::json!([{"finished_day": 2, "run_start": 1, "qualified_day": 2}])
+    );
+    Ok(())
+}

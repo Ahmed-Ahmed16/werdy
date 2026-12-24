@@ -49,6 +49,8 @@ pub enum Error {
     InvalidTrackerRange,
     /// Surah, juz or page starts of a mushaf do not add up.
     InvalidMushaf,
+    /// A Quran log has a wrong id, day, range list or deed list.
+    InvalidQuranLog,
 }
 
 impl std::fmt::Display for Error {
@@ -76,6 +78,7 @@ impl std::fmt::Display for Error {
             Self::InvalidFlagRun => "flag run is outside the supported range",
             Self::InvalidTrackerRange => "tracker range is empty or too long",
             Self::InvalidMushaf => "mushaf layout is invalid",
+            Self::InvalidQuranLog => "Quran log is invalid",
         };
         formatter.write_str(text)
     }
@@ -103,6 +106,7 @@ mod prayer;
 mod prayer_columns;
 mod prayer_score;
 mod quran;
+mod quran_log;
 mod report;
 mod score;
 mod sheet;
@@ -153,9 +157,10 @@ pub use prayer_score::{
     sunnah_score,
 };
 pub use quran::{
-    Direction, HalfAyahs, LogFill, Mushaf, PageHalf, QuranLog, QuranLogKind, Revision,
-    mark_after_delete, memorised,
+    Direction, HalfAyahs, LogFill, Mushaf, PageHalf, QURAN_HALF_AYAHS, QuranLog, QuranLogKind,
+    Revision, mark_after_delete, memorised,
 };
+pub use quran_log::{MAX_FILLED_DEEDS, MAX_LOG_RANGES, QuranLogEntry, QuranLogId, check_log};
 pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,
     PrayerTally, RankedDeeds, Report, ReportLead, ScoreBands, SeriesEntry, SlotDeed, SlotScore,

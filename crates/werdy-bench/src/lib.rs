@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use werdy_core::{
-    Amount, CategoryKey, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit, Mark, MarkEntry,
-    NoteId, Period, Schedule, ScoreBands, SlotKey, Target, Weekday, WerdyDay, build_report, streak,
+    Amount, CategoryKey, Deed, DeedId, DeedNote, DeedRule, Error, ExcuseCredit, HalfAyahs, Mark,
+    MarkEntry, NoteId, Period, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind, Schedule,
+    ScoreBands, SlotKey, Target, Weekday, WerdyDay, build_report, streak,
 };
 use werdy_store::{
     ClockTime, DeedName, Location, OwnerData, PrayerDelay, SlotReminder, TextWatch, from_json,
@@ -339,6 +340,92 @@ fn watch_timing(backend: &mut werdy_sync::FakeBackend, runs: u32) -> Result<Timi
     });
     result.map_err(fail)?;
     Ok(timing)
+}
+
+/// Bytes of history in each copy a signed in device keeps (#530).
+#[derive(Clone, Copy, Debug)]
+pub struct CopySizes {
+    /// Number of logs measured.
+    pub logs: usize,
+    /// The records, as saved on their own.
+    pub records: usize,
+    /// The records again, escaped inside the sync checkpoint.
+    pub checkpoint_records: usize,
+    /// The sync state inside the checkpoint.
+    pub engine: usize,
+}
+
+impl CopySizes {
+    /// All three copies together.
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.records + self.checkpoint_records + self.engine
+    }
+}
+
+const LOGS_PER_DAY: u32 = 3;
+
+/// What three Quran logs a day add to each copy, after sync. Each log has one
+/// range and one filled deed.
+pub fn quran_log_sizes(days: u32) -> Result<CopySizes, BenchError> {
+    let mut records = history(Scale {
+        deeds: 1,
+        days: 0,
+        notes: 0,
+    })?;
+    let without = saved_copies(&records)?;
+    let mut day = first_day(Scale {
+        deeds: 1,
+        days,
+        notes: 0,
+    })
+    .map_err(fail)?;
+    // Ids are random in the app, so they are spread over the whole width.
+    let mut id = u128::MAX / 3;
+    for number in 0..days * LOGS_PER_DAY {
+        let start = number * 7 % 12_000;
+        let log = QuranLog {
+            kind: QuranLogKind::Revised,
+            day: Some(day),
+            ranges: HalfAyahs::from_saved(&[(start, start + 30)]).map_err(fail)?,
+        };
+        id += 1;
+        let entry = QuranLogEntry::new(QuranLogId(id), log, vec![DeedId(1)], day).map_err(fail)?;
+        records
+            .replace_quran_log(QuranLogId(id), Some(entry), u64::from(number) + 1)
+            .map_err(fail)?;
+        if number % LOGS_PER_DAY == LOGS_PER_DAY - 1 {
+            day = day.next().map_err(fail)?;
+        }
+    }
+    let with = saved_copies(&records)?;
+    Ok(CopySizes {
+        logs: records.quran_logs.len(),
+        records: with.records - without.records,
+        checkpoint_records: with.checkpoint_records - without.checkpoint_records,
+        engine: with.engine - without.engine,
+    })
+}
+
+fn saved_copies(records: &OwnerData) -> Result<CopySizes, BenchError> {
+    let mut backend = werdy_sync::FakeBackend::new(1_000);
+    let mut engine = werdy_sync::Sync::new("0123456789abcdef0123456789abcdef").map_err(fail)?;
+    let mut copy = records.clone();
+    engine.capture(&copy).map_err(fail)?;
+    // One round sends a batch, so go on until nothing waits to be sent.
+    loop {
+        finish(engine.sync(&mut backend, &mut copy, || 1_000))?.map_err(fail)?;
+        if engine.outbox().is_empty() {
+            break;
+        }
+    }
+    let json = to_json(&copy).map_err(fail)?;
+    Ok(CopySizes {
+        logs: copy.quran_logs.len(),
+        records: json.len(),
+        checkpoint_records: serde_json::to_string(&json).map_err(fail)?.len(),
+        engine: serde_json::to_string(&engine).map_err(fail)?.len(),
+    })
 }
 
 /// Runs a future of the in memory backend, which never has to wait.

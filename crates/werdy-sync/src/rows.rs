@@ -2,10 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use werdy_core::{
-    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, MarkEntry, NoteId,
-    WerdyDay,
+    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, ExcuseCredit, HalfAyahs,
+    MAX_FILLED_DEEDS, MarkEntry, NoteId, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind,
+    WerdyDay, check_log,
 };
-use werdy_store::{DeedName, Digits, OwnerData, Palette, Settings, Theme};
+use werdy_store::{DeedName, Digits, OwnerData, Palette, QuranPlan, Settings, Theme};
 
 use crate::reasons::RowError;
 use crate::{Pending, Sync, SyncError, incoming::DeedDependency, invalid};
@@ -126,6 +127,8 @@ pub enum Setting {
     /// The streak and badges switch (0068). An older build keeps this row
     /// unread (0052).
     ShowStreak(bool),
+    /// The Quran page's plan (#530).
+    QuranPlan(QuranPlan),
 }
 
 /// A deed note with lasting deed identities in place of local deed ids.
@@ -137,6 +140,28 @@ pub struct DeedNoteRow {
     pub credit: ExcuseCredit,
     pub deeds: Vec<DeedKey>,
     pub entered_on: WerdyDay,
+}
+
+/// A Quran log with lasting deed identities in place of local deed ids.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuranLogRow {
+    pub kind: QuranLogKind,
+    pub day: Option<WerdyDay>,
+    /// Half ayah ranges, each without its end.
+    pub ranges: Vec<(u32, u32)>,
+    pub filled: Vec<DeedKey>,
+    pub entered_on: WerdyDay,
+}
+
+impl QuranLogRow {
+    fn log(&self) -> Result<QuranLog, werdy_core::Error> {
+        Ok(QuranLog {
+            kind: self.kind,
+            day: self.day,
+            ranges: HalfAyahs::from_saved(&self.ranges)?,
+        })
+    }
 }
 
 /// A whole row replacement. `None` is a lasting tombstone, never an omission.
@@ -166,6 +191,10 @@ pub enum Change {
         id: NoteId,
         note: Option<DeedNoteRow>,
     },
+    QuranLog {
+        id: QuranLogId,
+        log: Option<QuranLogRow>,
+    },
     StarterDeedAlias {
         from: DeedKey,
         into: DeedKey,
@@ -184,6 +213,7 @@ pub(crate) enum RowKey {
     Mark(DeedKey, WerdyDay),
     Note(WerdyDay),
     DeedNote(NoteId),
+    QuranLog(QuranLogId),
     StarterDeedAlias(DeedKey),
     Setting(u8),
     ChosenSet(String),
@@ -220,6 +250,7 @@ impl Change {
             Self::Mark { id, day, .. } => RowKey::Mark(id.clone(), *day),
             Self::Note { day, .. } => RowKey::Note(*day),
             Self::DeedNote { id, .. } => RowKey::DeedNote(*id),
+            Self::QuranLog { id, .. } => RowKey::QuranLog(*id),
             Self::StarterDeedAlias { from, .. } => RowKey::StarterDeedAlias(from.clone()),
             Self::ChosenSet { key, .. } => RowKey::ChosenSet(key.clone()),
             Self::Setting(setting) => RowKey::Setting(match setting {
@@ -229,6 +260,7 @@ impl Change {
                 Setting::Calendar(_) => 3,
                 Setting::Palette(_) => 4,
                 Setting::ShowStreak(_) => 5,
+                Setting::QuranPlan(_) => 6,
             }),
         }
     }
@@ -306,6 +338,25 @@ pub(crate) fn validate_limits(change: &Change) -> Result<(), SyncError> {
                 }
             }
         }
+        Change::QuranLog { id, log } => {
+            if id.0 == 0 {
+                return Err(invalid(RowError::QuranLog));
+            }
+            if let Some(row) = log {
+                if row.filled.len() > MAX_FILLED_DEEDS
+                    || row.log().and_then(|log| check_log(*id, &log)).is_err()
+                {
+                    return Err(invalid(RowError::QuranLog));
+                }
+                for deed in &row.filled {
+                    validate_deed_key(deed)?;
+                }
+            }
+        }
+        Change::Setting(Setting::QuranPlan(QuranPlan {
+            direction: Some(direction),
+            ..
+        })) => validate_key(direction, RowError::QuranDirection)?,
         Change::StarterDeedAlias { from, into } => {
             validate_deed_key(from)?;
             validate_deed_key(into)?;
@@ -446,6 +497,30 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
                 note: None,
             }),
     );
+    for log in &records.quran_logs {
+        let mut filled = log
+            .source_filled()
+            .iter()
+            .map(|id| engine.wire_id(*id))
+            .collect::<Result<Vec<_>, _>>()?;
+        filled.sort_unstable();
+        snapshot.push(Change::QuranLog {
+            id: log.id(),
+            log: Some(QuranLogRow {
+                kind: log.log().kind,
+                day: log.log().day,
+                ranges: log.log().ranges.pairs(),
+                filled,
+                entered_on: log.entered_on(),
+            }),
+        });
+    }
+    snapshot.extend(
+        records
+            .cleared_quran_logs
+            .keys()
+            .map(|id| Change::QuranLog { id: *id, log: None }),
+    );
     snapshot.extend(settings_snapshot(&records.settings));
     snapshot.extend(records.chosen_sets.iter().map(|key| Change::ChosenSet {
         key: key.clone(),
@@ -463,6 +538,7 @@ pub(crate) fn settings_snapshot(settings: &Settings) -> Vec<Change> {
         Setting::Digits(settings.digits),
         Setting::Calendar(settings.calendar.clone()),
         Setting::ShowStreak(settings.show_streak),
+        Setting::QuranPlan(settings.quran_plan.clone()),
     ]
     .into_iter()
     .map(Change::Setting)
@@ -517,6 +593,7 @@ fn retain_removals(snapshot: &mut Vec<Change>, previous: &[Change]) -> Result<()
                 id: *id,
                 note: None,
             },
+            Change::QuranLog { id, .. } => Change::QuranLog { id: *id, log: None },
             Change::ChosenSet { key, .. } => Change::ChosenSet {
                 key: key.clone(),
                 chosen: false,
@@ -651,6 +728,10 @@ fn local_change_time(change: &Change, engine: &Sync, records: &OwnerData) -> u64
             .deed_note_revisions
             .get(id)
             .or_else(|| records.cleared_deed_notes.get(id)),
+        Change::QuranLog { id, .. } => records
+            .quran_log_revisions
+            .get(id)
+            .or_else(|| records.cleared_quran_logs.get(id)),
         Change::Mark { id, day, .. } => engine.bindings.local_of(id).and_then(|local| {
             let key = (local, *day);
             records
@@ -727,12 +808,14 @@ fn project_changes(
         }
         if let Change::DeedNote { id, note } = change {
             apply_deed_note(engine, records, *id, note.as_ref(), *time)?;
+        } else if let Change::QuranLog { id, log } = change {
+            apply_quran_log(engine, records, *id, log.as_ref(), *time)?;
         } else {
             apply_row(records, change, *time, &ids)?;
         }
     }
     records.deeds.sort_by_key(|deed| deed.id);
-    records.resolve_note_deeds();
+    records.resolve_referenced_deeds();
     records.resolve_friday_upgrade_markers();
     engine.remember_deed_keys(records);
     validate_records(records)
@@ -760,6 +843,29 @@ fn apply_deed_note(
     };
     records
         .replace_deed_note(id, replacement, time)
+        .map_err(invalid)
+}
+
+fn apply_quran_log(
+    engine: &mut Sync,
+    records: &mut OwnerData,
+    id: QuranLogId,
+    row: Option<&QuranLogRow>,
+    time: u64,
+) -> Result<(), SyncError> {
+    let replacement = if let Some(row) = row {
+        let mut filled = Vec::with_capacity(row.filled.len());
+        for remote in &row.filled {
+            let local = engine.local_id(remote, records)?;
+            filled.push(local);
+        }
+        let log = row.log().map_err(invalid)?;
+        Some(QuranLogEntry::new(id, log, filled, row.entered_on).map_err(invalid)?)
+    } else {
+        None
+    };
+    records
+        .replace_quran_log(id, replacement, time)
         .map_err(invalid)
 }
 
@@ -899,6 +1005,7 @@ fn apply_setting(records: &mut OwnerData, setting: &Setting) {
         Setting::Digits(digits) => records.settings.digits = *digits,
         Setting::Calendar(calendar) => records.settings.calendar = calendar.clone(),
         Setting::ShowStreak(shown) => records.settings.show_streak = *shown,
+        Setting::QuranPlan(plan) => records.settings.quran_plan = plan.clone(),
     }
 }
 

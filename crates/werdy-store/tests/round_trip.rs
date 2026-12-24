@@ -104,6 +104,9 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         deed_notes: Vec::new(),
         deed_note_revisions: BTreeMap::new(),
         cleared_deed_notes: BTreeMap::new(),
+        quran_logs: Vec::new(),
+        quran_log_revisions: BTreeMap::new(),
+        cleared_quran_logs: BTreeMap::new(),
         dismissed_milestones: [7, 30].into(),
         streak_intro_seen: true,
         history_imported: true,
@@ -126,6 +129,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
             prayer_method: werdy_store::PrayerMethod::EgyptianGeneralAuthority,
             reminders: Default::default(),
             show_streak: false,
+            quran_plan: Default::default(),
         },
     })
 }

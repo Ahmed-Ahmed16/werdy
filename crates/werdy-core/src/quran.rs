@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::{Amount, Error, Mark, WerdyDay};
+use crate::{Amount, Error, MAX_LOG_RANGES, Mark, WerdyDay};
 
 /// A set of half ayahs, such as all a person has memorised.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -27,6 +27,25 @@ impl HalfAyahs {
             }
         }
         Self(merged)
+    }
+
+    /// Reads a saved list of ranges. It must be the list [`Self::pairs`]
+    /// writes: in order, none empty or touching, all inside the Quran.
+    pub fn from_saved(pairs: &[(u32, u32)]) -> Result<Self, Error> {
+        let set = Self::new(pairs.iter().map(|&(from, to)| from..to));
+        let inside = pairs.iter().all(|&(_, to)| to <= QURAN_HALF_AYAHS);
+        if pairs.len() > MAX_LOG_RANGES || !inside || set.pairs() != pairs {
+            return Err(Error::InvalidQuranLog);
+        }
+        Ok(set)
+    }
+
+    /// The ranges as they are saved.
+    pub fn pairs(&self) -> Vec<(u32, u32)> {
+        self.0
+            .iter()
+            .map(|range| (range.start, range.end))
+            .collect()
     }
 
     /// In order, none empty and no two touching.
@@ -73,8 +92,16 @@ pub enum Direction {
     FromEnd,
 }
 
+/// Every ayah of the Quran, two half ayahs each.
+pub const QURAN_HALF_AYAHS: u32 = 12_472;
+
 /// What a log says a person did.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum QuranLogKind {
     /// Memorised before werdy. It has no day.
     Before,

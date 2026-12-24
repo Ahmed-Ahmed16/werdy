@@ -193,7 +193,7 @@ fn a_signed_in_save_that_adds_a_deed_key_is_read_back_on_the_next_save() {
     );
 }
 
-/// The marks and notes this screen changed, found the way the code did
+/// The marks, notes and logs this screen changed, found the way the code did
 /// before #447: copy everything, then drop what matches the saved copy.
 fn local_by_copy(state: &AppState) -> OwnerData {
     let mut local = OwnerData::clone(&state.data);
@@ -226,13 +226,40 @@ fn local_by_copy(state: &AppState) -> OwnerData {
     local
         .cleared_deed_notes
         .retain(|id, _| deed_note_changed(*id));
+    let log_changed = |id| {
+        data.quran_log_revisions.get(&id) != saved.quran_log_revisions.get(&id)
+            || data.cleared_quran_logs.get(&id) != saved.cleared_quran_logs.get(&id)
+    };
+    local.quran_logs.retain(|log| log_changed(log.id()));
+    local.quran_log_revisions.retain(|id, _| log_changed(*id));
+    local.cleared_quran_logs.retain(|id, _| log_changed(*id));
     local
+}
+
+fn set_log(data: &mut OwnerData, id: u128, range: Option<std::ops::Range<u32>>, changed_at: u64) {
+    let id = werdy_core::QuranLogId(id);
+    let entry = range.map(|range| {
+        let log = werdy_core::QuranLog {
+            kind: werdy_core::QuranLogKind::Revised,
+            day: Some(today()),
+            ranges: werdy_core::HalfAyahs::new(std::iter::once(range)),
+        };
+        werdy_core::QuranLogEntry::new(id, log, vec![DeedId(1)], today()).unwrap()
+    });
+    data.replace_quran_log(id, entry, changed_at).unwrap();
 }
 
 #[test]
 fn local_changes_match_the_copy_and_drop_way() {
     let store = MemoryStore::default();
-    store.save(&small()).unwrap();
+    let mut records = small();
+    // Logs 11 to 13 are live, 14 and 15 are cleared.
+    for id in 11..=13 {
+        set_log(&mut records, id, Some(0..10), 1);
+    }
+    set_log(&mut records, 14, None, 1);
+    set_log(&mut records, 15, None, 1);
+    store.save(&records).unwrap();
     let mut state = start(&store);
     let check = |state: &mut AppState| {
         let expected = local_by_copy(state);
@@ -268,6 +295,11 @@ fn local_changes_match_the_copy_and_drop_way() {
     data.set_deed_note(deed_note.id(), None, 11).unwrap();
     data.mark_revisions.remove(&(DeedId(4), yesterday));
     data.cleared_marks.insert((DeedId(5), today()), 12);
+    // Edit one log, delete one, bring one back and add one.
+    set_log(data, 12, Some(0..20), 13);
+    set_log(data, 13, None, 14);
+    set_log(data, 15, Some(30..40), 15);
+    set_log(data, 16, Some(50..60), 16);
     check(&mut state);
 }
 

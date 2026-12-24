@@ -38,7 +38,7 @@ mod supabase;
 pub use fake::FakeBackend;
 pub use incoming::{BatchRow, HeldRow};
 pub use rows::{
-    Change, DeedKey, DeedNoteRow, DeedRow, MAX_NAME_BYTES, MAX_NOTE_BYTES, Setting,
+    Change, DeedKey, DeedNoteRow, DeedRow, MAX_NAME_BYTES, MAX_NOTE_BYTES, QuranLogRow, Setting,
     StarterArchiveEdit, StarterEdit,
 };
 #[cfg(feature = "supabase")]
@@ -224,6 +224,7 @@ pub struct Sync {
 // pushing a Green edit over an account palette such as Cream on its first sync.
 // Engines built before the streak switch (0068) implicitly observed it on, the
 // default, so an upgrading device never pushes "on" over another device's "off".
+// The Quran plan (#530) is seeded with its default for the same reason.
 fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Change>, D::Error> {
     let mut observed = Vec::<Change>::deserialize(input)?;
     if !observed
@@ -238,6 +239,14 @@ fn read_observed<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Chang
         .any(|row| matches!(row, Change::Setting(Setting::ShowStreak(_))))
     {
         observed.push(Change::Setting(Setting::ShowStreak(true)));
+    }
+    if !observed
+        .iter()
+        .any(|row| matches!(row, Change::Setting(Setting::QuranPlan(_))))
+    {
+        observed.push(Change::Setting(Setting::QuranPlan(
+            werdy_store::QuranPlan::default(),
+        )));
     }
     Ok(observed)
 }
@@ -393,6 +402,14 @@ impl Sync {
                     }
                 }
                 note.deeds.sort_unstable();
+            }
+            if let Change::QuranLog { log: Some(log), .. } = change {
+                for deed in &mut log.filled {
+                    if conflicts.contains(deed) {
+                        deed.install = new_install.to_owned();
+                    }
+                }
+                log.filled.sort_unstable();
             }
             if let Change::StarterDeedAlias { from, into } = change {
                 for deed in [from, into] {
