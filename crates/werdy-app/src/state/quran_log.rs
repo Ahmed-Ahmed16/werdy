@@ -439,13 +439,11 @@ impl AppState {
                 .and_then(|deed| deed.rule_on(self.today))
                 .and_then(|rule| rule.target.as_ref())
                 .filter(|target| data.is_some_and(|data| target.unit() == data.page.page_unit));
-            target.map_or_else(
-                || match default {
-                    Some(Choice::Pages(amount)) => amount,
-                    _ => Amount::ZERO,
-                },
-                |target| target.amount(),
-            )
+            let unset = match default {
+                Some(Choice::Pages(amount)) => amount,
+                _ => Amount::ZERO,
+            };
+            target.map_or(unset, |target| target.amount())
         };
         let new = amount(Job::Memorise, data.map(|data| data.page.default_new));
         PlanView {
