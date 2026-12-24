@@ -6282,6 +6282,62 @@ span.quran-cell {
   flex: 1;
 }
 
+.quran-choices label,
+.quran-check {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-s);
+  min-block-size: var(--touch-min);
+  font-weight: var(--weight-regular);
+  touch-action: manipulation;
+}
+
+.quran-choices input,
+.quran-check input {
+  flex: none;
+  inline-size: var(--mark-icon);
+  block-size: var(--mark-icon);
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.quran-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quran-lines li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bar-gap);
+  padding-block-end: var(--gap-s);
+  border-block-end: var(--stroke-thin) solid var(--border);
+}
+
+.quran-lines li:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+.quran-lines:empty {
+  display: none;
+}
+
+.quran-lines button {
+  align-self: flex-start;
+}
+
+.quran-saved {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
 /* On a short screen or with large text the buttons scroll with the rest. */
 @media (min-height: 36em) {
   .quran-question-foot {

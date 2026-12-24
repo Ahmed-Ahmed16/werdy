@@ -166,18 +166,31 @@ fn a_deed_without_a_target_stays_done_until_its_last_log_goes() -> TestResult {
     state.toggle_set("quran")?;
     state.save_to(&store);
     let deed = state.quran_deed(Job::Memorise).ok_or("no deed")?;
-    state.log_quran(&store, &memorised(0, state.today));
-    let first = state.data.quran_logs[0].id();
-    state.save_to(&store);
-    state.log_quran(&store, &memorised(1, state.today));
-    state.save_to(&store);
+    let log = |state: &mut AppState, nth| {
+        let undo = state.log_quran(&store, &memorised(nth, state.today));
+        state.save_to(&store);
+        undo.ok_or("not logged")
+    };
+    let delete = |state: &mut AppState, id| {
+        state.delete_quran(&store, id);
+        state.save_to(&store);
+    };
+    let first = log(&mut state, 0)?.id;
+    let second = log(&mut state, 1)?.id;
     assert_eq!(mark(&state, deed), Some(Mark::Done));
 
-    state.delete_quran(&store, first);
+    delete(&mut state, first);
+    assert_eq!(mark(&state, deed), Some(Mark::Done));
+    delete(&mut state, second);
+    assert_eq!(mark(&state, deed), None);
+
+    // Taking back the log that marked it, after another one of the day came.
+    let marked = log(&mut state, 2)?;
+    let later = log(&mut state, 3)?;
+    state.undo_quran(&store, &marked);
     state.save_to(&store);
     assert_eq!(mark(&state, deed), Some(Mark::Done));
-    let second = state.data.quran_logs[0].id();
-    state.delete_quran(&store, second);
+    state.undo_quran(&store, &later);
     state.save_to(&store);
     assert_eq!(mark(&state, deed), None);
     Ok(())

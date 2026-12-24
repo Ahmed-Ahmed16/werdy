@@ -160,7 +160,7 @@ quran-pick-unit = أي قدر
 quran-unit-page = صفحة
 quran-unit-surah = سورة
 quran-unit-juz = جزء
-quran-pick-page = رقم الصفحة من 1 إلى { $total }
+quran-pick-page = رقم الصفحة من { $first } إلى { $total }
 quran-pick-part = كم منها
 quran-part-whole = الصفحة كلها
 quran-part-first = النصف الأول
@@ -170,7 +170,7 @@ quran-pick-next = متابعة
 ## Confirm
 quran-confirm-overlap = بعض هذا محفوظ من قبل.
 quran-confirm-not-held = بعض هذا لم يُعلَّم محفوظًا.
-quran-confirm-day = اليوم
+quran-confirm-day = متى
 quran-day-today = اليوم
 quran-day-yesterday = أمس
 quran-effect-count = الآن { $before }، وبعدها { $after }

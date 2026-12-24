@@ -253,7 +253,7 @@ pub fn PickDialog(on_close: EventHandler<()>, on_pick: EventHandler<NewLog>) -> 
             match chosen {
                 LogUnit::Page => rsx! {
                     label { class: "quran-field",
-                        {i18n.t_with("quran-pick-page", &[("total", FluentValue::from(data.mushaf.page_count()))])}
+                        {i18n.t_with("quran-pick-page", &[("first", FluentValue::from(1)), ("total", FluentValue::from(data.mushaf.page_count()))])}
                         input {
                             class: "quran-search",
                             id: "quran-pick-page",

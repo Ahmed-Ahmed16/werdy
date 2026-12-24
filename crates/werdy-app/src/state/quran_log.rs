@@ -256,18 +256,30 @@ impl AppState {
         if !self.drop_quran_log(undo.id) {
             return;
         }
+        let mut restored = Vec::new();
         for written in &undo.marks {
             let now = self.mark_on(written.deed, undo.day);
-            if now == written.after.map(|entry| entry.mark) {
+            // A done mark another log of the day also counts for stays.
+            let shared = now == Some(Mark::Done) && self.listed_on(written.deed, undo.day);
+            if !shared && now == written.after.map(|entry| entry.mark) {
                 self.write_mark(written.deed, undo.day, written.before);
-            } else if let Some((_, after)) = removals
-                .iter()
-                .find(|removal| removal.deed == written.deed)
-                .and_then(|removal| removal.change)
-            {
-                self.rewrite_mark(written.deed, undo.day, after);
+                restored.push(written.deed);
             }
         }
+        // Whatever changed since loses this log's part, as a delete does.
+        for removal in removals {
+            if let Some((_, after)) = removal.change
+                && !restored.contains(&removal.deed)
+            {
+                self.rewrite_mark(removal.deed, undo.day, after);
+            }
+        }
+    }
+
+    /// Whether a log of `day` lists `deed` as filled by it.
+    fn listed_on(&self, deed: DeedId, day: WerdyDay) -> bool {
+        let mut logs = self.data.quran_logs.iter();
+        logs.any(|entry| entry.log().day == Some(day) && entry.filled().contains(&deed))
     }
 
     /// What deleting a log does to the deeds it filled, when it changes any.
