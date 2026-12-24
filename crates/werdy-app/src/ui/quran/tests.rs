@@ -371,6 +371,15 @@ fn only_leaving_for_today_keeps_what_gets_the_focus_back() {
     }
 }
 
+#[test]
+fn back_returns_to_settings_when_the_page_was_opened_there() {
+    use crate::state::SettingsPage;
+
+    let from_settings = Screen::SettingsPage(SettingsPage::Quran);
+    assert_eq!(super::back_to(from_settings), Screen::Settings);
+    assert_eq!(super::back_to(Screen::Quran), Screen::Sheet);
+}
+
 /// A watched person's sheet, inside the app.
 #[component]
 fn Watched() -> Element {

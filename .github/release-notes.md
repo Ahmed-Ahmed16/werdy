@@ -2,8 +2,8 @@
 
 ### الجديد في {version}
 
-* **أذكار الصباح والمساء:** اقرأها داخل وِردي: علّم الذكر، أو المس نصه وعُدّ باللمس في أي مكان، و«علّم الكل» للباقي. يمكنك إظهار التشكيل أو إخفاؤه، والمئيات اختيارية. تصل إليها من بطاقة الأذكار في «اليوم» أو من اسم عمل الأذكار.
-* **متابعة القرآن:** صفحة جديدة تعرض ما تحفظه وما تراجعه بعد ذلك، وتسجل فيها صفحات أو سورة أو جزءًا، وتضبط خطتك، وترى تقدمك من ٦٠٤ صفحات. التسجيل اختياري. تفتحها بالضغط على اسم «حفظ جديد» أو «مراجعة المحفوظ» أو «قراءة القرآن» في «اليوم».
+* **أذكار الصباح والمساء:** اقرأها داخل وِردي: علّم الذكر، أو المس نصه وعُدّ باللمس في أي مكان، و«علّم الكل» للباقي. يمكنك إظهار التشكيل أو إخفاؤه، والمئات اختيارية. تصل إليها من بطاقة الأذكار في «اليوم» أو من اسم عمل الأذكار.
+* **متابعة القرآن:** صفحة جديدة تعرض ما تحفظه وما تراجعه بعد ذلك، وتقدمك من ٦٠٤ صفحات. التسجيل اختياري. تفتحها من الإعدادات، أو بالضغط على اسم عمل القرآن في «اليوم».
 * **أنصاف الصفحات:** الأعمال التي تُعد بالصفحات تقبل الآن كسور الصفحة، مثل عشرين صفحة ونصفًا.
 * **إصلاحات:** أسماء الأيام لا تنقسم على الهواتف الصغيرة، وأيام الأسبوع أكبر، ولا تتكدس بطاقتا التثبيت والتذكير، ويظهر «لم يبق شيء لليوم» حين لا يبقى شيء، وسهم رجوع واحد في صفحة الطالب، وزر الدفعة لا يغطي الأرقام على أصغر الهواتف، والعمل الذي أضافه الداعم لم يعد باهتًا في «أعمالي».
 * **متابعة القرآن في الدعم:** من يتابعك يرى الصفحات التي حفظتها وراجعتها، للقراءة فقط.
@@ -23,7 +23,7 @@
 ### What's new in {version}
 
 * **Morning and evening adhkar:** Read them inside werdy: check a dhikr off, or tap its text and count by tapping anywhere, and Check all marks the rest. Tashkil can be shown or hidden, and the hundreds are optional. Open them from the Adhkar card on Today or from the name of your adhkar deed.
-* **Quran tracking:** A new page shows what to memorise and revise next. Log pages, a surah or a juz, set your plan and see your progress out of 604 pages. Logging is optional. Open it by tapping New memorisation, Review what I memorised or Quran reading on Today.
+* **Quran tracking:** A new page shows what to memorise and revise next, and your progress out of 604 pages. Logging is optional. Open it from Settings, or tap the name of a Quran deed on Today.
 * **Half pages:** Deeds counted in pages now take amounts such as 20.5.
 * **Fixes:** Day names stay whole on small phones, the week days are larger, the install and reminder cards no longer pile up, and Today says when nothing is left. Also, a student's page has one back arrow, the cohort button no longer covers the numbers on the smallest phones, and a deed added by Support is no longer faded in My deeds.
 * **Quran progress in Support:** People who follow you can see which pages you memorised and revised, read only.

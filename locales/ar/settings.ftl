@@ -215,6 +215,7 @@ import-bad-not-due = هذا العمل ليس في ورقتك في ذلك الي
 import-bad-week-taken = هذا العمل مرة في الأسبوع، وفي سطر آخر من الأسبوع نفسه علامة أفضل أو العلامة نفسها في يوم أسبق.
 import-bad-same-name = عملان من أعمالك بهذا الاسم، فلا يعرف وِردي أيهما المقصود. غيّر اسم أحدهما، ثم اعرض المعاينة من جديد.
 settings-about = عن وِردي
+settings-quran-summary = الحفظ والمراجعة والتقدم
 settings-about-summary = الإصدار وروابط المشروع
 settings-about-summary-web = الإصدار والتحديثات وروابط المشروع
 about-version = الإصدار { $version }

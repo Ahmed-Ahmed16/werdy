@@ -756,7 +756,9 @@ mod tests {
                 let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
                 dom.rebuild_in_place();
                 let html = dioxus_ssr::render(&dom);
-                assert!(html.contains("settings-screen"), "{screen:?}: {html}");
+                // The Quran page has its own frame.
+                let framed = html.contains("settings-screen") || html.contains("quran-screen");
+                assert!(framed, "{screen:?}: {html}");
                 controls += html.matches("<button").count() + html.matches("<input").count();
                 bare.extend(
                     unstyled_controls(&html)

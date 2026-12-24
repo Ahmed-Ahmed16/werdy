@@ -5,7 +5,7 @@ Newest first. Each entry: the decision, why, and what would make us revisit it.
 ## 0078 (2026-12-24): 0.9.5 opens the adhkar page, the Quran page and decimals to everyone, together
 The demo switches are removed: the adhkar card and the row button, the Quran page, and typing amounts such as 20.5. They go out in one change, since the Quran plan's default of half a page is refused when decimals are off.
 
-The name of a starter adhkar deed or Quran deed on Today opens its page. Logging the Quran stays optional: its card shows on Today only after a person has used the page, a deed can still be marked by hand, and nothing asks anyone to log. The adhkar hundreds stay optional. There is no schema change and no new migration, and whole amounts are stored as before.
+The name of a starter adhkar deed or Quran deed on Today opens its page. Settings also has a Quran tracking row, so a person with no starter Quran deed can reach the page; back returns to Settings. Logging the Quran stays optional: its card shows on Today only after a person has used the page, a deed can still be marked by hand, and nothing asks anyone to log. The adhkar hundreds stay optional. There is no schema change and no new migration, and whole amounts are stored as before.
 
 Why: the owner chose one release for both pages (#528 ticket 6, #530 ticket 8). Revisit: if the owner wants logging to be required, or if someone installs an app older than 0.9.5 while others write decimals.
 

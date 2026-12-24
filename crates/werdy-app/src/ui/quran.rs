@@ -26,7 +26,7 @@ use super::context::{Actions, I18n, use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward};
 use super::sharing::read_only;
 use crate::i18n::{Language, amount_value};
-use crate::state::{AppState, NewLog, Screen, Undo};
+use crate::state::{AppState, NewLog, Screen, SettingsPage, Undo};
 use crate::{platform, quran};
 
 /// The button that opens the question again.
@@ -57,6 +57,16 @@ impl QuranUi {
     /// Nothing gets the focus back: the page was left some other way.
     pub fn forget(&mut self) {
         self.opener = None;
+    }
+}
+
+/// Where the page's back button goes: Settings when it was opened from its
+/// row there, else Today.
+fn back_to(screen: Screen) -> Screen {
+    if screen == Screen::SettingsPage(SettingsPage::Quran) {
+        Screen::Settings
+    } else {
+        Screen::Sheet
     }
 }
 
@@ -575,7 +585,7 @@ pub fn QuranScreen() -> Element {
                     id: "quran-back",
                     aria_label: i18n.t("quran-back"),
                     title: i18n.t("quran-back"),
-                    onclick: move |_| actions.view(|app| app.show_screen(Screen::Sheet)),
+                    onclick: move |_| actions.view(|app| app.show_screen(back_to(app.screen))),
                     ChevronBack {}
                 }
                 h1 { class: "day-title settings-page-title", {i18n.t("quran-title")} }

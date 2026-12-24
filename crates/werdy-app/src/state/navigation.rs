@@ -44,6 +44,8 @@ pub enum SettingsPage {
     Account,
     /// Version, updates and project links.
     About,
+    /// The Quran page, for a person with no Quran deed to open it from (#530).
+    Quran,
 }
 
 /// Screen selected in the navigation.

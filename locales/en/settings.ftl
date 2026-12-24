@@ -224,6 +224,7 @@ import-bad-not-due = This deed is not on your sheet that day.
 import-bad-week-taken = This deed is once a week, and another line that week has a better mark or the same mark on an earlier day.
 import-bad-same-name = Two of your deeds have this name, so werdy can not tell which one. Rename one of them, then show the preview again.
 settings-about = About werdy
+settings-quran-summary = Memorisation, revision and progress
 settings-about-summary = Version and project links
 settings-about-summary-web = Version, updates and project links
 about-version = Version { $version }
