@@ -24,7 +24,7 @@ use crate::adhkar::{self, Listing, Part, Reading, Said};
 use crate::state::{AppState, SaveStatus, Screen};
 use crate::{platform, ui::js_string};
 
-pub use card::AdhkarCard;
+pub use card::{AdhkarCard, DeedLink, list_opened_from};
 
 const PAGE_JS: &str = include_str!("adhkar/page.js");
 

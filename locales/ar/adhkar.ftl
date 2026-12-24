@@ -4,6 +4,7 @@ adhkar-list-evening = أذكار المساء
 
 # The card on Today
 adhkar-title = الأذكار
+adhkar-open = فتح الأذكار
 adhkar-of = { $done } من { $total }
 adhkar-start = ابدأ
 adhkar-continue = أكمل

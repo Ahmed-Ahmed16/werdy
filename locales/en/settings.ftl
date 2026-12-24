@@ -157,8 +157,7 @@ import-prompt-source-photo = The file is a photo of a handwritten or printed pap
 import-prompt-deeds = My deeds in werdy are: { $deeds }. Use these exact names when a column or row means the same deed. Keep any other deed under the name the record gives it.
 import-prompt-days = Only include days from { $first } to { $last }. Leave out every other day.
 import-prompt-dates = Write dates as YYYY-MM-DD in the Gregorian calendar. If the record uses Hijri dates, convert them. If it shows only day numbers or no year or month, stop and ask me for the month, the year and the first day before you answer.
-import-prompt-lines = For each day and deed write one line: date | deed name | value. The value is done, partial, missed, a whole number, or nothing at all when the box is empty. Do not guess a value for an empty box.
-import-prompt-lines-decimals = For each day and deed write one line: date | deed name | value. The value is done, partial, missed, a number, or nothing at all when the box is empty. A number may have up to two decimal places, such as 2.5. Do not guess a value for an empty box.
+import-prompt-lines = For each day and deed write one line: date | deed name | value. The value is done, partial, missed, a number, or nothing at all when the box is empty. A number may have up to two decimal places, such as 2.5. Do not guess a value for an empty box.
 import-prompt-wrap = Start your answer with the line WERDY IMPORT 1 and end it with the line END. Put nothing between them but those lines.
 
 ## Import: names werdy does not know (#501)
@@ -217,8 +216,7 @@ import-bad-not-three-fields = It needs three parts: date | deed | value.
 import-bad-no-date = The date is not a real YYYY-MM-DD date.
 import-bad-outside-window = The day is outside the days you can import.
 import-bad-no-deed = The deed name is missing.
-import-bad-unknown-value = The value must be done, partial, missed, a number, or empty.
-import-bad-unknown-value-decimal = The value must be done, partial, missed, a number with up to two decimal places, or empty.
+import-bad-unknown-value = The value must be done, partial, missed, a number with up to two decimal places, or empty.
 import-bad-not-whole = This deed takes whole numbers only.
 import-bad-twice = This day and deed came already on an earlier line.
 import-bad-partial-on-count = This deed counts, so it needs a number, not partial.

@@ -5,7 +5,6 @@
 use werdy_core::{
     Amount, DayStatus, DeedId, ImportDay, ImportDeed, ImportPreview, ImportRefused,
     LATE_SIGN_UP_DAYS, MarkEntry, Schedule, WerdyDay, first_markable_day, read_import_amounts,
-    read_import_daily,
 };
 use werdy_store::{DeedName, Store};
 
@@ -164,9 +163,8 @@ impl AppState {
         }
         let texts = Texts::load();
         let names = self.import_deeds_in(language);
-        let decimals = self.writes_decimals();
         Some(build_import_prompt(
-            &texts, language, source, &names, first, last, decimals,
+            &texts, language, source, &names, first, last,
         ))
     }
 
@@ -375,9 +373,6 @@ impl AppState {
                 once_a_week: rule.is_some_and(|rule| rule.schedule == Schedule::OnceAWeek),
             })
         };
-        if !self.writes_decimals() {
-            return Some(read_import_daily(text, &deeds, marks, range, &rule));
-        }
         let takes_fraction = |id: DeedId, day: WerdyDay| {
             as_read(id).is_some_and(|deed| {
                 let target = deed.rule_on(day).and_then(|rule| rule.target.as_ref());
@@ -593,7 +588,6 @@ pub fn build_import_prompt(
     names: &[String],
     first: WerdyDay,
     last: WerdyDay,
-    decimals: bool,
 ) -> String {
     use fluent_bundle::FluentValue;
     let separator = texts.get(language, "import-prompt-name-separator", &[]);
@@ -616,15 +610,7 @@ pub fn build_import_prompt(
             ],
         ),
         texts.get(language, "import-prompt-dates", &[]),
-        texts.get(
-            language,
-            if decimals {
-                "import-prompt-lines-decimals"
-            } else {
-                "import-prompt-lines"
-            },
-            &[],
-        ),
+        texts.get(language, "import-prompt-lines", &[]),
         texts.get(language, "import-prompt-wrap", &[]),
     ];
     strip_isolation(&paragraphs.join("\n\n"))

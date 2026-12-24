@@ -6083,8 +6083,9 @@ span.quran-cell {
   touch-action: manipulation;
 }
 
-/* A Quran deed's name on the sheet opens the page. */
-.quran-open {
+/* A Quran or adhkar deed's name on the sheet opens its page. */
+.quran-open,
+.adhkar-open {
   display: inline-flex;
   align-items: center;
   gap: var(--gap-xs);
@@ -6096,7 +6097,8 @@ span.quran-cell {
   text-align: start;
 }
 
-.quran-open .icon {
+.quran-open .icon,
+.adhkar-open .icon {
   inline-size: var(--mark-icon);
   block-size: var(--mark-icon);
   color: var(--primary);

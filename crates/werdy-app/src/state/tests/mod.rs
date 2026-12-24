@@ -2560,7 +2560,7 @@ fn renaming_a_deed_keeps_its_decimal_target() -> TestResult {
 }
 
 #[test]
-fn adding_a_pages_target_to_a_half_done_deed_writes_a_whole_count() -> TestResult {
+fn adding_a_pages_target_to_a_half_done_deed_writes_half_a_page() -> TestResult {
     let mut state = started(&MemoryStore::default())?;
     let id = DeedId(1);
     state.tap(id, Tap::Partial);
@@ -2571,8 +2571,7 @@ fn adding_a_pages_target_to_a_half_done_deed_writes_a_whole_count() -> TestResul
 
     state.save_deed(Some(id), &draft)?;
 
-    // Half a page would be a decimal, which nothing here writes yet (#530).
-    assert_eq!(state.mark(id), Some(Mark::Count(Amount::whole(1))));
+    assert_eq!(state.mark(id), Amount::from_hundredths(50).map(Mark::Count));
     Ok(())
 }
 

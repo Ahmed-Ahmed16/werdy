@@ -804,32 +804,70 @@ mod tests {
             assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected)), "the Notifications page did not mount in {mode:?}");
         }
     }
-    // Until the adhkar ship (#528 ticket 6), nothing shows outside the demo.
+    /// An account from before 0.9.5, with whole numbers, opens with nothing
+    /// lost: both pages can be reached and Today asks nothing.
     #[test]
     #[allow(clippy::unwrap_used)]
-    fn the_adhkar_card_shows_in_the_demo_only() {
+    fn an_account_with_records_opens_unchanged_with_both_pages() {
         use dioxus::prelude::*;
         #[component]
-        fn ShellHarness(mode: DataMode) -> Element {
+        fn ShellHarness() -> Element {
             let texts = use_hook(|| Rc::new(crate::i18n::Texts::load()));
             use_context_provider(|| texts);
-            let account = use_hook(|| Rc::new(demo_store()));
+            let account = use_hook(|| {
+                let store = demo_store();
+                let today = demo_today().unwrap();
+                let mut saved = werdy_store::OwnerData {
+                    first_run_complete: true,
+                    last_seen_version: Some("0.9.0".to_owned()),
+                    ..Default::default()
+                };
+                saved.settings.language = "en".into();
+                let catalog = crate::editor_data::catalog().unwrap();
+                for key in ["morning_adhkar", "quran_memorising"] {
+                    let mut rule = crate::starter::rule(catalog.deed(key).unwrap()).unwrap();
+                    // One slot, so no row is folded away at any hour.
+                    rule.slot = werdy_core::SlotKey::new("morning");
+                    let id = saved.next_deed_id();
+                    saved.last_deed_id = id.0;
+                    saved.deeds.push(werdy_core::Deed::new(id, today, rule));
+                    saved.names.insert(
+                        id,
+                        werdy_store::DeedName::Key(catalog.deed(key).unwrap().name.clone()),
+                    );
+                    saved.starter_keys.insert(id, key.into());
+                }
+                let id = saved.deeds[1].id;
+                let count = werdy_core::Mark::Count(werdy_core::Amount::whole(5));
+                let entry = werdy_core::MarkEntry::new(count, today);
+                saved.set_mark(id, today, Some(entry), 1);
+                store.save(&saved).unwrap();
+                Rc::new(store)
+            });
             use_context_provider(|| crate::account::runtime::AccountHandle(account.clone()));
             let initial = use_hook(|| {
-                let mut state = start_app_state(mode, &account).unwrap();
-                state.data.first_run_complete = true;
-                state.screen = crate::state::Screen::Sheet;
+                let saved = account.load().unwrap().unwrap();
+                let state = start_app_state(DataMode::Normal, &account).unwrap();
+                assert!(state.data.deeds == saved.deeds, "the deeds changed");
+                assert!(state.data.marks == saved.marks, "the marks changed");
                 state
             });
             let store: Rc<dyn werdy_store::Store> = account;
-            rsx! { super::Shell { initial, store: super::StoreHandle(store), mode } }
+            rsx! { super::Shell { initial, store: super::StoreHandle(store), mode: DataMode::Normal } }
         }
-        for (mode, shown) in [(DataMode::Normal, false), (DataMode::Demo, true)] {
-            let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
-            dom.rebuild_in_place();
-            let html = dioxus_ssr::render(&dom);
-            assert!(html.contains("today-card"), "{mode:?}: {html}");
-            assert_eq!(html.contains("adhkar-card"), shown, "{mode:?}");
+        let mut dom = VirtualDom::new(ShellHarness);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        for shown in [
+            "adhkar-card",
+            "class=\"adhkar-open\"",
+            "class=\"quran-open\"",
+        ] {
+            assert!(html.contains(shown), "{shown}: {html}");
+        }
+        // The Quran question waits on its page, and its card until it is used.
+        for hidden in ["quran-before", "class=\"quran-card\"", "demo-banner"] {
+            assert!(!html.contains(hidden), "{hidden}: {html}");
         }
     }
 
@@ -1142,7 +1180,6 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
     use_context_provider(|| Signal::new(adhkar::AdhkarUi::default()));
     use_context_provider(|| Signal::new(quran::QuranUi::default()));
-    use_context_provider(|| quran::QuranSwitch::of(mode));
     // One record of counts for the card, the screen and the demo's Reset.
     let adhkar_phone = use_context_provider(|| {
         let text = platform::open_adhkar_store(mode);
@@ -1301,8 +1338,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                         header::DayHeader {}
                         div { class: "sheet-aside",
                             summary::TodayCard {}
-                            // Only the demo until the adhkar ship (#528 ticket 6).
-                            if mode == platform::DataMode::Demo { adhkar::AdhkarCard {} }
+                            adhkar::AdhkarCard {}
                             quran::QuranCard {}
                             if wide_layout() { summary::WeekCard {} }
                         }

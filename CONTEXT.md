@@ -100,6 +100,20 @@ _Avoid_: marked, checked (a mark is for deeds)
 The optional adhkar said 100 times.
 _Avoid_: group (taken by the daily sheet)
 
+## Quran
+
+**Quran log**:
+One entry of what a person memorised or revised: pages, a surah or a juz. It is optional. It may fill the matching deed for the day, and it can be undone or deleted.
+_Avoid_: session, record (taken by the owner's records), mark (a mark is for deeds)
+
+**Memorised before**:
+What a person says they had memorised before werdy. It has no date, fills no deed, and is asked once.
+_Avoid_: import (taken by past marks), initial log
+
+**Plan**:
+The daily amounts to memorise and to revise, the direction to memorise in, and whether new memorisation is paused. The amounts are the targets of the two deeds.
+_Avoid_: goal, schedule (taken by the days a deed is due)
+
 ## Days and marks
 
 **werdy day**:

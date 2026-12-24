@@ -1,5 +1,4 @@
-//! Writing amounts such as 20.5 (#530): the switch, and the places of a
-//! deed's unit.
+//! Writing amounts such as 20.5 (#530), in the places a deed's unit takes.
 
 use werdy_core::{
     Amount, BadReason, CategoryKey, Deed, DeedId, DeedRule, Mark, Schedule, SlotKey, Target,
@@ -15,8 +14,7 @@ fn amount(hundredths: u64) -> Amount {
     Amount::from_hundredths(hundredths).unwrap_or_else(|| unreachable!())
 }
 
-/// A deed counted toward `target` in `unit`, with `mark` on its only day,
-/// in a copy that writes decimals.
+/// A deed counted toward `target` in `unit`, with `mark` on its only day.
 #[allow(clippy::unwrap_used)]
 fn counted(target: Amount, unit: &str, mark: Option<Mark>) -> AppState {
     let day = WerdyDay::new(2026, 12, 9).unwrap();
@@ -37,27 +35,16 @@ fn counted(target: Amount, unit: &str, mark: Option<Mark>) -> AppState {
     let entry = mark.map(|mark| MarkEntry::new(mark, day));
     records.set_mark(DeedId(1), day, entry, 1);
     store.save(&records).unwrap();
-    let mut app = AppState::start(&store, day, vec![SlotKey::new("fajr")]);
-    app.write_decimals = true;
-    app
+    AppState::start(&store, day, vec![SlotKey::new("fajr")])
 }
 
 #[test]
-fn decimals_are_written_only_with_the_switch_on_or_in_the_demo() {
-    let mut app = counted(amount(2000), "pages", None);
-    assert!(app.writes_decimals());
+fn the_unit_decides_how_many_places_an_amount_takes() {
+    let app = counted(amount(2000), "pages", None);
     assert_eq!(app.places("pages"), 2);
     for unit in ["times", "rakaat", "hours", "no_such_unit"] {
         assert_eq!(app.places(unit), 0, "{unit}");
     }
-
-    app.write_decimals = false;
-    assert!(!app.writes_decimals());
-    assert_eq!(app.places("pages"), 0);
-
-    app.data.demo_generation = Some("demo".to_owned());
-    assert!(app.writes_decimals());
-    assert_eq!(app.places("pages"), 2);
 }
 
 #[test]
@@ -158,15 +145,6 @@ fn a_fraction_already_on_a_whole_unit_survives_an_unrelated_save() {
 }
 
 #[test]
-fn with_the_switch_off_the_target_saves_as_it_did() {
-    let mut app = counted(amount(2050), "pages", None);
-    app.write_decimals = false;
-    let draft = retyped(&app, "times", None);
-    assert_eq!(app.save_deed(Some(DeedId(1)), &draft), Ok(DeedId(1)));
-    assert!(!app.types_target(None, amount(2050), "pages"));
-}
-
-#[test]
 fn the_field_shows_for_a_unit_with_decimals_and_stays_while_typing() {
     let app = counted(amount(100), "pages", None);
     assert!(app.types_target(None, amount(100), "pages"));
@@ -209,33 +187,25 @@ fn a_typed_target_for_a_new_deed_is_checked_against_its_unit() {
 
 #[test]
 fn a_partial_becomes_half_a_page_where_the_unit_takes_it() {
-    for (on, count) in [(true, 50), (false, 100)] {
-        let mut app = counted(amount(100), "pages", None);
-        app.write_decimals = on;
-        // The deed starts with a button mark, then gets a 1 page target.
-        let mut draft = retyped(&app, "pages", None);
-        draft.target_enabled = false;
-        assert_eq!(app.save_deed(Some(DeedId(1)), &draft), Ok(DeedId(1)));
-        app.tap(DeedId(1), Tap::Partial);
-        let mut draft = retyped(&app, "pages", None);
-        draft.target_enabled = true;
-        draft.target_amount = amount(100);
-        assert_eq!(app.save_deed(Some(DeedId(1)), &draft), Ok(DeedId(1)));
-        assert_eq!(
-            app.mark(DeedId(1)),
-            Some(Mark::Count(amount(count))),
-            "{on}"
-        );
-    }
+    let mut app = counted(amount(100), "pages", None);
+    // The deed starts with a button mark, then gets a 1 page target.
+    let mut draft = retyped(&app, "pages", None);
+    draft.target_enabled = false;
+    assert_eq!(app.save_deed(Some(DeedId(1)), &draft), Ok(DeedId(1)));
+    app.tap(DeedId(1), Tap::Partial);
+    let mut draft = retyped(&app, "pages", None);
+    draft.target_enabled = true;
+    draft.target_amount = amount(100);
+    assert_eq!(app.save_deed(Some(DeedId(1)), &draft), Ok(DeedId(1)));
+    assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(amount(50))));
 }
 
 /// Signed up on 2026-12-15 with the five prayers, a "Reading" deed counted in
-/// pages and a "Dhikr" deed counted in times, in a copy that writes decimals.
+/// pages and a "Dhikr" deed counted in times.
 #[allow(clippy::unwrap_used)]
 fn importing() -> AppState {
     let day = WerdyDay::new(2026, 12, 15).unwrap();
     let mut app = AppState::start(&MemoryStore::default(), day, crate::starter::slot_order());
-    app.write_decimals = true;
     app.toggle_set("five_prayers").unwrap();
     app.finish_first_run(Screen::Sheet);
     for (name, unit) in [("Reading", "pages"), ("Dhikr", "times")] {
@@ -264,17 +234,11 @@ fn preview(app: &AppState, text: &str) -> ImportPreview {
 #[test]
 fn an_import_reads_a_decimal_for_a_deed_in_a_unit_that_takes_it() {
     let text = "2026-12-01 | Reading | ٢٠٫٥\n2026-12-01 | Dhikr | 0.5";
-    let mut app = importing();
+    let app = importing();
     let read = preview(&app, text);
     assert_eq!(read.fills.len(), 1);
     assert_eq!(read.fills[0].mark, Mark::Count(amount(2050)));
     assert_eq!(read.bad[0].reason, BadReason::NotWhole);
-
-    app.write_decimals = false;
-    let read = preview(&app, text);
-    assert!(read.fills.is_empty());
-    assert_eq!(read.bad[0].reason, BadReason::UnknownValue);
-    assert_eq!(read.bad[1].reason, BadReason::UnknownValue);
 }
 
 #[test]
@@ -302,7 +266,7 @@ fn a_new_name_with_a_fraction_can_become_a_pages_deed() {
 #[test]
 #[allow(clippy::unwrap_used)]
 fn the_import_prompt_asks_for_any_number_where_decimals_are_read() {
-    let mut app = importing();
+    let app = importing();
     let prompt = |app: &AppState, language| {
         app.import_prompt(language, ImportSource::Spreadsheet)
             .unwrap()
@@ -314,10 +278,6 @@ fn the_import_prompt_asks_for_any_number_where_decimals_are_read() {
     );
     assert!(!english.contains("whole number"), "{english}");
     assert!(!prompt(&app, Language::Arabic).contains("رقم صحيح"));
-
-    app.write_decimals = false;
-    assert!(prompt(&app, Language::English).contains("a whole number"));
-    assert!(prompt(&app, Language::Arabic).contains("رقم صحيح"));
 }
 
 #[test]
@@ -325,22 +285,19 @@ fn the_import_prompt_asks_for_any_number_where_decimals_are_read() {
 fn typing_the_same_amount_again_keeps_the_day_it_was_entered() {
     let logged = WerdyDay::new(2026, 12, 9).unwrap();
     let today = WerdyDay::new(2026, 12, 20).unwrap();
-    for (unit, on, held, text, entered_on) in [
-        ("pages", true, 550, "5.5", logged),
-        ("pages", true, 550, "٥٫٥", logged),
-        ("pages", true, 2000, "20", logged),
-        ("pages", true, 550, "6.5", today),
-        // Whole units, and every unit with the switch off, write the entry
-        // again as before.
-        ("times", true, 2000, "20", today),
-        ("pages", false, 2000, "20", today),
+    for (unit, held, text, entered_on) in [
+        ("pages", 550, "5.5", logged),
+        ("pages", 550, "٥٫٥", logged),
+        ("pages", 2000, "20", logged),
+        ("pages", 550, "6.5", today),
+        // Whole units write the entry again as before.
+        ("times", 2000, "20", today),
     ] {
         let mut app = counted(amount(10_000), unit, Some(Mark::Count(amount(held))));
-        app.write_decimals = on;
         app.today = today;
         assert!(app.type_count(DeedId(1), text), "{text}");
         let entry = app.data.marks.get(&(DeedId(1), logged)).unwrap();
-        assert_eq!(entry.entered_on, entered_on, "{unit} {on} {text}");
+        assert_eq!(entry.entered_on, entered_on, "{unit} {text}");
     }
 }
 

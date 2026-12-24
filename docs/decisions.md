@@ -2,10 +2,17 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0078 (2026-12-24): 0.9.5 opens the adhkar page, the Quran page and decimals to everyone, together
+The demo switches are removed: the adhkar card and the row button, the Quran page, and typing amounts such as 20.5. They go out in one change, since the Quran plan's default of half a page is refused when decimals are off.
+
+The name of a starter adhkar deed or Quran deed on Today opens its page. Logging the Quran stays optional: its card shows on Today only after a person has used the page, a deed can still be marked by hand, and nothing asks anyone to log. The adhkar hundreds stay optional. There is no schema change and no new migration, and whole amounts are stored as before.
+
+Why: the owner chose one release for both pages (#528 ticket 6, #530 ticket 8). Revisit: if the owner wants logging to be required, or if someone installs an app older than 0.9.5 while others write decimals.
+
 ## 0077 (2026-12-24): Amounts in pages take decimals, so "whole numbers only" means whole units only
 A deed counted in pages takes amounts with up to two decimal places, such as 20.5. Times, rakaat and hours stay whole. The unit decides, through `places` in `data/starter-sets.toml`. This changes one part of the owner's counter rule of 2026-10-28 (`docs/context/werd-behaviour.md`): direct entry accepted whole numbers only, and that limit now holds only for a whole unit. Nothing typed is ever rounded. A fraction for a whole unit is refused with a message.
 
-Writing decimals stays behind `WRITE_DECIMALS` in the app until the owner says 0.9.5 is ready, since a merge publishes the web app. The demo has it on. The full spec is issue #530.
+Until 0.9.5, writing decimals stayed behind a switch in the app, on only in the demo; 0078 removed it. The full spec is issue #530.
 
 Why: half a page and 20.5 pages are real amounts. Revisit: if another unit needs fractions, give it places.
 

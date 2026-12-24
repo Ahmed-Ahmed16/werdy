@@ -1,6 +1,39 @@
 {
   "releases": [
     {
+      "version": "0.9.5",
+      "groups": [
+        {
+          "section": "sheet",
+          "notes": [
+            "whats-new-0-9-5-adhkar",
+            "whats-new-0-9-5-quran",
+            "whats-new-0-9-5-decimals",
+            "whats-new-0-9-5-today-fixes"
+          ]
+        },
+        {
+          "section": "support",
+          "notes": [
+            "whats-new-0-9-5-support-quran",
+            "whats-new-0-9-5-support-fixes"
+          ]
+        },
+        {
+          "section": "reports",
+          "notes": [
+            "whats-new-0-9-5-reports-fixes"
+          ]
+        },
+        {
+          "section": "settings",
+          "notes": [
+            "whats-new-0-9-5-about"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.9.0",
       "groups": [
         {

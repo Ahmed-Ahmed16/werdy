@@ -587,7 +587,9 @@ fn DeedRow(row: SheetRow) -> Element {
         li {
             div { class: "deed-row", role: "group", aria_labelledby: "deed-name-{deed_id.0}",
                 div { class: "deed-identity",
-                    if super::quran::opens_from(&state.read(), deed_id) {
+                    if let Some(list) = super::adhkar::list_opened_from(&state.read(), deed_id) {
+                        super::adhkar::DeedLink { deed_id, name: name.clone(), list }
+                    } else if super::quran::opens_from(&state.read(), deed_id) {
                         super::quran::DeedLink { deed_id, name: name.clone() }
                     } else {
                         span { class: "deed-name", id: "deed-name-{deed_id.0}", "{name}" }

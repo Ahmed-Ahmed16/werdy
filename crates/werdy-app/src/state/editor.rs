@@ -188,7 +188,7 @@ impl AppState {
         unit: &str,
     ) -> Result<Amount, EditorError> {
         let amount = typed_or(typed, amount)?;
-        if self.writes_decimals() && !amount.fits(self.places(unit)) {
+        if !amount.fits(self.places(unit)) {
             return Err(EditorError::FractionTarget);
         }
         Ok(amount)
@@ -197,8 +197,7 @@ impl AppState {
     /// Whether a target shows as a field to type in: for a unit with
     /// decimals, for a fraction that must be typed again, and once typed in.
     pub fn types_target(&self, typed: Option<&str>, amount: Amount, unit: &str) -> bool {
-        self.writes_decimals()
-            && (typed.is_some() || self.places(unit) > 0 || amount.as_whole().is_none())
+        typed.is_some() || self.places(unit) > 0 || amount.as_whole().is_none()
     }
 
     /// Returns the stored name of a deed.
