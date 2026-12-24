@@ -205,7 +205,8 @@ impl Mushaf {
         })
     }
 
-    /// The unmemorised half ayahs to take next, up to `amount`.
+    /// The unmemorised half ayahs to take next, until `amount` is reached.
+    /// Only whole half ayahs are taken, so the last one may pass it.
     pub fn next_to_memorise(
         &self,
         memorised: &HalfAyahs,
@@ -233,7 +234,8 @@ impl Mushaf {
 
     /// What is left of today's `plan` of revision.
     /// Memorised pages not seen today are offered whole: first those with no
-    /// date, then the longest unseen, ties in mushaf order.
+    /// date, then the longest unseen, ties in mushaf order. A page dated after
+    /// today, from a device whose clock is ahead, counts as just seen.
     pub fn next_to_revise(&self, logs: &[QuranLog], today: WerdyDay, plan: Amount) -> Revision {
         let revised_today = self.amount_revised_on(logs, today);
         let mut short_of = plan.saturating_sub(revised_today).hundredths();
