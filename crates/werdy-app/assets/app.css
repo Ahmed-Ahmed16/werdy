@@ -3621,6 +3621,11 @@ button.report-dot-button:focus-visible {
   border-top: 1px solid var(--border);
 }
 
+/* A deed added by Support cannot be opened, but stays as readable as the rest. */
+.deeds-row-main:disabled {
+  opacity: 1;
+}
+
 .deeds-row-main {
   flex: 1;
   min-width: 0;
@@ -4950,6 +4955,10 @@ button.report-dot-button:focus-visible {
 @media (max-width: 839px) {
   /* Keep the button above the bottom navigation bar. */
   .cohort-fab { bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-m)); }
+}
+@media (max-width: 359px) {
+  /* No room to float over the cards: the button takes its place in the page. */
+  .cohort-fab { position: static; }
 }
 .cohort-student-head { display: flex; align-items: center; gap: var(--gap-s); }
 .cohort-student-head .icon { width: 1.5rem; height: 1.5rem; }

@@ -291,6 +291,27 @@ fn mark_touch_sized(css: &str, selector: &str) -> bool {
     })
 }
 
+/// The global rule fades every disabled button to 0.4. A deed added by
+/// Support cannot be edited, but it must still be readable.
+#[test]
+fn a_locked_deed_row_is_not_faded() {
+    assert!(
+        rule_body(APP_CSS, ".deeds-row-main:disabled")
+            .is_some_and(|body| has_declaration(body, "opacity", "1"))
+    );
+}
+
+/// On the narrowest phones the floating button covered the summary cards.
+#[test]
+fn the_cohort_button_stops_floating_on_the_narrowest_phones() {
+    assert!(media_rule_has(
+        APP_CSS,
+        "(max-width: 359px)",
+        ".cohort-fab",
+        ("position", "static")
+    ));
+}
+
 #[test]
 fn responsive_rules_cover_phone_tablet_and_wide_web() {
     let tablet = media_block(APP_CSS, "(min-width: 600px)").expect("tablet rules");

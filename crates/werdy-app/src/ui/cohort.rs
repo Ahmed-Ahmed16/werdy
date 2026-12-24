@@ -100,6 +100,11 @@ impl CohortHandle {
         self.source.borrow().students(cohort)
     }
 
+    /// The demo's own day times. A live cohort has them in its snapshot.
+    fn demo_flag_context(&self) -> Option<werdy_sync::CohortFlagContext> {
+        self.source.borrow().demo_flag_context()
+    }
+
     fn roster_size(&self, cohort: &str) -> usize {
         self.current_live().map_or_else(
             || {
@@ -692,9 +697,11 @@ pub fn CohortDashboard() -> Element {
         None
     };
     let live = handle.current_live().map(|live| live.borrow());
+    let demo_context = handle.demo_flag_context();
     let flag_context = live
         .as_ref()
-        .and_then(|live| live.snapshot.flag_context.as_ref());
+        .and_then(|live| live.snapshot.flag_context.as_ref())
+        .or(demo_context.as_ref());
     let rows = handle.dashboard_rows(&students, today, flag_context);
     let failed = students_without_rows(&students, &rows);
     let summary = if unavailable.is_empty() && rows.len() == students.len() {
@@ -894,9 +901,11 @@ fn StudentScreen(id: String) -> Element {
     let scope = DeedScope::Student(student.id.clone());
     let flagged = {
         let live = handle.current_live().map(|live| live.borrow());
+        let demo_context = handle.demo_flag_context();
         let context = live
             .as_ref()
-            .and_then(|live| live.snapshot.flag_context.as_ref());
+            .and_then(|live| live.snapshot.flag_context.as_ref())
+            .or(demo_context.as_ref());
         dashboard_rows(std::slice::from_ref(&student), today, context)
             .first()
             .is_some_and(|row| row.flag == FlagState::Flagged)

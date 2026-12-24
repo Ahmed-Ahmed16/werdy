@@ -119,6 +119,25 @@ fn dashboard_puts_expired_boundary_runs_first_and_keeps_unseen_students_unknown(
 }
 
 #[test]
+fn every_demo_student_has_day_times_and_the_silent_ones_are_flagged() -> Result {
+    use werdy_core::FlagState;
+
+    let source = demo()?;
+    let context = source.demo_flag_context();
+    let students = source.students("cohort-1");
+    let rows = super::dashboard_rows(&students, today()?, context.as_ref());
+    let flagged: Vec<_> = rows
+        .iter()
+        .filter(|row| row.flag == FlagState::Flagged)
+        .map(|row| (row.name.as_str(), row.under_logged_days))
+        .collect();
+    // The two students the demo leaves silent, for 4 and 2 days.
+    assert_eq!(flagged, [("خالد", 4), ("يوسف", 2)]);
+    assert!(rows.iter().all(|row| row.flag != FlagState::Unknown));
+    Ok(())
+}
+
+#[test]
 fn an_invalid_boundary_plan_keeps_the_students_scores_and_marks() -> Result {
     use werdy_core::{DayBoundaryPlan, FlagState};
 
