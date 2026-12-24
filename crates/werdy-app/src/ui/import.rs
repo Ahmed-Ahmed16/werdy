@@ -103,7 +103,6 @@ fn BadLineRow(
     text: String,
     reason: BadReason,
     skipped: bool,
-    // Whether this import reads amounts such as 20.5.
     on_fix: EventHandler<String>,
     on_skip: EventHandler<bool>,
 ) -> Element {

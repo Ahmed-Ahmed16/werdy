@@ -43,13 +43,26 @@ pub fn list_opened_from(app: &AppState, deed: DeedId) -> Option<&'static str> {
         .map(|list| list.key.as_str())
 }
 
+fn link_id(deed: DeedId) -> String {
+    format!("adhkar-open-{}", deed.0)
+}
+
+/// A folded section hides the name that opened a list, so opening the section
+/// later must not move the focus to it.
+pub fn forget_hidden_opener(mut ui: Signal<AdhkarUi>, mut hidden: impl Iterator<Item = DeedId>) {
+    let opener = ui.peek().opener.clone();
+    if opener.is_some_and(|opener| hidden.any(|deed| opener == link_id(deed))) {
+        ui.write().opener = None;
+    }
+}
+
 /// The name of an adhkar deed on its row, as the way into its list.
 #[component]
 pub fn DeedLink(deed_id: DeedId, name: String, list: &'static str) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let ui = use_context::<Signal<AdhkarUi>>();
-    let id = format!("adhkar-open-{}", deed_id.0);
+    let id = link_id(deed_id);
     let opener = id.clone();
 
     rsx! {

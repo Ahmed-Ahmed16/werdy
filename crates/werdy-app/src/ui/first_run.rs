@@ -318,6 +318,7 @@ pub fn WatcherStep() -> Element {
                 section { class: "first-run-card",
                     if account.signed_in {
                         super::sharing::WatchRequestForm { standalone: true }
+                        p { class: "settings-help", {i18n.t("quran-sharing-note")} }
                     } else {
                         p { {i18n.t("sharing-signin")} }
                         super::account::SignInButton {}

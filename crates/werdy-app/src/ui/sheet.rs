@@ -504,6 +504,12 @@ fn SlotGroup(
     let unmarked = unmarked_slot_deed_ids(&slot.rows);
     let show_done_rest = open && !unmarked.is_empty() && !super::sharing::read_only();
     let key = slot.slot.clone();
+    let adhkar = try_use_context::<Signal<super::adhkar::AdhkarUi>>();
+    use_hook(|| {
+        if let (false, Some(ui)) = (open, adhkar) {
+            super::adhkar::forget_hidden_opener(ui, slot.rows.iter().map(|row| row.deed_id));
+        }
+    });
 
     rsx! {
         div { class: "slot",
@@ -741,6 +747,62 @@ mod tests {
         }
         let mut dom = VirtualDom::new(root);
         dom.rebuild_in_place();
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_folded_section_forgets_the_name_that_opened_a_list() {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey, WerdyDay};
+        use werdy_store::{MemoryStore, Store};
+
+        use super::{AppState, DeedId, Sheet, provide_fold_choices};
+        use crate::state::Tap;
+        use crate::ui::adhkar::AdhkarUi;
+        use crate::ui::context::Actions;
+
+        fn app() -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let today = WerdyDay::new(2026, 12, 9).unwrap();
+            let state = use_signal(|| {
+                let slot = SlotKey::new("fajr");
+                let mut app = AppState::start(&MemoryStore::default(), today, vec![slot.clone()]);
+                app.data.first_run_complete = true;
+                app.data.deeds.push(Deed::new(
+                    DeedId(1),
+                    today,
+                    DeedRule {
+                        schedule: Schedule::EveryDay,
+                        target: None,
+                        category: CategoryKey::new("worship"),
+                        slot,
+                    },
+                ));
+                app.tap(DeedId(1), Tap::Done);
+                app
+            });
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            use_context_provider(|| Signal::new("fajr"));
+            use_context_provider(|| {
+                Signal::new(AdhkarUi {
+                    opener: Some("adhkar-open-1".to_owned()),
+                    ..AdhkarUi::default()
+                })
+            });
+            provide_fold_choices(today);
+            rsx! { Sheet {} }
+        }
+
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        assert!(!dioxus_ssr::render(&dom).contains(r#"id="slot-rows-fajr""#));
+        let ui = dom.in_scope(ScopeId::APP, consume_context::<Signal<AdhkarUi>>);
+        let opener = dom.in_scope(ScopeId::APP, || ui.peek().opener.clone());
+        assert_eq!(opener, None);
     }
 
     #[test]
