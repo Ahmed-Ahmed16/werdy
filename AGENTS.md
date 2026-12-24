@@ -37,9 +37,9 @@ The owner is learning Rust and AI assisted engineering through this project.
 
 ## 5. Workflow (planned)
 
-Align (`grill-with-docs`) → design → spec (`to-spec`) → tickets (`to-tickets`) → implement one ticket (`tdd`) → guards (`clean-code-guard`, `test-guard`, `docs-guard`) → two model PR review (`debate-review`, `babysit-pr`). The owner merges. Automation grows only as trust in the tests grows.
+Align (`grill-with-docs`) → design → spec (`to-spec`) → tickets (`to-tickets`) → implement one ticket (`tdd`) → guards (`clean-code-guard`, `test-guard`, `docs-guard`) → one independent Claude review as the final step → merge (rules in `CLAUDE.md`). Automation grows only as trust in the tests grows.
 
-CodeRabbit reviews every PR automatically and reads `.coderabbit.yaml`, which repeats the rules of this file for it. It is an extra reviewer; the debate review is the gate before a merge. When a rule here changes, update `.coderabbit.yaml` too.
+CodeRabbit reviews every PR automatically and reads `.coderabbit.yaml`, which repeats the rules of this file for it. It is an extra reviewer; the independent Claude review is the gate before a merge. When a rule here changes, update `.coderabbit.yaml` too.
 
 ## 6. Tool kit
 
@@ -49,13 +49,15 @@ Agent skills installed on 2026-10-27 with `npx skills@latest add <repo> -a claud
 | --- | --- | --- |
 | [mattpocock/skills](https://github.com/mattpocock/skills) | `grill-with-docs`, `grilling`, `domain-modeling`, `wayfinder`, `to-spec`, `to-tickets`, `triage`, `implement-spec`, `implement`, `tdd`, `codebase-design`, `pr`, `prototype`, `research`, `setup-matt-pocock-skills` | Align, spec, tickets, test first implementation. `pr`, `prototype` and `research` are installed because the others call them |
 | [amElnagdy/guard-skills](https://github.com/amElnagdy/guard-skills) | `clean-code-guard`, `test-guard`, `docs-guard` | Review gates after code, tests or docs change |
-| [amElnagdy/review-skills](https://github.com/amElnagdy/review-skills) | `debate-review`, `babysit-pr` | Two model PR review and following a PR through bot reviews |
-| [amElnagdy/delegate-skills](https://github.com/amElnagdy/delegate-skills) | `delegate-setup` and the `*-delegate` skills for each supported CLI | Required by `review-skills`. Lanes set globally on 2026-10-27 (Codex: `coding`, `fast`, `plan-debate`, `review-debate`; Claude: `review-main`). The implementer for a task is whichever of Claude or Codex has more weekly usage left; on a tie, Claude |
+| [amElnagdy/review-skills](https://github.com/amElnagdy/review-skills) | `debate-review`, `babysit-pr` | Following a PR through bot reviews. `debate-review` is not used since 2026-12-24: only Claude models work on this project |
+| [amElnagdy/delegate-skills](https://github.com/amElnagdy/delegate-skills) | `delegate-setup` and the `*-delegate` skills for each supported CLI | Required by `review-skills`. Lanes set globally on 2026-10-27 (Codex: `coding`, `fast`, `plan-debate`, `review-debate`; Claude: `review-main`). Not used since 2026-12-24: only Claude models work on this project |
 | [emilkowalski/skills](https://github.com/emilkowalski/skills) | `ui-research` | Research how good products solve a UI problem before a UI prototype. Installed on 2026-12-23. The install command on its page is `npx skills@latest add emilkowalski/skills --skill ui-research`. Our copy was placed by hand, so that the lock file keeps its format, and is the file at commit `82d613b20ae1ef6e8c1951232d8f8edabf784f95` (MIT) |
 
 Local change: in our copies of eight Pocock skills (`grill-with-docs`, `to-spec`, `to-tickets`, `implement`, `implement-spec`, `triage`, `wayfinder`, `setup-matt-pocock-skills`) the `disable-model-invocation: true` line was removed on 2026-10-27, so the agent can start them when the owner asks. Rule: the agent starts these only on the owner's request, never on its own. `npx skills update` restores the line; remove it again after an update.
 
-Not installed: Pocock's `code-review` (its name clashes with Claude Code's own `/code-review`, and `debate-review` covers the job).
+Local change (owner, 2026-12-24): `debate-review` has `disable-model-invocation: true`, so no agent starts it on its own, and `babysit-pr` has a note at the top that forbids the debate review and Codex. Add both again after an update.
+
+Not installed: Pocock's `code-review` (its name clashes with Claude Code's own `/code-review`).
 
 **REA (morluto/rea), owner runs it.** Its setup is interactive, so the owner runs `npx rea-agents setup` himself in a terminal and declines the Hopper install: Werd's web app is plain JavaScript, so no native disassembler is needed. Clean room limit: use REA to observe behaviour (screens, flows, what a request does), never to copy code or text into werdy. Whoever reads Werd's code does not write the matching werdy code from it.
 
