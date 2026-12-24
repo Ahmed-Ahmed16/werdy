@@ -162,7 +162,7 @@ pub use quran::{
     Direction, HalfAyahs, LogFill, Mushaf, PageHalf, QURAN_HALF_AYAHS, QuranLog, QuranLogKind,
     Revision, mark_after_delete, memorised,
 };
-pub use quran_fill::{Fill, PagesDeed, Passage, count_behind_logs, fill};
+pub use quran_fill::{Fill, PagesDeed, Passage, count_behind_logs, fill, out_of_reach};
 pub use quran_log::{MAX_FILLED_DEEDS, MAX_LOG_RANGES, QuranLogEntry, QuranLogId, check_log};
 pub use quran_page::{Held, MemorisedPick, QuranCell, days_since, freshness};
 pub use report::{

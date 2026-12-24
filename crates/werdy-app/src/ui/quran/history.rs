@@ -11,7 +11,7 @@ use super::super::note::deed_name;
 use super::super::sharing::read_only;
 use super::super::summary::StatusBanner;
 use super::dialog::Dialog;
-use super::portion_text;
+use super::{order_for, portion_text};
 use crate::state::{AppState, Removal};
 use crate::{platform, quran};
 
@@ -60,7 +60,7 @@ pub fn History(on_delete: EventHandler<QuranLogId>) -> Element {
                 for entry in logs.iter().take(shown()) {
                     li { key: "{entry.id().0}",
                         strong { {i18n.t(kind_key(entry.log().kind))} }
-                        span { {portion_text(&i18n, data, &entry.log().ranges)} }
+                        span { {portion_text(&i18n, data, &entry.log().ranges, order_for(data, &app, entry.log().kind))} }
                         if let Some(day) = entry.log().day {
                             small { class: "quran-why", {date_text(&i18n, day)} }
                         }
@@ -68,6 +68,7 @@ pub fn History(on_delete: EventHandler<QuranLogId>) -> Element {
                             button {
                                 r#type: "button",
                                 class: "secondary-button",
+                                id: "quran-delete-{entry.id().0}",
                                 onclick: {
                                     let id = entry.id();
                                     move |_| on_delete.call(id)
@@ -128,7 +129,10 @@ pub fn DeleteDialog(
     };
     let app = state.read();
     let entry = app.data.quran_logs.iter().find(|entry| entry.id() == id);
-    let portion = entry.map(|entry| portion_text(&i18n, data, &entry.log().ranges));
+    let portion = entry.map(|entry| {
+        let order = order_for(data, &app, entry.log().kind);
+        portion_text(&i18n, data, &entry.log().ranges, order)
+    });
     let removals: Vec<String> = app
         .quran_removals(id)
         .into_iter()

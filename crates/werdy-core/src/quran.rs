@@ -71,6 +71,20 @@ impl HalfAyahs {
     }
 }
 
+/// An amount to one decimal, half up. Something is at least 0.1, and a part
+/// of `whole` never reads as all of it.
+pub(crate) fn one_decimal(exact: Amount, whole: Amount) -> Amount {
+    let tenth = 10;
+    let mut shown = (exact.hundredths() + tenth / 2) / tenth * tenth;
+    if exact > Amount::ZERO {
+        shown = shown.max(tenth);
+    }
+    if exact < whole && shown >= whole.hundredths() {
+        shown = whole.hundredths().saturating_sub(tenth);
+    }
+    Amount::from_hundredths(shown).unwrap_or(Amount::MAX)
+}
+
 /// Which half of a page: half of its ayahs, not of its printed lines.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PageHalf {
@@ -296,7 +310,7 @@ impl Mushaf {
     fn amount_revised_on(&self, logs: &[QuranLog], day: WerdyDay) -> Amount {
         logs.iter()
             .filter(|log| log.kind == QuranLogKind::Revised && log.day == Some(day))
-            .map(|log| self.amount(&log.ranges))
+            .map(|log| self.log_amount(&log.ranges))
             .fold(Amount::ZERO, Amount::saturating_add)
     }
 
@@ -320,6 +334,13 @@ impl Mushaf {
     pub fn amount(&self, set: &HalfAyahs) -> Amount {
         let hundredths = set.ranges().iter().map(|range| self.hundredths_on(range));
         Amount::from_hundredths(hundredths.sum()).unwrap_or(Amount::MAX)
+    }
+
+    /// The pages of the set as a log, a deed and a total say them: to one
+    /// decimal. Every number of pages that was logged comes from here, so the
+    /// card, the deed and undo agree. The half ayahs stay exact.
+    pub fn log_amount(&self, set: &HalfAyahs) -> Amount {
+        one_decimal(self.amount(set), Amount::whole(self.page_count()))
     }
 
     /// The pages of one range, in hundredths.

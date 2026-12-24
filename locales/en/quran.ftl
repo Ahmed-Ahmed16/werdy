@@ -76,7 +76,9 @@ quran-passage = { $surah } { $from } to { $to }
 quran-passage-one = { $surah } { $from }
 quran-passage-more = { $count } more
 quran-page-span-one = page { $from }
-quran-page-span = pages { $from } to { $to }
+quran-page-run = { $from } to { $to }
+quran-pages-list = pages { $list }
+quran-pages-join = { $list }, { $next }
 
 ## Plan
 quran-plan-open = Plan

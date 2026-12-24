@@ -10,11 +10,12 @@ use dioxus::prelude::*;
 use werdy_core::{Deed, Direction, HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
 use werdy_store::{Digits, MemoryStore, Store};
 
+use super::log::Saved;
 use super::{QuranScreen, QuranSwitch, QuranUi, direction};
 use crate::account::AccountStore;
 use crate::account::storage::MemoryVault;
 use crate::platform::DataMode;
-use crate::state::{AppState, Screen};
+use crate::state::{AppState, NewLog, SaveStatus, Screen};
 use crate::ui::context::Actions;
 use crate::ui::sharing::{ReadOnly, ReadOnlyRecords};
 use crate::ui::{Shell, StoreHandle, start_app_state};
@@ -487,5 +488,61 @@ fn a_watched_page_shows_progress_and_logs_and_no_controls() {
         "<select",
     ] {
         assert!(!watched.contains(control), "{control}: {watched}");
+    }
+}
+
+// The surah to finish comes first, and pages not in the portion are not named.
+#[test]
+fn the_memorise_card_says_exactly_what_to_read() {
+    let html = demo_page(false);
+    assert!(
+        html.contains("Al-Qiyaama 37 to 40 · Al-Muddaththir 1 to 7 · pages 575, 578 · 0.5 pages"),
+        "{html}"
+    );
+}
+
+/// The line after a confirm, when the last write worked or not.
+#[component]
+fn AfterConfirm(failed: bool) -> Element {
+    use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+    let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+    let logged = use_hook(|| {
+        let mut app = AppState::start(store.as_ref(), day(), crate::starter::slot_order());
+        app.data.settings.language = "en".into();
+        let data = &crate::quran::data().unwrap().mushaf;
+        let log = NewLog {
+            kind: QuranLogKind::Memorised,
+            ranges: HalfAyahs::new(data.page(2)),
+            day: day(),
+            reading: false,
+        };
+        let undo = app.log_quran(store.as_ref(), &log).unwrap();
+        app.save_status = if failed {
+            SaveStatus::SaveFailed
+        } else {
+            SaveStatus::Saved
+        };
+        (app, undo)
+    });
+    let state = use_signal(|| logged.0.clone());
+    let undo = use_signal(|| Some(logged.1.clone()));
+    let store = use_signal(|| store);
+    use_context_provider(|| state);
+    use_context_provider(|| Actions::new(state, store));
+    rsx! {
+        Saved { undo }
+    }
+}
+
+#[test]
+fn saved_is_not_said_when_the_write_failed() {
+    for failed in [false, true] {
+        let mut dom = VirtualDom::new_with_props(AfterConfirm, AfterConfirmProps { failed });
+        dom.rebuild_in_place();
+        let html = drawn(&dom);
+        assert_eq!(!html.contains(">Saved.<"), failed, "{html}");
+        assert_eq!(html.contains("role=\"alert\""), failed, "{html}");
+        // Undo is offered either way.
+        assert!(html.contains("id=\"quran-undo\""), "{html}");
     }
 }

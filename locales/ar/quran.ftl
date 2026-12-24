@@ -123,7 +123,9 @@ quran-passage = { $surah } من { $from } إلى { $to }
 quran-passage-one = { $surah } { $from }
 quran-passage-more = و{ $count } غيرها
 quran-page-span-one = صفحة { $from }
-quran-page-span = الصفحات { $from } إلى { $to }
+quran-page-run = من { $from } إلى { $to }
+quran-pages-list = الصفحات { $list }
+quran-pages-join = { $list }، { $next }
 
 ## Plan
 quran-plan-open = الخطة

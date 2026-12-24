@@ -2,7 +2,7 @@
 //! rules: no screen and no storage.
 
 use crate::{
-    Amount, DeedId, HalfAyahs, Mark, Mushaf, QuranLogEntry, Target, WerdyDay,
+    Amount, DeedId, Direction, HalfAyahs, Mark, Mushaf, QuranLogEntry, Target, WerdyDay,
     convert_mark_for_target,
 };
 
@@ -62,11 +62,24 @@ fn counted(mark: Option<Mark>, target: &Target, places: u8) -> Amount {
     }
 }
 
-/// What logging `pages` does to a deed marked `mark`. `logged` is what the
-/// day's earlier logs filled the deed with, or `None` when none lists it.
+/// Whether a log leaves this mark alone, because the deed counts pages in
+/// no way a log can add to or take from: it is done by hand, or its target
+/// is in another unit. `logged` is what the day's logs filled it with.
 ///
 /// A count at or over the target that those logs do not account for was made
-/// by hand, so the deed is done already and the pages are not counted twice.
+/// by hand, as the check button stores the target as a count.
+pub fn out_of_reach(mark: Option<Mark>, deed: PagesDeed, logged: Amount) -> bool {
+    let Some(target) = deed.target else {
+        return false;
+    };
+    let count = counted(mark, target, deed.places);
+    target.unit() != deed.unit
+        || mark == Some(Mark::Done)
+        || count >= target.amount() && count > logged
+}
+
+/// What logging `pages` does to a deed marked `mark`. `logged` is what the
+/// day's earlier logs filled the deed with, or `None` when none lists it.
 pub fn fill(mark: Option<Mark>, deed: PagesDeed, pages: Amount, logged: Option<Amount>) -> Fill {
     let Some(target) = deed.target else {
         return match mark {
@@ -79,11 +92,10 @@ pub fn fill(mark: Option<Mark>, deed: PagesDeed, pages: Amount, logged: Option<A
     if target.unit() != deed.unit {
         return Fill::OtherUnit;
     }
-    let before = counted(mark, target, deed.places);
-    let by_hand = before >= target.amount() && before > logged.unwrap_or(Amount::ZERO);
-    if mark == Some(Mark::Done) || by_hand {
+    if out_of_reach(mark, deed, logged.unwrap_or(Amount::ZERO)) {
         return Fill::AlreadyDone;
     }
+    let before = counted(mark, target, deed.places);
     Fill::Count {
         before,
         after: before.saturating_add(pages),
@@ -117,18 +129,21 @@ impl Mushaf {
     ) -> Option<Amount> {
         logs.iter()
             .filter(|entry| entry.log().day == Some(day) && entry.filled().contains(&deed))
-            .map(|entry| self.amount(&entry.log().ranges))
+            .map(|entry| self.log_amount(&entry.log().ranges))
             .reduce(Amount::saturating_add)
     }
 
-    /// The set as ayahs of each surah it touches, in mushaf order. A half
-    /// ayah names its whole ayah.
-    pub fn passages(&self, set: &HalfAyahs) -> Vec<Passage> {
-        let surahs = (1..=self.surah_count()).filter_map(|number| {
-            let surah = self.surah(number)?;
-            Some((number, surah))
-        });
+    /// The set as ayahs of each surah it touches, the surahs in the order
+    /// `direction` takes them, forward inside each. A half ayah names its
+    /// whole ayah.
+    pub fn passages(&self, set: &HalfAyahs, direction: Direction) -> Vec<Passage> {
+        let mut surahs: Vec<u32> = (1..=self.surah_count()).collect();
+        if direction == Direction::FromEnd {
+            surahs.reverse();
+        }
         surahs
+            .into_iter()
+            .filter_map(|number| Some((number, self.surah(number)?)))
             .flat_map(|(number, surah)| {
                 let part = set.within(&surah);
                 let passages: Vec<Passage> = part
@@ -145,15 +160,20 @@ impl Mushaf {
             .collect()
     }
 
-    /// The first and last page the set touches.
-    pub fn page_span(&self, set: &HalfAyahs) -> Option<(u32, u32)> {
-        let mut pages = set
-            .ranges()
-            .iter()
+    /// The pages the set touches, as runs of pages with none left out, each
+    /// its first and last page.
+    pub fn page_runs(&self, set: &HalfAyahs) -> Vec<(u32, u32)> {
+        let pages = (set.ranges().iter())
             .flat_map(|range| self.on_pages(range))
             .map(|(number, ..)| number);
-        let first = pages.next()?;
-        Some((first, pages.last().unwrap_or(first)))
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        for page in pages {
+            match runs.last_mut() {
+                Some((_, last)) if page <= last.saturating_add(1) => *last = page,
+                _ => runs.push((page, page)),
+            }
+        }
+        runs
     }
 }
 

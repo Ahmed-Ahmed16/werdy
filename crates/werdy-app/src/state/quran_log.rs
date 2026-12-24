@@ -4,7 +4,7 @@
 use werdy_core::{
     Amount, DeedId, Fill, HalfAyahs, LogFill, Mark, MarkEntry, PagesDeed, QuranLog, QuranLogEntry,
     QuranLogId, QuranLogKind, Target, WerdyDay, count_behind_logs, daily_sheet, fill,
-    mark_after_delete,
+    mark_after_delete, out_of_reach,
 };
 use werdy_data::quran::{Choice, Quran};
 use werdy_store::{QuranPlan, Store};
@@ -182,7 +182,7 @@ impl AppState {
         let Some(data) = quran::data() else {
             return Vec::new();
         };
-        let pages = data.mushaf.amount(&log.ranges);
+        let pages = data.mushaf.log_amount(&log.ranges);
         let jobs = [Some(job), log.reading.then_some(Job::Reading)];
         let line = |job| {
             let deed = self.quran_deed(job);
@@ -290,12 +290,21 @@ impl AppState {
         let Some(day) = entry.log().day else {
             return Vec::new();
         };
-        let pages = data.mushaf.amount(&entry.log().ranges);
+        let pages = data.mushaf.log_amount(&entry.log().ranges);
         let removal = |&deed: &DeedId| {
-            if self.target_on_sheet(deed, day).is_none() {
+            let Some(target) = self.target_on_sheet(deed, day) else {
                 return Some(Removal { deed, change: None });
-            }
+            };
             let mark = self.mark_on(deed, day)?;
+            // All of the day's logs, the one going included.
+            let logged = data
+                .mushaf
+                .filled_by_logs(&self.data.quran_logs, deed, day)
+                .unwrap_or(Amount::ZERO);
+            let pages_deed = self.pages_deed(target.as_ref(), data);
+            if out_of_reach(Some(mark), pages_deed, logged) {
+                return None;
+            }
             let fill = match mark {
                 Mark::Count(_) => LogFill::Pages(pages),
                 _ => LogFill::Done {
@@ -418,43 +427,106 @@ impl AppState {
         }
     }
 
-    /// Saves the plan: the targets from today, adding a missing deed. Nothing
-    /// changes when any part cannot be saved.
-    pub fn save_quran_plan(&mut self, plan: &PlanView) -> bool {
+    /// Saves what was changed on the plan sheet since it opened with
+    /// `opened`, adding a missing deed. A newer value of anything else, from
+    /// another tab or phone, stays. Nothing changes when any part cannot be
+    /// saved.
+    pub fn save_quran_plan(
+        &mut self,
+        store: &dyn Store,
+        opened: &PlanView,
+        plan: &PlanView,
+    ) -> bool {
+        if !self.read_newest(store) {
+            return false;
+        }
         let previous = self.clone();
-        let saved = self.apply_quran_plan(plan).is_ok();
+        let saved = self.apply_quran_plan(opened, plan).is_ok();
         if !saved {
             *self = previous;
         }
         saved
     }
 
-    fn apply_quran_plan(&mut self, plan: &PlanView) -> Result<(), EditorError> {
+    fn apply_quran_plan(&mut self, opened: &PlanView, plan: &PlanView) -> Result<(), EditorError> {
         let data = quran::data().ok_or(EditorError::RuleChange)?;
-        for (job, amount) in [(Job::Memorise, plan.new), (Job::Revise, Some(plan.revise))] {
+        let newest = self.data.settings.quran_plan.clone();
+        let first = newest.direction.is_none();
+        let new_paused = if first || plan.new.is_none() != opened.new.is_none() {
+            plan.new.is_none()
+        } else {
+            newest.new_paused
+        };
+        let amounts = [
+            (
+                Job::Memorise,
+                plan.new.filter(|_| !new_paused),
+                plan.new != opened.new,
+            ),
+            (Job::Revise, Some(plan.revise), plan.revise != opened.revise),
+        ];
+        for (job, amount, changed) in amounts {
             let Some(amount) = amount else { continue };
-            let id = self.plan_deed(job, data)?;
-            if self.data.cohort_locked_deeds.contains(&id) {
-                continue;
-            }
-            let mut draft = self.draft_for(id).ok_or(EditorError::MissingDeed)?;
-            let same = draft.target_enabled
-                && draft.target_amount == amount
-                && draft.target_unit == data.page.page_unit;
-            if !same {
-                draft.target_enabled = true;
-                draft.target_amount = amount;
-                draft.target_unit.clone_from(&data.page.page_unit);
-                self.save_deed(Some(id), &draft)?;
+            // A deed that is missing or has no pages target gets one too.
+            if changed || self.plan_target(job, data).is_none() {
+                self.set_plan_target(job, amount, data)?;
             }
         }
+        let direction = match newest.direction {
+            Some(newest) if plan.direction == opened.direction => newest,
+            _ => plan.direction.clone(),
+        };
         let value = QuranPlan {
-            direction: Some(plan.direction.clone()),
-            new_paused: plan.new.is_none(),
+            direction: Some(direction),
+            new_paused,
         };
         if self.data.settings.quran_plan != value {
             self.data.settings.quran_plan = value.clone();
             self.pending_settings.quran_plan = Some(value);
+        }
+        Ok(())
+    }
+
+    /// The pages target today of the deed a job fills, while it is in use.
+    fn plan_target(&self, job: Job, data: &Quran) -> Option<Amount> {
+        let id = self.quran_deed(job)?;
+        let deed = (self.data.deeds.iter())
+            .find(|deed| deed.id == id && !deed.is_archived_on(self.today))?;
+        let target = deed.rule_on(self.today)?.target.as_ref()?;
+        (target.unit() == data.page.page_unit).then_some(target.amount())
+    }
+
+    fn set_plan_target(
+        &mut self,
+        job: Job,
+        amount: Amount,
+        data: &Quran,
+    ) -> Result<(), EditorError> {
+        let id = self.plan_deed(job, data)?;
+        if self.data.cohort_locked_deeds.contains(&id) {
+            return Ok(());
+        }
+        let mut draft = self.draft_for(id).ok_or(EditorError::MissingDeed)?;
+        if draft.target_enabled
+            && draft.target_amount == amount
+            && draft.target_unit == data.page.page_unit
+        {
+            return Ok(());
+        }
+        // A done mark that today's logs made would become the whole target,
+        // so it becomes what they add up to instead.
+        let logged = (!draft.target_enabled && self.mark_on(id, self.today) == Some(Mark::Done))
+            .then(|| {
+                data.mushaf
+                    .filled_by_logs(&self.data.quran_logs, id, self.today)
+            })
+            .flatten();
+        draft.target_enabled = true;
+        draft.target_amount = amount;
+        draft.target_unit.clone_from(&data.page.page_unit);
+        self.save_deed(Some(id), &draft)?;
+        if let Some(logged) = logged {
+            self.rewrite_mark(id, self.today, Some(Mark::Count(logged)));
         }
         Ok(())
     }

@@ -176,7 +176,7 @@ fn add_demo_quran(
             _ => QuranLogId((u128::from(number) << 64) | 1),
         };
         if let Some(deed) = deed {
-            let mark = Mark::Count(mushaf.amount(&log.ranges));
+            let mark = Mark::Count(mushaf.log_amount(&log.ranges));
             data.marks.insert((deed, day), MarkEntry::new(mark, day));
         }
         let entry = QuranLogEntry::new(id, log.clone(), deed.into_iter().collect(), day)?;

@@ -5,15 +5,15 @@ use std::ops::Range;
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{Fill, HalfAyahs, PageHalf, QuranLogKind, Revision, WerdyDay};
+use werdy_core::{Direction, Fill, HalfAyahs, PageHalf, QuranLogKind, Revision, WerdyDay};
 use werdy_data::quran::{LogUnit, Quran};
 
 use super::super::context::{I18n, use_actions, use_i18n};
 use super::super::note::deed_name;
 use super::super::summary::StatusBanner;
 use super::dialog::Dialog;
-use super::{direction, portion_text, surah_name};
-use crate::state::{AppState, Effect, Job, Line, NewLog, Undo};
+use super::{direction, order_for, portion_text, surah_name};
+use crate::state::{AppState, Effect, Job, Line, NewLog, SaveStatus, Undo};
 use crate::{platform, quran};
 
 const PICK: &str = "quran-pick";
@@ -27,6 +27,8 @@ fn PortionCard(
     /// Why there is nothing to log, when there is nothing.
     empty: Option<String>,
     portion: HalfAyahs,
+    /// The order the portion's surahs are named in.
+    order: Direction,
     button: String,
     on_log: EventHandler<HalfAyahs>,
 ) -> Element {
@@ -41,7 +43,7 @@ fn PortionCard(
             if let Some(line) = empty {
                 p { class: "quran-why", "{line}" }
             } else {
-                p { {portion_text(&i18n, data, &portion)} }
+                p { {portion_text(&i18n, data, &portion, order)} }
                 button {
                     r#type: "button",
                     class: "primary-button",
@@ -88,6 +90,7 @@ pub fn MemoriseCard(on_log: EventHandler<NewLog>) -> Element {
             title: i18n.t("quran-card-memorise"),
             empty,
             portion,
+            order: direction(data, &app),
             button: i18n.t("quran-log-memorised"),
             on_log: move |ranges| {
                 on_log.call(new_log(&state.peek(), QuranLogKind::Memorised, ranges))
@@ -121,6 +124,7 @@ pub fn ReviseCard(on_log: EventHandler<NewLog>) -> Element {
             title: i18n.t("quran-card-revise"),
             empty: empty.map(|key| i18n.t(key)),
             portion,
+            order: Direction::FromStart,
             button: i18n.t("quran-log-revised"),
             on_log: move |ranges| {
                 on_log.call(new_log(&state.peek(), QuranLogKind::Revised, ranges))
@@ -134,6 +138,7 @@ pub fn ReviseCard(on_log: EventHandler<NewLog>) -> Element {
 pub fn Saved(undo: Signal<Option<Undo>>) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
+    let state = use_context::<Signal<AppState>>();
     let shown = undo.read().clone();
     let Some(last) = shown else {
         return rsx! {};
@@ -141,7 +146,12 @@ pub fn Saved(undo: Signal<Option<Undo>>) -> Element {
 
     rsx! {
         div { class: "quran-panel quran-saved", role: "status",
-            span { {i18n.t("quran-saved")} }
+            // A failed write says so instead, and is tried again.
+            if state.read().save_status == SaveStatus::Saved {
+                span { {i18n.t("quran-saved")} }
+            } else {
+                StatusBanner {}
+            }
             button {
                 r#type: "button",
                 class: "secondary-button",
@@ -304,7 +314,7 @@ pub fn PickDialog(on_close: EventHandler<()>, on_pick: EventHandler<NewLog>) -> 
             }
             div { class: "quran-question-foot",
                 if !portion.is_empty() {
-                    p { role: "status", {portion_text(&i18n, data, &portion)} }
+                    p { role: "status", {portion_text(&i18n, data, &portion, order_for(data, &state.read(), kind()))} }
                 }
                 div { class: "quran-question-actions",
                     button {
@@ -431,7 +441,7 @@ pub fn ConfirmDialog(
 
     rsx! {
         Dialog { id: CONFIRM, title, on_close,
-            p { {portion_text(&i18n, data, &confirmed.ranges)} }
+            p { {portion_text(&i18n, data, &confirmed.ranges, order_for(data, &app, confirmed.kind))} }
             if let Some(key) = note {
                 p { class: "quran-why", {i18n.t(key)} }
             }

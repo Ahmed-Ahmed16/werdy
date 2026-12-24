@@ -109,7 +109,7 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
                     p { class: "status-banner", role: "alert", {i18n.t("quran-before-changed")} }
                 }
                 p { role: "status",
-                    {i18n.t_with("quran-before-total", &[("pages", amount_value(data.mushaf.amount(&held)))])}
+                    {i18n.t_with("quran-before-total", &[("pages", amount_value(data.mushaf.log_amount(&held)))])}
                 }
                 div { class: "quran-question-actions",
                     button {

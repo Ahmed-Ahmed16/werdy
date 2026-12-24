@@ -84,6 +84,7 @@ pub fn PlanDialog(first: bool, on_close: EventHandler<()>) -> Element {
         platform::close_modal(DIALOG);
         on_close.call(());
     };
+    let opened = saved.clone();
     let save = move |_| {
         let places = state.peek().places(&data.page.page_unit);
         let new = chosen(&new.peek(), "", places);
@@ -97,9 +98,11 @@ pub fn PlanDialog(first: bool, on_close: EventHandler<()>) -> Element {
             new,
             revise,
         };
-        let mut saved = false;
-        actions.change(|app| saved = app.save_quran_plan(&plan));
-        if saved {
+        let mut done = false;
+        actions.change_with_store(|app, store| {
+            done = app.save_quran_plan(store, &opened, &plan);
+        });
+        if done {
             close();
         } else {
             failed.set(Some("quran-plan-failed"));

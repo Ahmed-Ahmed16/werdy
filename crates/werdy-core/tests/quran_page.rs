@@ -246,7 +246,7 @@ fn a_page_cell_says_what_is_held_and_when_it_was_last_seen() -> TestResult {
     assert_eq!(
         mushaf.page_cells(2, &logs, today),
         [
-            cell(2, Held::Part, 33, 100, None),
+            cell(2, Held::Part, 30, 100, None),
             cell(3, Held::All, 100, 100, Some(3)),
             cell(4, Held::None, 0, 100, None),
         ]
@@ -264,19 +264,20 @@ fn a_juz_cell_counts_its_pages_and_takes_the_longest_unseen_one() -> TestResult 
     let (mushaf, logs, today) = (mushaf()?, logged()?, day(20)?);
 
     // The juz split page 2 between them, a third and two thirds of it.
+    // Cells say their pages to one decimal.
     assert_eq!(
         mushaf.juz_cells(&logs, today),
         [
-            cell(1, Held::Part, 133, 167, None),
-            cell(2, Held::Part, 100, 233, Some(3)),
+            cell(1, Held::Part, 130, 170, None),
+            cell(2, Held::Part, 100, 230, Some(3)),
         ]
     );
     let all = [log(QuranLogKind::Before, None, halves([0..10]))];
     assert_eq!(
         mushaf.juz_cells(&all, today),
         [
-            cell(1, Held::All, 167, 167, None),
-            cell(2, Held::None, 0, 233, None),
+            cell(1, Held::All, 170, 170, None),
+            cell(2, Held::None, 0, 230, None),
         ]
     );
     Ok(())
