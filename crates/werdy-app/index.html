@@ -150,7 +150,11 @@
         window.werdyInstall = event;
         window.dispatchEvent(new Event("werdyinstall"));
       });
-      window.addEventListener("appinstalled", () => { window.werdyInstall = null; });
+      window.addEventListener("appinstalled", () => {
+        window.werdyInstall = null;
+        // The app looks again and takes the install banner down.
+        window.dispatchEvent(new Event("werdyinstall"));
+      });
       if ("serviceWorker" in navigator &&
           (location.protocol === "https:" || location.hostname === "localhost") &&
           location.pathname.startsWith("/werdy/")) {

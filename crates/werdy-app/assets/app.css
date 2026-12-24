@@ -304,6 +304,8 @@ textarea:focus-visible {
 
 .day-header-row {
   display: flex;
+  /* On a narrow phone the tools take their own row, so no word is split. */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap-s);
@@ -311,8 +313,9 @@ textarea:focus-visible {
 }
 
 .day-nav {
-  flex: 1 1 auto;
-  min-inline-size: 0;
+  /* No basis and the automatic minimum: the row wraps only when the longest
+     word of the date no longer fits beside the tools. */
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: var(--gap-s);
@@ -333,8 +336,7 @@ textarea:focus-visible {
 }
 
 .day-dates {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   text-align: center;
 }
 
@@ -346,6 +348,7 @@ textarea:focus-visible {
 .header-tools {
   display: flex;
   flex-wrap: wrap;
+  margin-inline-start: auto;
   gap: var(--gap-s);
 }
 
@@ -1952,8 +1955,11 @@ main[tabindex="-1"]:focus {
 .week-ribbon-mobile {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--gap-xs);
+  /* Into the card padding and with no gaps, so each day is 44px wide from
+     about 350px up. */
+  gap: 0;
   margin-block-start: var(--gap-xs);
+  margin-inline: calc(-1 * var(--gap-s));
 }
 
 .week-ribbon-day {
@@ -2073,6 +2079,12 @@ main[tabindex="-1"]:focus {
   margin: 0;
 }
 
+.sheet-clear {
+  margin: 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 .sheet-saying {
   flex-basis: 100%;
 }
@@ -2166,6 +2178,10 @@ main[tabindex="-1"]:focus {
   .slot-strip {
     margin-inline: 0;
     padding-inline: var(--gap-m);
+    /* A wide window has no swipe, so every chip stays in view. */
+    flex-wrap: wrap;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
 

@@ -12,8 +12,8 @@ use super::marks::{CountEntry, CountTag, MarkButton};
 use super::reminder_open::ReminderTarget;
 use crate::platform;
 use crate::sheet_view::{
-    FoldChoices, SheetJump, SlotProgress, first_sheet_jump, fold_all_opens, folds_on_its_own,
-    section_name_key, section_views,
+    FoldChoices, SheetJump, SlotProgress, day_is_clear, first_sheet_jump, fold_all_opens,
+    folds_on_its_own, section_name_key, section_views,
 };
 use crate::state::{AppState, Tap};
 
@@ -27,7 +27,7 @@ pub fn Sheet() -> Element {
     let read_only = super::sharing::read_only();
     #[cfg(any(test, target_arch = "wasm32"))]
     let reminder = try_use_context::<ReminderTarget>();
-    let (sheet, full_sheet, today, open_count, jumuah) = {
+    let (sheet, full_sheet, today, open_count, clear, jumuah) = {
         let app = state.read();
         // Build the sections once: the filter only drops rows from them.
         let (sections, jumuah) = app.sheet_sections();
@@ -36,7 +36,9 @@ pub fn Sheet() -> Element {
         } else {
             (sections, None)
         };
-        (sheet, full_sheet, app.today, app.summary().open, jumuah)
+        let summary = app.summary();
+        let clear = app.is_today() && day_is_clear(&summary);
+        (sheet, full_sheet, app.today, summary.open, clear, jumuah)
     };
     let mut choices = use_context::<Signal<FoldChoices>>();
     use_effect(move || {
@@ -227,6 +229,11 @@ pub fn Sheet() -> Element {
                 }
             } else if sections.is_empty() {
                 p { class: "sheet-empty", {i18n.t("sheet-empty")} }
+            }
+            // The filter has its own line for this, and a watched sheet is
+            // not the reader's day.
+            if clear && !read_only && full_sheet.is_none() {
+                p { class: "sheet-clear", role: "status", {i18n.t("sheet-day-clear")} }
             }
             if !sections.is_empty() {
                 nav { class: "slot-strip", aria_label: i18n.t("sheet-slots"),
@@ -832,6 +839,82 @@ mod tests {
         assert!(!should_scroll_to_slot(true, true, true));
         assert!(!should_scroll_to_slot(false, false, false));
         assert!(should_scroll_to_slot(true, false, false));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_sheet_says_when_nothing_is_left_for_today() {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::{CategoryKey, Deed, DeedRule, Schedule, SlotKey, WerdyDay};
+        use werdy_store::{MemoryStore, OwnerData, Store};
+
+        use super::{AppState, DeedId, Sheet, provide_fold_choices};
+        use crate::state::Tap;
+        use crate::ui::context::Actions;
+
+        fn today() -> WerdyDay {
+            WerdyDay::new(2026, 12, 9).unwrap()
+        }
+
+        #[component]
+        fn Harness(marked: bool, past: bool) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let store = use_hook(|| {
+                let store = MemoryStore::default();
+                let rule = DeedRule {
+                    schedule: Schedule::EveryDay,
+                    target: None,
+                    category: CategoryKey::new("worship"),
+                    slot: SlotKey::new("fajr"),
+                };
+                let records = OwnerData {
+                    deeds: vec![Deed::new(
+                        DeedId(1),
+                        WerdyDay::new(2026, 12, 1).unwrap(),
+                        rule,
+                    )],
+                    first_run_complete: true,
+                    ..OwnerData::default()
+                };
+                store.save(&records).unwrap();
+                Rc::new(store) as Rc<dyn Store>
+            });
+            let state = use_signal(|| {
+                let mut app = AppState::start(store.as_ref(), today(), vec![SlotKey::new("fajr")]);
+                app.data.settings.language = "en".into();
+                if past {
+                    app.show_previous_day();
+                }
+                if marked {
+                    app.tap(DeedId(1), Tap::Done);
+                }
+                app
+            });
+            let store = use_signal(|| store);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            use_context_provider(|| Signal::new("fajr"));
+            provide_fold_choices(today());
+            rsx! { Sheet {} }
+        }
+
+        // A finished day has nothing open either, but it is not today.
+        for (marked, past, clear) in [
+            (false, false, false),
+            (true, false, true),
+            (true, true, false),
+        ] {
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { marked, past });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert_eq!(
+                html.contains("Nothing left for today."),
+                clear,
+                "marked {marked}, past {past}"
+            );
+        }
     }
 
     #[test]
