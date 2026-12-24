@@ -8,6 +8,7 @@ reports-year = سنة
 reports-previous = الفترة السابقة
 reports-next = الفترة التالية
 reports-range = من { $startDay } { $startMonth } { $startYear } إلى { $endDay } { $endMonth } { $endYear }
+reports-range-one-year = من { $startDay } { $startMonth } إلى { $endDay } { $endMonth } { $endYear }
 reports-until-yesterday = حتى أمس
 reports-lead-missed = أكثر ما فاتك: { $deed }.
 reports-lead-all-done = أتممت كل الأعمال المستحقة.
