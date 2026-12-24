@@ -35,7 +35,8 @@ impl AppState {
         // The Quran plan adds its deeds without a set, so a change of sets
         // leaves one that no chosen set held.
         let mut kept = wanted.clone();
-        if let Some(data) = crate::quran::data() {
+        let planned = self.data.settings.quran_plan.direction.is_some();
+        if let Some(data) = crate::quran::data().filter(|_| planned) {
             let held = crate::starter::selected_deeds(catalog, &self.data.chosen_sets);
             let plan = [&data.page.deeds.memorise, &data.page.deeds.revise];
             kept.extend(plan.into_iter().filter(|key| !held.contains(*key)).cloned());
