@@ -32,7 +32,16 @@ impl AppState {
             .iter()
             .filter_map(|id| self.data.starter_keys.get(id).cloned())
             .collect();
-        self.remove_unselected_deeds(&wanted)?;
+        // The Quran plan adds its deeds without a set, so a change of sets
+        // leaves one that no chosen set held.
+        let mut kept = wanted.clone();
+        let planned = self.data.settings.quran_plan.direction.is_some();
+        if let Some(data) = crate::quran::data().filter(|_| planned) {
+            let held = crate::starter::selected_deeds(catalog, &self.data.chosen_sets);
+            let plan = [&data.page.deeds.memorise, &data.page.deeds.revise];
+            kept.extend(plan.into_iter().filter(|key| !held.contains(*key)).cloned());
+        }
+        self.remove_unselected_deeds(&kept)?;
         let mut ordinary_keys = wanted.clone();
         for entry in &catalog.friday.adds {
             ordinary_keys.remove(&entry.deed);

@@ -1,6 +1,8 @@
 //! What the Quran page saves (issue #530).
 
-use werdy_core::{HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
+use std::rc::Rc;
+
+use werdy_core::{HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind, memorised};
 use werdy_store::{QuranPlan, Store};
 
 use super::{AppState, SaveStatus};
@@ -18,11 +20,23 @@ pub enum Answered {
     Changed,
 }
 
+/// The logs and what they add up to.
+#[derive(Debug, Default)]
+pub struct QuranRecords {
+    pub logs: Vec<QuranLog>,
+    pub held: HalfAyahs,
+}
+
 impl AppState {
-    /// Everything logged on the page.
-    pub fn quran_logs(&self) -> Vec<QuranLog> {
-        let logs = self.data.quran_logs.iter();
-        logs.map(|entry| entry.log().clone()).collect()
+    /// Everything logged on the page, built once for each change of the data,
+    /// so that a redraw of Today does not add the logs up again.
+    pub fn quran_records(&self) -> Rc<QuranRecords> {
+        self.derived.quran.get(self.data.revision(), || {
+            let entries = self.data.quran_logs.iter();
+            let logs: Vec<QuranLog> = entries.map(|entry| entry.log().clone()).collect();
+            let held = memorised(&logs);
+            Rc::new(QuranRecords { logs, held })
+        })
     }
 
     /// What the person said they had memorised before werdy. `None` while
@@ -68,11 +82,12 @@ impl AppState {
     }
 
     /// Reads what another tab or a sync saved, so that an edit made now is
-    /// newer than it. False when nothing should be written over the store.
-    fn read_newest(&mut self, store: &dyn Store) -> bool {
-        let owner_changed = self.owner_changed(store);
+    /// newer than it. False when nothing should be written over the store,
+    /// also when the read found that another account had signed in.
+    pub(super) fn read_newest(&mut self, store: &dyn Store) -> bool {
+        let generation = self.records_generation;
         self.reload_from(store);
-        !owner_changed && self.save_status != SaveStatus::LoadFailed
+        self.records_generation == generation && self.save_status != SaveStatus::LoadFailed
     }
 
     /// Whether the answer is now in the records.

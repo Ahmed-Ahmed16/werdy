@@ -747,6 +747,14 @@ fn RequestCard(request: WatchRequest) -> Element {
     let title = i18n.t_with(text.title, &args);
     let label = i18n.t_with(text.label, &args);
     let help = i18n.t(&format!("{}-help", text.label));
+    // These requests let the other person see these records.
+    let sees_records = [
+        "support-label-view",
+        "support-label-cohort",
+        "support-label-cohort-email",
+    ]
+    .contains(&text.label);
+    let quran_note = sees_records && super::quran::switched_on();
     let pill = if text.cohort.is_some() {
         "support-pill support-pill-cohort"
     } else {
@@ -778,6 +786,9 @@ fn RequestCard(request: WatchRequest) -> Element {
                     strong { "{title}" }
                     span { class: pill, "{label}" }
                     span { class: "settings-help", "{help}" }
+                    if quran_note {
+                        span { class: "settings-help", {i18n.t("quran-sharing-note")} }
+                    }
                 }
             }
             if choose {
@@ -914,6 +925,9 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
                 }
             }
             p { class: "settings-help", {i18n.t("support-share-note")} }
+            if super::quran::switched_on() {
+                p { class: "settings-help", {i18n.t("quran-sharing-note")} }
+            }
             p { class: "support-or", {i18n.t("support-or-email")} }
             EmailInvite { id: "support-invite-email", direction: WatchDirection::WatchMe }
             if renewing() {

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
+use crate::quran::one_decimal;
 use crate::{Amount, Direction, HalfAyahs, Mushaf, QuranLog, WerdyDay, memorised};
 
 /// How much of a page or a juz is memorised.
@@ -231,6 +232,7 @@ impl Mushaf {
         today: WerdyDay,
     ) -> QuranCell {
         let within = held.within(span);
+        let of = self.amount(&HalfAyahs::new([span.clone()]));
         let state = if within.is_empty() {
             Held::None
         } else if held.covers(span) {
@@ -241,8 +243,8 @@ impl Mushaf {
         QuranCell {
             number,
             held: state,
-            amount: self.amount(&within),
-            of: self.amount(&HalfAyahs::new([span.clone()])),
+            amount: one_decimal(self.amount(&within), of),
+            of: one_decimal(of, Amount::MAX),
             days: seen
                 .filter(|_| state != Held::None)
                 .map(|day| days_since(day, today)),

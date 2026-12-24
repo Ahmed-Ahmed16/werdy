@@ -6,28 +6,17 @@ use std::ops::Range;
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{Direction, HalfAyahs, MemorisedPick};
-use werdy_data::quran::{BeforeWay, Quran};
+use werdy_data::quran::BeforeWay;
 
-use super::super::context::{I18n, use_actions, use_i18n};
+use super::super::context::{use_actions, use_i18n};
 use super::super::icons::{CheckIcon, HalfIcon};
 use super::super::summary::StatusBanner;
-use crate::i18n::{Language, amount_value};
+use super::surah_name;
+use crate::i18n::amount_value;
 use crate::state::{Answered, AppState};
 use crate::{platform, quran};
 
 const DIALOG: &str = "quran-question";
-
-/// A surah's number and its name in the interface language.
-fn surah_name(i18n: &I18n, data: &Quran, number: u32) -> String {
-    let surah = usize::try_from(number)
-        .ok()
-        .and_then(|number| data.surahs.get(number.checked_sub(1)?));
-    let name = surah.map(|surah| match i18n.language {
-        Language::Arabic => surah.name_ar.as_str(),
-        Language::English => surah.name_en.as_str(),
-    });
-    format!("{}. {}", i18n.num(number), name.unwrap_or_default())
-}
 
 /// The choices for a saved answer.
 fn saved_pick(saved: Option<&HalfAyahs>) -> MemorisedPick {
@@ -120,7 +109,7 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
                     p { class: "status-banner", role: "alert", {i18n.t("quran-before-changed")} }
                 }
                 p { role: "status",
-                    {i18n.t_with("quran-before-total", &[("pages", amount_value(data.mushaf.amount(&held)))])}
+                    {i18n.t_with("quran-before-total", &[("pages", amount_value(data.mushaf.log_amount(&held)))])}
                 }
                 div { class: "quran-question-actions",
                     button {

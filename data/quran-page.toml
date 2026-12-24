@@ -24,6 +24,9 @@ fresh_days = [7, 30]
 # The order surahs are memorised in. The key is what a person's setting holds.
 default_direction = "from_naas"
 
+# The unit of the pages targets the plan sets.
+page_unit = "pages"
+
 [[directions]]
 key = "from_naas"
 order = "from_end"
