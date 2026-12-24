@@ -1,3 +1,43 @@
 # The adhkar screen (issue #528). List keys come from data/adhkar.toml.
 adhkar-list-morning = Morning adhkar
 adhkar-list-evening = Evening adhkar
+
+# The card on Today
+adhkar-title = Adhkar
+adhkar-of = { $done } of { $total }
+adhkar-start = Start
+adhkar-continue = Continue
+adhkar-finished-list = Read
+
+# The parts of a list
+adhkar-main = Adhkar
+adhkar-hundreds = The hundreds
+adhkar-optional = Optional
+adhkar-parts = Parts of the adhkar
+
+# The list and the counter
+adhkar-close = Close
+adhkar-tashkil = Tashkil
+adhkar-tashkil-on = Tashkil
+adhkar-tashkil-label = Show tashkil
+adhkar-smaller = Smaller text
+adhkar-bigger = Larger text
+adhkar-hint = The circle marks the whole dhikr. The text opens the counter.
+adhkar-times = { $count ->
+        [one] Once
+       *[other] { $count } times
+    }
+adhkar-name-only = The name of the dhikr, not its wording
+adhkar-dhikr = Dhikr { $number }: { $text }
+adhkar-left = Left: { $count }
+adhkar-undo = Undo
+adhkar-skip = Skip the hundreds
+adhkar-of-target = of { $total }
+adhkar-tap-anywhere = Tap anywhere to count
+adhkar-ring = Count, { $count } of { $target }
+
+# Said and shown
+adhkar-finished = { $name } finished
+adhkar-back = Back to Today
+adhkar-new-day = A new day started. The list begins again.
+adhkar-unsaved = werdy cannot save your counts on this device. They will be lost if you close the app.

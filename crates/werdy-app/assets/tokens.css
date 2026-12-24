@@ -175,6 +175,18 @@
   --stroke-thin: 1px;
   --stroke-strong: 2px;
 
+  /* The adhkar screen (issue 528). Five text sizes for a dhikr, and a line tall
+     enough that no harakah is cut. */
+  --dhikr-size-1: 1.125rem;
+  --dhikr-size-2: 1.3125rem;
+  --dhikr-size-3: 1.5rem;
+  --dhikr-size-4: 1.75rem;
+  --dhikr-size-5: 2.0625rem;
+  --dhikr-line: 2.15;
+  --circle-size: 3.5rem;
+  --ring-size: min(58vw, 15rem, 30dvh);
+  --bead-size: 0.875rem;
+
   /* Badge colours (decision 0068), the same in both themes. */
   --badge-green: #3FB97C;
   --badge-amber: #F2A93B;

@@ -5209,6 +5209,569 @@ button.report-dot-button:focus-visible {
   }
 }
 
+/* The adhkar (issue 528): start. */
+.adhkar-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+  padding: var(--gap-s) var(--gap-m);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.adhkar-card-list + .adhkar-card-list {
+  padding-block-start: var(--gap-s);
+  border-block-start: var(--stroke-thin) solid var(--border);
+}
+
+.adhkar-card-line {
+  inline-size: 100%;
+  min-height: var(--touch-min);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    "name count word"
+    "bar bar bar";
+  align-items: center;
+  column-gap: var(--gap-s);
+  row-gap: var(--gap-xs);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+
+.adhkar-card-name {
+  grid-area: name;
+  font-weight: var(--weight-semibold);
+}
+
+.adhkar-card-line small {
+  grid-area: count;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.adhkar-card-word {
+  grid-area: word;
+  display: inline-flex;
+  align-items: center;
+  color: var(--primary);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.adhkar-card-bar {
+  grid-area: bar;
+  display: flex;
+  block-size: var(--bar-thickness);
+  border-radius: var(--radius-pill);
+  background: var(--track);
+  overflow: hidden;
+}
+
+.adhkar-card-bar span {
+  background: var(--mark-done);
+}
+
+.adhkar-card-extra {
+  inline-size: 100%;
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  gap: var(--gap-s);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  text-align: start;
+}
+
+.adhkar-card-extra small {
+  margin-inline-start: auto;
+  font-size: var(--size-caption);
+}
+
+/* The screen is fixed over the window, so only its list or its text scrolls. */
+.adhkar-page {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100dvh;
+  max-width: var(--dialog-max-width);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.adhkar-page .status-banner {
+  margin: var(--gap-s) var(--page-gutter) 0;
+}
+
+.adhkar-screen {
+  --dhikr-size: var(--dhikr-size-3);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.adhkar-screen[data-step="0"] {
+  --dhikr-size: var(--dhikr-size-1);
+}
+
+.adhkar-screen[data-step="1"] {
+  --dhikr-size: var(--dhikr-size-2);
+}
+
+.adhkar-screen[data-step="3"] {
+  --dhikr-size: var(--dhikr-size-4);
+}
+
+.adhkar-screen[data-step="4"] {
+  --dhikr-size: var(--dhikr-size-5);
+}
+
+.adhkar-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  padding: var(--gap-s);
+}
+
+.adhkar-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.adhkar-heading h1 {
+  margin: 0;
+  font-size: var(--size-title);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.adhkar-heading p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.adhkar-tool {
+  flex-shrink: 0;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--gap-xs);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-weight: var(--weight-semibold);
+}
+
+.adhkar-tashkil {
+  font-size: var(--size-label);
+}
+
+.adhkar-tashkil[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.adhkar-parts {
+  display: flex;
+  gap: var(--gap-s);
+  padding: 0 var(--page-gutter) var(--gap-s);
+}
+
+.adhkar-part {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch-min);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: var(--gap-s);
+  padding: var(--gap-xs) var(--gap-s);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  line-height: 1.25;
+}
+
+.adhkar-part[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.adhkar-part small {
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  font-weight: var(--weight-regular);
+}
+
+.adhkar-notice {
+  margin: 0 var(--page-gutter) var(--gap-s);
+  padding: var(--gap-s) var(--gap-m);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: var(--size-label);
+}
+
+.adhkar-warning {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.adhkar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--page-gutter) var(--gap-l);
+}
+
+.adhkar-hint {
+  margin: var(--gap-xs) 0;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.adhkar-section {
+  margin: var(--gap-l) 0 0;
+  color: var(--primary);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+}
+
+/* Right to left in both languages: the circle leads the Arabic text. */
+.adhkar-row {
+  direction: rtl;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-l);
+  padding-block: var(--gap-m);
+  border-block-end: var(--stroke-thin) solid var(--border);
+}
+
+.adhkar-circle {
+  flex-shrink: 0;
+  inline-size: var(--circle-size);
+  block-size: var(--circle-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: var(--stroke-strong) solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.adhkar-circle[aria-pressed="true"] {
+  border-color: var(--mark-done);
+  background: var(--mark-done);
+  color: var(--on-mark-done);
+}
+
+.adhkar-line {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: right;
+}
+
+.adhkar-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: calc(var(--dhikr-size) * 0.75);
+  line-height: var(--dhikr-line);
+}
+
+/* An English line reads left to right and still sits under the Arabic. */
+.adhkar-line small {
+  display: block;
+  unicode-bidi: plaintext;
+  text-align: right;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.adhkar-row[data-read="true"] .adhkar-text {
+  color: var(--text-muted);
+}
+
+.adhkar-finished {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap-m);
+  margin-block: var(--gap-l);
+  padding: var(--gap-l);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  text-align: center;
+  outline: none;
+}
+
+.adhkar-finished h2 {
+  margin: 0;
+  font-size: var(--size-title);
+}
+
+.adhkar-finished button {
+  align-self: stretch;
+}
+
+.adhkar-seal {
+  inline-size: 4.5rem;
+  block-size: 4.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--mark-done);
+  color: var(--on-mark-done);
+}
+
+.adhkar-seal .icon {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.adhkar-dock {
+  display: flex;
+  gap: var(--gap-s);
+  padding: var(--gap-s) var(--page-gutter) var(--gap-m);
+  border-block-start: var(--stroke-thin) solid var(--border);
+}
+
+.adhkar-undo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-xs);
+}
+
+.adhkar-undo .icon:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+.adhkar-go {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A tap anywhere here counts. The cursor lets iOS Safari send the click. */
+.adhkar-counter {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+.adhkar-say {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap-m);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--gap-s) var(--page-gutter);
+  text-align: center;
+}
+
+/* Centred when short, and scrolled from its first line when long. */
+.adhkar-say > :first-child {
+  margin-block-start: auto;
+}
+
+.adhkar-say > :last-child {
+  margin-block-end: auto;
+}
+
+.adhkar-skip {
+  flex-shrink: 0;
+  min-height: var(--touch-min);
+  padding-inline: var(--gap-m);
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-weight: var(--weight-semibold);
+}
+
+.adhkar-times {
+  flex-shrink: 0;
+  padding: var(--gap-xs) var(--gap-m);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.adhkar-dhikr {
+  margin: 0;
+  font-size: var(--dhikr-size);
+  line-height: var(--dhikr-line);
+  overflow-wrap: anywhere;
+}
+
+.adhkar-name-only {
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--gap-s) var(--gap-m);
+  border: var(--stroke-thin) dashed var(--border-strong);
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-size: var(--size-label);
+}
+
+.adhkar-ring-zone {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--gap-s);
+}
+
+.adhkar-ring {
+  position: relative;
+  inline-size: var(--ring-size);
+  block-size: var(--ring-size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+
+/* A bead fills from the bottom as its counts are said. */
+.adhkar-bead {
+  position: absolute;
+  inline-size: var(--bead-size);
+  block-size: var(--bead-size);
+  transform: translate(-50%, -50%);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: 50%;
+  background: linear-gradient(to top, var(--mark-done) var(--filled), var(--track) var(--filled));
+}
+
+.adhkar-bead[data-full="true"] {
+  border-color: var(--mark-done);
+}
+
+.adhkar-number {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 3.25rem;
+  font-weight: var(--weight-bold);
+  line-height: 1.1;
+}
+
+.adhkar-number small {
+  color: var(--text-muted);
+  font-size: var(--size-body);
+  font-weight: var(--weight-regular);
+}
+
+.adhkar-done {
+  color: var(--mark-done);
+}
+
+.adhkar-done .icon {
+  width: 4.5rem;
+  height: 4.5rem;
+}
+
+.adhkar-tick {
+  animation: adhkar-tick 140ms ease-out;
+}
+
+@keyframes adhkar-tick {
+  from {
+    transform: scale(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adhkar-tick {
+    animation: none;
+  }
+}
+
+.adhkar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-m);
+  padding: var(--gap-s) var(--page-gutter) var(--gap-m);
+}
+
+.adhkar-tap-hint {
+  flex: 1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  text-align: end;
+}
+
+/* Short screens leave the text more room. */
+@media (max-height: 700px) {
+  .adhkar-tap-hint {
+    display: none;
+  }
+
+  .adhkar-ring {
+    inline-size: min(var(--ring-size), 24dvh);
+    block-size: min(var(--ring-size), 24dvh);
+  }
+}
+
+/* The narrowest phones: the head keeps its four controls on one line. */
+@media (max-width: 360px) {
+  .adhkar-head {
+    gap: 0;
+    padding-inline: var(--gap-xs);
+  }
+
+  .adhkar-tool {
+    min-width: 2.75rem;
+  }
+
+  .adhkar-heading h1 {
+    font-size: var(--size-label);
+  }
+}
+/* The adhkar: end. */
+
 /* Safe areas: start. Keep this condition in step with the viewport in
    index.html. The insets are physical in both Arabic and English. */
 @supports (-webkit-touch-callout: none) {
@@ -5244,6 +5807,18 @@ button.report-dot-button:focus-visible {
 
   .first-run-footer {
     padding-bottom: calc(var(--gap-s) + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* The adhkar screen is fixed, so it keeps its own insets. */
+  .adhkar-page {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .adhkar-dock,
+  .adhkar-actions {
+    padding-bottom: calc(var(--gap-m) + env(safe-area-inset-bottom, 0px));
   }
 
   .note-prompt-toast {

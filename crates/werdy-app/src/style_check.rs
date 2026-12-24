@@ -398,6 +398,46 @@ fn sheet_controls_keep_a_44px_tap_area_around_a_smaller_face() {
 }
 
 #[test]
+fn adhkar_controls_are_touch_sized_and_its_sizes_match_the_design() {
+    for selector in [
+        ".adhkar-tool",
+        ".adhkar-part",
+        ".adhkar-line",
+        ".adhkar-card-line",
+        ".adhkar-card-extra",
+        ".adhkar-skip",
+    ] {
+        assert!(
+            touch_sized(APP_CSS, selector),
+            "{selector} must use the touch token"
+        );
+    }
+    let circle = rule_body(APP_CSS, ".adhkar-circle").expect("circle rule");
+    assert!(has_declaration(circle, "block-size", "var(--circle-size)"));
+    // The five text sizes and the line height of the spec (#528).
+    for (token, value) in [
+        ("dhikr-size-1", "1.125rem"),
+        ("dhikr-size-2", "1.3125rem"),
+        ("dhikr-size-3", "1.5rem"),
+        ("dhikr-size-4", "1.75rem"),
+        ("dhikr-size-5", "2.0625rem"),
+        ("dhikr-line", "2.15"),
+        ("circle-size", "3.5rem"),
+        ("bead-size", "0.875rem"),
+        ("ring-size", "min(58vw, 15rem, 30dvh)"),
+    ] {
+        assert!(
+            TOKENS_CSS.contains(&format!("--{token}: {value};")),
+            "tokens.css: {token}"
+        );
+        assert!(
+            TOKENS_MD.contains(&format!("| `{token}` | `{value}`")),
+            "tokens.md: {token}"
+        );
+    }
+}
+
+#[test]
 fn bottom_nav_stays_above_the_sticky_slot_strip_and_headings() {
     let layer = |selector| {
         rule_body(APP_CSS, selector)

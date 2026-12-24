@@ -74,6 +74,8 @@ pub enum Screen {
     Streak,
     /// New or existing deed editor.
     Editor(Option<DeedId>),
+    /// The morning or evening adhkar, opened from the card on Today (#528).
+    Adhkar,
 }
 
 impl AppState {
