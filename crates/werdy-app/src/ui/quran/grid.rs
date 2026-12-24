@@ -33,6 +33,9 @@ pub fn Grid(
     cells: Vec<GridCell>,
     #[props(default)] open: Option<u32>,
     #[props(!optional, default)] on_pick: Option<EventHandler<u32>>,
+    /// The element that says what a tap does, for cells that are buttons.
+    #[props(default)]
+    described_by: Option<&'static str>,
 ) -> Element {
     let i18n = use_i18n();
     let opened = cells.iter().position(|cell| Some(cell.number) == open);
@@ -91,6 +94,7 @@ pub fn Grid(
                                 style,
                                 tabindex,
                                 aria_label: "{cell.label}",
+                                aria_describedby: described_by,
                                 aria_pressed: open.map(|open| if open == number { "true" } else { "false" }),
                                 onfocus: move |_| current.set(index),
                                 onclick: move |_| {

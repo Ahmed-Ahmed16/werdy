@@ -11,9 +11,9 @@ use werdy_data::quran::{BeforeWay, Quran};
 use super::super::context::{use_actions, use_i18n};
 use super::super::icons::{CheckIcon, HalfIcon};
 use super::super::summary::StatusBanner;
-use super::{default_direction, surah_name};
+use super::surah_name;
 use crate::i18n::amount_value;
-use crate::state::{Answered, AppState};
+use crate::state::{Answered, AppState, default_direction};
 use crate::{platform, quran};
 
 const DIALOG: &str = "quran-question";
@@ -51,10 +51,9 @@ fn way_key(data: &Quran, way: Option<Direction>) -> &str {
 }
 
 /// `first` is the question as the page asks it by itself, which can be
-/// skipped. Opened again, it can be cancelled. Closing it says which end a
-/// saved answer runs from, when it is one run.
+/// skipped. Opened again, it can be cancelled.
 #[component]
-pub fn BeforeQuestion(first: bool, on_close: EventHandler<Option<Direction>>) -> Element {
+pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
@@ -67,23 +66,25 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<Option<Direction>>) ->
         return rsx! {};
     };
     let held = pick.read().held(&data.mushaf);
-    let way = pick.read().way();
-    let close = move |answered| {
+    let (way, complete) = {
+        let pick = pick.read();
+        (pick.way(), pick.can_save())
+    };
+    let close = move || {
         platform::close_modal(DIALOG);
-        on_close.call(answered);
+        on_close.call(());
     };
     let save = {
         let held = held.clone();
         move |_| {
             let held = held.clone();
-            let end = way.filter(|_| !held.is_empty());
             // Stays so when today's date cannot be read and nothing runs.
             let mut answered = Answered::default();
             actions.change_with_store(|app, store| {
                 answered = app.save_memorised_before(store, opened_with.peek().as_ref(), held);
             });
             match answered {
-                Answered::Saved => close(end),
+                Answered::Saved => close(),
                 Answered::Changed => {
                     let newer = state.peek().memorised_before().cloned();
                     pick.set(saved_pick(newer.as_ref()));
@@ -105,12 +106,12 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<Option<Direction>>) ->
             // Closing saves nothing, so the page asks again next time.
             oncancel: move |event| {
                 event.prevent_default();
-                close(None);
+                close();
             },
             onkeydown: move |event| {
                 if event.key() == Key::Escape {
                     event.prevent_default();
-                    close(None);
+                    close();
                 }
             },
             h2 { id: "quran-question-title", {i18n.t("quran-before-title")} }
@@ -136,7 +137,7 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<Option<Direction>>) ->
                 RunField {
                     key: "{way_key(data, way)}",
                     direction,
-                    label: i18n.t("quran-before-reached"),
+                    label: i18n.t(&format!("quran-before-reached-{}", way_key(data, way))),
                     pick,
                 }
             } else {
@@ -161,7 +162,7 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<Option<Direction>>) ->
                         r#type: "button",
                         class: "primary-button",
                         // Nothing chosen is what Skip says.
-                        disabled: first && held.is_empty(),
+                        disabled: !complete || (first && held.is_empty()),
                         onclick: save,
                         {i18n.t("quran-before-save")}
                     }
@@ -172,7 +173,7 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<Option<Direction>>) ->
                             if first {
                                 actions.change_with_store(|app, store| app.skip_memorised_before(store));
                             }
-                            close(None);
+                            close();
                         },
                         {i18n.t(if first { "quran-before-skip" } else { "quran-before-cancel" })}
                     }

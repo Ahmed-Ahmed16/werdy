@@ -96,7 +96,9 @@ quran-before-why = لا يُحسب ليوم ولا يغيّر أعمالك. يم
 quran-before-way-from_naas = من الناس رجوعًا
 quran-before-way-from_faatiha = من الفاتحة
 quran-before-way-choose = أختار بنفسي
-quran-before-reached = وصلت إلى سورة
+# The surah named is counted whole.
+quran-before-reached-from_naas = وصلت إلى سورة (كاملة)
+quran-before-reached-from_faatiha = وصلت إلى نهاية سورة
 quran-run-none = بدون
 quran-before-juz = الأجزاء
 # The spoken name of a juz toggle.

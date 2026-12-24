@@ -55,7 +55,9 @@ quran-before-why = It has no date and changes no deed. You can change it later o
 quran-before-way-from_naas = From An Naas back
 quran-before-way-from_faatiha = From Al Faatiha
 quran-before-way-choose = I will choose myself
-quran-before-reached = I reached surah
+# The surah named is counted whole.
+quran-before-reached-from_naas = I reached surah (all of it)
+quran-before-reached-from_faatiha = I reached the end of surah
 quran-run-none = None
 quran-before-juz = Juz
 # The spoken name of a juz toggle.

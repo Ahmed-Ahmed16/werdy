@@ -15,9 +15,9 @@ use werdy_core::{Deed, Direction, HalfAyahs, QuranLog, QuranLogEntry, QuranLogId
 use werdy_store::{Digits, MemoryStore, Store};
 
 use super::before::BeforeQuestion;
-use super::log::Saved;
+use super::log::{Confirmed, Saved};
 use super::plan::PlanDialog;
-use super::{QuranScreen, QuranSwitch, QuranUi, direction};
+use super::{QuranScreen, QuranSwitch, QuranUi};
 use crate::account::AccountStore;
 use crate::account::storage::MemoryVault;
 use crate::platform::DataMode;
@@ -421,7 +421,13 @@ struct Clicked {
 impl Clicked {
     fn demo() -> Self {
         dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
-        let mut dom = VirtualDom::new_with_props(Demo, DemoProps { read_only: false });
+        // A change reads the phone's date, so a log made here is of that day.
+        let today = crate::platform::today_with_settings(&Default::default()).unwrap();
+        let props = DemoProps {
+            read_only: false,
+            today,
+        };
+        let mut dom = VirtualDom::new_with_props(Demo, props);
         let mut ids = Clicks::default();
         dom.rebuild(&mut ids);
         Self { dom, ids }
@@ -556,18 +562,17 @@ fn the_page_sits_under_today_in_the_navigation() {
 
 #[test]
 fn the_memorising_direction_comes_from_the_plan_or_else_the_data() {
-    let data = crate::quran::data().unwrap();
     let today = werdy_core::WerdyDay::new(2026, 12, 24).unwrap();
     let store = MemoryStore::default();
     let mut app = AppState::start(&store, today, crate::starter::slot_order());
-    assert_eq!(direction(data, &app), Direction::FromEnd);
+    assert_eq!(app.quran_direction(), Direction::FromEnd);
     for (planned, expected) in [
         ("from_faatiha", Direction::FromStart),
         // A key this version does not know.
         ("from_the_middle", Direction::FromEnd),
     ] {
         app.data.settings.quran_plan.direction = Some(planned.into());
-        assert_eq!(direction(data, &app), expected, "{planned}");
+        assert_eq!(app.quran_direction(), expected, "{planned}");
     }
 }
 
@@ -585,10 +590,10 @@ fn with_no_plan_the_saved_answer_says_the_direction() {
     ] {
         let mut app = AppState::start(&store, day(), crate::starter::slot_order());
         app.save_memorised_before(&store, None, answer);
-        assert_eq!(direction(data, &app), expected);
+        assert_eq!(app.quran_direction(), expected);
         // A saved plan says it itself.
         app.data.settings.quran_plan.direction = Some("from_naas".into());
-        assert_eq!(direction(data, &app), Direction::FromEnd);
+        assert_eq!(app.quran_direction(), Direction::FromEnd);
     }
 }
 
@@ -741,12 +746,12 @@ fn a_watched_persons_sheet_has_no_way_into_the_page() {
 /// The demo's records as someone else sees them: the page with its sample
 /// logs, read only or not.
 #[component]
-fn Demo(read_only: bool) -> Element {
+fn Demo(read_only: bool, today: werdy_core::WerdyDay) -> Element {
     use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
     let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
     let state = use_signal(|| {
-        let mut app = AppState::start(store.as_ref(), day(), crate::starter::slot_order());
-        app.data = crate::demo::demo_records(day()).unwrap().into();
+        let mut app = AppState::start(store.as_ref(), today, crate::starter::slot_order());
+        app.data = crate::demo::demo_records(today).unwrap().into();
         app.data.settings.language = "en".into();
         app.screen = Screen::Quran;
         app.save_to(store.as_ref());
@@ -770,7 +775,8 @@ fn Demo(read_only: bool) -> Element {
 }
 
 fn demo_page(read_only: bool) -> String {
-    let mut dom = VirtualDom::new_with_props(Demo, DemoProps { read_only });
+    let today = day();
+    let mut dom = VirtualDom::new_with_props(Demo, DemoProps { read_only, today });
     dom.rebuild_in_place();
     drawn(&dom)
 }
@@ -866,12 +872,17 @@ fn AfterConfirm(failed: bool) -> Element {
         (app, undo)
     });
     let state = use_signal(|| logged.0.clone());
-    let undo = use_signal(|| Some(logged.1.clone()));
+    let undo = use_signal(|| {
+        Some(Confirmed {
+            undo: logged.1.clone(),
+            tapped: None,
+        })
+    });
     let store = use_signal(|| store);
     use_context_provider(|| state);
     use_context_provider(|| Actions::new(state, store));
     rsx! {
-        Saved { undo }
+        Saved { undo, by_grid: false }
     }
 }
 

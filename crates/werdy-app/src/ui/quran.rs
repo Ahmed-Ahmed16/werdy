@@ -14,37 +14,37 @@ use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{
     Amount, DeedId, Direction, HalfAyahs, Held, QuranCell, QuranLogId, QuranLogKind, freshness,
-    suggested_log_kind,
 };
 use werdy_data::quran::{Card, LogUnit, Quran};
 
 use self::before::BeforeQuestion;
 use self::grid::{Grid, GridCell};
 use self::history::{BehindOffers, DeleteDialog, History};
-use self::log::{ConfirmDialog, LogStart, MemoriseCard, PickDialog, ReviseCard, Saved};
+use self::log::{
+    ConfirmDialog, Confirmed, MemoriseCard, PickDialog, ReviseCard, Saved, Tapped, tapped_log,
+};
 use self::plan::PlanDialog;
 use super::context::{Actions, I18n, use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward};
 use super::sharing::read_only;
 use crate::i18n::{Language, amount_value};
-use crate::state::{AppState, NewLog, Screen, Undo};
+use crate::state::{AppState, NewLog, Screen};
 use crate::{platform, quran};
 
 /// The button that opens the question again.
 const BEFORE_OPEN: &str = "quran-before-open";
 
-/// The button that opens "log something else".
-const LOG_OTHER: &str = "quran-log-other";
-
 /// The button that logs the open juz.
 const LOG_JUZ: &str = "quran-log-juz";
 
-/// The control that opened "log something else", which gets the focus back.
-fn log_opener(start: Option<LogStart>) -> String {
-    match start {
-        Some(start) if start.unit == LogUnit::Page => format!("quran-page-{}", start.number),
-        Some(_) => LOG_JUZ.to_owned(),
-        None => LOG_OTHER.to_owned(),
+/// The line that says what a tap on a page does.
+const TAP_PAGE: &str = "quran-tap-page";
+
+/// The control a tap came from, which gets the focus back.
+fn tapped_control(tapped: Tapped) -> String {
+    match tapped.unit {
+        LogUnit::Page => format!("quran-page-{}", tapped.number),
+        _ => LOG_JUZ.to_owned(),
     }
 }
 
@@ -66,14 +66,12 @@ enum Open {
     /// skipped.
     Plan {
         first: bool,
-        /// The end the first question was just answered with.
-        answered: Option<Direction>,
     },
-    /// "Log something else", filled in when a page or a juz was tapped.
-    Pick(Option<LogStart>),
-    /// The log, the control that asked to confirm it, and whether that was a
-    /// tap by the grid, which keeps the focus after a save too.
-    Confirm(NewLog, String, bool),
+    Pick,
+    /// The log and the button that asked to confirm it.
+    Confirm(NewLog, &'static str),
+    /// The same for a tap in the grid.
+    Tap(NewLog, Tapped),
     Delete(QuranLogId),
 }
 
@@ -176,9 +174,9 @@ const NAMED_PASSAGES: usize = 3;
 
 /// The order a log's surahs are named in: memorising follows the person's
 /// direction, so that the surah to finish comes first.
-fn order_for(data: &Quran, app: &AppState, kind: QuranLogKind) -> Direction {
+fn order_for(app: &AppState, kind: QuranLogKind) -> Direction {
     match kind {
-        QuranLogKind::Memorised => direction(data, app),
+        QuranLogKind::Memorised => app.quran_direction(),
         _ => Direction::FromStart,
     }
 }
@@ -417,25 +415,11 @@ fn Legend() -> Element {
     }
 }
 
-/// The order a direction key stands for.
-fn order_of(data: &Quran, key: &str) -> Option<Direction> {
-    let mut choices = data.page.directions.iter();
-    choices
-        .find(|choice| choice.key == key)
-        .map(|choice| choice.order)
-}
-
-/// The direction of a person with no plan yet.
-fn default_direction(data: &Quran) -> Direction {
-    order_of(data, &data.page.default_direction).unwrap_or(Direction::FromEnd)
-}
-
-/// The direction the person memorises in: the plan's, or else the default.
-fn direction(data: &Quran, app: &AppState) -> Direction {
-    let planned = app.data.settings.quran_plan.direction.as_deref();
-    planned
-        .and_then(|key| order_of(data, key))
-        .unwrap_or_else(|| default_direction(data))
+/// The juz shown under the juz grid: the one chosen, or else the one with what
+/// comes next.
+fn juz_shown(data: &Quran, app: &AppState, chosen: Option<u32>) -> u32 {
+    let held = &app.quran_records().held;
+    chosen.unwrap_or_else(|| data.mushaf.juz_to_open(held, app.quran_direction()))
 }
 
 /// The label of the button that opens the question again.
@@ -449,25 +433,29 @@ fn before_key(app: &AppState) -> &'static str {
 
 /// Pages memorised out of all, with the juz grid and the pages of one juz.
 #[component]
-fn Progress(on_edit: EventHandler<()>, on_log: EventHandler<LogStart>) -> Element {
+fn Progress(
+    on_edit: EventHandler<()>,
+    on_tap: EventHandler<Tapped>,
+    undo: Signal<Option<Confirmed>>,
+) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
     let mut chosen_juz = use_signal(|| None::<u32>);
-    // A tap on a page or on the juz button asks to log it.
-    let tap = use_callback(move |(unit, number): (LogUnit, u32)| {
-        let Some(data) = quran::data() else {
-            return;
-        };
-        let span = match unit {
-            LogUnit::Page => data.mushaf.page(number),
-            LogUnit::Juz => data.mushaf.juz(number),
-            LogUnit::Surah => data.mushaf.surah(number),
-        };
-        let held = state.peek().quran_records().held.clone();
-        let kind = suggested_log_kind(&held, &HalfAyahs::new(span));
-        on_log.call(LogStart { unit, number, kind });
+    // A tap on a page or on the juz button asks to log it. The juz stays
+    // open, even once logging it moves what comes next to another one.
+    let tap = use_callback(move |tapped: Tapped| {
+        if let Some(data) = quran::data() {
+            let shown = juz_shown(data, &state.peek(), *chosen_juz.peek());
+            chosen_juz.set(Some(shown));
+        }
+        on_tap.call(tapped);
     });
-    let tap_page = use_callback(move |page| tap.call((LogUnit::Page, page)));
+    let tap_page = use_callback(move |number| {
+        tap.call(Tapped {
+            unit: LogUnit::Page,
+            number,
+        });
+    });
     let Some(data) = quran::data() else {
         return rsx! {};
     };
@@ -477,7 +465,7 @@ fn Progress(on_edit: EventHandler<()>, on_log: EventHandler<LogStart>) -> Elemen
     let total = mushaf.page_count();
     let held_pages: Amount = mushaf.log_amount(held);
     let percent = held_pages.hundredths() as f64 / f64::from(total.max(1));
-    let open_juz = chosen_juz().unwrap_or_else(|| mushaf.juz_to_open(held, direction(data, &app)));
+    let open_juz = juz_shown(data, &app, chosen_juz());
     let juz_cells = mushaf.juz_cells(logs, today);
     let juz_line = juz_cells
         .iter()
@@ -529,17 +517,25 @@ fn Progress(on_edit: EventHandler<()>, on_log: EventHandler<LogStart>) -> Elemen
             if let Some(line) = juz_line {
                 h3 { class: "quran-juz-line", "{line}" }
             }
+            if !read_only() {
+                Saved { undo, by_grid: true }
+            }
             if taps(LogUnit::Juz) {
                 button {
                     r#type: "button",
                     class: "secondary-button",
                     id: LOG_JUZ,
-                    onclick: move |_| tap.call((LogUnit::Juz, open_juz)),
+                    onclick: move |_| {
+                        tap.call(Tapped {
+                            unit: LogUnit::Juz,
+                            number: open_juz,
+                        });
+                    },
                     {i18n.t_with("quran-log-juz", &[("number", FluentValue::from(open_juz))])}
                 }
             }
             if on_page.is_some() {
-                p { class: "quran-why", {i18n.t("quran-tap-page")} }
+                p { class: "quran-why", id: TAP_PAGE, {i18n.t("quran-tap-page")} }
             }
             // Keyed, so each juz starts its grid at its first page.
             for juz in [open_juz] {
@@ -550,6 +546,7 @@ fn Progress(on_edit: EventHandler<()>, on_log: EventHandler<LogStart>) -> Elemen
                     class: "quran-grid quran-page-grid",
                     cells: page_cells.clone(),
                     on_pick: on_page,
+                    described_by: TAP_PAGE,
                 }
             }
             Legend {}
@@ -626,7 +623,7 @@ pub fn QuranScreen() -> Element {
     });
     let mut open = use_signal(|| None::<Open>);
     // What the last confirm can take back, while the page stays open.
-    let mut undo = use_signal(|| None::<Undo>);
+    let mut undo = use_signal(|| None::<Confirmed>);
     if !switched_on() {
         return rsx! {};
     }
@@ -668,7 +665,7 @@ pub fn QuranScreen() -> Element {
                         }
                     }
                 }
-                Saved { undo }
+                Saved { undo, by_grid: false }
                 BehindOffers {}
             }
             for card in cards {
@@ -676,30 +673,35 @@ pub fn QuranScreen() -> Element {
                     Card::Progress => rsx! {
                         Progress {
                             on_edit: edit,
-                            on_log: move |start| show(Open::Pick(Some(start))),
+                            on_tap: move |tapped| {
+                                if let Some(log) = tapped_log(&state.peek(), tapped) {
+                                    show(Open::Tap(log, tapped));
+                                }
+                            },
+                            undo,
                         }
                     },
                     _ if read_only() => rsx! {},
                     Card::Memorise => rsx! {
-                        MemoriseCard { on_log: move |log| show(Open::Confirm(log, "quran-memorise".to_owned(), false)) }
+                        MemoriseCard { on_log: move |log| show(Open::Confirm(log, "quran-memorise")) }
                     },
                     Card::Revise => rsx! {
-                        ReviseCard { on_log: move |log| show(Open::Confirm(log, "quran-revise".to_owned(), false)) }
+                        ReviseCard { on_log: move |log| show(Open::Confirm(log, "quran-revise")) }
                     },
                     Card::Log => rsx! {
                         div { class: "quran-panel",
                             button {
                                 r#type: "button",
                                 class: "secondary-button",
-                                id: LOG_OTHER,
-                                onclick: move |_| show(Open::Pick(None)),
+                                id: "quran-log-other",
+                                onclick: move |_| show(Open::Pick),
                                 {i18n.t("quran-card-log")}
                             }
                             button {
                                 r#type: "button",
                                 class: "secondary-button",
                                 id: "quran-plan-open",
-                                onclick: move |_| show(Open::Plan { first: false, answered: None }),
+                                onclick: move |_| show(Open::Plan { first: false }),
                                 {i18n.t("quran-plan-open")}
                             }
                         }
@@ -711,7 +713,7 @@ pub fn QuranScreen() -> Element {
             if let Some(first) = asking() {
                 BeforeQuestion {
                     first,
-                    on_close: move |answered| {
+                    on_close: move |()| {
                         let id = if first { "quran-back" } else { BEFORE_OPEN };
                         focus_next.set(Some(id.to_owned()));
                         asking.set(None);
@@ -719,7 +721,7 @@ pub fn QuranScreen() -> Element {
                         let app = state.peek();
                         let plan = &app.data.settings.quran_plan;
                         if first && app.memorised_before().is_some() && plan.direction.is_none() {
-                            open.set(Some(Open::Plan { first: true, answered }));
+                            open.set(Some(Open::Plan { first: true }));
                         } else if first {
                             // The first visit is set up: start from the cards.
                             platform::scroll_to_top();
@@ -728,10 +730,9 @@ pub fn QuranScreen() -> Element {
                 }
             }
             match open() {
-                Some(Open::Plan { first, answered }) => rsx! {
+                Some(Open::Plan { first }) => rsx! {
                     PlanDialog {
                         first,
-                        answered,
                         on_close: move |()| {
                             if first {
                                 platform::scroll_to_top();
@@ -740,25 +741,32 @@ pub fn QuranScreen() -> Element {
                         },
                     }
                 },
-                Some(Open::Pick(start)) => rsx! {
+                Some(Open::Pick) => rsx! {
                     PickDialog {
-                        start,
-                        on_close: move |()| close(log_opener(start)),
-                        on_pick: move |log| {
-                            show(Open::Confirm(log, log_opener(start), start.is_some()));
+                        on_close: move |()| close("quran-log-other".to_owned()),
+                        on_pick: move |log| show(Open::Confirm(log, "quran-log-other")),
+                    }
+                },
+                Some(Open::Confirm(log, opener)) => rsx! {
+                    ConfirmDialog {
+                        log,
+                        on_close: move |()| close(opener.to_owned()),
+                        on_saved: move |saved| {
+                            undo.set(Some(Confirmed { undo: saved, tapped: None }));
+                            close("quran-undo".to_owned());
                         },
                     }
                 },
-                Some(Open::Confirm(log, opener, tapped)) => rsx! {
+                Some(Open::Tap(log, tapped)) => rsx! {
                     ConfirmDialog {
                         log,
-                        on_close: {
-                            let opener = opener.clone();
-                            move |()| close(opener.clone())
-                        },
+                        tapped,
+                        on_close: move |()| close(tapped_control(tapped)),
+                        // The focus stays in the grid, and Undo comes to it.
                         on_saved: move |saved| {
-                            undo.set(Some(saved));
-                            close(if tapped { opener.clone() } else { "quran-undo".to_owned() });
+                            let control = tapped_control(tapped);
+                            undo.set(Some(Confirmed { undo: saved, tapped: Some(control.clone()) }));
+                            close(control);
                         },
                     }
                 },
@@ -767,7 +775,7 @@ pub fn QuranScreen() -> Element {
                         id,
                         on_close: move |()| close(format!("quran-delete-{}", id.0)),
                         on_deleted: move |()| {
-                            if undo.peek().as_ref().is_some_and(|undo| undo.id == id) {
+                            if undo.peek().as_ref().is_some_and(|last| last.undo.id == id) {
                                 undo.set(None);
                             }
                             close("quran-back".to_owned());

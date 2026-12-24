@@ -2,7 +2,7 @@
 //! sets the targets of two deeds.
 
 use dioxus::prelude::*;
-use werdy_core::{Amount, Direction};
+use werdy_core::Amount;
 use werdy_data::quran::Choice;
 
 use super::super::context::{I18n, use_actions, use_i18n};
@@ -57,24 +57,12 @@ fn chosen(value: &str, typed: &str, places: u8) -> Option<Option<Amount>> {
 }
 
 #[component]
-pub fn PlanDialog(
-    first: bool,
-    /// The end the question was just answered with.
-    #[props(default)]
-    answered: Option<Direction>,
-    on_close: EventHandler<()>,
-) -> Element {
+pub fn PlanDialog(first: bool, on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
     let saved = use_hook(|| state.peek().quran_plan_view());
-    let mut direction = use_signal(|| {
-        let mut choices = quran::data()
-            .into_iter()
-            .flat_map(|data| &data.page.directions);
-        let answered = choices.find(|choice| Some(choice.order) == answered);
-        answered.map_or_else(|| saved.direction.clone(), |choice| choice.key.clone())
-    });
+    let mut direction = use_signal(|| saved.direction.clone());
     let mut new = use_signal(|| {
         saved
             .new
