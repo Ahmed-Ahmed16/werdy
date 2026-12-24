@@ -169,14 +169,19 @@ impl AppState {
 
     /// Invalid text leaves the old mark intact. Zero records an explicit miss.
     pub fn type_count(&mut self, deed_id: DeedId, text: &str) -> bool {
-        let Some(count) = parse_typed_count(text, self.count_places(deed_id)) else {
+        let places = self.count_places(deed_id);
+        let Some(count) = parse_typed_count(text, places) else {
             // A count with a fraction, from another device, opens in the field
             // as it is. Left unchanged it is kept, even where a new one can
             // not be typed.
             let kept = shown_count(self.mark(deed_id));
             return kept.as_whole().is_none() && text.trim() == kept.to_string();
         };
-        self.set_count(deed_id, count);
+        // With decimals, the same amount typed again is not written, so a past
+        // day's on time entry keeps its entry day (ADR 0021).
+        if places == 0 || self.mark(deed_id) != Some(Mark::Count(count)) {
+            self.set_count(deed_id, count);
+        }
         true
     }
 

@@ -319,3 +319,69 @@ fn the_import_prompt_asks_for_any_number_where_decimals_are_read() {
     assert!(prompt(&app, Language::English).contains("a whole number"));
     assert!(prompt(&app, Language::Arabic).contains("رقم صحيح"));
 }
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn typing_the_same_amount_again_keeps_the_day_it_was_entered() {
+    let logged = WerdyDay::new(2026, 12, 9).unwrap();
+    let today = WerdyDay::new(2026, 12, 20).unwrap();
+    for (unit, on, held, text, entered_on) in [
+        ("pages", true, 550, "5.5", logged),
+        ("pages", true, 550, "٥٫٥", logged),
+        ("pages", true, 2000, "20", logged),
+        ("pages", true, 550, "6.5", today),
+        // Whole units, and every unit with the switch off, write the entry
+        // again as before.
+        ("times", true, 2000, "20", today),
+        ("pages", false, 2000, "20", today),
+    ] {
+        let mut app = counted(amount(10_000), unit, Some(Mark::Count(amount(held))));
+        app.write_decimals = on;
+        app.today = today;
+        assert!(app.type_count(DeedId(1), text), "{text}");
+        let entry = app.data.marks.get(&(DeedId(1), logged)).unwrap();
+        assert_eq!(entry.entered_on, entered_on, "{unit} {on} {text}");
+    }
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_counted_pick_takes_the_goal_of_the_corrected_lines() {
+    for (first, picked) in [
+        // Whole until the correction brings a fraction.
+        ("1", NameChoice::NewDeed { goal: Some(1) }),
+        ("0.5", NameChoice::NewPagesDeed { goal: amount(50) }),
+    ] {
+        let mut app = importing();
+        let mut choices = ImportChoices::default();
+        choices.names.insert("Hifz".to_owned(), picked);
+        let fixed = lines(&format!(
+            "2026-12-01 | Hifz | {first}\n2026-12-02 | Hifz | 1.5"
+        ));
+        app.import_reread(&fixed, &mut choices).unwrap().unwrap();
+        let goal = amount(150);
+        assert_eq!(
+            choices.names.get("Hifz"),
+            Some(&NameChoice::NewPagesDeed { goal }),
+            "{first}"
+        );
+        let written = app.apply_import_with(&fixed, &choices).unwrap();
+        assert_eq!(written.marks, 2, "{first}");
+        let deed = app.data.deeds.last().unwrap();
+        let target = deed.rule_on(app.today).unwrap().target.as_ref().unwrap();
+        assert_eq!((target.amount(), target.unit()), (goal, "pages"));
+    }
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_pick_without_a_count_stays_when_a_fraction_appears() {
+    for picked in [NameChoice::NewDeed { goal: None }, NameChoice::Drop] {
+        let app = importing();
+        let mut choices = ImportChoices::default();
+        choices.names.insert("Hifz".to_owned(), picked);
+        let text = lines("2026-12-01 | Hifz | 1.5");
+        app.import_reread(&text, &mut choices).unwrap().unwrap();
+        assert_eq!(choices.names.get("Hifz"), Some(&picked));
+    }
+}

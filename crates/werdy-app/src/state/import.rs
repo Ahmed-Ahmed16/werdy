@@ -64,11 +64,22 @@ pub struct ImportChoices {
 
 impl ImportChoices {
     /// Forgets name picks for names `base` no longer has, after the text
-    /// changed, so a pick never adds a deed the text no longer names. Run
-    /// this before reading the text with the picks.
+    /// changed, so a pick never adds a deed the text no longer names. A
+    /// counted pick for a name whose lines hold a fraction becomes a pages
+    /// deed with the goal they now give. Run this before reading the text
+    /// with the picks.
     pub fn keep_names(&mut self, base: &ImportPreview) {
         self.names
             .retain(|name, _| base.unknown_names.contains_key(name));
+        for (name, choice) in &mut self.names {
+            let counted = matches!(
+                choice,
+                NameChoice::NewDeed { goal: Some(_) } | NameChoice::NewPagesDeed { .. }
+            );
+            if let Some(goal) = base.fraction_goal(name).filter(|_| counted) {
+                *choice = NameChoice::NewPagesDeed { goal };
+            }
+        }
     }
 
     /// Forgets conflict and bad line picks that `current`, the preview read
