@@ -306,10 +306,15 @@ impl Reader {
         });
     }
 
-    /// The circle of one line.
+    /// The circle of one line. The list stays on the part of that line.
     fn check(mut self, key: &str) {
         let was_finished = self.finished();
-        self.act(|reading, phone, today, list| reading.check(phone, today, list, key));
+        let applied =
+            self.act(|reading, phone, today, list| reading.check(phone, today, list, key));
+        if applied.is_some() {
+            let part = adhkar::part_of(&self.data.hundreds, key);
+            self.chosen.set(Some(part));
+        }
         if !was_finished && self.finished() {
             self.jump.set(Jump {
                 to: PANEL_ID.to_owned(),

@@ -363,6 +363,23 @@ fn check_all_stays_on_the_chosen_part_after_the_text_size_changes() {
 }
 
 #[test]
+fn check_all_stays_on_the_part_of_the_circle_that_was_pressed_last() {
+    let hundreds = check_all_after(|reader| {
+        for line in reader.part_lines(Part::Hundreds) {
+            reader.check(&line.key);
+        }
+    });
+    assert_eq!(hundreds, (0, 3));
+
+    let main = check_all_after(|reader| {
+        for line in reader.part_lines(Part::Main) {
+            reader.check(&line.key);
+        }
+    });
+    assert_eq!(main, (21, 0));
+}
+
+#[test]
 fn check_all_takes_the_part_chosen_after_counting_one_of_the_hundreds() {
     let read = check_all_after(|reader| {
         reader.open_counter("h_tasbih");
