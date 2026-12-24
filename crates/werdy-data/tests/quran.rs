@@ -1,4 +1,4 @@
-use werdy_core::{Amount, HalfAyahs, Mushaf, PageHalf};
+use werdy_core::{Amount, HalfAyahs, Mushaf, PageHalf, QURAN_HALF_AYAHS};
 use werdy_data::quran::{Error, Quran, builtin, parse};
 
 const MUSHAF: &str = include_str!("../../../data/quran-mushaf.toml");
@@ -58,6 +58,8 @@ fn surahs_and_juz_of_the_shipped_mushaf_add_up() {
         hundredths(&mushaf, mushaf.juz(30)),
         Amount::whole(23).hundredths()
     );
+    // The bound a saved or synced range is checked against.
+    assert_eq!(mushaf.juz(30).map(|juz| juz.end), Some(QURAN_HALF_AYAHS));
 }
 
 /// The shipped files with one line of one of them changed.

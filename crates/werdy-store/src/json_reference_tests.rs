@@ -3,7 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
-use werdy_core::{Amount, CategoryKey, ExcuseCredit, Mark, SlotKey};
+use werdy_core::{
+    Amount, CategoryKey, ExcuseCredit, HalfAyahs, Mark, QuranLog, QuranLogKind, SlotKey,
+};
 
 /// The `to_json` that copied every collection into a `DataFile` before #447.
 /// Kept here so the borrowing writer can be checked against it byte for byte.
@@ -99,6 +101,15 @@ fn to_json_by_copy(data: &OwnerData) -> Result<String, StoreError> {
             })
             .collect(),
         cleared_deed_notes: data.cleared_deed_notes.clone(),
+        quran_logs: data
+            .quran_logs
+            .iter()
+            .map(|log| QuranLogRecord {
+                log: log.clone(),
+                changed_at: data.quran_log_time(log.id()).unwrap_or(0),
+            })
+            .collect(),
+        cleared_quran_logs: data.cleared_quran_logs.clone(),
         dismissed_milestones: data.dismissed_milestones.iter().copied().collect(),
         celebrated_badges: data
             .celebrated_badges
@@ -195,6 +206,16 @@ fn every_field() -> OwnerData {
     .unwrap();
     data.set_deed_note(NoteId(4), Some(deed_note), 90).unwrap();
     data.set_deed_note(NoteId(6), None, 95).unwrap();
+    let log = QuranLog {
+        kind: QuranLogKind::Revised,
+        day: Some(start),
+        ranges: HalfAyahs::new(std::iter::once(0..10)),
+    };
+    let entry = QuranLogEntry::new(QuranLogId(8), log, vec![DeedId(2)], start).unwrap();
+    data.replace_quran_log(QuranLogId(8), Some(entry), 96)
+        .unwrap();
+    data.replace_quran_log(QuranLogId(9), None, 97).unwrap();
+    data.settings.quran_plan.new_paused = true;
     data.settings.location = Location::new(None, Some("EG".to_owned()), 30.03, 31.47);
     data.settings
         .reminders

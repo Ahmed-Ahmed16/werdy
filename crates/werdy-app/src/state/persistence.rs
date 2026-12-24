@@ -281,7 +281,10 @@ impl AppState {
         for note in &mut self.data.deed_notes {
             note.move_deed_id(old_id, new_id);
         }
-        self.data.resolve_note_deeds();
+        for log in &mut self.data.quran_logs {
+            log.move_deed_id(old_id, new_id);
+        }
+        self.data.resolve_referenced_deeds();
         if let Some(DeedChange::Upsert { mut deed, name, .. }) = self.deed_changes.remove(&old_id) {
             deed.id = new_id;
             self.deed_changes.insert(

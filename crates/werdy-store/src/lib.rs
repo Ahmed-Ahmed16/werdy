@@ -32,11 +32,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use werdy_core::{
     CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, HijriOffset, MarkEntry, NoteId,
-    OwnerRecords, Schedule, Weekday, WerdyDay,
+    OwnerRecords, QuranLogEntry, QuranLogId, Schedule, Weekday, WerdyDay,
 };
 
 /// Version of the JSON layout written by this code.
-pub const SCHEMA_VERSION: u32 = 15;
+pub const SCHEMA_VERSION: u32 = 16;
 
 /// Reserved namespace for deed identities created by Support.
 pub const WATCHER_INSTALL_PREFIX: &str = "cohort_";
@@ -151,6 +151,10 @@ pub enum Corruption {
     InvalidDeedNoteId,
     /// A deed note id is zero, cleared, or used twice.
     InvalidOrDuplicateDeedNoteId,
+    /// A Quran log id is zero, or not the id of the log given with it.
+    InvalidQuranLogId,
+    /// A Quran log id is zero, cleared, or used twice.
+    InvalidOrDuplicateQuranLogId,
     /// A deed has no valid lasting identity.
     InvalidDeedIdentity,
     /// Two deeds share one lasting identity.
@@ -168,6 +172,8 @@ impl std::fmt::Display for Corruption {
             Self::LocationOutOfRange => "location is outside coordinate range",
             Self::InvalidDeedNoteId => "invalid deed note id",
             Self::InvalidOrDuplicateDeedNoteId => "invalid or duplicate deed note id",
+            Self::InvalidQuranLogId => "invalid Quran log id",
+            Self::InvalidOrDuplicateQuranLogId => "invalid or duplicate Quran log id",
             Self::InvalidDeedIdentity => "invalid deed identity",
             Self::DuplicateDeedIdentity => "duplicate deed identity",
             Self::ConflictingDeedIdentity => "conflicting deed identity",
@@ -247,10 +253,17 @@ pub struct Settings {
     /// (decision 0068). On unless the owner turns it off.
     #[serde(default = "streak_shown_by_default")]
     pub show_streak: bool,
+    /// The Quran page's plan (#530). The default is not written.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub quran_plan: QuranPlan,
 }
 
 const fn streak_shown_by_default() -> bool {
     true
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 fn default_calendar() -> CalendarSettings {
@@ -269,8 +282,20 @@ impl Default for Settings {
             prayer_method: PrayerMethod::default(),
             reminders: ReminderSettings::default(),
             show_streak: true,
+            quran_plan: QuranPlan::default(),
         }
     }
+}
+
+/// The Quran page's plan (#530). The daily amounts are the deed targets.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuranPlan {
+    /// The key of the order surahs are memorised in. `None` takes the default
+    /// of `data/quran-page.toml`.
+    pub direction: Option<String>,
+    /// New memorisation is paused.
+    pub new_paused: bool,
 }
 
 /// Setup deeds that start in a late sign up window before the sign up day.
@@ -345,6 +370,12 @@ pub struct OwnerData {
     pub deed_note_revisions: BTreeMap<NoteId, u64>,
     /// Deleted deed notes and their change times.
     pub cleared_deed_notes: BTreeMap<NoteId, u64>,
+    /// Quran logs (#530), in id order.
+    pub quran_logs: Vec<QuranLogEntry>,
+    /// Change time for each live Quran log.
+    pub quran_log_revisions: BTreeMap<QuranLogId, u64>,
+    /// Deleted Quran logs and their change times.
+    pub cleared_quran_logs: BTreeMap<QuranLogId, u64>,
     /// Private milestone notices the owner has dismissed.
     pub dismissed_milestones: BTreeSet<usize>,
     /// Badges whose earn moment this device has shown (decision 0068). None
@@ -473,6 +504,37 @@ impl OwnerData {
         self.replace_deed_note(id, note, changed_at)
     }
 
+    /// Installs a Quran log state with its original revision. `None` deletes.
+    pub fn replace_quran_log(
+        &mut self,
+        id: QuranLogId,
+        log: Option<QuranLogEntry>,
+        changed_at: u64,
+    ) -> Result<(), StoreError> {
+        if id.0 == 0 || log.as_ref().is_some_and(|log| log.id() != id) {
+            return Err(StoreError::Corrupt(Corruption::InvalidQuranLogId));
+        }
+        self.quran_logs.retain(|existing| existing.id() != id);
+        self.quran_log_revisions.remove(&id);
+        self.cleared_quran_logs.remove(&id);
+        if let Some(mut log) = log {
+            log.resolve_filled(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
+            self.quran_logs.push(log);
+            self.quran_logs.sort_unstable_by_key(QuranLogEntry::id);
+            self.quran_log_revisions.insert(id, changed_at);
+        } else {
+            self.cleared_quran_logs.insert(id, changed_at);
+        }
+        Ok(())
+    }
+
+    fn quran_log_time(&self, id: QuranLogId) -> Option<u64> {
+        self.quran_log_revisions
+            .get(&id)
+            .or_else(|| self.cleared_quran_logs.get(&id))
+            .copied()
+    }
+
     /// Installs a deed note state with its original revision.
     pub fn replace_deed_note(
         &mut self,
@@ -504,7 +566,7 @@ impl OwnerData {
             .copied()
     }
 
-    /// A lasting identity is useful while the deed or a note refers to it.
+    /// A lasting identity is useful while the deed, a note or a log refers to it.
     pub fn retained_deed_ids(&self) -> BTreeSet<DeedId> {
         self.deeds
             .iter()
@@ -514,6 +576,11 @@ impl OwnerData {
                 self.deed_notes
                     .iter()
                     .flat_map(|note| note.source_deeds().iter().copied()),
+            )
+            .chain(
+                self.quran_logs
+                    .iter()
+                    .flat_map(|log| log.source_filled().iter().copied()),
             )
             .chain(
                 self.starter_deed_aliases
@@ -530,9 +597,13 @@ impl OwnerData {
         }
     }
 
-    pub fn resolve_note_deeds(&mut self) {
+    /// Points the deeds that notes and logs name at the kept starter copy.
+    pub fn resolve_referenced_deeds(&mut self) {
         for note in &mut self.deed_notes {
             note.resolve_deeds(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
+        }
+        for log in &mut self.quran_logs {
+            log.resolve_filled(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
         }
     }
 
@@ -605,7 +676,7 @@ impl OwnerData {
             }
         }
         if !merges.is_empty() {
-            self.resolve_note_deeds();
+            self.resolve_referenced_deeds();
             self.resolve_friday_upgrade_markers();
         }
         !merges.is_empty()
@@ -896,12 +967,24 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
             merged.replace_deed_note(id, None, time)?;
         }
     }
+    for log in &local.quran_logs {
+        let id = log.id();
+        let time = local.quran_log_time(id).unwrap_or(0);
+        if merged.quran_log_time(id).is_none_or(|stored| time > stored) {
+            merged.replace_quran_log(id, Some(log.clone()), time)?;
+        }
+    }
+    for (&id, &time) in &local.cleared_quran_logs {
+        if merged.quran_log_time(id).is_none_or(|stored| time > stored) {
+            merged.replace_quran_log(id, None, time)?;
+        }
+    }
     for (&from, &into) in &local.starter_deed_aliases {
         if !merged.starter_deed_aliases.contains_key(&from) {
             merged.keep_starter_deed_alias(from, into);
         }
     }
-    merged.resolve_note_deeds();
+    merged.resolve_referenced_deeds();
     merged.resolve_friday_upgrade_markers();
     merged
         .deeds
@@ -1087,6 +1170,10 @@ struct DataFile<S = Settings> {
     deed_notes: Vec<DeedNoteRecord>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     cleared_deed_notes: BTreeMap<NoteId, u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    quran_logs: Vec<QuranLogRecord>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cleared_quran_logs: BTreeMap<QuranLogId, u64>,
     #[serde(default)]
     dismissed_milestones: Vec<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1143,6 +1230,7 @@ impl From<LegacySettings> for Settings {
             prayer_method: PrayerMethod::default(),
             reminders: ReminderSettings::default(),
             show_streak: true,
+            quran_plan: QuranPlan::default(),
         }
     }
 }
@@ -1174,6 +1262,8 @@ impl<S> DataFile<S> {
             cleared_notes: self.cleared_notes,
             deed_notes: self.deed_notes,
             cleared_deed_notes: self.cleared_deed_notes,
+            quran_logs: self.quran_logs,
+            cleared_quran_logs: self.cleared_quran_logs,
             dismissed_milestones: self.dismissed_milestones,
             celebrated_badges: self.celebrated_badges,
             streak_moment_seen: self.streak_moment_seen,
@@ -1218,6 +1308,12 @@ struct NoteRecord {
 #[derive(Serialize, Deserialize)]
 struct DeedNoteRecord {
     note: DeedNote,
+    changed_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct QuranLogRecord {
+    log: QuranLogEntry,
     changed_at: u64,
 }
 
@@ -1278,6 +1374,10 @@ struct DataFileOut<'a> {
     deed_notes: Rows<'a, DeedNoteRecordOut<'a>>,
     #[serde(skip_serializing_if = "is_empty_map")]
     cleared_deed_notes: &'a BTreeMap<NoteId, u64>,
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    quran_logs: Rows<'a, QuranLogRecordOut<'a>>,
+    #[serde(skip_serializing_if = "is_empty_map")]
+    cleared_quran_logs: &'a BTreeMap<QuranLogId, u64>,
     dismissed_milestones: &'a BTreeSet<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     celebrated_badges: Option<&'a BTreeSet<String>>,
@@ -1383,6 +1483,14 @@ impl<'a> DataFileOut<'a> {
                 }),
             ),
             cleared_deed_notes: &data.cleared_deed_notes,
+            quran_logs: Rows::new(
+                data.quran_logs.len(),
+                data.quran_logs.iter().map(|log| QuranLogRecordOut {
+                    log,
+                    changed_at: data.quran_log_time(log.id()).unwrap_or(0),
+                }),
+            ),
+            cleared_quran_logs: &data.cleared_quran_logs,
             dismissed_milestones: &data.dismissed_milestones,
             celebrated_badges: data.celebrated_badges.as_ref(),
             streak_moment_seen: data.streak_moment_seen,
@@ -1456,6 +1564,12 @@ struct NameEntryOut<'a> {
 struct NoteRecordOut<'a> {
     day: WerdyDay,
     note: &'a DayNote,
+    changed_at: u64,
+}
+
+#[derive(Serialize)]
+struct QuranLogRecordOut<'a> {
+    log: &'a QuranLogEntry,
     changed_at: u64,
 }
 
@@ -1589,6 +1703,23 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         return Err(StoreError::Corrupt(Corruption::InvalidDeedNoteId));
     }
     deed_notes.sort_unstable_by_key(DeedNote::id);
+    let mut quran_log_revisions = BTreeMap::new();
+    let mut quran_logs = Vec::new();
+    for record in file.quran_logs {
+        let id = record.log.id();
+        if file.cleared_quran_logs.contains_key(&id)
+            || quran_log_revisions.insert(id, record.changed_at).is_some()
+        {
+            return Err(StoreError::Corrupt(
+                Corruption::InvalidOrDuplicateQuranLogId,
+            ));
+        }
+        quran_logs.push(record.log);
+    }
+    if file.cleared_quran_logs.contains_key(&QuranLogId(0)) {
+        return Err(StoreError::Corrupt(Corruption::InvalidQuranLogId));
+    }
+    quran_logs.sort_unstable_by_key(QuranLogEntry::id);
     let retained_alias_ids: BTreeSet<_> = file
         .starter_deed_aliases
         .iter()
@@ -1600,6 +1731,9 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
             && !deed_notes
                 .iter()
                 .any(|note| note.source_deeds().contains(&entry.deed_id))
+            && !quran_logs
+                .iter()
+                .any(|log| log.source_filled().contains(&entry.deed_id))
             && !retained_alias_ids.contains(&entry.deed_id))
             || entry.key.sequence == 0
             || entry.key.install.is_empty()
@@ -1645,6 +1779,9 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         deed_notes,
         deed_note_revisions,
         cleared_deed_notes: file.cleared_deed_notes,
+        quran_logs,
+        quran_log_revisions,
+        cleared_quran_logs: file.cleared_quran_logs,
         dismissed_milestones,
         celebrated_badges: file.celebrated_badges.map(|ids| ids.into_iter().collect()),
         streak_moment_seen: file.streak_moment_seen,
@@ -1656,7 +1793,7 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
     for (from, into) in file.starter_deed_aliases {
         records.keep_starter_deed_alias(from, into);
     }
-    records.resolve_note_deeds();
+    records.resolve_referenced_deeds();
     records.resolve_friday_upgrade_markers();
     Ok(records)
 }

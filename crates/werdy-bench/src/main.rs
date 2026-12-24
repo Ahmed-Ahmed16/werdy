@@ -18,6 +18,20 @@ fn main() -> std::process::ExitCode {
                     timing.best.as_secs_f64() * 1000.0
                 );
             }
+            match werdy_bench::quran_log_sizes(scale.days) {
+                Ok(sizes) => println!(
+                    "{} Quran logs add {} bytes: records {}, checkpoint records {}, sync state {}",
+                    sizes.logs,
+                    sizes.total(),
+                    sizes.records,
+                    sizes.checkpoint_records,
+                    sizes.engine
+                ),
+                Err(error) => {
+                    eprintln!("bench failed: {}", error.0);
+                    return std::process::ExitCode::FAILURE;
+                }
+            }
             std::process::ExitCode::SUCCESS
         }
         Err(error) => {

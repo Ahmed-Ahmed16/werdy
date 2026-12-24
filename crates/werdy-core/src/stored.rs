@@ -3,8 +3,8 @@
 
 use crate::deed::RuleVersion;
 use crate::{
-    Amount, DayNote, Deed, DeedId, DeedNote, Error, ExcuseCredit, Fraction, HijriRange, Mark,
-    NoteId, ScoreValue, Target, WerdyDay,
+    Amount, DayNote, Deed, DeedId, DeedNote, Error, ExcuseCredit, Fraction, HalfAyahs, HijriRange,
+    Mark, NoteId, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind, ScoreValue, Target, WerdyDay,
 };
 
 #[derive(serde::Deserialize)]
@@ -164,6 +164,43 @@ impl TryFrom<DeedNoteData> for DeedNote {
             data.deeds,
             data.entered_on,
         )
+    }
+}
+
+/// A saved Quran log as it is written.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct QuranLogData {
+    id: QuranLogId,
+    kind: QuranLogKind,
+    day: Option<WerdyDay>,
+    ranges: Vec<(u32, u32)>,
+    filled: Vec<DeedId>,
+    entered_on: WerdyDay,
+}
+
+impl From<QuranLogEntry> for QuranLogData {
+    fn from(entry: QuranLogEntry) -> Self {
+        Self {
+            id: entry.id(),
+            kind: entry.log().kind,
+            day: entry.log().day,
+            ranges: entry.log().ranges.pairs(),
+            filled: entry.source_filled().to_vec(),
+            entered_on: entry.entered_on(),
+        }
+    }
+}
+
+impl TryFrom<QuranLogData> for QuranLogEntry {
+    type Error = Error;
+
+    fn try_from(data: QuranLogData) -> Result<Self, Error> {
+        let log = QuranLog {
+            kind: data.kind,
+            day: data.day,
+            ranges: HalfAyahs::from_saved(&data.ranges)?,
+        };
+        Self::new(data.id, log, data.filled, data.entered_on)
     }
 }
 

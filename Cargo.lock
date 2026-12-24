@@ -6273,6 +6273,7 @@ dependencies = [
 name = "werdy-bench"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "werdy-core",
  "werdy-reminders",
  "werdy-store",

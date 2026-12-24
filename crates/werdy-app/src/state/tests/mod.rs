@@ -2378,6 +2378,44 @@ fn deleting_unsaved_deed_does_not_delete_another_tabs_new_deed() -> TestResult {
 }
 
 #[test]
+fn a_quran_log_follows_a_deed_renumbered_by_another_tab() -> TestResult {
+    use werdy_core::{HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
+
+    let store = MemoryStore::default();
+    let mut first = started(&store)?;
+    let mut second = started(&store)?;
+    let draft = |name: &str| EditorDraft {
+        name: name.to_owned(),
+        ..EditorDraft::default()
+    };
+    first.save_deed(None, &draft("First"))?;
+    first.save_to(&store);
+    let mine = second.save_deed(None, &draft("Second"))?;
+    let log = QuranLog {
+        kind: QuranLogKind::Memorised,
+        day: Some(today()?),
+        ranges: HalfAyahs::new(std::iter::once(0..10)),
+    };
+    let entry = QuranLogEntry::new(QuranLogId(9), log, vec![mine], today()?)?;
+    second
+        .data
+        .replace_quran_log(QuranLogId(9), Some(entry), 1)?;
+    second.save_to(&store);
+
+    let loaded = started(&store)?;
+    let second_name = werdy_store::DeedName::Text("Second".to_owned());
+    let renumbered = loaded
+        .data
+        .names
+        .iter()
+        .find_map(|(id, name)| (*name == second_name).then_some(*id))
+        .ok_or("the second deed was lost")?;
+    assert_ne!(renumbered, mine);
+    assert_eq!(loaded.data.quran_logs[0].filled(), [renumbered]);
+    Ok(())
+}
+
+#[test]
 fn deleting_highest_id_does_not_attach_stale_mark_to_new_deed() -> TestResult {
     let store = MemoryStore::default();
     let mut deleting = started(&store)?;
