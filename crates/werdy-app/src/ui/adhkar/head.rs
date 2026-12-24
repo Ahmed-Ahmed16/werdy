@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 
 use super::{ReaderProp, of, part_count, part_name};
-use crate::adhkar::{self, LAST_TEXT_STEP, Part};
+use crate::adhkar::{LAST_TEXT_STEP, Part};
 use crate::ui::context::{use_actions, use_i18n};
 use crate::ui::icons::{LineIcon, line};
 
@@ -21,16 +21,7 @@ pub(super) fn Head(reader: ReaderProp) -> Element {
         let reading = reader.reading.read();
         (reading.tashkil(data), reading.text_step(data))
     };
-    let shown_part = |key: &str| adhkar::part_of(&data.hundreds, key);
-    let here = reader
-        .ui
-        .read()
-        .open
-        .as_deref()
-        .map(shown_part)
-        .or((reader.chosen)())
-        .or_else(|| progress.resume(&order).map(shown_part))
-        .unwrap_or(Part::Main);
+    let here = reader.here();
     let parts = match data.hundreds.position {
         werdy_data::adhkar::Position::Start => [Part::Hundreds, Part::Main],
         werdy_data::adhkar::Position::End => [Part::Main, Part::Hundreds],

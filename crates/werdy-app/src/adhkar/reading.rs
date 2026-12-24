@@ -123,6 +123,25 @@ impl Reading {
         }
     }
 
+    /// Marks every unread dhikr of `part`, a part of the list on screen, in
+    /// one write.
+    pub fn check_all(
+        &mut self,
+        phone: &AdhkarPhone,
+        today: WerdyDay,
+        list: Listing<'_>,
+        part: &[ListDhikr],
+    ) {
+        let Some(last) = part.last() else {
+            return;
+        };
+        let was_finished = self.progress(list.key).is_finished(list.dhikr);
+        self.pause = None;
+        if self.step(phone, today, list, |progress| progress.check_all(part)) {
+            self.tell(list, last, was_finished);
+        }
+    }
+
     /// Takes back the last step and returns the key of its dhikr.
     pub fn undo(
         &mut self,
@@ -395,6 +414,25 @@ mod tests {
         assert_eq!(reading.said.1, Some(Said::Finished));
         reading.check(&phone, today()?, list(&lines), "b");
         assert_eq!(count(&reading, &lines, 1), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn check_all_marks_only_the_part_it_is_given_and_undo_gives_it_back() -> TestResult {
+        let (store, phone) = memory_phone();
+        let lines = lines();
+        let mut reading = Reading::open(&phone, today()?);
+        reading.tap(&phone, today()?, list(&lines), "a");
+
+        reading.check_all(&phone, today()?, list(&lines), &lines[..2]);
+
+        assert_eq!(reading.said.1, Some(Said::Finished));
+        let reopened = Reading::open(&AdhkarPhone::new(store), today()?);
+        let counts = [0, 1, 2].map(|at| count(&reopened, &lines, at));
+        assert_eq!(counts, [2, 1, 0], "the hundred was left alone");
+        reading.undo(&phone, today()?, list(&lines));
+        let counts = [0, 1, 2].map(|at| count(&reading, &lines, at));
+        assert_eq!(counts, [1, 0, 0]);
         Ok(())
     }
 

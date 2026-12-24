@@ -58,13 +58,38 @@ impl AdhkarUi {
 #[derive(Clone)]
 pub struct AdhkarHandle(pub Rc<AdhkarPhone>);
 
-/// The words to show for a dhikr, and whether they are only its name.
-fn words(dhikr: &Dhikr, tashkil: bool) -> (String, bool) {
+/// What one dhikr shows.
+struct Words {
+    /// The name, as a heading above the words of a named dhikr.
+    name: Option<String>,
+    text: String,
+    /// `text` is only the name.
+    name_only: bool,
+}
+
+fn words(dhikr: &Dhikr, tashkil: bool) -> Words {
+    let text = || {
+        if tashkil {
+            dhikr.text.clone()
+        } else {
+            without_tashkil(&dhikr.text)
+        }
+    };
     match &dhikr.full_text {
-        // Approved wording is shown as it is written.
-        Some(full) => (full.clone(), false),
-        None if tashkil => (dhikr.text.clone(), dhikr.name_only),
-        None => (without_tashkil(&dhikr.text), dhikr.name_only),
+        // Approved wording is shown as its source writes each form.
+        Some(full) => Words {
+            name: Some(text()),
+            text: match &dhikr.plain_text {
+                Some(plain) if !tashkil => plain.clone(),
+                _ => full.clone(),
+            },
+            name_only: false,
+        },
+        None => Words {
+            name: None,
+            text: text(),
+            name_only: dhikr.name_only,
+        },
     }
 }
 
@@ -225,15 +250,51 @@ impl Reader {
         });
     }
 
+    /// The part on screen: the open dhikr's, else the one last asked for,
+    /// else the one Continue would open.
+    fn here(self) -> Part {
+        let part = |key: &str| adhkar::part_of(&self.data.hundreds, key);
+        self.ui
+            .read()
+            .open
+            .as_deref()
+            .map(part)
+            .or((self.chosen)())
+            .or_else(|| self.progress().resume(&self.order()).map(part))
+            .unwrap_or(Part::Main)
+    }
+
+    /// Every dhikr of one part, in shown order.
+    fn part_lines(self, part: Part) -> Vec<ListDhikr> {
+        let mut order = self.order();
+        order.retain(|dhikr| adhkar::part_of(&self.data.hundreds, &dhikr.key) == part);
+        order
+    }
+
+    /// Marks every dhikr of one part read, and stays on that part.
+    fn check_all(mut self, part: Part) {
+        let was_finished = self.finished();
+        let lines = self.part_lines(part);
+        self.act(|reading, phone, today, list| reading.check_all(phone, today, list, &lines));
+        self.chosen.set(Some(part));
+        if !was_finished && self.finished() {
+            self.show_panel();
+        }
+    }
+
+    fn show_panel(mut self) {
+        self.jump.set(Jump {
+            to: PANEL_ID.to_owned(),
+            focus: None,
+        });
+    }
+
     /// The circle of one line.
-    fn check(mut self, key: &str) {
+    fn check(self, key: &str) {
         let was_finished = self.finished();
         self.act(|reading, phone, today, list| reading.check(phone, today, list, key));
         if !was_finished && self.finished() {
-            self.jump.set(Jump {
-                to: PANEL_ID.to_owned(),
-                focus: None,
-            });
+            self.show_panel();
         }
     }
 

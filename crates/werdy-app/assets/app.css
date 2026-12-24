@@ -5592,6 +5592,15 @@ button.report-dot-button:focus-visible {
   line-height: var(--dhikr-line);
 }
 
+/* The small heading of a named dhikr, above its words. */
+.adhkar-name {
+  display: block;
+  margin: 0;
+  color: var(--primary);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+}
+
 /* An English line reads left to right and still sits under the Arabic. */
 .adhkar-line small {
   display: block;
@@ -5689,6 +5698,35 @@ button.report-dot-button:focus-visible {
   min-width: 0;
 }
 
+/* Quiet beside the gold button. It takes the row when that button is gone. */
+.adhkar-all {
+  min-height: var(--touch-min);
+  white-space: nowrap;
+}
+
+.adhkar-dock > .adhkar-all:last-child {
+  flex: 1;
+}
+
+/* Three buttons on a narrow phone: less padding, and Undo is its arrow. */
+@media (max-width: 420px) {
+  .adhkar-dock:has(.adhkar-all) > button {
+    padding-inline: var(--gap-s);
+  }
+
+  .adhkar-dock:has(.adhkar-all) .adhkar-undo {
+    min-width: var(--touch-min);
+  }
+
+  .adhkar-dock:has(.adhkar-all) .adhkar-undo span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* A tap anywhere here counts. The cursor lets iOS Safari send the click. */
 .adhkar-counter {
   flex: 1;
@@ -5749,6 +5787,8 @@ button.report-dot-button:focus-visible {
   font-size: var(--dhikr-size);
   line-height: var(--dhikr-line);
   overflow-wrap: anywhere;
+  /* The surahs of the Quran words each have their own line. */
+  white-space: pre-line;
 }
 
 .adhkar-name-only {

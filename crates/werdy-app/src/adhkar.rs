@@ -67,6 +67,7 @@ mod tests {
             count,
             name_only: false,
             full_text: None,
+            plain_text: None,
         }
     }
 

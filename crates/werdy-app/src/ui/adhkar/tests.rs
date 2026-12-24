@@ -245,8 +245,8 @@ fn a_line_shows_its_count_and_says_when_it_is_only_a_name() {
     assert_eq!(
         html.matches("The name of the dhikr, not its wording")
             .count(),
-        3,
-        "two names in the list and one in the hundreds"
+        1,
+        "only the one in the hundreds is still a name"
     );
     assert!(!html.contains("Morning adhkar finished"));
     assert!(html.contains("0 of 21"));
@@ -275,6 +275,37 @@ fn hiding_the_tashkil_hides_it_in_every_line() {
     });
     assert!(html.contains("آية الكرسي"));
     assert!(!html.contains('\u{064E}'), "a fatha is still shown");
+}
+
+#[test]
+fn the_quran_shows_its_words_under_the_name_and_its_source() {
+    let data = crate::adhkar::data().expect("adhkar");
+    let kursi = &data.lists[0].items[0];
+    for tashkil_off in [false, true] {
+        let html = rendered(Case {
+            tashkil_off,
+            ..list_page(Vec::new())
+        });
+        let words = if tashkil_off {
+            &kursi.plain_text
+        } else {
+            &kursi.full_text
+        };
+        assert!(html.contains(words.as_deref().expect("words")), "{html}");
+        assert!(html.contains("adhkar-name\""), "{html}");
+        assert!(html.contains("href=\"https://tanzil.net\""), "{html}");
+    }
+}
+
+#[test]
+fn check_all_is_offered_while_the_part_on_screen_has_something_unread() {
+    let offered = |case: Case| rendered(case).contains(">Check all<");
+    assert!(offered(list_page(Vec::new())));
+    assert!(!offered(list_page(needed_but("morning", 0))));
+    assert!(offered(Case {
+        at_hundreds: true,
+        ..list_page(needed_but("morning", 0))
+    }));
 }
 
 #[test]
