@@ -1533,3 +1533,17 @@ fn quran_students_set_comes_last_with_the_teachers_six_deeds() {
         assert_eq!(deed.schedule, expected, "{}", deed.key);
     }
 }
+
+#[test]
+fn only_pages_take_decimal_places() {
+    let catalog = builtin().expect("the shipped starter sets load");
+    let places: Vec<_> = catalog
+        .units
+        .iter()
+        .map(|unit| (unit.key.as_str(), unit.places))
+        .collect();
+    assert_eq!(
+        places,
+        [("pages", 2), ("rakaat", 0), ("times", 0), ("hours", 0)]
+    );
+}

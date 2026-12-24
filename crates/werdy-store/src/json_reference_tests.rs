@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
-use werdy_core::{CategoryKey, ExcuseCredit, Mark, SlotKey};
+use werdy_core::{Amount, CategoryKey, ExcuseCredit, Mark, SlotKey};
 
 /// The `to_json` that copied every collection into a `DataFile` before #447.
 /// Kept here so the borrowing writer can be checked against it byte for byte.
@@ -172,7 +172,7 @@ fn every_field() -> OwnerData {
         let mark = match step % 3 {
             0 => Mark::Done,
             1 => Mark::Missed,
-            _ => Mark::Count(2),
+            _ => Mark::Count(Amount::whole(2)),
         };
         data.set_mark(DeedId(1), day, Some(MarkEntry::new(mark, day)), step * 10);
         if step % 4 == 0 {

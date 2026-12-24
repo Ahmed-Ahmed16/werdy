@@ -7,7 +7,7 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{DeedId, FlagState, PrayerPeriod, Weekday, WerdyDay};
+use werdy_core::{Amount, DeedId, FlagState, PrayerPeriod, Weekday, WerdyDay};
 use werdy_store::DeedName;
 
 use super::context::{I18n, use_i18n};
@@ -1122,7 +1122,7 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentChoice>) -> Element {
     });
     let mut weekdays = use_signal(|| None::<BTreeSet<Weekday>>);
     let mut goal_on = use_signal(|| false);
-    let mut goal_amount = use_signal(|| 1_u32);
+    let mut goal_amount = use_signal(|| Amount::whole(1));
     let mut goal_unit = use_signal(|| "times".to_owned());
     let units = use_hook(|| {
         crate::editor_data::catalog()
@@ -1268,7 +1268,7 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentChoice>) -> Element {
                             div { class: "target-controls",
                                 button { class: "step-button", r#type: "button", aria_label: i18n.t("editor-target-minus"),
                                     onclick: move |_| goal_amount.set(werdy_core::decrease_target_amount(goal_amount())), "−" }
-                                output { {i18n.num(goal_amount())} }
+                                output { {i18n.amount(goal_amount())} }
                                 button { class: "step-button", r#type: "button", aria_label: i18n.t("editor-target-plus"),
                                     onclick: move |_| goal_amount.set(werdy_core::increase_target_amount(goal_amount())), "+" }
                                 label { class: "editor-label", r#for: "target-unit", {i18n.t("editor-unit")} }

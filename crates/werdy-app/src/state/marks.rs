@@ -1,7 +1,7 @@
 //! Mark taps: what a tap on a mark button does, and the marks on the day
 //! on screen.
 
-use werdy_core::{DeedId, Mark, MarkEntry};
+use werdy_core::{Amount, DeedId, Mark, MarkEntry};
 
 use super::{AppState, NotePrompt};
 
@@ -30,7 +30,7 @@ pub fn tapped(current: Option<Mark>, tap: Tap) -> Option<Mark> {
 
 /// Returns the mark after a done or missed tap on a deed with a target (ADR 0040).
 /// Done stores the target as the count. Tapping the button that is on clears it.
-pub fn tapped_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Mark> {
+pub fn tapped_counted(current: Option<Mark>, tap: Tap, target: Amount) -> Option<Mark> {
     if is_on_counted(current, tap, target) {
         return None;
     }
@@ -47,7 +47,7 @@ pub fn tapped_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Ma
 /// the typed draft; with the keyboard the draft is saved when focus reaches
 /// the button, and the press then works on that saved count. A mark that already shows the tapped button as on stays,
 /// so a count over the target or a typed zero is kept.
-pub fn set_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Mark> {
+pub fn set_counted(current: Option<Mark>, tap: Tap, target: Amount) -> Option<Mark> {
     if is_on_counted(current, tap, target) {
         return current;
     }
@@ -60,9 +60,9 @@ pub fn set_counted(current: Option<Mark>, tap: Tap, target: u32) -> Option<Mark>
 
 /// Says whether done or missed shows as on for a deed with a target.
 /// A count at or above the target shows as done.
-pub fn is_on_counted(current: Option<Mark>, tap: Tap, target: u32) -> bool {
+pub fn is_on_counted(current: Option<Mark>, tap: Tap, target: Amount) -> bool {
     match (current, tap) {
-        (Some(Mark::Count(count)), Tap::Done) => count >= target && count > 0,
+        (Some(Mark::Count(count)), Tap::Done) => count >= target && count > Amount::ZERO,
         _ => is_on(current, tap),
     }
 }
@@ -73,15 +73,15 @@ pub fn is_on(current: Option<Mark>, tap: Tap) -> bool {
         (current, tap),
         (Some(Mark::Done), Tap::Done)
             | (Some(Mark::Partial(_)), Tap::Partial)
-            | (Some(Mark::Missed | Mark::Count(0)), Tap::Missed)
+            | (Some(Mark::Missed | Mark::Count(Amount::ZERO)), Tap::Missed)
     )
 }
 
 /// Returns the count a counted deed shows for this mark.
-pub fn shown_count(current: Option<Mark>) -> u32 {
+pub fn shown_count(current: Option<Mark>) -> Amount {
     match current {
         Some(Mark::Count(count)) => count,
-        _ => 0,
+        _ => Amount::ZERO,
     }
 }
 
@@ -129,7 +129,7 @@ impl AppState {
     }
 
     /// Applies a done or missed tap on a deed with a target, on the day on screen.
-    pub fn tap_counted(&mut self, deed_id: DeedId, tap: Tap, target: u32) {
+    pub fn tap_counted(&mut self, deed_id: DeedId, tap: Tap, target: Amount) {
         let mark = tapped_counted(self.mark(deed_id), tap, target);
         self.set_mark(deed_id, mark);
     }
@@ -137,7 +137,7 @@ impl AppState {
     /// Applies a done or missed tap made while the deed's count field is open.
     /// A mark that stays the same is not written again, so a past day's on
     /// time entry keeps its entry day (ADR 0021).
-    pub fn set_counted(&mut self, deed_id: DeedId, tap: Tap, target: u32) {
+    pub fn set_counted(&mut self, deed_id: DeedId, tap: Tap, target: Amount) {
         let current = self.mark(deed_id);
         let mark = set_counted(current, tap, target);
         if mark != current {
@@ -148,10 +148,19 @@ impl AppState {
     /// Invalid text leaves the old mark intact. Zero records an explicit miss.
     pub fn type_count(&mut self, deed_id: DeedId, text: &str) -> bool {
         let Some(count) = parse_count(text) else {
-            return false;
+            // A count with a fraction, from another device, opens in the field
+            // as it is. Left unchanged it is kept. Typing a new one is not
+            // offered yet (#530).
+            let kept = shown_count(self.mark(deed_id));
+            return kept.as_whole().is_none() && text.trim() == kept.to_string();
         };
-        self.set_mark(deed_id, Some(Mark::Count(count)));
+        self.set_count(deed_id, Amount::whole(count));
         true
+    }
+
+    /// Records a count on the day on screen.
+    pub fn set_count(&mut self, deed_id: DeedId, count: Amount) {
+        self.set_mark(deed_id, Some(Mark::Count(count)));
     }
 
     pub(super) fn set_mark(&mut self, deed_id: DeedId, mark: Option<Mark>) {

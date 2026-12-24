@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, Consistency, DayDot, DayStatus, Deed, DeedId, DeedRule, Error,
-    Mark, MarkEntry, Marks, OwnerRecords, Period, PrayerSource, PrayerTally, Report, Schedule,
-    Score, ScoreBands, ScoreValue, SlotKey, SunnahSource, Target, TodaySummary, Weekday, WerdyDay,
-    build_report, consistency, daily_sheet, finished_day_summary, kept_days, prayer_grid,
+    Amount, CalendarSettings, CategoryKey, Consistency, DayDot, DayStatus, Deed, DeedId, DeedRule,
+    Error, Mark, MarkEntry, Marks, OwnerRecords, Period, PrayerSource, PrayerTally, Report,
+    Schedule, Score, ScoreBands, ScoreValue, SlotKey, SunnahSource, Target, TodaySummary, Weekday,
+    WerdyDay, build_report, consistency, daily_sheet, finished_day_summary, kept_days, prayer_grid,
     prayers_score, score, sunnah_score,
 };
 
@@ -242,19 +242,19 @@ fn dhuhr_sunnah_score_counts_two_rakaat_after_jumuah_as_half_on_friday() -> Resu
     let marks = Marks::from([
         (
             (dhuhr_sunnah, thursday),
-            MarkEntry::new(Mark::Count(4), thursday),
+            MarkEntry::new(Mark::Count(Amount::whole(4)), thursday),
         ),
         (
             (dhuhr_sunnah, friday),
-            MarkEntry::new(Mark::Count(4), friday),
+            MarkEntry::new(Mark::Count(Amount::whole(4)), friday),
         ),
         (
             (jumuah_sunnah, thursday),
-            MarkEntry::new(Mark::Count(4), thursday),
+            MarkEntry::new(Mark::Count(Amount::whole(4)), thursday),
         ),
         (
             (jumuah_sunnah, friday),
-            MarkEntry::new(Mark::Count(2), friday),
+            MarkEntry::new(Mark::Count(Amount::whole(2)), friday),
         ),
     ]);
     let report = report(&deeds, &marks)?;

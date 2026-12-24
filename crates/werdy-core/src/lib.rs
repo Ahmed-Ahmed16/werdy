@@ -13,8 +13,10 @@ pub enum Error {
     ScoreOverflow,
     /// Stored exact score has a zero denominator.
     InvalidScoreValue,
-    /// Target amount must be at least one.
+    /// Target amount must be above zero.
     InvalidTargetAmount,
+    /// Stored amount is not in its one accepted form.
+    InvalidAmount,
     /// Target unit key is empty.
     EmptyTargetUnit,
     /// Rule change starts before the deed was created.
@@ -54,7 +56,8 @@ impl std::fmt::Display for Error {
             Self::FractionOutOfRange => "fraction is not from zero to one",
             Self::ScoreOverflow => "exact score is too large",
             Self::InvalidScoreValue => "exact score denominator must be positive",
-            Self::InvalidTargetAmount => "target amount must be at least one",
+            Self::InvalidTargetAmount => "target amount must be above zero",
+            Self::InvalidAmount => "amount is not in an accepted form",
             Self::EmptyTargetUnit => "target unit is empty",
             Self::RuleBeforeCreation => "rule change starts before the deed was created",
             Self::RuleBeforeLatest => "rule change starts before the latest rule",
@@ -78,6 +81,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 mod adhkar;
+mod amount;
 mod badges;
 mod consistency;
 mod day;
@@ -104,6 +108,7 @@ mod streak;
 mod tracker;
 
 pub use adhkar::{ListDhikr, ListProgress, without_tashkil};
+pub use amount::Amount;
 pub use badges::{BADGES, Badge, BadgeIcon, BadgeKind, BadgeRule, FinishedBadges, badges};
 pub use consistency::{
     Consistency, DEFAULT_CONSISTENCY_WINDOW, consistency, kept_days, milestone_to_show,

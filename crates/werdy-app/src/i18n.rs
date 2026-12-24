@@ -5,8 +5,14 @@ use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use unic_langid::LanguageIdentifier;
-use werdy_core::{HijriRange, Schedule, Weekday};
+use werdy_core::{Amount, HijriRange, Schedule, Weekday};
 use werdy_store::Digits;
+
+/// An amount as a message argument, so a message can pick its plural form.
+/// Hundredths divided by 100 print as the same decimal, and it is only shown.
+pub fn amount_value(amount: Amount) -> FluentValue<'static> {
+    FluentValue::from(amount.hundredths() as f64 / 100.0)
+}
 
 /// Rewrites decimal glyphs in displayed text. Stored numbers stay unchanged.
 pub fn format_digits(text: &str, digits: Digits) -> String {
@@ -28,6 +34,17 @@ pub fn format_digits(text: &str, digits: Digits) -> String {
                 .unwrap_or(ch)
         })
         .collect()
+}
+
+/// One number in the chosen digits, with the decimal mark that goes with them:
+/// `.` with Western digits and `٫` with Arabic Indic ones. Not for running
+/// text, where `.` is also a full stop.
+pub fn format_number(number: &str, digits: Digits) -> String {
+    let text = format_digits(number, digits);
+    match digits {
+        Digits::Western => text,
+        Digits::ArabicIndic => text.replace('.', "٫"),
+    }
 }
 
 /// Interface language. Arabic is the default (ADR 0014).
@@ -297,7 +314,7 @@ fn bundle(language: Language, sources: &[&str], digits: Digits) -> FluentBundle<
     if digits == Digits::ArabicIndic {
         bundle.set_formatter(Some(|value, _| match value {
             FluentValue::Number(number) => {
-                Some(format_digits(&number.as_string(), Digits::ArabicIndic))
+                Some(format_number(&number.as_string(), Digits::ArabicIndic))
             }
             _ => None,
         }));
@@ -343,12 +360,13 @@ fn select_on_plural_form(source: &str) -> String {
 
 /// What an Arabic selector matches on. Arabic picks the noun by the last two
 /// digits, but the plural library compares the whole number (#506). So from
-/// 100 up we name the form here. Every other value goes to the library as is.
+/// 100 up we name the form here. A number with a fraction takes `other`
+/// (#530), which the library gets wrong by looking at the whole part. Every
+/// other value goes to the library as is.
 fn arabic_plural_selector<'a>(value: &FluentValue<'a>) -> FluentValue<'a> {
     match value {
-        FluentValue::Number(number)
-            if number.value.fract() == 0.0 && number.value.abs() >= 100.0 =>
-        {
+        FluentValue::Number(number) if number.value.fract() != 0.0 => FluentValue::from("other"),
+        FluentValue::Number(number) if number.value.abs() >= 100.0 => {
             let last_two = number.value.abs() % 100.0;
             FluentValue::from(if (3.0..=10.0).contains(&last_two) {
                 "few"
@@ -894,6 +912,46 @@ mod tests {
                     "deeds-target",
                     &[
                         ("amount", FluentValue::from(count)),
+                        ("unit", FluentValue::from(unit)),
+                    ],
+                );
+                assert_eq!(rendered.replace(['\u{2068}', '\u{2069}'], ""), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn decimal_amounts_read_in_both_languages_and_digit_settings() {
+        use super::Digits::{ArabicIndic, Western};
+        let texts = Texts::load();
+        // Hundredths, the Arabic line and the English line.
+        for (hundredths, digits, arabic, english) in [
+            (2000, ArabicIndic, "الهدف: ٢٠ صفحةً", "Target: ٢٠ pages"),
+            (2050, ArabicIndic, "الهدف: ٢٠٫٥ صفحة", "Target: ٢٠٫٥ pages"),
+            (50, ArabicIndic, "الهدف: ٠٫٥ صفحة", "Target: ٠٫٥ pages"),
+            (
+                2033,
+                ArabicIndic,
+                "الهدف: ٢٠٫٣٣ صفحة",
+                "Target: ٢٠٫٣٣ pages",
+            ),
+            (50, Western, "الهدف: 0.5 صفحة", "Target: 0.5 pages"),
+            (150, Western, "الهدف: 1.5 صفحة", "Target: 1.5 pages"),
+            (350, Western, "الهدف: 3.5 صفحة", "Target: 3.5 pages"),
+            (1150, Western, "الهدف: 11.5 صفحة", "Target: 11.5 pages"),
+            (2050, Western, "الهدف: 20.5 صفحة", "Target: 20.5 pages"),
+            (10050, Western, "الهدف: 100.5 صفحة", "Target: 100.5 pages"),
+        ] {
+            let amount = werdy_core::Amount::from_hundredths(hundredths).expect("in range");
+            for (language, expected) in [(Language::Arabic, arabic), (Language::English, english)] {
+                let line = |key, args: &[(&str, FluentValue<'_>)]| {
+                    texts.get_with_digits(language, digits, key, args)
+                };
+                let unit = line("unit-pages", &[("count", super::amount_value(amount))]);
+                let rendered = line(
+                    "deeds-target",
+                    &[
+                        ("amount", super::amount_value(amount)),
                         ("unit", FluentValue::from(unit)),
                     ],
                 );

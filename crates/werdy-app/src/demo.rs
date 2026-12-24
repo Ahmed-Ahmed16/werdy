@@ -1,6 +1,6 @@
 //! Repeatable sample history for the separate demo store.
 
-use werdy_core::{DayNote, Deed, ExcuseCredit, Mark, MarkEntry, WerdyDay};
+use werdy_core::{Amount, DayNote, Deed, ExcuseCredit, Mark, MarkEntry, WerdyDay};
 use werdy_data::Catalog;
 use werdy_store::{DeedName, OwnerData, Settings};
 
@@ -153,10 +153,12 @@ fn demo_mark(
         Mark::Missed
     } else if (offset + deed_number).is_multiple_of(PARTIAL_INTERVAL) {
         target.map_or_else(Mark::partial_without_target, |target| {
-            Mark::Count(target.amount / 2)
+            Mark::Count(Amount::whole(target.amount / 2))
         })
     } else {
-        target.map_or(Mark::Done, |target| Mark::Count(target.amount))
+        target.map_or(Mark::Done, |target| {
+            Mark::Count(Amount::whole(target.amount))
+        })
     }
 }
 

@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use werdy_core::{
-    CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, HijriOffset, HijriRange, Mark,
-    MarkEntry, Schedule, SlotKey, Target, Weekday, WerdyDay, daily_sheet, today_summary,
+    Amount, CalendarSettings, CategoryKey, Deed, DeedId, DeedRule, Error, HijriOffset, HijriRange,
+    Mark, MarkEntry, Schedule, SlotKey, Target, Weekday, WerdyDay, daily_sheet, today_summary,
 };
 
 type Marks = BTreeMap<(DeedId, WerdyDay), MarkEntry>;
@@ -195,7 +195,10 @@ fn a_count_at_its_target_completes_the_slot() -> Result<(), Error> {
         today,
         rule("morning", Schedule::EveryDay, Some(pages.clone())),
     )];
-    let marks = Marks::from([((DeedId(1), today), MarkEntry::new(Mark::Count(5), today))]);
+    let marks = Marks::from([(
+        (DeedId(1), today),
+        MarkEntry::new(Mark::Count(Amount::whole(5)), today),
+    )]);
 
     let sheet = daily_sheet(
         &deeds,

@@ -10,8 +10,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use werdy_core::{
-    Band, CalendarSettings, CategoryKey, DeedId, DeedRule, Error, FlagSettings, FlagState, Mark,
-    PrayerPeriod, Report, Schedule, Score, ScoreBands, SeriesEntry, SlotKey, Target, Weekday,
+    Amount, Band, CalendarSettings, CategoryKey, DeedId, DeedRule, Error, FlagSettings, FlagState,
+    Mark, PrayerPeriod, Report, Schedule, Score, ScoreBands, SeriesEntry, SlotKey, Target, Weekday,
     WerdyDay, build_report, flag_progress, pooled_score, prayers_score, sunnah_score,
 };
 use werdy_store::{DeedName, OwnerData};
@@ -64,7 +64,7 @@ pub struct CustomDeedDraft {
     /// `None` for every day; otherwise the days it is due.
     pub weekdays: Option<BTreeSet<Weekday>>,
     /// The daily count goal and its unit key, when the deed counts.
-    pub goal: Option<(u32, String)>,
+    pub goal: Option<(Amount, String)>,
 }
 
 /// Why the custom deed form can not add its deed yet.

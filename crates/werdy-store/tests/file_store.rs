@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use werdy_core::{
-    CategoryKey, DayNote, Deed, DeedId, DeedRule, ExcuseCredit, Mark, MarkEntry, Period, Schedule,
-    ScoreBands, SlotKey, Target, WerdyDay, build_report,
+    Amount, CategoryKey, DayNote, Deed, DeedId, DeedRule, ExcuseCredit, Mark, MarkEntry, Period,
+    Schedule, ScoreBands, SlotKey, Target, WerdyDay, build_report,
 };
 use werdy_store::{DeedName, FileStore, OwnerData, Store, StoreError, Theme, to_json};
 
@@ -66,7 +66,7 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
             0 => Mark::Done,
             1 => Mark::partial_without_target(),
             2 => Mark::Missed,
-            _ => Mark::Count(3),
+            _ => Mark::Count(Amount::whole(3)),
         };
         owner.set_mark(DeedId(1), day, Some(MarkEntry::new(mark, day)), step + 1);
         day = day.next()?;

@@ -3,8 +3,8 @@
 
 use crate::deed::RuleVersion;
 use crate::{
-    DayNote, Deed, DeedId, DeedNote, Error, ExcuseCredit, HijriRange, NoteId, ScoreValue, Target,
-    WerdyDay,
+    Amount, DayNote, Deed, DeedId, DeedNote, Error, ExcuseCredit, Fraction, HijriRange, Mark,
+    NoteId, ScoreValue, Target, WerdyDay,
 };
 
 #[derive(serde::Deserialize)]
@@ -36,9 +36,67 @@ impl TryFrom<HijriRangeData> for HijriRange {
     }
 }
 
+// A whole amount keeps the form it had before decimals. Only an amount that
+// is not whole is stored as hundredths, so each amount has one form, and a
+// build from before decimals cannot read one as a smaller whole number.
+
+/// The amount stored as hundredths. A whole value in this form is refused.
+fn fractional(hundredths: u64) -> Result<Amount, Error> {
+    Amount::from_hundredths(hundredths)
+        .filter(|amount| amount.as_whole().is_none())
+        .ok_or(Error::InvalidAmount)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename = "Mark", rename_all = "snake_case")]
+pub(crate) enum MarkData {
+    Done,
+    Partial(Fraction),
+    Missed,
+    Count(u32),
+    Hundredths(u64),
+}
+
+impl From<Mark> for MarkData {
+    fn from(mark: Mark) -> Self {
+        match mark {
+            Mark::Done => Self::Done,
+            Mark::Partial(fraction) => Self::Partial(fraction),
+            Mark::Missed => Self::Missed,
+            Mark::Count(amount) => amount
+                .as_whole()
+                .map_or(Self::Hundredths(amount.hundredths()), Self::Count),
+        }
+    }
+}
+
+impl TryFrom<MarkData> for Mark {
+    type Error = Error;
+
+    fn try_from(data: MarkData) -> Result<Self, Error> {
+        Ok(match data {
+            MarkData::Done => Self::Done,
+            MarkData::Partial(fraction) => Self::Partial(fraction),
+            MarkData::Missed => Self::Missed,
+            MarkData::Count(number) => Self::Count(Amount::whole(number)),
+            MarkData::Hundredths(hundredths) => Self::Count(fractional(hundredths)?),
+        })
+    }
+}
+
+/// Reads a field that may be left out, but not written as `null`.
+fn present<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
+}
+
 #[derive(serde::Deserialize)]
 pub(crate) struct TargetData {
-    amount: u32,
+    #[serde(default, deserialize_with = "present")]
+    amount: Option<u32>,
+    #[serde(default, deserialize_with = "present")]
+    hundredths: Option<u64>,
     unit: String,
 }
 
@@ -46,7 +104,26 @@ impl TryFrom<TargetData> for Target {
     type Error = Error;
 
     fn try_from(data: TargetData) -> Result<Self, Error> {
-        Self::new(data.amount, &data.unit)
+        let amount = match (data.amount, data.hundredths) {
+            (Some(number), None) => Amount::whole(number),
+            (None, Some(hundredths)) => fractional(hundredths)?,
+            _ => return Err(Error::InvalidAmount),
+        };
+        Self::new(amount, &data.unit)
+    }
+}
+
+impl serde::Serialize for Target {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+
+        let mut target = serializer.serialize_struct("Target", 2)?;
+        match self.amount().as_whole() {
+            Some(number) => target.serialize_field("amount", &number)?,
+            None => target.serialize_field("hundredths", &self.amount().hundredths())?,
+        }
+        target.serialize_field("unit", self.unit())?;
+        target.end()
     }
 }
 

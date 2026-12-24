@@ -1,6 +1,6 @@
 //! Import of past history into the sign up window (#499).
 
-use werdy_core::{BadReason, CalendarSettings, DeedId, Mark, WerdyDay};
+use werdy_core::{Amount, BadReason, CalendarSettings, DeedId, Mark, WerdyDay};
 use werdy_store::MemoryStore;
 
 use super::{AppState, EditorError, Screen, Tap};
@@ -356,7 +356,7 @@ fn picks_for_unknown_names_add_link_rename_or_drop() -> TestResult {
     );
     assert_eq!(
         state.data.marks.get(&(pages, day)).map(|entry| entry.mark),
-        Some(Mark::Count(4))
+        Some(Mark::Count(Amount::whole(4)))
     );
     assert!(
         due(&state, duha, day),
@@ -525,7 +525,7 @@ fn an_imported_day_reads_with_the_goal_the_deed_had_that_day() -> TestResult {
     state.today = later;
     let mut draft = state.draft_for(id).ok_or("no draft")?;
     draft.target_enabled = true;
-    draft.target_amount = 3;
+    draft.target_amount = Amount::whole(3);
     state.save_deed(Some(id), &draft)?;
     let today_goal = state
         .data
@@ -535,7 +535,7 @@ fn an_imported_day_reads_with_the_goal_the_deed_had_that_day() -> TestResult {
         .and_then(|deed| deed.rule_on(later))
         .and_then(|rule| rule.target.as_ref())
         .map(|target| target.amount());
-    assert_eq!(today_goal, Some(3));
+    assert_eq!(today_goal, Some(Amount::whole(3)));
 
     let text = format!("WERDY IMPORT 1\n2026-12-01 | {name} | done\nEND");
     let preview = state.import_preview(&text).ok_or("no window")??;

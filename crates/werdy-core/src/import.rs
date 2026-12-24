@@ -6,7 +6,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{DeedId, Fraction, Mark, MarkEntry, WerdyDay};
+use crate::{Amount, DeedId, Fraction, Mark, MarkEntry, WerdyDay};
 
 /// The line that starts an import block, version 1.
 pub const IMPORT_START: &str = "WERDY IMPORT 1";
@@ -25,7 +25,7 @@ pub struct ImportDeed {
     /// Every name it goes by: Arabic, English or the text the owner typed.
     pub names: Vec<String>,
     /// The count goal, when the deed counts toward one.
-    pub goal: Option<u32>,
+    pub goal: Option<Amount>,
 }
 
 /// A value as the import writes it, before it meets a deed.
@@ -110,7 +110,7 @@ pub struct ImportConflict {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ImportDay {
     /// The count goal the deed had that day, `None` for a yes or no deed.
-    pub goal: Option<u32>,
+    pub goal: Option<Amount>,
     /// Whether the deed was once a week that day. It then takes one mark a
     /// week, from the first line that reads.
     pub once_a_week: bool,
@@ -173,7 +173,7 @@ pub fn read_import(
     range: (WerdyDay, WerdyDay),
     due: &dyn Fn(DeedId, WerdyDay) -> bool,
 ) -> Result<ImportPreview, ImportRefused> {
-    let goals: BTreeMap<DeedId, Option<u32>> =
+    let goals: BTreeMap<DeedId, Option<Amount>> =
         deeds.iter().map(|deed| (deed.id, deed.goal)).collect();
     let rule = |id: DeedId, day: WerdyDay| {
         due(id, day).then(|| ImportDay {
@@ -365,21 +365,22 @@ struct WeekPick {
 /// What a mark is worth for a deed with this goal, from 0 to 1, to pick a
 /// once a week deed's best line in a week. Exact, so two close counts
 /// never round to the same worth.
-fn mark_worth(mark: Mark, goal: Option<u32>) -> Fraction {
+fn mark_worth(mark: Mark, goal: Option<Amount>) -> Fraction {
     match (mark, goal) {
         (Mark::Done, _) | (Mark::Count(_), None) => Fraction::ONE,
         (Mark::Partial(fraction), _) => fraction,
-        (Mark::Missed | Mark::Count(0), _) => Fraction::ZERO,
-        (Mark::Count(count), Some(goal)) => {
-            Fraction::from_ratio(u128::from(count.min(goal)), u128::from(goal.max(1)))
-                .unwrap_or(Fraction::ZERO)
-        }
+        (Mark::Missed | Mark::Count(Amount::ZERO), _) => Fraction::ZERO,
+        (Mark::Count(count), Some(goal)) => Fraction::from_ratio(
+            u128::from(count.min(goal).hundredths()),
+            u128::from(goal.hundredths().max(1)),
+        )
+        .unwrap_or(Fraction::ZERO),
     }
 }
 
 /// Whether a mark is worth nothing: missed, or a count of 0.
 fn is_zero(mark: Mark) -> bool {
-    matches!(mark, Mark::Missed | Mark::Count(0))
+    matches!(mark, Mark::Missed | Mark::Count(Amount::ZERO))
 }
 
 /// Adds a read mark to the preview: a fill, a conflict with the owner's
@@ -492,7 +493,7 @@ fn edit_distance(left: &str, right: &str) -> usize {
 
 /// Turns an import value into a mark for a deed with this goal (owner, Q7).
 /// `None` for a blank, and for `partial` on a deed with a count goal.
-pub fn convert(value: ImportValue, goal: Option<u32>) -> Option<Mark> {
+pub fn convert(value: ImportValue, goal: Option<Amount>) -> Option<Mark> {
     match (value, goal) {
         (ImportValue::Blank, _) => None,
         (ImportValue::Missed | ImportValue::Number(0), _) => Some(Mark::Missed),
@@ -500,7 +501,7 @@ pub fn convert(value: ImportValue, goal: Option<u32>) -> Option<Mark> {
         (ImportValue::Partial, None) => Some(Mark::partial_without_target()),
         (ImportValue::Partial, Some(_)) => None,
         (ImportValue::Done, Some(goal)) => Some(Mark::Count(goal)),
-        (ImportValue::Number(count), Some(_)) => Some(Mark::Count(count)),
+        (ImportValue::Number(count), Some(_)) => Some(Mark::Count(Amount::whole(count))),
     }
 }
 
