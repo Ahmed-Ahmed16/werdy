@@ -254,7 +254,7 @@ impl Reader {
     }
 
     fn open_counter(mut self, key: &str) {
-        self.reading.write().stop_move();
+        self.reading.write().open_counter();
         self.chosen.set(None);
         self.ui.write().open = Some(key.to_owned());
     }
