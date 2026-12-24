@@ -457,7 +457,6 @@ pub fn ConfirmDialog(
         ),
         day: day(),
         reading: reading() && app.quran_reading_on(day()),
-        ..log.clone()
     };
     // How many of the chosen ranges are memorised in part, and wholly.
     let touched = |range: &Range<u32>| !records.held.within(range).is_empty();
