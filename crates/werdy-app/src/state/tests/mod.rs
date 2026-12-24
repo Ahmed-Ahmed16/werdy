@@ -1,4 +1,6 @@
 mod adhkar;
+mod quran;
+mod quran_log;
 mod reminders;
 mod stale_edits;
 
@@ -423,6 +425,8 @@ fn badges_from_history_that_arrives_later_open_calmly() -> TestResult {
 struct SwitchingStore {
     inner: MemoryStore,
     generation: Cell<u64>,
+    /// The next load finds that another account signed in.
+    switches_on_load: Cell<bool>,
 }
 
 impl Store for SwitchingStore {
@@ -431,6 +435,9 @@ impl Store for SwitchingStore {
     }
 
     fn load(&self) -> Result<Option<OwnerData>, StoreError> {
+        if self.switches_on_load.take() {
+            self.generation.set(self.generation.get() + 1);
+        }
         self.inner.load()
     }
 
@@ -2374,6 +2381,95 @@ fn deleting_unsaved_deed_does_not_delete_another_tabs_new_deed() -> TestResult {
         started(&store)?.data.names.get(&other),
         Some(&werdy_store::DeedName::Text("Other".to_owned()))
     );
+    Ok(())
+}
+
+/// One log saved with a phone clock that runs fast, held by two windows.
+/// Window one then stores what a sync brought, at the server's earlier time,
+/// and window two, with no edits of its own, reloads. Returns the logs left.
+fn logs_after_an_idle_window_reloads(
+    synced_log: Option<std::ops::Range<u32>>,
+) -> Result<Vec<werdy_core::QuranLogEntry>, Box<dyn std::error::Error>> {
+    use werdy_core::{HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
+
+    let id = QuranLogId(9);
+    let entry = |range: std::ops::Range<u32>| -> Result<QuranLogEntry, werdy_core::Error> {
+        let log = QuranLog {
+            kind: QuranLogKind::Memorised,
+            day: Some(today()?),
+            ranges: HalfAyahs::new(std::iter::once(range)),
+        };
+        QuranLogEntry::new(id, log, Vec::new(), today()?)
+    };
+    let store = MemoryStore::default();
+    let mut first = started(&store)?;
+    first
+        .data
+        .replace_quran_log(id, Some(entry(0..10)?), 5_000)?;
+    first.save_to(&store);
+    let mut second = started(&store)?;
+
+    let mut synced = store.load()?.ok_or("no saved data")?;
+    let synced_entry = synced_log.map(entry).transpose()?;
+    synced.replace_quran_log(id, synced_entry, 2_000)?;
+    store.save(&synced)?;
+    second.reload_from(&store);
+
+    let saved = store.load()?.ok_or("no saved data")?;
+    assert_eq!(second.data.quran_logs, saved.quran_logs);
+    Ok(saved.quran_logs)
+}
+
+#[test]
+fn an_idle_window_does_not_bring_back_a_quran_log_deleted_by_sync() -> TestResult {
+    assert_eq!(logs_after_an_idle_window_reloads(None)?, []);
+    Ok(())
+}
+
+#[test]
+fn an_idle_window_does_not_undo_a_quran_log_edit_brought_by_sync() -> TestResult {
+    let logs = logs_after_an_idle_window_reloads(Some(0..20))?;
+
+    let ranges: Vec<_> = logs.iter().map(|log| log.log().ranges.pairs()).collect();
+    assert_eq!(ranges, [vec![(0, 20)]]);
+    Ok(())
+}
+
+#[test]
+fn a_quran_log_follows_a_deed_renumbered_by_another_tab() -> TestResult {
+    use werdy_core::{HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
+
+    let store = MemoryStore::default();
+    let mut first = started(&store)?;
+    let mut second = started(&store)?;
+    let draft = |name: &str| EditorDraft {
+        name: name.to_owned(),
+        ..EditorDraft::default()
+    };
+    first.save_deed(None, &draft("First"))?;
+    first.save_to(&store);
+    let mine = second.save_deed(None, &draft("Second"))?;
+    let log = QuranLog {
+        kind: QuranLogKind::Memorised,
+        day: Some(today()?),
+        ranges: HalfAyahs::new(std::iter::once(0..10)),
+    };
+    let entry = QuranLogEntry::new(QuranLogId(9), log, vec![mine], today()?)?;
+    second
+        .data
+        .replace_quran_log(QuranLogId(9), Some(entry), 1)?;
+    second.save_to(&store);
+
+    let loaded = started(&store)?;
+    let second_name = werdy_store::DeedName::Text("Second".to_owned());
+    let renumbered = loaded
+        .data
+        .names
+        .iter()
+        .find_map(|(id, name)| (*name == second_name).then_some(*id))
+        .ok_or("the second deed was lost")?;
+    assert_ne!(renumbered, mine);
+    assert_eq!(loaded.data.quran_logs[0].filled(), [renumbered]);
     Ok(())
 }
 

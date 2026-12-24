@@ -58,6 +58,7 @@
   --on-mark-done: #FFFFFF;
   --mark-partial: #E9A92E;
   --on-mark-partial: #3B2A00;
+  --mark-partial-text: #966600;
   --mark-missed: #C2413A;
   --on-mark-missed: #FFFFFF;
   --mark-open: #8A958E;
@@ -85,6 +86,7 @@
   --on-mark-done: #08140D;
   --mark-partial: #F0B64D;
   --on-mark-partial: #2A1D00;
+  --mark-partial-text: #F0B64D;
   --mark-missed: #E5736A;
   --on-mark-missed: #1C0705;
   --mark-open: #7C8983;
@@ -112,6 +114,7 @@
     --on-mark-done: #08140D;
     --mark-partial: #F0B64D;
     --on-mark-partial: #2A1D00;
+    --mark-partial-text: #F0B64D;
     --mark-missed: #E5736A;
     --on-mark-missed: #1C0705;
     --mark-open: #7C8983;
@@ -168,6 +171,7 @@
   --gap-l: 16px;
   --page-gutter: 16px;
   --content-max: 72rem;
+  --settings-max: 40rem;
   --radius-control: 14px;
   --radius-card: 16px;
   --radius-pill: 999px;
@@ -183,6 +187,11 @@
   --dhikr-size-4: 1.75rem;
   --dhikr-size-5: 2.0625rem;
   --dhikr-line: 2.15;
+
+  /* The Quran page (issue 530): the narrowest cell of the juz and page grids,
+     and how tall the surah list grows before it scrolls. */
+  --quran-cell: max(44px, min(3rem, 16vw));
+  --quran-list-height: 16rem;
   --circle-size: 3.5rem;
   --ring-size: min(58vw, 15rem, 30dvh);
   --bead-size: 0.875rem;

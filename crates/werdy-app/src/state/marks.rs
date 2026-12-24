@@ -1,7 +1,7 @@
 //! Mark taps: what a tap on a mark button does, and the marks on the day
 //! on screen.
 
-use werdy_core::{Amount, DeedId, Mark, MarkEntry};
+use werdy_core::{Amount, DeedId, Mark, MarkEntry, WerdyDay};
 
 use super::{AppState, NotePrompt};
 
@@ -194,21 +194,22 @@ impl AppState {
         let day = self.viewing;
         let before = werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day);
         // The entry day is today, so core can flag a late mark (ADR 0021).
-        self.data.set_mark(
-            deed_id,
-            self.viewing,
-            mark.map(|mark| MarkEntry::new(mark, self.today)),
-            crate::platform::change_time(),
-        );
-        // A mark can open a window day, so rebuild first: the note prompt
-        // must see the day as due.
-        if self.is_in_sign_up_window(day) {
-            self.refresh_sign_up_window();
-        }
+        let entry = mark.map(|mark| MarkEntry::new(mark, self.today));
+        self.write_mark(deed_id, day, entry);
         self.pending_note_prompt = (!before
             && werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day))
         .then_some(NotePrompt { day, deed: deed_id });
-        if self.viewing < self.today {
+    }
+
+    /// Writes or clears the mark of a deed on any day.
+    pub(super) fn write_mark(&mut self, deed_id: DeedId, day: WerdyDay, entry: Option<MarkEntry>) {
+        let now = crate::platform::change_time();
+        self.data.set_mark(deed_id, day, entry, now);
+        // A mark can open a window day, so the window is rebuilt at once.
+        if self.is_in_sign_up_window(day) {
+            self.refresh_sign_up_window();
+        }
+        if day < self.today {
             self.invalidate_kept_days();
         }
     }

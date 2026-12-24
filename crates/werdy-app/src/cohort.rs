@@ -159,6 +159,11 @@ pub trait CohortSource {
     ) -> Result<(), CohortError>;
     /// The deeds of the signed in person that a Support person added.
     fn locked_deeds(&self, own: &OwnerData) -> BTreeSet<DeedId>;
+    /// Day times a source holds by itself, without a server. Only the demo
+    /// does: a live cohort reads them from its snapshot.
+    fn demo_flag_context(&self) -> Option<CohortFlagContext> {
+        None
+    }
     /// The signed in person's own cohort, if a Support person follows them.
     fn my_cohort(&self) -> Option<String>;
     /// The ids of the mentors of that cohort. Empty when there is none.

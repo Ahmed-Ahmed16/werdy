@@ -101,6 +101,18 @@ pub fn settings_rows(installable: bool, importable: bool) -> Vec<SettingsRow> {
         "settings-account-summary",
         line::PERSON,
     ));
+    rows.push(row(
+        SettingsPage::About,
+        SettingsGroup::Account,
+        "settings-about",
+        // Only the web can check for an update itself.
+        if cfg!(target_arch = "wasm32") {
+            "settings-about-summary-web"
+        } else {
+            "settings-about-summary"
+        },
+        line::INFO,
+    ));
     rows
 }
 
@@ -154,7 +166,10 @@ pub fn SettingsScreen() -> Element {
             }
             for (group, members) in groups {
                 div { class: "settings-group", key: "{group.label()}",
-                    h2 { class: "settings-group-title", {i18n.t(group.label())} }
+                    // About alone, as where sign in is off, is not an account matter.
+                    if members.iter().any(|row| row.page != SettingsPage::About) {
+                        h2 { class: "settings-group-title", {i18n.t(group.label())} }
+                    }
                     div { class: "settings-list",
                         for row in members {
                             button { class: "settings-link", key: "{row.title}",
@@ -178,9 +193,19 @@ pub fn SettingsScreen() -> Element {
                     }
                 }
             }
-            {web_update_section()}
-            SettingsProjectActions {}
         }
+    }
+}
+
+/// The version, the web app's updates and cache, and the project links.
+#[component]
+fn AboutSettings() -> Element {
+    let i18n = use_i18n();
+    let version = FluentValue::from(crate::whats_new::CURRENT_VERSION);
+    rsx! {
+        p { class: "settings-help", {i18n.t_with("about-version", &[("version", version)])} }
+        {web_update_section()}
+        SettingsProjectActions {}
     }
 }
 
@@ -224,7 +249,7 @@ fn SettingsProjectActions() -> Element {
 }
 
 #[cfg(target_os = "android")]
-fn project_link_events(url: &'static str) -> Vec<Attribute> {
+pub(super) fn project_link_events(url: &'static str) -> Vec<Attribute> {
     vec![dioxus::events::onclick(move |event: MouseEvent| {
         event.prevent_default();
         // Let the WebView finish this event before the main thread opens the link.
@@ -237,7 +262,7 @@ fn project_link_events(url: &'static str) -> Vec<Attribute> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn project_link_events(_url: &'static str) -> Vec<Attribute> {
+pub(super) fn project_link_events(_url: &'static str) -> Vec<Attribute> {
     Vec::new()
 }
 
@@ -275,6 +300,7 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
         SettingsPage::Install => install,
         SettingsPage::Import => rsx! { super::import::ImportSettings {} },
         SettingsPage::Account => rsx! { super::account::AccountSection {} },
+        SettingsPage::About => rsx! { AboutSettings {} },
     };
 
     rsx! {
@@ -349,7 +375,7 @@ fn AppearanceSettings() -> Element {
                 }
                 fieldset { class: "settings-row",
                     legend { LineIcon { path: line::MOON } {i18n.t("settings-theme")} }
-                    div { class: "settings-options",
+                    div { class: "settings-options theme-options",
                         for choice in Theme::ALL {
                             label { class: "settings-choice", key: "{choice.code()}",
                                 input { r#type: "radio", name: "settings-theme", checked: theme == choice, onchange: move |_| actions.change(|state| state.set_theme(choice)) }
@@ -415,6 +441,11 @@ fn LocationSettings() -> Element {
     let app = state.read();
     let settings = &app.data.settings;
     let offset = settings.calendar.offset_on(app.today).days();
+    let today_hijri = FluentValue::from(super::header::hijri_text(
+        &i18n,
+        app.today,
+        settings.calendar.offset_on(app.today),
+    ));
     let city = settings.location.as_ref().map_or_else(
         || i18n.t("settings-location-unset"),
         |place| {
@@ -464,6 +495,7 @@ fn LocationSettings() -> Element {
                             }
                         }
                     }
+                    p { class: "settings-help", role: "status", {i18n.t_with("settings-offset-today", &[("date", today_hijri)])} }
                 }
                 if error() { p { class: "editor-error", role: "alert", {i18n.t("settings-offset-error")} } }
                 button { class: "settings-location", onclick: move |_| actions.view(|state| state.show_screen(Screen::FirstRunLocation)),
@@ -533,7 +565,7 @@ mod tests {
     use werdy_core::WerdyDay;
     use werdy_store::{MemoryStore, Store};
 
-    use super::{SettingsGroup, SettingsScreen, settings_rows};
+    use super::{SettingsGroup, SettingsPageScreen, SettingsScreen, settings_rows};
     use crate::account::AccountStore;
     use crate::account::runtime::AccountHandle;
     use crate::account::storage::MemoryVault;
@@ -542,10 +574,21 @@ mod tests {
     use crate::state::{AppState, SettingsPage};
     use crate::ui::context::Actions;
 
-    #[allow(clippy::expect_used)]
     fn render_settings(language: &'static str) -> String {
+        render_page(language, None)
+    }
+
+    /// The Settings home, or one of its pages.
+    #[allow(clippy::expect_used)]
+    fn render_page(language: &'static str, page: Option<SettingsPage>) -> String {
+        render_with(language, page, true)
+    }
+
+    /// `accounts` is false where sign in is off, as in the demo.
+    #[allow(clippy::expect_used)]
+    fn render_with(language: &'static str, page: Option<SettingsPage>, accounts: bool) -> String {
         #[component]
-        fn Harness(language: &'static str) -> Element {
+        fn Harness(language: &'static str, page: Option<SettingsPage>, accounts: bool) -> Element {
             use_context_provider(|| Rc::new(Texts::load()));
             let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
             let state = use_signal(|| {
@@ -560,24 +603,100 @@ mod tests {
                 AccountHandle(Rc::new(AccountStore::open(
                     store.read().clone(),
                     Rc::new(MemoryVault::default()),
-                    true,
+                    accounts,
                 )))
             });
-            rsx! { SettingsScreen {} }
+            match page {
+                Some(page) => rsx! { SettingsPageScreen { page } },
+                None => rsx! { SettingsScreen {} },
+            }
         }
 
-        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { language });
+        let props = HarnessProps {
+            language,
+            page,
+            accounts,
+        };
+        let mut dom = VirtualDom::new_with_props(Harness, props);
         dom.rebuild_in_place();
-        dioxus_ssr::render(&dom)
+        dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    /// The home lists settings only; version, updates and links are on About.
+    #[test]
+    fn about_holds_the_version_and_the_project_links() {
+        for (language, version) in [("en", "Version "), ("ar", "الإصدار ")] {
+            let home = render_settings(language);
+            assert!(!home.contains("settings-project-button"), "{language}");
+            let about = render_page(language, Some(SettingsPage::About));
+            let version = format!("{version}{}", crate::whats_new::CURRENT_VERSION);
+            assert!(about.contains(&version), "{language}: {about}");
+            assert!(about.contains("settings-project-button"), "{language}");
+        }
+    }
+
+    /// Without an account, About must not sit under an "Account" heading.
+    #[test]
+    fn the_account_heading_shows_only_with_the_account_row() {
+        let heading = |html: &str| html.contains(">Account</h2>");
+        assert!(heading(&render_with("en", None, true)));
+        let without = render_with("en", None, false);
+        assert!(without.contains("About werdy"), "{without}");
+        assert!(!heading(&without), "{without}");
     }
 
     #[test]
-    fn settings_home_ends_with_two_localized_project_buttons() {
+    #[allow(clippy::unwrap_used)]
+    fn the_hijri_adjustment_shows_todays_date_as_you_step() {
+        use werdy_core::HijriOffset;
+
+        let shown = |offset: i8| {
+            #[component]
+            fn Harness(offset: i8) -> Element {
+                use_context_provider(|| Rc::new(Texts::load()));
+                let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+                let state = use_signal(|| {
+                    let today = WerdyDay::new(2026, 12, 10).unwrap();
+                    let mut app = AppState::start(store.read().as_ref(), today, Vec::new());
+                    app.data.settings.language = "en".into();
+                    app.set_hijri_offset(HijriOffset::new(offset).unwrap())
+                        .unwrap();
+                    app
+                });
+                use_context_provider(|| state);
+                use_context_provider(|| Actions::new(state, store));
+                rsx! { super::LocationSettings {} }
+            }
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { offset });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "");
+            let line = html
+                .split("Today: ")
+                .nth(1)
+                .and_then(|rest| rest.split('<').next());
+            line.unwrap_or_default().to_owned()
+        };
+        let day = |offset: i8| {
+            let today = WerdyDay::new(2026, 12, 10).unwrap();
+            today.hijri(HijriOffset::new(offset).unwrap()).unwrap().day
+        };
+        for offset in [-1, 0, 1] {
+            let line = shown(offset);
+            assert!(
+                line.starts_with(&format!("{} ", day(offset))),
+                "{offset}: {line}"
+            );
+            assert!(line.ends_with(" AH"), "{line}");
+        }
+    }
+
+    #[test]
+    fn about_ends_with_two_localized_project_buttons() {
         for (language, [github_label, website_label]) in [
             ("en", ["Star on GitHub", "werdy website"]),
             ("ar", ["ضع نجمة على GitHub", "موقع وِردي"]),
         ] {
-            let html = render_settings(language);
+            let html = render_page(language, Some(SettingsPage::About));
             let project = html
                 .split_once("<div class=\"settings-project-actions\">")
                 .map_or("", |(_, actions)| actions);
@@ -588,7 +707,7 @@ mod tests {
             );
             assert!(
                 project.ends_with("</a></div></section>"),
-                "{language}: project actions must end Settings"
+                "{language}: project actions must end About"
             );
             let anchors: Vec<_> = project
                 .split("<a ")
@@ -649,10 +768,13 @@ mod tests {
     #[test]
     fn settings_home_lists_each_page_once_in_order() {
         use SettingsPage::*;
-        assert_eq!(pages(false), [Notifications, Appearance, Location, Account]);
+        assert_eq!(
+            pages(false),
+            [Notifications, Appearance, Location, Account, About]
+        );
         assert_eq!(
             pages(true),
-            [Notifications, Appearance, Location, Install, Account]
+            [Notifications, Appearance, Location, Install, Account, About]
         );
         let with_import: Vec<SettingsPage> = settings_rows(true, true)
             .iter()
@@ -666,7 +788,8 @@ mod tests {
                 Location,
                 Import,
                 Install,
-                Account
+                Account,
+                About
             ]
         );
     }

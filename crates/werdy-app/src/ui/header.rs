@@ -111,7 +111,7 @@ pub(super) fn hijri_day_text(
     )
 }
 
-fn hijri_text(i18n: &I18n, day: WerdyDay, offset: werdy_core::HijriOffset) -> String {
+pub(super) fn hijri_text(i18n: &I18n, day: WerdyDay, offset: werdy_core::HijriOffset) -> String {
     let Ok(date) = day.hijri(offset) else {
         return i18n.t("sheet-hijri-unavailable");
     };

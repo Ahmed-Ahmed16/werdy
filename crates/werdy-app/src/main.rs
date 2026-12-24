@@ -18,6 +18,7 @@ mod phone_warnings;
 mod platform;
 #[cfg(test)]
 mod pwa_check;
+mod quran;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod reminder_card;
 #[cfg(any(test, target_os = "android", target_arch = "wasm32"))]

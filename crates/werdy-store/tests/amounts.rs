@@ -9,7 +9,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn document(target: &str, mark: &str) -> String {
     format!(
         concat!(
-            r#"{{"schema_version":15,"deed_keys":[],"first_run_complete":true,"#,
+            r#"{{"schema_version":16,"deed_keys":[],"first_run_complete":true,"#,
             r#""first_run":{{"location_choice":"undecided","step":"","pending_level":null,"#,
             r#""extra_level":null,"extra_ticks":[],"own_deed_ids":[],"setup_deed_ids":[]}},"#,
             r#""chosen_sets":[],"starter_keys":[],"#,

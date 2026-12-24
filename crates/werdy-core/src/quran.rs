@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::{Amount, Error, Mark, WerdyDay};
+use crate::{Amount, Error, MAX_LOG_RANGES, Mark, WerdyDay};
 
 /// A set of half ayahs, such as all a person has memorised.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -27,6 +27,25 @@ impl HalfAyahs {
             }
         }
         Self(merged)
+    }
+
+    /// Reads a saved list of ranges. It must be the list [`Self::pairs`]
+    /// writes: in order, none empty or touching, all inside the Quran.
+    pub fn from_saved(pairs: &[(u32, u32)]) -> Result<Self, Error> {
+        let set = Self::new(pairs.iter().map(|&(from, to)| from..to));
+        let inside = pairs.iter().all(|&(_, to)| to <= QURAN_HALF_AYAHS);
+        if pairs.len() > MAX_LOG_RANGES || !inside || set.pairs() != pairs {
+            return Err(Error::InvalidQuranLog);
+        }
+        Ok(set)
+    }
+
+    /// The ranges as they are saved.
+    pub fn pairs(&self) -> Vec<(u32, u32)> {
+        self.0
+            .iter()
+            .map(|range| (range.start, range.end))
+            .collect()
     }
 
     /// In order, none empty and no two touching.
@@ -52,6 +71,20 @@ impl HalfAyahs {
     }
 }
 
+/// An amount to one decimal, half up. Something is at least 0.1, and a part
+/// of `whole` never reads as all of it.
+pub(crate) fn one_decimal(exact: Amount, whole: Amount) -> Amount {
+    let tenth = 10;
+    let mut shown = (exact.hundredths() + tenth / 2) / tenth * tenth;
+    if exact > Amount::ZERO {
+        shown = shown.max(tenth);
+    }
+    if exact < whole && shown >= whole.hundredths() {
+        shown = whole.hundredths().saturating_sub(tenth);
+    }
+    Amount::from_hundredths(shown).unwrap_or(Amount::MAX)
+}
+
 /// Which half of a page: half of its ayahs, not of its printed lines.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PageHalf {
@@ -73,8 +106,16 @@ pub enum Direction {
     FromEnd,
 }
 
+/// Every ayah of the Quran, two half ayahs each.
+pub const QURAN_HALF_AYAHS: u32 = 12_472;
+
 /// What a log says a person did.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum QuranLogKind {
     /// Memorised before werdy. It has no day.
     Before,
@@ -269,7 +310,7 @@ impl Mushaf {
     fn amount_revised_on(&self, logs: &[QuranLog], day: WerdyDay) -> Amount {
         logs.iter()
             .filter(|log| log.kind == QuranLogKind::Revised && log.day == Some(day))
-            .map(|log| self.amount(&log.ranges))
+            .map(|log| self.log_amount(&log.ranges))
             .fold(Amount::ZERO, Amount::saturating_add)
     }
 
@@ -295,6 +336,13 @@ impl Mushaf {
         Amount::from_hundredths(hundredths.sum()).unwrap_or(Amount::MAX)
     }
 
+    /// The pages of the set as a log, a deed and a total say them: to one
+    /// decimal. Every number of pages that was logged comes from here, so the
+    /// card, the deed and undo agree. The half ayahs stay exact.
+    pub fn log_amount(&self, set: &HalfAyahs) -> Amount {
+        one_decimal(self.amount(set), Amount::whole(self.page_count()))
+    }
+
     /// The pages of one range, in hundredths.
     fn hundredths_on(&self, range: &Range<u32>) -> u64 {
         self.on_pages(range)
@@ -310,7 +358,10 @@ impl Mushaf {
 
     /// The pages a range touches, each with its number, its own half ayahs and
     /// the part of the range on it.
-    fn on_pages(&self, range: &Range<u32>) -> impl Iterator<Item = (u32, Range<u32>, Range<u32>)> {
+    pub(crate) fn on_pages(
+        &self,
+        range: &Range<u32>,
+    ) -> impl Iterator<Item = (u32, Range<u32>, Range<u32>)> {
         let (from, to) = (range.start, range.end);
         let first = self.pages.partition_point(|&start| start <= from);
         (1..=self.page_count())

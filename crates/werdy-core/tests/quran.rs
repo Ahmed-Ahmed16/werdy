@@ -332,3 +332,42 @@ fn deleting_a_log_takes_back_only_what_it_wrote() {
         assert_eq!(mark_after_delete(mark, fill), expected, "{mark:?} {fill:?}");
     }
 }
+
+// One surah on two pages of thirty ayahs, so a half ayah is 0.02 of a page.
+#[test]
+fn a_logged_amount_has_one_decimal_and_is_never_whole_before_it_is() -> TestResult {
+    let long = Mushaf::new(&[60], &[(1, 1)], &[(1, 1), (1, 31)])?;
+    for (range, exact, said) in [
+        (0..0, 0, 0),
+        (0..1, 2, 10),
+        (0..29, 48, 50),
+        (0..31, 52, 50),
+        (0..33, 55, 60),
+        (0..119, 198, 190),
+        (0..120, 200, 200),
+    ] {
+        let set = halves([range.clone()]);
+        assert_eq!(long.amount(&set), hundredths(exact), "{range:?}");
+        assert_eq!(long.log_amount(&set), hundredths(said), "{range:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_portion_names_each_run_of_pages_and_its_surahs_in_order() -> TestResult {
+    let mushaf = mushaf()?;
+    let apart = halves([0..2, 12..16]);
+    assert_eq!(mushaf.page_runs(&apart), [(1, 1), (3, 3)]);
+    assert_eq!(mushaf.page_runs(&halves([4..8])), [(1, 2)]);
+
+    let surahs = |direction| {
+        let passages = mushaf.passages(&apart, direction);
+        passages
+            .iter()
+            .map(|passage| (passage.surah, passage.from, passage.to))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(surahs(Direction::FromStart), [(1, 1, 1), (2, 4, 5)]);
+    assert_eq!(surahs(Direction::FromEnd), [(2, 4, 5), (1, 1, 1)]);
+    Ok(())
+}

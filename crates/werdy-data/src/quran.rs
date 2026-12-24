@@ -50,6 +50,8 @@ pub struct Page {
     pub cards: Vec<Card>,
     /// What a log can name.
     pub log_units: Vec<LogUnit>,
+    /// The ways to say what was memorised before werdy, top to bottom.
+    pub before_ways: Vec<BeforeWay>,
     /// Daily amounts offered for new memorisation.
     pub new_amounts: Vec<Choice>,
     /// Daily amounts offered for revision.
@@ -64,6 +66,8 @@ pub struct Page {
     pub default_direction: String,
     /// The orders surahs can be memorised in.
     pub directions: Vec<DirectionChoice>,
+    /// The unit key of a pages target.
+    pub page_unit: String,
     /// The starter deed each job fills.
     pub deeds: Deeds,
 }
@@ -85,6 +89,16 @@ pub enum LogUnit {
     Page,
     Surah,
     Juz,
+}
+
+/// A way to say what was memorised before werdy.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum BeforeWay {
+    /// From an end of the mushaf up to a surah.
+    Ends,
+    Juz,
+    Surahs,
 }
 
 /// One daily amount a plan offers, written as a string.
@@ -155,6 +169,8 @@ pub enum Error {
     Default(&'static str),
     /// `fresh_days` is empty, holds 0 or does not rise.
     FreshDays,
+    /// The pages unit is not a unit of the catalog with decimal places.
+    Unit(String),
     /// A job names a deed the starter catalog does not have.
     UnknownDeed(String),
     /// The starter catalog, which holds the deed keys, did not load.
@@ -172,6 +188,7 @@ impl fmt::Display for Error {
             Self::Repeated(list) => write!(f, "{list} holds a choice twice"),
             Self::Default(key) => write!(f, "{key} is not one of the choices"),
             Self::FreshDays => f.write_str("fresh_days must rise from above zero"),
+            Self::Unit(unit) => write!(f, "{unit} is not a unit with decimals"),
             Self::UnknownDeed(deed) => write!(f, "unknown deed {deed}"),
             Self::Starters(error) => error.fmt(f),
         }
@@ -242,6 +259,7 @@ fn check_page(page: &Page, catalog: &Catalog) -> Result<(), Error> {
     let directions: Vec<&str> = page.directions.iter().map(|one| one.key.as_str()).collect();
     check_list("cards", &page.cards)?;
     check_list("log_units", &page.log_units)?;
+    check_list("before_ways", &page.before_ways)?;
     check_list("new_amounts", &page.new_amounts)?;
     check_list("revise_amounts", &page.revise_amounts)?;
     check_list("directions", &directions)?;
@@ -259,6 +277,10 @@ fn check_page(page: &Page, catalog: &Catalog) -> Result<(), Error> {
     let days = &page.fresh_days;
     if days.first().is_none_or(|&first| first == 0) || !days.is_sorted_by(|a, b| a < b) {
         return Err(Error::FreshDays);
+    }
+    let unit = &page.page_unit;
+    if !(catalog.units.iter()).any(|known| &known.key == unit && known.places > 0) {
+        return Err(Error::Unit(unit.clone()));
     }
     let Deeds {
         memorise,

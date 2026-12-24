@@ -14,6 +14,7 @@ werdy-core = { path = "../werdy-core", features = ["serde"] }
 werdy-store = { path = "../werdy-store" }
 werdy-sync = { path = "../werdy-sync" }
 werdy-reminders = { path = "../werdy-reminders" }
+serde_json = "1.0.145"
 
 [lints]
 workspace = true

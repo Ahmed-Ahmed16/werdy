@@ -22,6 +22,8 @@ mod marks;
 mod navigation;
 mod notes;
 mod persistence;
+mod quran;
+mod quran_log;
 mod reports;
 mod sets;
 mod settings;
@@ -40,6 +42,8 @@ pub use navigation::{Screen, SettingsPage, current_slot};
 pub(crate) use notes::new_note_id;
 pub use notes::{NoteError, NotePrompt};
 pub use persistence::SaveStatus;
+pub use quran::Answered;
+pub use quran_log::{Effect, Job, Line, NewLog, PlanView, Removal, Undo};
 use settings::PendingSettings;
 use starter_rules::apply_friday_selection_edit;
 pub use streak::StreakMoment;
@@ -131,6 +135,7 @@ struct Derived {
     viewing_score: Memo<(u64, WerdyDay, WerdyDay), Result<Option<Score>, Error>>,
     streak: Memo<(u64, WerdyDay), werdy_core::Streak>,
     badges: Memo<(u64, WerdyDay), Rc<[werdy_core::Badge]>>,
+    quran: Memo<u64, Rc<quran::QuranRecords>>,
 }
 
 impl AppState {

@@ -19,6 +19,7 @@ sheet-previous-day = Previous day
 sheet-next-day = Next day
 sheet-back-to-today = Back to today
 sheet-empty = No deeds are due on this day.
+sheet-day-clear = Nothing left for today.
 
 summary-title-today = Today so far
 summary-title-past = This day

@@ -25,6 +25,7 @@ UI text is not a token: it lives in Fluent files per language and feature, `loca
 | `on-mark-done` | `#FFFFFF` | `#08140D` | Check icon on Done |
 | `mark-partial` | `#E9A92E` | `#F0B64D` | Partial mark, middle days |
 | `on-mark-partial` | `#3B2A00` | `#2A1D00` | Half circle icon on Partial |
+| `mark-partial-text` | `#966600` | `#F0B64D` | A percentage in the middle band, written as text. Any size on `surface`; only large text on other grounds |
 | `mark-missed` | `#C2413A` | `#E5736A` | Missed mark, low days |
 | `on-mark-missed` | `#FFFFFF` | `#1C0705` | Cross icon on Missed |
 | `mark-open` | `#8A958E` (outline) | `#7C8983` (outline) | Open deeds and today in progress, always dashed or outlined, never filled |
@@ -125,6 +126,7 @@ Type sizes are in rem, so they follow the text size the person sets on the phone
 | `radius-bar` | 3 px: corners of a day bar |
 | `sign-dot` | 4 px: the dot under a day bar that has a day note |
 | `count-input` | 6 rem: width of the field for typing a count |
+| `settings-max` | 40 rem: the widest the Settings pages and the Support tab get |
 | `rail-width` | 96 px (navigation rail on tablet and wide web) |
 | `gap-xs`, `gap-s`, `gap-m`, `gap-l` | 4, 8, 12, 16 px |
 | `page-gutter` | 16 px (phone), 28 px (tablet) |
@@ -146,6 +148,13 @@ Type sizes are in rem, so they follow the text size the person sets on the phone
 | `circle-size` | `3.5rem`: the circle that marks a whole dhikr |
 | `ring-size` | `min(58vw, 15rem, 30dvh)`: the ring of beads in the counter |
 | `bead-size` | `0.875rem`: one bead of that ring |
+
+## Quran page (issue #530)
+
+| Token | Value |
+| --- | --- |
+| `quran-cell` | at least 44 px (`max(44px, min(3rem, 16vw))`): narrowest cell of the juz and page grids |
+| `quran-list-height` | 16 rem: the surah list grows this tall, then scrolls |
 
 ## Layout breakpoints (ADR 0022)
 

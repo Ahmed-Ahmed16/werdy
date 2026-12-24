@@ -8,6 +8,7 @@ reports-year = Year
 reports-previous = Previous period
 reports-next = Next period
 reports-range = { $startDay } { $startMonth } { $startYear } to { $endDay } { $endMonth } { $endYear }
+reports-range-one-year = { $startDay } { $startMonth } to { $endDay } { $endMonth } { $endYear }
 reports-until-yesterday = Up to yesterday
 reports-lead-missed = Most missed: { $deed }.
 reports-lead-all-done = All due deeds were done.

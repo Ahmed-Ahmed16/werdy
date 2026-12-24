@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# CodeRabbit is an extra reviewer here; the debate review is the merge gate.
+# CodeRabbit is an extra reviewer here; the independent Claude review is the merge gate.
 # Keep these rules in step with AGENTS.md, which is the source of truth.
 language: en-US
 tone_instructions: Plain words, short sentences. The owner is learning Rust, so say briefly why each finding matters.

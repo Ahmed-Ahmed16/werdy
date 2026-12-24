@@ -43,7 +43,8 @@ fn reminder_destination(screen: Screen, is_today: bool, protected: bool) -> Remi
         | Screen::SupportDashboard
         | Screen::Settings
         | Screen::Streak
-        | Screen::Adhkar => ReminderDestination::OpenToday,
+        | Screen::Adhkar
+        | Screen::Quran => ReminderDestination::OpenToday,
         Screen::FirstRunSets
         | Screen::FirstRunOwnDeeds
         | Screen::FirstRunLocation
@@ -64,7 +65,7 @@ mod web {
     use super::{ReminderDestination, ReminderTarget, reminder_destination};
     use crate::platform;
     use crate::state::{AppState, Screen};
-    use crate::ui::{note::NoteOpen, sharing::Sharing};
+    use crate::ui::{note::NoteOpen, quran::QuranUi, sharing::Sharing};
 
     pub(crate) fn use_reminder_clicks(
         state: Signal<AppState>,
@@ -73,6 +74,7 @@ mod web {
         sharing: Signal<Sharing>,
     ) {
         let target = try_use_context::<ReminderTarget>();
+        let quran = try_use_context::<Signal<QuranUi>>();
         let listener = use_hook(move || target.map(|_| platform::listen_reminder_clicks()));
         use_drop(move || {
             if let Some(listener) = listener {
@@ -100,7 +102,13 @@ mod web {
                 match destination {
                     ReminderDestination::Stay => continue,
                     ReminderDestination::Jump => {}
-                    ReminderDestination::OpenToday => show_today(state, last_screen, &prayer),
+                    ReminderDestination::OpenToday => {
+                        // The focus belongs to the prayer, not the way back.
+                        if let Some(mut quran) = quran {
+                            quran.write().forget();
+                        }
+                        show_today(state, last_screen, &prayer);
+                    }
                 }
                 target.set(prayer);
             }
@@ -144,6 +152,7 @@ mod tests {
             (Screen::Support, true),
             (Screen::SupportDashboard, true),
             (Screen::Settings, true),
+            (Screen::Quran, true),
         ] {
             assert_eq!(
                 reminder_destination(screen, is_today, false),

@@ -61,6 +61,10 @@ pub enum RowError {
     TargetUnitKey,
     /// "chosen set key must be 1 to 128 bytes"
     ChosenSetKey,
+    /// "invalid Quran log"
+    QuranLog,
+    /// "direction key must be 1 to 128 bytes"
+    QuranDirection,
 }
 
 impl RowError {
@@ -93,6 +97,8 @@ impl RowError {
             Self::SlotKey => "slot key must be 1 to 128 bytes",
             Self::TargetUnitKey => "target unit key must be 1 to 128 bytes",
             Self::ChosenSetKey => "chosen set key must be 1 to 128 bytes",
+            Self::QuranLog => "invalid Quran log",
+            Self::QuranDirection => "direction key must be 1 to 128 bytes",
         }
     }
 }
@@ -592,6 +598,11 @@ mod tests {
             (
                 RowError::ChosenSetKey.into(),
                 "chosen set key must be 1 to 128 bytes",
+            ),
+            (RowError::QuranLog.into(), "invalid Quran log"),
+            (
+                RowError::QuranDirection.into(),
+                "direction key must be 1 to 128 bytes",
             ),
             (
                 WatcherError::NoteDeedRepeated.into(),

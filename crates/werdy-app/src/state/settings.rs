@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use werdy_core::{DeedId, Error, HijriOffset, SlotKey, WerdyDay};
 use werdy_store::{
-    ClockTime, Digits, Location, Palette, PrayerMethod, Settings, SlotReminder, Theme,
+    ClockTime, Digits, Location, Palette, PrayerMethod, QuranPlan, Settings, SlotReminder, Theme,
 };
 
 use super::{AppState, Screen};
@@ -22,6 +22,7 @@ pub(super) struct PendingSettings {
     pub(super) slot_reminders: BTreeMap<SlotKey, Option<SlotReminder>>,
     pub(super) deed_reminders: BTreeMap<DeedId, Option<ClockTime>>,
     pub(super) streak_reminder: Option<bool>,
+    pub(super) quran_plan: Option<QuranPlan>,
 }
 
 impl PendingSettings {
@@ -37,6 +38,9 @@ impl PendingSettings {
         }
         if let Some(palette) = self.palette {
             settings.palette = palette;
+        }
+        if let Some(plan) = &self.quran_plan {
+            settings.quran_plan.clone_from(plan);
         }
         if let Some(shown) = self.show_streak {
             settings.show_streak = shown;

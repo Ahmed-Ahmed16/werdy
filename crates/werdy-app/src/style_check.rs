@@ -173,6 +173,20 @@ fn check_palette_contrast(
             );
         }
     }
+    // The amber ink reads as any text on a card. On the other grounds it is
+    // only for large bold percentages, where WCAG asks 3 to 1.
+    let ink = tokens.get("mark-partial-text").expect("amber ink exists");
+    for background in surfaces {
+        let ground = tokens.get(background).expect("background token exists");
+        for (theme, first, second) in [("light", &ink.0, &ground.0), ("dark", &ink.1, &ground.1)] {
+            let ratio = contrast(first, second).expect("valid hex colours");
+            let least = if background == "surface" { 4.5 } else { 3.0 };
+            assert!(
+                ratio >= least,
+                "{palette} {theme} mark-partial-text on {background}: {ratio:.2}"
+            );
+        }
+    }
 }
 
 /// Returns raw colours written as hex, rgb or hsl.
@@ -198,7 +212,7 @@ fn raw_colours(css: &str) -> Vec<String> {
 #[test]
 fn every_colour_token_has_its_light_and_dark_value_in_css() {
     let tokens = colour_tokens();
-    assert_eq!(tokens.len(), 22, "colour table rows in tokens.md");
+    assert_eq!(tokens.len(), 23, "colour table rows in tokens.md");
     for (name, light, dark) in tokens {
         let property = format!("--{name}");
         assert!(has_declaration(
@@ -289,6 +303,181 @@ fn mark_touch_sized(css: &str, selector: &str) -> bool {
         has_declaration(body, "min-height", "var(--mark-touch)")
             && has_declaration(body, "min-width", "var(--mark-touch)")
     })
+}
+
+/// `anywhere` lets a column shrink below its longest word, so a weekday split
+/// in two on a 320px phone. The tools move to their own row instead.
+#[test]
+fn the_date_heading_wraps_the_tools_before_it_splits_a_word() {
+    let dates = rule_body(APP_CSS, ".day-dates").expect("date column");
+    assert!(has_declaration(dates, "overflow-wrap", "break-word"));
+    assert!(!has_declaration(dates, "min-inline-size", "0"));
+    let nav = rule_body(APP_CSS, ".day-nav").expect("date and arrows");
+    assert!(has_declaration(nav, "flex", "1 1 0"));
+    assert!(!has_declaration(nav, "min-inline-size", "0"));
+    let row = rule_body(APP_CSS, ".day-header-row").expect("header row");
+    assert!(has_declaration(row, "flex-wrap", "wrap"));
+}
+
+#[test]
+fn the_wide_slot_strip_wraps_instead_of_cutting_a_chip() {
+    for (property, value) in [
+        ("flex-wrap", "wrap"),
+        ("-webkit-mask-image", "none"),
+        ("mask-image", "none"),
+    ] {
+        assert!(
+            media_rule_has(
+                APP_CSS,
+                "(min-width: 840px)",
+                ".slot-strip",
+                (property, value)
+            ),
+            "{property}"
+        );
+    }
+}
+
+/// Seven 44px days need the card's own padding and no gaps on a 375px phone.
+#[test]
+fn week_strip_days_use_the_full_card_width() {
+    let body = rule_body(APP_CSS, ".week-ribbon-mobile").expect("week strip");
+    assert!(has_declaration(body, "gap", "0"));
+    assert!(has_declaration(
+        body,
+        "margin-inline",
+        "calc(-1 * var(--gap-s))"
+    ));
+}
+
+/// The global rule fades every disabled button to 0.4. A deed added by
+/// Support cannot be edited, but it must still be readable.
+#[test]
+fn a_locked_deed_row_is_not_faded() {
+    assert!(
+        rule_body(APP_CSS, ".deeds-row-main:disabled")
+            .is_some_and(|body| has_declaration(body, "opacity", "1"))
+    );
+}
+
+/// On the narrowest phones the floating button covered the summary cards.
+#[test]
+fn the_cohort_button_stops_floating_on_the_narrowest_phones() {
+    assert!(media_rule_has(
+        APP_CSS,
+        "(max-width: 359px)",
+        ".cohort-fab",
+        ("position", "static")
+    ));
+}
+
+/// The mark's amber is too light to read as text on a light page. The marks
+/// keep it; a percentage written in amber uses the darker ink.
+#[test]
+fn amber_percentages_use_the_text_ink() {
+    for selector in [
+        r#".report-lead-score[data-band="mid"]"#,
+        r#".report-score[data-band="mid"]"#,
+        r#".cohort-summary strong[data-tone="mid"]"#,
+    ] {
+        assert!(
+            rule_body(APP_CSS, selector).is_some_and(|body| has_declaration(
+                body,
+                "color",
+                "var(--mark-partial-text)"
+            )),
+            "{selector}"
+        );
+    }
+}
+
+/// The five periods share one row from 320px up. English took two rows up
+/// to 374px, so the spacing gives way there and the words keep their size.
+#[test]
+fn the_report_periods_share_one_row_on_small_phones() {
+    for (selector, declaration) in [
+        (".period-chips", ("gap", "0")),
+        (".period-chips", ("padding-inline", "0")),
+        (".period-chip", ("padding-inline", "var(--gap-xs)")),
+        // A short word such as "Year" still gets a full target.
+        (".period-chip", ("min-inline-size", "var(--touch-min)")),
+    ] {
+        assert!(
+            media_rule_has(APP_CSS, "(max-width: 374px)", selector, declaration),
+            "{selector}"
+        );
+    }
+    let small = media_block(APP_CSS, "(max-width: 374px)").expect("small phones");
+    assert!(!small.contains("font-size"));
+}
+
+/// The dates carry meaning, so they keep a reading size on a phone and may
+/// take two lines. The narrower gap gives them the room there is.
+#[test]
+fn the_report_date_range_keeps_a_reading_size_on_a_phone() {
+    for (selector, declaration) in [
+        (".period-nav", ("gap", "var(--gap-xs)")),
+        (".period-dates", ("font-size", "var(--size-label)")),
+    ] {
+        assert!(
+            media_rule_has(APP_CSS, "(max-width: 599px)", selector, declaration),
+            "{selector}"
+        );
+    }
+}
+
+/// Equal columns made "Yesterday" run into "3 days" on a 320px phone. A tab
+/// keeps at least its own words, and a row that is full wraps.
+#[test]
+fn switch_tabs_wrap_instead_of_running_into_each_other() {
+    let bar = rule_body(APP_CSS, ".cohort-switch").expect("switch");
+    assert!(has_declaration(bar, "display", "flex"));
+    assert!(has_declaration(bar, "flex-wrap", "wrap"));
+    let tab = rule_body(APP_CSS, ".cohort-switch button").expect("switch tab");
+    assert!(has_declaration(tab, "flex", "1 1 0"));
+    assert!(has_declaration(tab, "max-inline-size", "100%"));
+    assert!(has_declaration(tab, "overflow-wrap", "break-word"));
+    assert!(!has_declaration(tab, "min-inline-size", "0"));
+    let period = rule_body(APP_CSS, ".cohort-periods button").expect("period tab");
+    assert!(has_declaration(period, "white-space", "nowrap"));
+    assert!(include_str!("ui/cohort.rs").contains(r#"class: "cohort-switch cohort-periods""#));
+}
+
+/// A fieldset draws its legend across the card's top edge unless it floats.
+#[test]
+fn a_heading_in_an_editor_card_sits_inside_it() {
+    let legend = rule_body(APP_CSS, ".editor-card legend").expect("card heading");
+    assert!(has_declaration(legend, "float", "inline-start"));
+    assert!(has_declaration(legend, "inline-size", "100%"));
+}
+
+/// Lists of settings and people are hard to read across a whole desktop.
+#[test]
+fn settings_and_support_stay_narrow_on_a_wide_screen() {
+    let screen = rule_body(APP_CSS, ".settings-screen").expect("settings screen");
+    assert!(has_declaration(screen, "max-width", "var(--settings-max)"));
+    assert!(has_declaration(screen, "width", "100%"));
+}
+
+/// "System" is two words in Arabic and broke in two inside an equal third.
+/// The theme choices start from their own words, then share what is left.
+#[test]
+fn a_theme_choice_starts_from_the_width_of_its_words() {
+    let choice = rule_body(APP_CSS, ".theme-options .settings-choice").expect("theme choice");
+    assert!(has_declaration(choice, "flex-basis", "auto"));
+    assert!(include_str!("ui/settings.rs").contains(r#"class: "settings-options theme-options""#));
+}
+
+#[test]
+fn locked_reminder_controls_look_unavailable() {
+    for control in ["select", ".reminder-switch span"] {
+        let selector = format!(".reminder-rows:disabled {control}");
+        assert!(
+            rule_body(APP_CSS, &selector)
+                .is_some_and(|body| has_declaration(body, "opacity", "0.4")),
+            "{selector}"
+        );
+    }
 }
 
 #[test]

@@ -126,8 +126,13 @@ impl AppState {
     /// Deeds as the sheet shows them: on a day in the window, the window is
     /// open so the owner can fill it. Scores always use the stored deeds.
     pub(super) fn sheet_deeds(&self) -> std::borrow::Cow<'_, [Deed]> {
+        self.sheet_deeds_on(self.viewing)
+    }
+
+    /// The deeds as the sheet of `day` reads them.
+    pub(super) fn sheet_deeds_on(&self, day: WerdyDay) -> std::borrow::Cow<'_, [Deed]> {
         match &self.data.sign_up_window {
-            Some(window) if self.is_in_sign_up_window(self.viewing) => self
+            Some(window) if self.is_in_sign_up_window(day) => self
                 .data
                 .deeds
                 .iter()

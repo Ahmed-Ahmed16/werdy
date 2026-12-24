@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_sync::{LinkRole, SentWatchRequest, WatchDirection, WatchRequest};
 
+use super::cohort::SupportUi;
 use super::context::{use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward, CrossIcon, LineIcon, PlusIcon, line};
 use super::modal_sheet::ModalSheet;
@@ -746,6 +747,14 @@ fn RequestCard(request: WatchRequest) -> Element {
     let title = i18n.t_with(text.title, &args);
     let label = i18n.t_with(text.label, &args);
     let help = i18n.t(&format!("{}-help", text.label));
+    // These requests let the other person see these records.
+    let sees_records = [
+        "support-label-view",
+        "support-label-cohort",
+        "support-label-cohort-email",
+    ]
+    .contains(&text.label);
+    let quran_note = sees_records && super::quran::switched_on();
     let pill = if text.cohort.is_some() {
         "support-pill support-pill-cohort"
     } else {
@@ -777,6 +786,9 @@ fn RequestCard(request: WatchRequest) -> Element {
                     strong { "{title}" }
                     span { class: pill, "{label}" }
                     span { class: "settings-help", "{help}" }
+                    if quran_note {
+                        span { class: "settings-help", {i18n.t("quran-sharing-note")} }
+                    }
                 }
             }
             if choose {
@@ -913,6 +925,9 @@ fn ShareSheet(on_close: EventHandler<()>) -> Element {
                 }
             }
             p { class: "settings-help", {i18n.t("support-share-note")} }
+            if super::quran::switched_on() {
+                p { class: "settings-help", {i18n.t("quran-sharing-note")} }
+            }
             p { class: "support-or", {i18n.t("support-or-email")} }
             EmailInvite { id: "support-invite-email", direction: WatchDirection::WatchMe }
             if renewing() {
@@ -1069,12 +1084,17 @@ fn grouped(code: &str) -> String {
 pub fn DashboardScreen() -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
+    let ui = use_context::<Signal<SupportUi>>();
+    let on_student = ui.read().student.is_some();
     rsx! {
-        // The dashboard has its own title; this row only leads back.
-        div { class: "settings-page-header",
-            button { class: "icon-button", aria_label: i18n.t("support-back-to-tab"),
-                onclick: move |_| actions.view(|state| state.show_screen(Screen::Support)),
-                ChevronBack {}
+        // The dashboard has its own title; this row only leads back. A
+        // student's page has its own arrow, back to the dashboard.
+        if !on_student {
+            div { class: "settings-page-header",
+                button { class: "icon-button", aria_label: i18n.t("support-back-to-tab"),
+                    onclick: move |_| actions.view(|state| state.show_screen(Screen::Support)),
+                    ChevronBack {}
+                }
             }
         }
         super::cohort::CohortDashboard {}
@@ -1085,6 +1105,56 @@ pub fn DashboardScreen() -> Element {
 mod tests {
     use super::*;
     use werdy_sync::{LinkRole, SentWatchRequest, WatchDirection, WatchRequest};
+
+    /// The student's page has its own arrow back to the dashboard, so the
+    /// arrow to the Support tab must go while a student is open.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn only_one_back_arrow_shows_on_the_dashboard_and_on_a_students_page() {
+        use std::rc::Rc;
+
+        use werdy_core::WerdyDay;
+        use werdy_store::{MemoryStore, Store};
+
+        use crate::cohort::FakeCohorts;
+        use crate::state::AppState;
+        use crate::ui::cohort::{CohortHandle, SupportUi};
+        use crate::ui::context::Actions;
+
+        #[component]
+        fn Harness(student: Option<String>) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let today = WerdyDay::new(2026, 12, 9).unwrap();
+            let state = use_signal(|| {
+                let mut app = AppState::start(&MemoryStore::default(), today, Vec::new());
+                app.data.settings.language = "en".into();
+                app
+            });
+            let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            let store = use_signal(|| store);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            let version = use_signal(|| 0_u32);
+            use_context_provider(|| CohortHandle::new(FakeCohorts::demo(today, true), version));
+            use_context_provider(|| {
+                let mut ui = SupportUi::default();
+                ui.open_cohort("cohort-1");
+                ui.student = student.clone();
+                Signal::new(ui)
+            });
+            rsx! { DashboardScreen {} }
+        }
+
+        for (student, to_tab) in [(None, true), (Some("student-1".to_owned()), false)] {
+            let props = HarnessProps { student };
+            let mut dom = VirtualDom::new_with_props(Harness, props);
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert_eq!(html.contains("settings-page-header"), to_tab);
+            assert_eq!(html.contains("cohort-student-head"), !to_tab);
+            assert!(!html.contains("Day times unknown"));
+        }
+    }
 
     /// Accepting an invite to follow someone must offer the mentor their
     /// cohorts. Without loaded cohort data it would quietly become view only.

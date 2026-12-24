@@ -19,6 +19,7 @@ sheet-previous-day = اليوم السابق
 sheet-next-day = اليوم التالي
 sheet-back-to-today = العودة إلى اليوم
 sheet-empty = لا أعمال مستحقة في هذا اليوم.
+sheet-day-clear = لم يبق شيء لليوم.
 
 summary-title-today = اليوم حتى الآن
 summary-title-past = هذا اليوم

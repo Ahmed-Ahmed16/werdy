@@ -42,6 +42,8 @@ pub enum SettingsPage {
     /// Import past history into the sign up window (#171).
     Import,
     Account,
+    /// Version, updates and project links.
+    About,
 }
 
 /// Screen selected in the navigation.
@@ -76,6 +78,8 @@ pub enum Screen {
     Editor(Option<DeedId>),
     /// The morning or evening adhkar, opened from the card on Today (#528).
     Adhkar,
+    /// The Quran page under Today, opened from a Quran deed (#530).
+    Quran,
 }
 
 impl AppState {

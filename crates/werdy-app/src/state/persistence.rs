@@ -281,7 +281,10 @@ impl AppState {
         for note in &mut self.data.deed_notes {
             note.move_deed_id(old_id, new_id);
         }
-        self.data.resolve_note_deeds();
+        for log in &mut self.data.quran_logs {
+            log.move_deed_id(old_id, new_id);
+        }
+        self.data.resolve_referenced_deeds();
         if let Some(DeedChange::Upsert { mut deed, name, .. }) = self.deed_changes.remove(&old_id) {
             deed.id = new_id;
             self.deed_changes.insert(
@@ -420,6 +423,9 @@ impl AppState {
             std::mem::take(&mut data.deed_notes),
             std::mem::take(&mut data.deed_note_revisions),
             std::mem::take(&mut data.cleared_deed_notes),
+            std::mem::take(&mut data.quran_logs),
+            std::mem::take(&mut data.quran_log_revisions),
+            std::mem::take(&mut data.cleared_quran_logs),
         );
         let mut local = data.clone();
         (
@@ -432,6 +438,9 @@ impl AppState {
             data.deed_notes,
             data.deed_note_revisions,
             data.cleared_deed_notes,
+            data.quran_logs,
+            data.quran_log_revisions,
+            data.cleared_quran_logs,
         ) = history;
         let (data, saved) = (&self.data, &self.last_saved_data);
         let mut marks = BTreeSet::new();
@@ -467,6 +476,25 @@ impl AppState {
             .collect();
         local.deed_note_revisions = entries(&data.deed_note_revisions, &notes);
         local.cleared_deed_notes = entries(&data.cleared_deed_notes, &notes);
+        let mut logs = BTreeSet::new();
+        changed_keys(
+            &data.quran_log_revisions,
+            &saved.quran_log_revisions,
+            &mut logs,
+        );
+        changed_keys(
+            &data.cleared_quran_logs,
+            &saved.cleared_quran_logs,
+            &mut logs,
+        );
+        local.quran_logs = data
+            .quran_logs
+            .iter()
+            .filter(|log| logs.contains(&log.id()))
+            .cloned()
+            .collect();
+        local.quran_log_revisions = entries(&data.quran_log_revisions, &logs);
+        local.cleared_quran_logs = entries(&data.cleared_quran_logs, &logs);
         local
     }
 

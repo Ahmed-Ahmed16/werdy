@@ -9,6 +9,10 @@ metadata:
 
 # Babysit a PR
 
+**werdy rule (owner, 2026-12-24):** only Claude models work on this project. Never run the
+debate-review script and never mention `@codex`, even where the steps below say so. The final
+review is the independent Claude review in `CLAUDE.md`.
+
 Goal: carry a pull request (GitHub) or merge request (GitLab) from "just opened" to "nothing left
 unanswered," without the human having to sit and refresh the page. "PR" below means either.
 
