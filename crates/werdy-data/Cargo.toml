@@ -15,6 +15,7 @@ werdy-core = { path = "../werdy-core", features = ["serde"] }
 
 [dev-dependencies]
 fluent-syntax = "0.12.0"
+sha2 = "0.10"
 
 [lints]
 workspace = true

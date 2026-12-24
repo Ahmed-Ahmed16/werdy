@@ -31,10 +31,22 @@ pub struct Adhkar {
     pub tashkil_on: bool,
     /// Which of the text sizes shows until the person chooses, from 0.
     pub text_step: u8,
+    /// Who the Quran words are from. The page names and links them.
+    #[serde(default)]
+    pub quran_credit: Option<Credit>,
     /// The adhkar said 100 times, shared by every list.
     pub hundreds: Hundreds,
     /// The morning and evening lists.
     pub lists: Vec<List>,
+}
+
+/// The source of a text whose licence asks to be named and linked.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Credit {
+    pub name: String,
+    pub url: String,
+    pub licence: String,
 }
 
 /// The adhkar said 100 times, which sit together at one end of each list.
@@ -93,6 +105,10 @@ pub struct Dhikr {
     /// The words of a `name_only` dhikr, once an approved wording exists.
     #[serde(default)]
     pub full_text: Option<String>,
+    /// `full_text` without tashkil, as its source writes it. It is shown
+    /// as it is, never derived.
+    #[serde(default)]
+    pub plain_text: Option<String>,
 }
 
 /// What can be wrong with an adhkar file.
@@ -225,7 +241,9 @@ fn check_dhikr(adhkar: &Adhkar) -> Result<(), Error> {
         if dhikr.count == 0 {
             return Err(Error::ZeroCount { key: key() });
         }
-        let mut texts = std::iter::once(&dhikr.text).chain(&dhikr.full_text);
+        let mut texts = std::iter::once(&dhikr.text)
+            .chain(&dhikr.full_text)
+            .chain(&dhikr.plain_text);
         if texts.any(|text| text.trim().is_empty()) {
             return Err(Error::EmptyText { key: key() });
         }

@@ -6,7 +6,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 
-use super::{ReaderProp, times, words};
+use super::{ReaderProp, Words, times, words};
 use crate::adhkar::{self, Part};
 use crate::ui::context::use_i18n;
 use crate::ui::icons::{CheckIcon, LineIcon, line};
@@ -55,7 +55,11 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
     };
     let count = progress.count(&line);
     let full = progress.is_read(&line);
-    let (text, name_only) = words(entry, tashkil);
+    let Words {
+        name,
+        text,
+        name_only,
+    } = words(entry, tashkil);
     let label = i18n.t_with(
         "adhkar-ring",
         &[
@@ -96,6 +100,9 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
                         }
                     }
                     span { class: "adhkar-times", {times(&i18n, line.target)} }
+                    if let Some(name) = &name {
+                        p { class: "adhkar-name", lang: "ar", dir: "rtl", "{name}" }
+                    }
                     p { class: "adhkar-dhikr", lang: "ar", dir: "rtl", "{text}" }
                     if name_only {
                         p { class: "adhkar-name-only", {i18n.t("adhkar-name-only")} }

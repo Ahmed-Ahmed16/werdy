@@ -21,6 +21,9 @@ struct ReadingStep {
     key: String,
     count: u32,
     before_check: Option<u32>,
+    /// Taken back together with the step before it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    joined: bool,
 }
 
 /// What a person has read of one list.
@@ -80,16 +83,37 @@ impl ListProgress {
         self.counts.insert(dhikr.key.clone(), count);
     }
 
+    /// Marks every unread dhikr of `part` as its circle would. One Undo
+    /// takes all of it back.
+    pub fn check_all(&mut self, part: &[ListDhikr]) {
+        let mut joined = false;
+        for dhikr in part {
+            if self.is_read(dhikr) {
+                continue;
+            }
+            self.toggle_read(part, &dhikr.key);
+            if let Some(step) = self.steps.last_mut() {
+                step.joined = joined;
+            }
+            joined = true;
+        }
+    }
+
     /// Whether there is a step to take back.
     pub fn can_undo(&self) -> bool {
         !self.steps.is_empty()
     }
 
-    /// Takes back the last step and returns the key of its dhikr.
+    /// Takes back the last step, or every step of a check all, and returns
+    /// the key of the earliest dhikr taken back.
     /// Steps of a dhikr that left the list are dropped.
     pub fn undo(&mut self, list: &[ListDhikr]) -> Option<String> {
+        let mut undone = None;
         while let Some(step) = self.steps.pop() {
             if find(list, &step.key).is_none() {
+                if !step.joined && undone.is_some() {
+                    break;
+                }
                 continue;
             }
             self.counts.insert(step.key.clone(), step.count);
@@ -98,9 +122,12 @@ impl ListProgress {
                 None => self.before_check.remove(&step.key),
             };
             self.last = Some(step.key.clone());
-            return Some(step.key);
+            undone = Some(step.key);
+            if !step.joined {
+                break;
+            }
         }
-        None
+        undone
     }
 
     /// How many required dhikr are read, and how many there are.
@@ -160,6 +187,7 @@ impl ListProgress {
             key: dhikr.key.clone(),
             count: self.count(dhikr),
             before_check: self.before_check.get(&dhikr.key).copied(),
+            joined: false,
         });
     }
 }

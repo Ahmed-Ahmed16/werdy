@@ -245,13 +245,13 @@ fn a_line_shows_its_count_and_says_when_it_is_only_a_name() {
     assert_eq!(
         html.matches("The name of the dhikr, not its wording")
             .count(),
-        3,
-        "two names in the list and one in the hundreds"
+        1,
+        "only the one in the hundreds is still a name"
     );
     assert!(!html.contains("Morning adhkar finished"));
     assert!(html.contains("0 of 21"));
     assert!(html.contains("Start · Left: 21"), "{html}");
-    assert!(!html.contains(">Undo<"), "nothing to undo");
+    assert!(!dock(&html)[0].1, "nothing to undo");
     assert!(html.contains("role=\"status\""));
 }
 
@@ -275,6 +275,160 @@ fn hiding_the_tashkil_hides_it_in_every_line() {
     });
     assert!(html.contains("آية الكرسي"));
     assert!(!html.contains('\u{064E}'), "a fatha is still shown");
+}
+
+#[test]
+fn the_quran_shows_its_words_under_the_name_and_its_source() {
+    let data = crate::adhkar::data().expect("adhkar");
+    let kursi = &data.lists[0].items[0];
+    for tashkil_off in [false, true] {
+        let html = rendered(Case {
+            tashkil_off,
+            ..list_page(Vec::new())
+        });
+        let words = if tashkil_off {
+            &kursi.plain_text
+        } else {
+            &kursi.full_text
+        };
+        assert!(html.contains(words.as_deref().expect("words")), "{html}");
+        assert!(html.contains("adhkar-name\""), "{html}");
+        assert!(html.contains("href=\"https://tanzil.net\""), "{html}");
+    }
+}
+
+#[test]
+fn check_all_is_offered_while_the_part_on_screen_has_something_unread() {
+    let offered = |case: Case| dock(&rendered(case))[1].1;
+    assert!(offered(list_page(Vec::new())));
+    assert!(!offered(list_page(needed_but("morning", 0))));
+    assert!(offered(Case {
+        at_hundreds: true,
+        ..list_page(needed_but("morning", 0))
+    }));
+}
+
+thread_local! {
+    static READER: std::cell::Cell<Option<Reader>> = const { std::cell::Cell::new(None) };
+}
+
+/// A reader of the morning list with nothing drawn, so a test can call what
+/// the buttons call.
+#[allow(clippy::unwrap_used)]
+fn probe() -> Element {
+    let data = crate::adhkar::data().unwrap();
+    let day = crate::platform::today_with_settings(&Default::default()).unwrap();
+    let phone = use_signal(|| Rc::new(AdhkarPhone::new(Rc::new(MemoryText::default()))));
+    READER.set(Some(Reader {
+        data,
+        list: &data.lists[0],
+        state: use_signal(|| AppState::start(&MemoryStore::default(), day, Vec::new())),
+        ui: use_signal(AdhkarUi::default),
+        reading: use_signal(|| Reading::open(&phone.peek(), day)),
+        phone,
+        jump: use_signal(Jump::default),
+        chosen: use_signal(|| None),
+        placed: use_signal(|| false),
+        to_panel: use_signal(|| false),
+        marked_here: use_signal(Vec::new),
+    }));
+    rsx! {}
+}
+
+/// Runs `steps` on a new reader, then presses Check all. Returns how many
+/// main dhikr and hundreds are read.
+fn check_all_after(steps: impl FnOnce(Reader)) -> (usize, usize) {
+    let mut dom = VirtualDom::new(probe);
+    dom.rebuild_in_place();
+    let reader = READER.get().expect("a reader");
+    dom.in_scope(ScopeId::APP, || {
+        steps(reader);
+        reader.check_all(reader.here());
+        let progress = reader.progress();
+        let read = |part| {
+            let lines = reader.part_lines(part);
+            lines.iter().filter(|line| progress.is_read(line)).count()
+        };
+        (read(Part::Main), read(Part::Hundreds))
+    })
+}
+
+#[test]
+fn check_all_stays_on_the_chosen_part_after_the_text_size_changes() {
+    let read = check_all_after(|reader| {
+        reader.show_part(Part::Hundreds);
+        reader.set_text_step(3);
+    });
+    assert_eq!(read, (0, 3));
+}
+
+#[test]
+fn check_all_stays_on_the_part_of_the_circle_that_was_pressed_last() {
+    let hundreds = check_all_after(|reader| {
+        for line in reader.part_lines(Part::Hundreds) {
+            reader.check(&line.key);
+        }
+    });
+    assert_eq!(hundreds, (0, 3));
+
+    let main = check_all_after(|reader| {
+        for line in reader.part_lines(Part::Main) {
+            reader.check(&line.key);
+        }
+    });
+    assert_eq!(main, (21, 0));
+}
+
+#[test]
+fn check_all_takes_the_part_chosen_after_counting_one_of_the_hundreds() {
+    let read = check_all_after(|reader| {
+        reader.open_counter("h_tasbih");
+        reader.tap("h_tasbih");
+        reader.close_counter();
+        reader.show_part(Part::Main);
+        reader.set_text_step(3);
+    });
+    assert_eq!(read, (21, 0));
+}
+
+/// The buttons of the bottom bar, each with whether it can be pressed.
+fn dock(html: &str) -> Vec<(&'static str, bool)> {
+    let dock = html.split("class=\"adhkar-dock\"").nth(1).expect("a dock");
+    dock.split("<button")
+        .skip(1)
+        .map(|button| {
+            let tag = &button[..button.find('>').expect("a tag end")];
+            let name = ["adhkar-undo", "adhkar-all", "adhkar-go"]
+                .into_iter()
+                .find(|class| tag.contains(class))
+                .expect("a known button");
+            (name, !tag.contains("disabled"))
+        })
+        .collect()
+}
+
+#[test]
+fn the_bottom_bar_keeps_every_button_in_its_place() {
+    let at_start = dock(&rendered(list_page(Vec::new())));
+    let all_checked = dock(&rendered(list_page(needed_but("morning", 0))));
+    // Disabled buttons are unseen but keep their room, so a second tap never
+    // lands on another button.
+    assert_eq!(
+        at_start,
+        [
+            ("adhkar-undo", false),
+            ("adhkar-all", true),
+            ("adhkar-go", true)
+        ]
+    );
+    assert_eq!(
+        all_checked,
+        [
+            ("adhkar-undo", true),
+            ("adhkar-all", false),
+            ("adhkar-go", false)
+        ]
+    );
 }
 
 #[test]
