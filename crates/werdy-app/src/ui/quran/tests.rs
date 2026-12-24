@@ -546,3 +546,15 @@ fn saved_is_not_said_when_the_write_failed() {
         assert!(html.contains("id=\"quran-undo\""), "{html}");
     }
 }
+
+// Without a mark of its own the list of pages reads from the left, and
+// 575, 578 shows as 578, 575.
+#[test]
+fn the_arabic_list_of_pages_reads_from_the_right() {
+    let joined = crate::i18n::Texts::load().get(
+        crate::i18n::Language::Arabic,
+        "quran-pages-join",
+        &[("list", "a".into()), ("next", "b".into())],
+    );
+    assert!(joined.contains("\u{200F}،"), "{joined:?}");
+}

@@ -125,7 +125,8 @@ quran-passage-more = و{ $count } غيرها
 quran-page-span-one = صفحة { $from }
 quran-page-run = من { $from } إلى { $to }
 quran-pages-list = الصفحات { $list }
-quran-pages-join = { $list }، { $next }
+# The mark keeps the list reading from the right: only numbers surround it.
+quran-pages-join = { $list }{"\u200F"}، { $next }
 
 ## Plan
 quran-plan-open = الخطة
