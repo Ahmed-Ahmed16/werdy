@@ -251,6 +251,16 @@ fn revision_takes_pages_never_revised_first_then_the_oldest_seen() -> TestResult
 }
 
 #[test]
+fn a_page_dated_after_today_is_not_offered() -> TestResult {
+    let logs = [before(0..6), revised_on(11, 0..6)?];
+    assert_eq!(
+        mushaf()?.next_to_revise(&logs, day(10)?, hundredths(100)),
+        Revision::Portion(halves([]))
+    );
+    Ok(())
+}
+
+#[test]
 fn revision_takes_only_the_memorised_part_of_a_page() -> TestResult {
     let logs = [before(0..3), before(14..20)];
     // Half of page 1, then two thirds of page 3, which passes the plan.
