@@ -2,3 +2,9 @@ werdy
 Copyright (c) 2026 Ahmed Hossam
 
 This product is licensed under the Apache License 2.0 or the MIT license, at your option.
+
+The Quran layout data in data/quran-mushaf.toml (surah names, ayah counts, juz
+starts and page starts) comes from Tanzil Quran Metadata 1.0, copyright (C)
+2008 to 2009 Tanzil.info, licence CC BY.
+https://tanzil.net/docs/quran_metadata
+It holds no Quran text.

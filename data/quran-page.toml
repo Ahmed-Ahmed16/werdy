@@ -1,0 +1,35 @@
+# The choices on the Quran page (#530). Feedback is expected to change them,
+# so they are data. An amount is a string of pages, so no float ever holds it.
+
+# The cards, top to bottom.
+cards = ["memorise", "revise", "log", "progress"]
+
+# What a log can name.
+log_units = ["page", "surah", "juz"]
+
+# The daily amounts offered. "none" pauses new memorisation. "typed" lets the
+# person type a number.
+new_amounts = ["none", "0.5", "1", "2"]
+revise_amounts = ["5", "10", "20", "40", "typed"]
+default_new = "0.5"
+default_revise = "20"
+
+# A page is shaded by the first of these it was seen within, in days.
+fresh_days = [7, 30]
+
+# The order surahs are memorised in. The key is what a person's setting holds.
+default_direction = "from_naas"
+
+[[directions]]
+key = "from_naas"
+order = "from_end"
+
+[[directions]]
+key = "from_faatiha"
+order = "from_start"
+
+# The starter deed each job fills.
+[deeds]
+memorise = "quran_memorising"
+revise = "quran_review"
+reading = "quran_reading"

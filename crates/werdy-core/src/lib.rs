@@ -47,6 +47,8 @@ pub enum Error {
     InvalidFlagRun,
     /// Tracker range ends before it starts or is longer than the limit.
     InvalidTrackerRange,
+    /// Surah, juz or page starts of a mushaf do not add up.
+    InvalidMushaf,
 }
 
 impl std::fmt::Display for Error {
@@ -73,6 +75,7 @@ impl std::fmt::Display for Error {
             Self::InvalidHijriRange => "Hijri range is invalid",
             Self::InvalidFlagRun => "flag run is outside the supported range",
             Self::InvalidTrackerRange => "tracker range is empty or too long",
+            Self::InvalidMushaf => "mushaf layout is invalid",
         };
         formatter.write_str(text)
     }
@@ -99,6 +102,7 @@ mod note;
 mod prayer;
 mod prayer_columns;
 mod prayer_score;
+mod quran;
 mod report;
 mod score;
 mod sheet;
@@ -147,6 +151,10 @@ pub use prayer_columns::{
 pub use prayer_score::{
     PrayerPeriod, PrayerScores, SunnahSource, group_sunnah, pooled_score, prayers_score,
     sunnah_score,
+};
+pub use quran::{
+    Direction, HalfAyahs, LogFill, Mushaf, PageHalf, QuranLog, QuranLogKind, Revision,
+    mark_after_delete, memorised,
 };
 pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,

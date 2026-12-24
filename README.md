@@ -152,6 +152,8 @@ Open the local address the server prints. Add `?demo` for sample records. Run `c
 
 werdy grew out of daily use of the [Werd] (https://www.werdislamy.cloud/website/) app, and it learns from how that app works for the people who use it. werdy is a separate project: it shares no code, images or text with Werd.
 
+Surah names, ayah counts and the juz and page starts of the Quran page come from [Tanzil.info](https://tanzil.net/docs/quran_metadata), CC BY.
+
 ## License
 
 Copyright © 2026 Ahmed Hossam. Choose either the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT).
