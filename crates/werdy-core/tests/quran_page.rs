@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use werdy_core::{
     Amount, Direction, Error, HalfAyahs, Held, MemorisedPick, Mushaf, QuranCell, QuranLog,
-    QuranLogKind, WerdyDay, days_since, freshness,
+    QuranLogKind, WerdyDay, days_since, freshness, suggested_log_kind,
 };
 
 type TestResult = Result<(), Error>;
@@ -88,68 +88,151 @@ fn a_run_of_surahs_starts_at_one_end_and_holds_the_last_one_named() -> TestResul
     Ok(())
 }
 
+// The hidden ways keep what they were given and none of it is saved.
 #[test]
-fn a_pick_joins_the_runs_from_both_ends_and_the_stretches_picked() -> TestResult {
+fn a_pick_holds_only_the_way_that_is_chosen() -> TestResult {
     let mushaf = mushaf()?;
-    let mut pick = MemorisedPick::default();
+    let mut pick = MemorisedPick::new(Direction::FromEnd);
+    assert_eq!(pick.way(), Some(Direction::FromEnd));
     assert!(pick.held(&mushaf).is_empty());
     pick.set_run(Direction::FromEnd, Some(3));
+    assert_eq!(pick.held(&mushaf), halves([16..20]));
+
+    // The other end replaces the run. It never adds a second one.
+    pick.set_way(Some(Direction::FromStart));
+    assert!(pick.held(&mushaf).is_empty());
     pick.set_run(Direction::FromStart, Some(1));
-    assert_eq!(pick.run(Direction::FromEnd), Some(3));
-    assert_eq!(pick.held(&mushaf), halves([0..6, 16..20]));
-    pick.toggle(&mushaf, &(6..16));
-    assert_eq!(pick.held(&mushaf), halves([0..20]));
-    // Another choice of the same run replaces it.
-    pick.set_run(Direction::FromStart, None);
-    assert_eq!(pick.held(&mushaf), halves([6..20]));
-    Ok(())
-}
+    assert_eq!(pick.held(&mushaf), halves([0..6]));
 
-#[test]
-fn taking_a_stretch_out_of_a_run_keeps_the_rest_of_the_run() -> TestResult {
-    let mushaf = mushaf()?;
-    let mut pick = MemorisedPick::default();
-    pick.set_run(Direction::FromStart, Some(2));
-    pick.toggle(&mushaf, &(0..6));
+    pick.set_way(None);
+    assert!(pick.held(&mushaf).is_empty());
+    pick.toggle(&(6..16));
     assert_eq!(pick.held(&mushaf), halves([6..16]));
-    // The run no longer says what is held, so its field shows nothing.
-    assert_eq!(pick.run(Direction::FromStart), None);
+
+    pick.set_way(Some(Direction::FromEnd));
+    assert_eq!(pick.run(Direction::FromEnd), Some(3));
+    assert_eq!(pick.held(&mushaf), halves([16..20]));
     Ok(())
 }
 
-// So that choosing a shorter run takes surahs out again.
 #[test]
-fn a_saved_answer_opens_with_its_runs_named() -> TestResult {
+fn a_saved_answer_of_one_run_opens_on_its_end() -> TestResult {
     let mushaf = mushaf()?;
-    let saved = halves([0..6, 8..10, 16..20]);
+    for (saved, default, direction, surah) in [
+        (
+            halves([16..20]),
+            Direction::FromStart,
+            Direction::FromEnd,
+            3,
+        ),
+        (halves([0..16]), Direction::FromEnd, Direction::FromStart, 2),
+        // The whole mushaf is a run from either end, so the usual one.
+        (halves([0..20]), Direction::FromEnd, Direction::FromEnd, 1),
+        (
+            halves([0..20]),
+            Direction::FromStart,
+            Direction::FromStart,
+            3,
+        ),
+    ] {
+        let mut pick = MemorisedPick::from_saved(&mushaf, saved.clone(), default);
+        assert_eq!(pick.way(), Some(direction), "{saved:?}");
+        assert_eq!(pick.run(direction), Some(surah), "{saved:?}");
+        assert_eq!(pick.held(&mushaf), saved);
+        // Choosing by oneself starts from the same answer.
+        pick.set_way(None);
+        assert_eq!(pick.held(&mushaf), saved);
+    }
+    Ok(())
+}
 
-    let mut pick = MemorisedPick::from_saved(&mushaf, saved.clone());
-
-    assert_eq!(pick.run(Direction::FromStart), Some(1));
-    assert_eq!(pick.run(Direction::FromEnd), Some(3));
-    assert_eq!(pick.held(&mushaf), saved);
-    pick.set_run(Direction::FromEnd, None);
-    assert_eq!(pick.held(&mushaf), halves([0..6, 8..10]));
-
-    // The whole mushaf is one run, so that one field can shorten it.
-    let mut all = MemorisedPick::from_saved(&mushaf, halves([0..20]));
-    assert_eq!(all.run(Direction::FromStart), None);
-    assert_eq!(all.run(Direction::FromEnd), Some(1));
-    all.set_run(Direction::FromEnd, Some(3));
-    assert_eq!(all.held(&mushaf), halves([16..20]));
+// Opening and saving an old answer never loses anything.
+#[test]
+fn any_other_saved_answer_opens_on_the_own_pick_with_all_of_it() -> TestResult {
+    let mushaf = mushaf()?;
+    for saved in [
+        halves([0..6, 16..20]),
+        halves([8..10]),
+        halves([0..3]),
+        halves([0..6, 8..10, 16..20]),
+    ] {
+        let pick = MemorisedPick::from_saved(&mushaf, saved.clone(), Direction::FromEnd);
+        assert_eq!(pick.way(), None, "{saved:?}");
+        assert_eq!(pick.held(&mushaf), saved);
+    }
+    // Nothing saved, as after a skip, starts where a first answer does.
+    let none = MemorisedPick::from_saved(&mushaf, HalfAyahs::default(), Direction::FromStart);
+    assert_eq!(none, MemorisedPick::new(Direction::FromStart));
     Ok(())
 }
 
 #[test]
 fn a_tap_on_a_partly_held_stretch_takes_all_of_it() -> TestResult {
     let mushaf = mushaf()?;
-    let mut pick = MemorisedPick::from_saved(&mushaf, halves([0..8]));
-    assert_eq!(pick.held(&mushaf), halves([0..8]));
-    pick.toggle(&mushaf, &(6..16));
+    let mut pick = MemorisedPick::from_saved(&mushaf, halves([0..8]), Direction::FromStart);
+    assert_eq!(pick.way(), None);
+    pick.toggle(&(6..16));
     assert_eq!(pick.held(&mushaf), halves([0..16]));
-    pick.toggle(&mushaf, &(6..16));
+    pick.toggle(&(6..16));
     assert_eq!(pick.held(&mushaf), halves([0..6]));
     Ok(())
+}
+
+// Saving an end with no surah named would wipe what was saved before.
+#[test]
+fn an_end_with_no_surah_cannot_be_saved() -> TestResult {
+    let mushaf = mushaf()?;
+    let mut pick = MemorisedPick::from_saved(&mushaf, halves([16..20]), Direction::FromEnd);
+    assert!(pick.can_save());
+    pick.set_way(Some(Direction::FromStart));
+    assert!(!pick.can_save());
+    pick.set_run(Direction::FromStart, Some(1));
+    assert!(pick.can_save());
+    // An empty pick of one's own is how everything is cleared.
+    pick.set_way(None);
+    pick.toggle(&(16..20));
+    assert!(pick.held(&mushaf).is_empty());
+    assert!(pick.can_save());
+    Ok(())
+}
+
+// Someone with no plan goes on from where their answer started.
+#[test]
+fn one_run_from_an_end_says_which_way_the_person_memorises() -> TestResult {
+    let mushaf = mushaf()?;
+    let (start, end) = (Direction::FromStart, Direction::FromEnd);
+    for (saved, default, expected) in [
+        (halves([0..16]), end, start),
+        (halves([16..20]), end, end),
+        (halves([16..20]), start, end),
+        // Not one run, so the usual way.
+        (halves([0..6, 16..20]), end, end),
+        (halves([8..10]), start, start),
+        (halves([0..3]), end, end),
+        // Nothing, or all of it, says nothing.
+        (HalfAyahs::default(), start, start),
+        (halves([0..20]), end, end),
+    ] {
+        assert_eq!(
+            mushaf.memorised_direction(&saved, default),
+            expected,
+            "{saved:?} {default:?}"
+        );
+    }
+    Ok(())
+}
+
+// What a tap on a page or a juz offers to log.
+#[test]
+fn a_tap_offers_memorising_until_all_of_it_is_memorised() {
+    let held = halves([0..8]);
+    for (portion, kind) in [
+        (halves([0..6]), QuranLogKind::Revised),
+        (halves([6..12]), QuranLogKind::Memorised),
+        (halves([12..18]), QuranLogKind::Memorised),
+    ] {
+        assert_eq!(suggested_log_kind(&held, &portion), kind, "{portion:?}");
+    }
 }
 
 #[test]

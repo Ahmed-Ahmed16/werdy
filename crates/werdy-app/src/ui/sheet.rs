@@ -505,9 +505,16 @@ fn SlotGroup(
     let show_done_rest = open && !unmarked.is_empty() && !super::sharing::read_only();
     let key = slot.slot.clone();
     let adhkar = try_use_context::<Signal<super::adhkar::AdhkarUi>>();
+    let quran = try_use_context::<Signal<super::quran::QuranUi>>();
     use_hook(|| {
-        if let (false, Some(ui)) = (open, adhkar) {
-            super::adhkar::forget_hidden_opener(ui, slot.rows.iter().map(|row| row.deed_id));
+        if !open {
+            let hidden = slot.rows.iter().map(|row| row.deed_id);
+            if let Some(ui) = adhkar {
+                super::adhkar::forget_hidden_opener(ui, hidden.clone());
+            }
+            if let Some(ui) = quran {
+                super::quran::forget_hidden_opener(ui, hidden);
+            }
         }
     });
 

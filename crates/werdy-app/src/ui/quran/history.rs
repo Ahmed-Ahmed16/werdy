@@ -60,7 +60,7 @@ pub fn History(on_delete: EventHandler<QuranLogId>) -> Element {
                 for entry in logs.iter().take(shown()) {
                     li { key: "{entry.id().0}",
                         strong { {i18n.t(kind_key(entry.log().kind))} }
-                        span { {portion_text(&i18n, data, &entry.log().ranges, order_for(data, &app, entry.log().kind))} }
+                        span { {portion_text(&i18n, data, &entry.log().ranges, order_for(&app, entry.log().kind))} }
                         if let Some(day) = entry.log().day {
                             small { class: "quran-why", {date_text(&i18n, day)} }
                         }
@@ -130,7 +130,7 @@ pub fn DeleteDialog(
     let app = state.read();
     let entry = app.data.quran_logs.iter().find(|entry| entry.id() == id);
     let portion = entry.map(|entry| {
-        let order = order_for(data, &app, entry.log().kind);
+        let order = order_for(&app, entry.log().kind);
         portion_text(&i18n, data, &entry.log().ranges, order)
     });
     let removals: Vec<String> = app

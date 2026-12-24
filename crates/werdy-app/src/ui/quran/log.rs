@@ -5,19 +5,22 @@ use std::ops::Range;
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{Direction, Fill, HalfAyahs, PageHalf, QuranLogKind, Revision, WerdyDay};
+use werdy_core::{
+    Direction, Fill, HalfAyahs, PageHalf, QuranLogKind, Revision, WerdyDay, suggested_log_kind,
+};
 use werdy_data::quran::{LogUnit, Quran};
 
 use super::super::context::{I18n, use_actions, use_i18n};
 use super::super::note::deed_name;
 use super::super::summary::StatusBanner;
 use super::dialog::Dialog;
-use super::{direction, order_for, portion_text, surah_name};
+use super::{order_for, portion_text, surah_name};
 use crate::state::{AppState, Effect, Job, Line, NewLog, SaveStatus, Undo};
 use crate::{platform, quran};
 
 const PICK: &str = "quran-pick";
 const CONFIRM: &str = "quran-confirm";
+const CONFIRM_SAVE: &str = "quran-confirm-save";
 
 /// A card with the portion it offers and the button that logs it.
 #[component]
@@ -76,7 +79,7 @@ pub fn MemoriseCard(on_log: EventHandler<NewLog>) -> Element {
     let records = app.quran_records();
     let amount = app.quran_plan_view().new;
     let portion = amount.map_or_else(HalfAyahs::default, |amount| {
-        let order = direction(data, &app);
+        let order = app.quran_direction();
         data.mushaf.next_to_memorise(&records.held, order, amount)
     });
     let empty = match amount {
@@ -90,7 +93,7 @@ pub fn MemoriseCard(on_log: EventHandler<NewLog>) -> Element {
             title: i18n.t("quran-card-memorise"),
             empty,
             portion,
-            order: direction(data, &app),
+            order: app.quran_direction(),
             button: i18n.t("quran-log-memorised"),
             on_log: move |ranges| {
                 on_log.call(new_log(&state.peek(), QuranLogKind::Memorised, ranges))
@@ -135,33 +138,40 @@ pub fn ReviseCard(on_log: EventHandler<NewLog>) -> Element {
 
 /// The line after a confirm, with the way to take it back.
 #[component]
-pub fn Saved(undo: Signal<Option<Undo>>) -> Element {
+pub fn Saved(
+    mut undo: Signal<Option<Confirmed>>,
+    /// Whether this is the place beside the grid, for a log made there.
+    by_grid: bool,
+) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
     let shown = undo.read().clone();
-    let Some(last) = shown else {
-        return rsx! {};
-    };
+    let shown = shown.filter(|last| last.tapped.is_some() == by_grid);
 
     rsx! {
-        div { class: "quran-panel quran-saved", role: "status",
-            // A failed write says so instead, and is tried again.
-            if state.read().save_status == SaveStatus::Saved {
-                span { {i18n.t("quran-saved")} }
-            } else {
-                StatusBanner {}
-            }
-            button {
-                r#type: "button",
-                class: "secondary-button",
-                id: "quran-undo",
-                onclick: move |_| {
-                    actions.change_with_store(|app, store| app.undo_quran(store, &last));
-                    undo.set(None);
-                    platform::focus_element("quran-back");
-                },
-                {i18n.t("quran-undo")}
+        // In the page before its words arrive, so a screen reader says them.
+        div { class: "quran-status", role: "status",
+            if let Some(last) = shown {
+                div { class: "quran-panel quran-saved",
+                    // A failed write says so instead, and is tried again.
+                    if state.read().save_status == SaveStatus::Saved {
+                        span { {i18n.t("quran-saved")} }
+                    } else {
+                        StatusBanner {}
+                    }
+                    button {
+                        r#type: "button",
+                        class: "secondary-button",
+                        id: "quran-undo",
+                        onclick: move |_| {
+                            actions.change_with_store(|app, store| app.undo_quran(store, &last.undo));
+                            undo.set(None);
+                            platform::focus_element(last.tapped.as_deref().unwrap_or("quran-back"));
+                        },
+                        {i18n.t("quran-undo")}
+                    }
+                }
             }
         }
     }
@@ -193,15 +203,88 @@ fn unit_key(unit: LogUnit) -> &'static str {
     }
 }
 
+/// A page or the juz button tapped in the grid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tapped {
+    pub unit: LogUnit,
+    pub number: u32,
+}
+
+/// What a tap asks to confirm: memorising until all of it is memorised, then
+/// revising. The sheet lets the person choose the other.
+pub fn tapped_log(state: &AppState, tapped: Tapped) -> Option<NewLog> {
+    let data = quran::data()?;
+    let ranges = picked(data, tapped.unit, &tapped.number.to_string(), "whole");
+    let kind = suggested_log_kind(&state.quran_records().held, &ranges);
+    Some(new_log(state, kind, ranges))
+}
+
+/// A log that can be taken back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Confirmed {
+    pub undo: Undo,
+    /// The square or the juz button it was made from, when it was the grid.
+    pub tapped: Option<String>,
+}
+
+/// What a log says was done.
+#[component]
+fn KindChoice(kind: Signal<QuranLogKind>) -> Element {
+    let i18n = use_i18n();
+
+    rsx! {
+        fieldset { class: "quran-field quran-choices",
+            legend { {i18n.t("quran-pick-kind")} }
+            for (value , key) in [
+                (QuranLogKind::Memorised, "quran-kind-memorised"),
+                (QuranLogKind::Revised, "quran-kind-revised"),
+            ]
+            {
+                label { key: "{key}",
+                    input {
+                        r#type: "radio",
+                        name: "quran-kind",
+                        checked: kind() == value,
+                        onchange: move |_| kind.set(value),
+                    }
+                    {i18n.t(key)}
+                }
+            }
+        }
+    }
+}
+
+/// How much of a page: all of it, or one half.
+#[component]
+fn PartChoice(part: Signal<String>) -> Element {
+    let i18n = use_i18n();
+
+    rsx! {
+        label { class: "quran-field",
+            {i18n.t("quran-pick-part")}
+            select { onchange: move |event| part.set(event.value()),
+                for value in ["whole", "first", "second"] {
+                    option {
+                        key: "{value}",
+                        value,
+                        selected: part() == value,
+                        {i18n.t(&format!("quran-part-{value}"))}
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn PickDialog(on_close: EventHandler<()>, on_pick: EventHandler<NewLog>) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let mut kind = use_signal(|| QuranLogKind::Memorised);
+    let kind = use_signal(|| QuranLogKind::Memorised);
     let mut unit =
         use_signal(|| quran::data().and_then(|data| data.page.log_units.first().copied()));
     let mut number = use_signal(String::new);
-    let mut part = use_signal(|| "whole".to_owned());
+    let part = use_signal(|| "whole".to_owned());
     let (Some(data), Some(chosen)) = (quran::data(), unit()) else {
         return rsx! {};
     };
@@ -225,24 +308,7 @@ pub fn PickDialog(on_close: EventHandler<()>, on_pick: EventHandler<NewLog>) -> 
 
     rsx! {
         Dialog { id: PICK, title: i18n.t("quran-card-log"), on_close,
-            fieldset { class: "quran-field quran-choices",
-                legend { {i18n.t("quran-pick-kind")} }
-                for (value , key) in [
-                    (QuranLogKind::Memorised, "quran-kind-memorised"),
-                    (QuranLogKind::Revised, "quran-kind-revised"),
-                ]
-                {
-                    label { key: "{key}",
-                        input {
-                            r#type: "radio",
-                            name: "quran-kind",
-                            checked: kind() == value,
-                            onchange: move |_| kind.set(value),
-                        }
-                        {i18n.t(key)}
-                    }
-                }
-            }
+            KindChoice { kind }
             fieldset { class: "quran-field quran-choices",
                 legend { {i18n.t("quran-pick-unit")} }
                 for one in data.page.log_units.iter().copied() {
@@ -273,19 +339,7 @@ pub fn PickDialog(on_close: EventHandler<()>, on_pick: EventHandler<NewLog>) -> 
                             oninput: move |event| number.set(event.value()),
                         }
                     }
-                    label { class: "quran-field",
-                        {i18n.t("quran-pick-part")}
-                        select { onchange: move |event| part.set(event.value()),
-                            for value in ["whole", "first", "second"] {
-                                option {
-                                    key: "{value}",
-                                    value,
-                                    selected: part() == value,
-                                    {i18n.t(&format!("quran-part-{value}"))}
-                                }
-                            }
-                        }
-                    }
+                    PartChoice { part }
                 },
                 LogUnit::Surah => rsx! {
                     label { class: "quran-field",
@@ -314,7 +368,7 @@ pub fn PickDialog(on_close: EventHandler<()>, on_pick: EventHandler<NewLog>) -> 
             }
             div { class: "quran-question-foot",
                 if !portion.is_empty() {
-                    p { role: "status", {portion_text(&i18n, data, &portion, order_for(data, &state.read(), kind()))} }
+                    p { role: "status", {portion_text(&i18n, data, &portion, order_for(&state.read(), kind()))} }
                 }
                 div { class: "quran-question-actions",
                     button {
@@ -375,6 +429,10 @@ fn line_name(i18n: &I18n, app: &AppState, line: Line) -> String {
 #[component]
 pub fn ConfirmDialog(
     log: NewLog,
+    /// What was tapped in the grid. The sheet then asks what was done, and how
+    /// much of a page.
+    #[props(default)]
+    tapped: Option<Tapped>,
     on_close: EventHandler<()>,
     on_saved: EventHandler<Undo>,
 ) -> Element {
@@ -383,15 +441,22 @@ pub fn ConfirmDialog(
     let state = use_context::<Signal<AppState>>();
     let mut day = use_signal(|| log.day);
     let mut reading = use_signal(|| log.reading);
+    let kind = use_signal(|| log.kind);
+    let part = use_signal(|| "whole".to_owned());
     let Some(data) = quran::data() else {
         return rsx! {};
     };
     let app = state.read();
     let records = app.quran_records();
+    let page = tapped.filter(|tapped| tapped.unit == LogUnit::Page);
     let confirmed = NewLog {
+        kind: kind(),
+        ranges: page.map_or_else(
+            || log.ranges.clone(),
+            |page| picked(data, page.unit, &page.number.to_string(), &part()),
+        ),
         day: day(),
         reading: reading() && app.quran_reading_on(day()),
-        ..log.clone()
     };
     // How many of the chosen ranges are memorised in part, and wholly.
     let touched = |range: &Range<u32>| !records.held.within(range).is_empty();
@@ -441,7 +506,13 @@ pub fn ConfirmDialog(
 
     rsx! {
         Dialog { id: CONFIRM, title, on_close,
-            p { {portion_text(&i18n, data, &confirmed.ranges, order_for(data, &app, confirmed.kind))} }
+            if tapped.is_some() {
+                KindChoice { kind }
+            }
+            if page.is_some() {
+                PartChoice { part }
+            }
+            p { {portion_text(&i18n, data, &confirmed.ranges, order_for(&app, confirmed.kind))} }
             if let Some(key) = note {
                 p { class: "quran-why", {i18n.t(key)} }
             }
@@ -483,6 +554,7 @@ pub fn ConfirmDialog(
                     button {
                         r#type: "button",
                         class: "primary-button",
+                        id: CONFIRM_SAVE,
                         onclick: save,
                         {i18n.t("quran-confirm-save")}
                     }
