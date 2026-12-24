@@ -859,7 +859,7 @@ mod tests {
         }
 
         #[component]
-        fn Harness(marked: bool) -> Element {
+        fn Harness(marked: bool, past: bool) -> Element {
             use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
             let store = use_hook(|| {
                 let store = MemoryStore::default();
@@ -870,7 +870,11 @@ mod tests {
                     slot: SlotKey::new("fajr"),
                 };
                 let records = OwnerData {
-                    deeds: vec![Deed::new(DeedId(1), today(), rule)],
+                    deeds: vec![Deed::new(
+                        DeedId(1),
+                        WerdyDay::new(2026, 12, 1).unwrap(),
+                        rule,
+                    )],
                     first_run_complete: true,
                     ..OwnerData::default()
                 };
@@ -880,6 +884,9 @@ mod tests {
             let state = use_signal(|| {
                 let mut app = AppState::start(store.as_ref(), today(), vec![SlotKey::new("fajr")]);
                 app.data.settings.language = "en".into();
+                if past {
+                    app.show_previous_day();
+                }
                 if marked {
                     app.tap(DeedId(1), Tap::Done);
                 }
@@ -893,11 +900,20 @@ mod tests {
             rsx! { Sheet {} }
         }
 
-        for marked in [false, true] {
-            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { marked });
+        // A finished day has nothing open either, but it is not today.
+        for (marked, past, clear) in [
+            (false, false, false),
+            (true, false, true),
+            (true, true, false),
+        ] {
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { marked, past });
             dom.rebuild_in_place();
             let html = dioxus_ssr::render(&dom);
-            assert_eq!(html.contains("Nothing left for today."), marked, "{marked}");
+            assert_eq!(
+                html.contains("Nothing left for today."),
+                clear,
+                "marked {marked}, past {past}"
+            );
         }
     }
 

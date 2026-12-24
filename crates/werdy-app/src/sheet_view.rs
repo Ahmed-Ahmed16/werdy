@@ -212,10 +212,11 @@ pub fn folds_on_its_own(slot: &SheetSlot, yellow: &[DeedId]) -> bool {
     slot.all_entered && !slot.rows.iter().any(|row| yellow.contains(&row.deed_id))
 }
 
-/// Whether today has nothing left: at least one expected deed has a mark and
-/// none is open.
+/// Whether today has nothing left: every expected deed is done or missed, and
+/// there is at least one. A partial mark may be a count still going up, and a
+/// line that appears then would move the stepper between two taps.
 pub fn day_is_clear(summary: &TodaySummary) -> bool {
-    summary.open == 0 && summary.done + summary.partial + summary.missed > 0
+    summary.open == 0 && summary.partial == 0 && summary.done + summary.missed > 0
 }
 
 /// The fold button opens all sections only when every section is folded.
@@ -295,7 +296,10 @@ mod tests {
             (day(0, 0, 0, 0), false),
             (day(2, 0, 1, 0), false),
             (day(3, 0, 0, 0), true),
-            (day(0, 1, 0, 2), true),
+            // A missed deed has its mark, so nothing is left.
+            (day(2, 0, 0, 1), true),
+            // A partial deed may be a count still going up, so not yet.
+            (day(0, 1, 0, 2), false),
         ] {
             assert_eq!(day_is_clear(&summary), clear, "{summary:?}");
         }
