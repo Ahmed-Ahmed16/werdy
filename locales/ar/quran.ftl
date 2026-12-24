@@ -110,3 +110,96 @@ quran-before-changed = تغيّر هذا من جهاز آخر. راجعه ثم �
 quran-before-save = حفظ
 quran-before-skip = تخطَّ
 quran-before-cancel = إلغاء
+
+## Numbers and portions
+quran-pages = { $pages } { $pages ->
+        [one] صفحة
+        [two] صفحتان
+        [few] صفحات
+        [many] صفحةً
+       *[other] صفحة
+    }
+quran-passage = { $surah } من { $from } إلى { $to }
+quran-passage-one = { $surah } { $from }
+quran-passage-more = و{ $count } غيرها
+quran-page-span-one = صفحة { $from }
+quran-page-span = الصفحات { $from } إلى { $to }
+
+## Plan
+quran-plan-open = الخطة
+quran-plan-title = خطتك مع القرآن
+quran-plan-why = تضبط هدف الصفحات لعملين من اليوم. يمكنك تخطيها وتغييرها لاحقًا.
+quran-plan-direction = من أين تحفظ
+quran-direction-from_naas = من الناس رجوعًا
+quran-direction-from_faatiha = من الفاتحة فما بعدها
+quran-plan-new = صفحات الحفظ الجديد كل يوم
+quran-plan-new-none = بدون
+quran-plan-revise = صفحات المراجعة كل يوم
+quran-plan-typed = اكتب عددًا
+quran-plan-typed-label = صفحات المراجعة
+quran-plan-locked = الدفعة تحدد هذا العمل، فيبقى كما هو.
+quran-plan-invalid = اكتب عدد الصفحات.
+quran-plan-failed = تعذر حفظ الخطة.
+
+## Cards
+quran-card-memorise = التالي للحفظ
+quran-card-revise = التالي للمراجعة
+quran-card-log = سجّل شيئًا آخر
+quran-log-memorised = حفظته
+quran-log-revised = راجعته
+quran-paused = الحفظ الجديد متوقف. يمكنك تغيير العمل من صفحة الأعمال.
+quran-all-held = المصحف كله محفوظ.
+quran-nothing-to-revise = لم يُعلَّم شيء محفوظًا بعد.
+quran-revise-done = تمت مراجعة اليوم.
+
+## Log something else
+quran-pick-kind = ماذا فعلت
+quran-kind-memorised = حفظ
+quran-kind-revised = مراجعة
+quran-pick-unit = أي قدر
+quran-unit-page = صفحة
+quran-unit-surah = سورة
+quran-unit-juz = جزء
+quran-pick-page = رقم الصفحة من 1 إلى { $total }
+quran-pick-part = كم منها
+quran-part-whole = الصفحة كلها
+quran-part-first = النصف الأول
+quran-part-second = النصف الثاني
+quran-pick-next = متابعة
+
+## Confirm
+quran-confirm-overlap = بعض هذا محفوظ من قبل.
+quran-confirm-not-held = بعض هذا لم يُعلَّم محفوظًا.
+quran-confirm-day = اليوم
+quran-day-today = اليوم
+quran-day-yesterday = أمس
+quran-effect-count = الآن { $before }، وبعدها { $after }
+quran-effect-done = سيُعلَّم منجزًا
+quran-effect-done-by-log = يبقى منجزًا
+quran-effect-already = منجز من قبل، ويبقى كما هو
+quran-effect-other-unit = يُعدّ بوحدة أخرى، فلا يتغير
+quran-effect-not-that-day = ليس في أعمال ذلك اليوم، فلا يتغير
+quran-effect-none = لا يوجد عمل لهذا. يُحفظ السجل فقط.
+quran-job-memorise = الحفظ
+quran-job-revise = المراجعة
+quran-job-reading = التلاوة
+quran-confirm-reading = احسبه في تلاوة القرآن أيضًا
+quran-confirm-save = تأكيد
+quran-saved = تم الحفظ.
+quran-undo = تراجع
+
+## Logs
+quran-history = السجلات
+quran-history-more = عرض المزيد
+quran-delete = حذف
+quran-delete-title = حذف هذا السجل؟
+quran-delete-count = { $deed }: الآن { $before }، وبعدها { $after }
+quran-delete-cleared = { $deed }: تُمسح العلامة
+quran-delete-kept = لا يمكن تغيير { $deed } الآن. يُحذف السجل فقط.
+quran-delete-none = يُحذف السجل فقط، ولا تتغير أعمالك.
+quran-mark-done = منجز
+quran-behind = { $deed }: العدد { $count }، ومجموع سجلات اليوم { $logged }.
+quran-behind-fix = اجعل العدد { $logged }
+
+## Sharing
+quran-sharing-note = كل من تقبله يرى أيضًا ما حفظته وراجعته من صفحات القرآن.

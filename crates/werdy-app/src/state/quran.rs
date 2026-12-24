@@ -1,6 +1,8 @@
 //! What the Quran page saves (issue #530).
 
-use werdy_core::{HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
+use std::rc::Rc;
+
+use werdy_core::{HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind, memorised};
 use werdy_store::{QuranPlan, Store};
 
 use super::{AppState, SaveStatus};
@@ -18,11 +20,23 @@ pub enum Answered {
     Changed,
 }
 
+/// The logs and what they add up to.
+#[derive(Debug, Default)]
+pub struct QuranRecords {
+    pub logs: Vec<QuranLog>,
+    pub held: HalfAyahs,
+}
+
 impl AppState {
-    /// Everything logged on the page.
-    pub fn quran_logs(&self) -> Vec<QuranLog> {
-        let logs = self.data.quran_logs.iter();
-        logs.map(|entry| entry.log().clone()).collect()
+    /// Everything logged on the page, built once for each change of the data,
+    /// so that a redraw of Today does not add the logs up again.
+    pub fn quran_records(&self) -> Rc<QuranRecords> {
+        self.derived.quran.get(self.data.revision(), || {
+            let entries = self.data.quran_logs.iter();
+            let logs: Vec<QuranLog> = entries.map(|entry| entry.log().clone()).collect();
+            let held = memorised(&logs);
+            Rc::new(QuranRecords { logs, held })
+        })
     }
 
     /// What the person said they had memorised before werdy. `None` while

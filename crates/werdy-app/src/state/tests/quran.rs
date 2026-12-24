@@ -46,7 +46,7 @@ fn what_was_memorised_before_is_one_log_without_a_day_or_a_deed() -> TestResult 
 
     assert_eq!(saved(&store)?, [before(HalfAyahs::new([0..20]))?]);
     assert_eq!(state.memorised_before(), Some(&HalfAyahs::new([0..20])));
-    assert_eq!(state.quran_logs().len(), 1);
+    assert_eq!(state.quran_records().logs.len(), 1);
     assert_eq!(state.data.marks, marks, "no deed is marked");
     assert!(state.quran_started());
     Ok(())

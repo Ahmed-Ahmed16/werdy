@@ -1,6 +1,9 @@
 //! Repeatable sample history for the separate demo store.
 
-use werdy_core::{Amount, DayNote, Deed, ExcuseCredit, Mark, MarkEntry, WerdyDay};
+use werdy_core::{
+    Amount, DayNote, Deed, DeedId, ExcuseCredit, HalfAyahs, Mark, MarkEntry, QuranLog,
+    QuranLogEntry, QuranLogId, QuranLogKind, Revision, WerdyDay,
+};
 use werdy_data::Catalog;
 use werdy_store::{DeedName, OwnerData, Settings};
 
@@ -27,6 +30,11 @@ const DEED_KEYS: [&str; 12] = [
     "istighfar",
 ];
 const SHORT_KEY: &str = "sleep_adhkar";
+/// The juz memorised before werdy, and the pages revised on a sample day.
+const QURAN_BEFORE_JUZ: u32 = 30;
+const QURAN_REVISED_PAGES: u32 = 5;
+/// The days back without a memorisation log, so the history has a gap.
+const QURAN_NOTHING_NEW: [usize; 1] = [6];
 const ARCHIVED_KEY: &str = "istighfar";
 const OFTEN_MISSED_KEY: &str = "evening_adhkar";
 const MISSED_INTERVAL: usize = 17;
@@ -68,6 +76,8 @@ pub fn demo_records(today: WerdyDay) -> Result<OwnerData, Box<dyn std::error::Er
     add_demo_deeds(today, catalog, &mut data)?;
     add_demo_marks(today, catalog, &mut data)?;
     add_demo_notes(today, &mut data)?;
+    // After the marks, which it writes for its own two deeds.
+    add_demo_quran(today, catalog, &mut data)?;
     Ok(data)
 }
 
@@ -99,6 +109,111 @@ fn add_demo_deeds(
             .insert(id, DeedName::Key(catalog_deed.name.clone()));
         data.starter_keys.insert(id, key.to_owned());
         data.deeds.push(deed);
+    }
+    Ok(())
+}
+
+/// Adds a deed of the starter catalog with a rule and a first day.
+fn add_demo_deed(
+    catalog: &Catalog,
+    data: &mut OwnerData,
+    key: &str,
+    created: WerdyDay,
+    target: Option<Amount>,
+) -> Result<DeedId, Box<dyn std::error::Error>> {
+    let catalog_deed = catalog
+        .deed(key)
+        .ok_or("demo deed is missing from catalog")?;
+    let mut rule = crate::starter::rule(catalog_deed).ok_or("demo deed has invalid rule")?;
+    if let Some(amount) = target {
+        rule.target = Some(werdy_core::Target::new(amount, "pages")?);
+    }
+    let id = data.next_deed_id();
+    data.last_deed_id = id.0;
+    data.names
+        .insert(id, DeedName::Key(catalog_deed.name.clone()));
+    data.starter_keys.insert(id, key.to_owned());
+    data.deeds.push(Deed::new(id, created, rule));
+    Ok(id)
+}
+
+/// Sample Quran logs with half pages: a juz memorised before, then ten days
+/// of new pages and revision, each filling its deed.
+fn add_demo_quran(
+    today: WerdyDay,
+    catalog: &Catalog,
+    data: &mut OwnerData,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let quran = crate::quran::data().ok_or("Quran data did not load")?;
+    let (mushaf, page) = (&quran.mushaf, &quran.page);
+    let new_pages = Amount::from_hundredths(50).ok_or("half a page is not an amount")?;
+    let revised_pages = Amount::whole(QURAN_REVISED_PAGES);
+    let created = days_before(today, SHORT_HISTORY_DAYS)?;
+    let memorise = add_demo_deed(
+        catalog,
+        data,
+        &page.deeds.memorise,
+        created,
+        Some(new_pages),
+    )?;
+    let revise = add_demo_deed(
+        catalog,
+        data,
+        &page.deeds.revise,
+        created,
+        Some(revised_pages),
+    )?;
+    data.settings.quran_plan.direction = Some(page.default_direction.clone());
+    let mut logs: Vec<QuranLog> = Vec::new();
+    let mut add = |data: &mut OwnerData,
+                   log: QuranLog,
+                   deed: Option<DeedId>|
+     -> Result<(), Box<dyn std::error::Error>> {
+        let day = log.day.unwrap_or(created);
+        let number = logs.len() as u64 + 1;
+        let id = match log.kind {
+            QuranLogKind::Before => QuranLogId::BEFORE,
+            _ => QuranLogId((u128::from(number) << 64) | 1),
+        };
+        if let Some(deed) = deed {
+            let mark = Mark::Count(mushaf.amount(&log.ranges));
+            data.marks.insert((deed, day), MarkEntry::new(mark, day));
+        }
+        let entry = QuranLogEntry::new(id, log.clone(), deed.into_iter().collect(), day)?;
+        data.set_quran_log(id, Some(entry), number)?;
+        logs.push(log);
+        Ok(())
+    };
+    let before = QuranLog {
+        kind: QuranLogKind::Before,
+        day: None,
+        ranges: HalfAyahs::new(mushaf.juz(QURAN_BEFORE_JUZ)),
+    };
+    let mut held = before.ranges.clone();
+    let mut known = vec![before.clone()];
+    add(data, before, None)?;
+    for offset in (1..=SHORT_HISTORY_DAYS).rev() {
+        let day = days_before(today, offset)?;
+        if !QURAN_NOTHING_NEW.contains(&offset) {
+            let ranges = mushaf.next_to_memorise(&held, werdy_core::Direction::FromEnd, new_pages);
+            held = HalfAyahs::new([held.ranges(), ranges.ranges()].concat());
+            let log = QuranLog {
+                kind: QuranLogKind::Memorised,
+                day: Some(day),
+                ranges,
+            };
+            known.push(log.clone());
+            add(data, log, Some(memorise))?;
+        }
+        if let Revision::Portion(ranges) = mushaf.next_to_revise(&known, day, revised_pages) {
+            let log = QuranLog {
+                kind: QuranLogKind::Revised,
+                day: Some(day),
+                ranges,
+            };
+            known.push(log.clone());
+            add(data, log, Some(revise))?;
+        }
     }
     Ok(())
 }

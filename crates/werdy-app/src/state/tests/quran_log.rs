@@ -14,7 +14,7 @@ fn pages(hundredths: u64) -> Amount {
 /// Some half pages of Al Mulk, each half a page.
 fn half_page(nth: u32) -> HalfAyahs {
     let data = crate::quran::data().map(|data| &data.mushaf);
-    let half = if nth % 2 == 0 {
+    let half = if nth.is_multiple_of(2) {
         werdy_core::PageHalf::First
     } else {
         werdy_core::PageHalf::Second
@@ -242,7 +242,7 @@ fn reading_fills_its_deed_only_when_ticked_and_revising_adds_no_progress() -> Te
     state.log_quran(&store, &log);
     state.save_to(&store);
     assert_eq!(mark(&state, reading), None);
-    assert!(werdy_core::memorised(&state.quran_logs()).is_empty());
+    assert!(state.quran_records().held.is_empty());
 
     let ticked = NewLog {
         reading: true,

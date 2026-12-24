@@ -16,7 +16,7 @@ use crate::account::storage::MemoryVault;
 use crate::platform::DataMode;
 use crate::state::{AppState, Screen};
 use crate::ui::context::Actions;
-use crate::ui::sharing::ReadOnlyRecords;
+use crate::ui::sharing::{ReadOnly, ReadOnlyRecords};
 use crate::ui::{Shell, StoreHandle, start_app_state};
 
 #[derive(Clone)]
@@ -52,6 +52,10 @@ fn Harness(mode: DataMode) -> Element {
             state.data.settings.digits = Digits::ArabicIndic;
         }
         state.screen = given.screen;
+        // The demo's sample logs are left out: each test says what was logged.
+        state.data.quran_logs.clear();
+        state.data.quran_log_revisions.clear();
+        state.data.settings.quran_plan = Default::default();
         // The demo keeps this deed; an empty account gets it here.
         if !state
             .data
@@ -156,7 +160,8 @@ fn today_has_a_card_only_after_the_page_was_used() {
 #[test]
 fn only_quran_deeds_open_the_page() {
     let today = shell(DataMode::Demo, Screen::Sheet, "en", None);
-    assert_eq!(today.matches("class=\"quran-open\"").count(), 1, "{today}");
+    // Reading, memorising and revising.
+    assert_eq!(today.matches("class=\"quran-open\"").count(), 3, "{today}");
     assert!(today.contains("Open Quran tracking"), "{today}");
 }
 
@@ -412,6 +417,75 @@ fn a_watched_persons_sheet_has_no_way_into_the_page() {
     let sheet = drawn(&dom);
 
     assert!(sheet.contains("deed-name-1"), "{sheet}");
+    // The page itself can be opened, from its own button.
+    assert!(sheet.contains(">Quran tracking</button>"), "{sheet}");
     assert!(!sheet.contains("class=\"quran-open\""), "{sheet}");
     assert!(!sheet.contains("class=\"quran-card\""), "{sheet}");
+}
+
+/// The demo's records as someone else sees them: the page with its sample
+/// logs, read only or not.
+#[component]
+fn Demo(read_only: bool) -> Element {
+    use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+    let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+    let state = use_signal(|| {
+        let mut app = AppState::start(store.as_ref(), day(), crate::starter::slot_order());
+        app.data = crate::demo::demo_records(day()).unwrap().into();
+        app.data.settings.language = "en".into();
+        app.screen = Screen::Quran;
+        app
+    });
+    let store = use_signal(|| store);
+    use_context_provider(|| state);
+    use_context_provider(|| {
+        if read_only {
+            Actions::read_only(state, store)
+        } else {
+            Actions::new(state, store)
+        }
+    });
+    use_context_provider(|| ReadOnly(read_only));
+    use_context_provider(|| QuranSwitch::of(DataMode::Demo));
+    use_context_provider(|| Signal::new(QuranUi::default()));
+    rsx! {
+        QuranScreen {}
+    }
+}
+
+fn demo_page(read_only: bool) -> String {
+    let mut dom = VirtualDom::new_with_props(Demo, DemoProps { read_only });
+    dom.rebuild_in_place();
+    drawn(&dom)
+}
+
+#[test]
+fn a_watched_page_shows_progress_and_logs_and_no_controls() {
+    let own = demo_page(false);
+    for shown in [
+        "id=\"quran-memorise\"",
+        "id=\"quran-revise\"",
+        "id=\"quran-log-other\"",
+        "id=\"quran-plan-open\"",
+        ">Delete<",
+    ] {
+        assert!(own.contains(shown), "{shown}: {own}");
+    }
+
+    let watched = demo_page(true);
+    assert!(watched.contains("of 604 pages memorised"), "{watched}");
+    assert!(watched.contains("class=\"quran-lines\""), "{watched}");
+    for control in [
+        "quran-memorise",
+        "quran-revise",
+        "quran-log-other",
+        "quran-plan-open",
+        "quran-before",
+        ">Delete<",
+        "<dialog",
+        "<input",
+        "<select",
+    ] {
+        assert!(!watched.contains(control), "{control}: {watched}");
+    }
 }

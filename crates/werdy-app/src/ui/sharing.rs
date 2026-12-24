@@ -739,7 +739,11 @@ pub(super) fn ReadOnlyRecords(
         div {
             button {class:"secondary-button",onclick:move |_|state.write().show_screen(Screen::Sheet),{i18n.t("nav-sheet")}}
             button {class:"secondary-button",onclick:move |_|state.write().show_screen(Screen::Reports),{i18n.t("nav-reports")}}
+            if super::quran::switched_on()&&!state.read().data.quran_logs.is_empty() {
+                button {class:"secondary-button",onclick:move |_|state.write().show_screen(Screen::Quran),{i18n.t("quran-title")}}
+            }
             if state.read().screen==Screen::Reports {super::reports::ReportsScreen {}}
+            else if state.read().screen==Screen::Quran {super::quran::QuranScreen {}}
             else if state.read().screen==Screen::Streak {super::streak::StreakScreen {}}
             else {
                 super::header::DayHeader {}

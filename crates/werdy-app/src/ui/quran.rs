@@ -2,22 +2,29 @@
 //! what was memorised before werdy. Only the demo until 0.9.5 ships.
 
 mod before;
+mod dialog;
 mod grid;
+mod history;
+mod log;
+mod plan;
 #[cfg(test)]
 mod tests;
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{Amount, DeedId, Direction, HalfAyahs, Held, QuranCell, freshness, memorised};
-use werdy_data::quran::Quran;
+use werdy_core::{Amount, DeedId, Direction, HalfAyahs, Held, QuranCell, QuranLogId, freshness};
+use werdy_data::quran::{Card, Quran};
 
 use self::before::BeforeQuestion;
 use self::grid::{Grid, GridCell};
+use self::history::{BehindOffers, DeleteDialog, History};
+use self::log::{ConfirmDialog, MemoriseCard, PickDialog, ReviseCard, Saved};
+use self::plan::PlanDialog;
 use super::context::{Actions, I18n, use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward};
 use super::sharing::read_only;
-use crate::i18n::amount_value;
-use crate::state::{AppState, Screen};
+use crate::i18n::{Language, amount_value};
+use crate::state::{AppState, NewLog, Screen, Undo};
 use crate::{platform, quran};
 
 /// The button that opens the question again.
@@ -34,7 +41,20 @@ impl QuranSwitch {
     }
 }
 
-fn switched_on() -> bool {
+/// The dialog open over the page, besides the first question.
+#[derive(Clone, PartialEq)]
+enum Open {
+    /// `first` is the plan as the page asks for it by itself, which can be
+    /// skipped.
+    Plan {
+        first: bool,
+    },
+    Pick,
+    Confirm(NewLog),
+    Delete(QuranLogId),
+}
+
+pub(super) fn switched_on() -> bool {
     try_consume_context::<QuranSwitch>().is_some_and(|switch| switch.0)
 }
 
@@ -108,6 +128,82 @@ pub fn DeedLink(deed_id: DeedId, name: String) -> Element {
     }
 }
 
+/// A number of pages with its word.
+fn pages_text(i18n: &I18n, amount: Amount) -> String {
+    i18n.t_with("quran-pages", &[("pages", amount_value(amount))])
+}
+
+/// A surah's number and its name in the interface language.
+fn surah_name(i18n: &I18n, data: &Quran, number: u32) -> String {
+    format!("{}. {}", i18n.num(number), surah_word(i18n, data, number))
+}
+
+fn surah_word<'a>(i18n: &I18n, data: &'a Quran, number: u32) -> &'a str {
+    let surah = usize::try_from(number)
+        .ok()
+        .and_then(|number| data.surahs.get(number.checked_sub(1)?));
+    surah.map_or("", |surah| match i18n.language {
+        Language::Arabic => surah.name_ar.as_str(),
+        Language::English => surah.name_en.as_str(),
+    })
+}
+
+/// How many passages a portion names before "and more".
+const NAMED_PASSAGES: usize = 3;
+
+/// A portion in words: its surahs and ayahs, its pages and how much it is.
+fn portion_text(i18n: &I18n, data: &Quran, set: &HalfAyahs) -> String {
+    let mushaf = &data.mushaf;
+    let passages = mushaf.passages(set);
+    let mut parts: Vec<String> = passages
+        .iter()
+        .take(NAMED_PASSAGES)
+        .map(|passage| {
+            let surah = surah_word(i18n, data, passage.surah);
+            // The surah's ayahs are half its half ayahs.
+            let whole = mushaf.surah(passage.surah).is_some_and(|range| {
+                passage.from == 1 && passage.to == (range.end - range.start) / 2
+            });
+            if whole {
+                return surah.to_owned();
+            }
+            let key = if passage.from == passage.to {
+                "quran-passage-one"
+            } else {
+                "quran-passage"
+            };
+            i18n.t_with(
+                key,
+                &[
+                    ("surah", FluentValue::from(surah)),
+                    ("from", FluentValue::from(passage.from)),
+                    ("to", FluentValue::from(passage.to)),
+                ],
+            )
+        })
+        .collect();
+    if passages.len() > NAMED_PASSAGES {
+        let count = passages.len() - NAMED_PASSAGES;
+        parts.push(i18n.t_with("quran-passage-more", &[("count", FluentValue::from(count))]));
+    }
+    if let Some((first, last)) = mushaf.page_span(set) {
+        let key = if first == last {
+            "quran-page-span-one"
+        } else {
+            "quran-page-span"
+        };
+        parts.push(i18n.t_with(
+            key,
+            &[
+                ("from", FluentValue::from(first)),
+                ("to", FluentValue::from(last)),
+            ],
+        ));
+    }
+    parts.push(pages_text(i18n, mushaf.amount(set)));
+    parts.join(" · ")
+}
+
 /// Pages memorised out of the pages of the mushaf.
 fn held_line(i18n: &I18n, data: &Quran, held: &HalfAyahs) -> String {
     i18n.t_with(
@@ -133,7 +229,7 @@ pub fn QuranCard() -> Element {
     let (true, true, Some(data)) = (app.is_today(), app.quran_started(), quran::data()) else {
         return rsx! {};
     };
-    let line = held_line(&i18n, data, &memorised(&app.quran_logs()));
+    let line = held_line(&i18n, data, &app.quran_records().held);
 
     rsx! {
         button {
@@ -294,13 +390,13 @@ fn Progress(on_edit: EventHandler<()>) -> Element {
         return rsx! {};
     };
     let app = state.read();
-    let (logs, today, mushaf) = (app.quran_logs(), app.today, &data.mushaf);
-    let held = memorised(&logs);
+    let (records, today, mushaf) = (app.quran_records(), app.today, &data.mushaf);
+    let (logs, held) = (&records.logs, &records.held);
     let total = mushaf.page_count();
-    let held_pages: Amount = mushaf.amount(&held);
+    let held_pages: Amount = mushaf.amount(held);
     let percent = held_pages.hundredths() as f64 / f64::from(total.max(1));
-    let open_juz = chosen_juz().unwrap_or_else(|| mushaf.juz_to_open(&held, direction(data, &app)));
-    let juz_cells = mushaf.juz_cells(&logs, today);
+    let open_juz = chosen_juz().unwrap_or_else(|| mushaf.juz_to_open(held, direction(data, &app)));
+    let juz_cells = mushaf.juz_cells(logs, today);
     let juz_line = juz_cells
         .iter()
         .find(|cell| cell.number == open_juz)
@@ -319,7 +415,7 @@ fn Progress(on_edit: EventHandler<()>) -> Element {
         .map(|cell| grid_cell(&i18n, data, cell, true))
         .collect();
     let page_cells: Vec<GridCell> = mushaf
-        .page_cells(open_juz, &logs, today)
+        .page_cells(open_juz, logs, today)
         .into_iter()
         .map(|cell| grid_cell(&i18n, data, cell, false))
         .collect();
@@ -430,12 +526,22 @@ pub fn QuranScreen() -> Element {
             focus_next.set(None);
         }
     });
+    let mut open = use_signal(|| None::<Open>);
+    // What the last confirm can take back, while the page stays open.
+    let mut undo = use_signal(|| None::<Undo>);
     if !switched_on() {
         return rsx! {};
     }
     let app = state.read();
-    let nothing_held = memorised(&app.quran_logs()).is_empty();
+    let nothing_held = app.quran_records().held.is_empty();
+    let cards = quran::data().map_or(&[][..], |data| &data.page.cards);
     let mut edit = move |()| asking.set(Some(false));
+    let mut show = move |next: Open| open.set(Some(next));
+    // Closes the dialog and leaves the focus on `id`, which may be new.
+    let mut close = move |id: Option<&'static str>| {
+        focus_next.set(id);
+        open.set(None);
+    };
 
     rsx! {
         section { class: "quran-screen",
@@ -451,19 +557,53 @@ pub fn QuranScreen() -> Element {
                 }
                 h1 { class: "day-title settings-page-title", {i18n.t("quran-title")} }
             }
-            if nothing_held && !read_only() {
-                div { class: "quran-panel",
-                    p { {i18n.t("quran-before-why")} }
-                    button {
-                        r#type: "button",
-                        class: "primary-button",
-                        id: BEFORE_OPEN,
-                        onclick: move |_| edit(()),
-                        {i18n.t(before_key(&app))}
+            if !read_only() {
+                if nothing_held {
+                    div { class: "quran-panel",
+                        p { {i18n.t("quran-before-why")} }
+                        button {
+                            r#type: "button",
+                            class: "primary-button",
+                            id: BEFORE_OPEN,
+                            onclick: move |_| edit(()),
+                            {i18n.t(before_key(&app))}
+                        }
                     }
                 }
+                Saved { undo }
+                BehindOffers {}
             }
-            Progress { on_edit: edit }
+            for card in cards {
+                match card {
+                    Card::Progress => rsx! { Progress { on_edit: edit } },
+                    _ if read_only() => rsx! {},
+                    Card::Memorise => rsx! {
+                        MemoriseCard { on_log: move |log| show(Open::Confirm(log)) }
+                    },
+                    Card::Revise => rsx! {
+                        ReviseCard { on_log: move |log| show(Open::Confirm(log)) }
+                    },
+                    Card::Log => rsx! {
+                        div { class: "quran-panel",
+                            button {
+                                r#type: "button",
+                                class: "secondary-button",
+                                id: "quran-log-other",
+                                onclick: move |_| show(Open::Pick),
+                                {i18n.t("quran-card-log")}
+                            }
+                            button {
+                                r#type: "button",
+                                class: "secondary-button",
+                                id: "quran-plan-open",
+                                onclick: move |_| show(Open::Plan { first: false }),
+                                {i18n.t("quran-plan-open")}
+                            }
+                        }
+                    },
+                }
+            }
+            History { on_delete: move |id| show(Open::Delete(id)) }
             Credit {}
             if let Some(first) = asking() {
                 BeforeQuestion {
@@ -471,8 +611,53 @@ pub fn QuranScreen() -> Element {
                     on_close: move |()| {
                         focus_next.set(Some(if first { "quran-back" } else { BEFORE_OPEN }));
                         asking.set(None);
+                        // Answered or skipped, the plan is asked for next.
+                        let app = state.peek();
+                        let plan = &app.data.settings.quran_plan;
+                        if first && app.memorised_before().is_some() && plan.direction.is_none() {
+                            open.set(Some(Open::Plan { first: true }));
+                        }
                     },
                 }
+            }
+            match open() {
+                Some(Open::Plan { first }) => rsx! {
+                    PlanDialog {
+                        first,
+                        on_close: move |()| {
+                            close(Some(if first { "quran-back" } else { "quran-plan-open" }))
+                        },
+                    }
+                },
+                Some(Open::Pick) => rsx! {
+                    PickDialog {
+                        on_close: move |()| close(Some("quran-log-other")),
+                        on_pick: move |log| show(Open::Confirm(log)),
+                    }
+                },
+                Some(Open::Confirm(log)) => rsx! {
+                    ConfirmDialog {
+                        log,
+                        on_close: move |()| close(Some("quran-back")),
+                        on_saved: move |saved| {
+                            undo.set(Some(saved));
+                            close(Some("quran-undo"));
+                        },
+                    }
+                },
+                Some(Open::Delete(id)) => rsx! {
+                    DeleteDialog {
+                        id,
+                        on_close: move |()| close(Some("quran-back")),
+                        on_deleted: move |()| {
+                            if undo.peek().as_ref().is_some_and(|undo| undo.id == id) {
+                                undo.set(None);
+                            }
+                            close(Some("quran-back"));
+                        },
+                    }
+                },
+                None => rsx! {},
             }
         }
     }
