@@ -352,8 +352,8 @@ fn every_group_has_a_name_in_both_languages() {
     );
 }
 
-/// The groups the owner set on 2026-12-24, in his order: the items said a
-/// number of times, the duas, the أصبحنا (or أمسينا) items, then the Quran.
+/// The groups the owner set on 2026-12-24, in his order: the أصبحنا (or
+/// أمسينا) items, the items said a number of times, the duas, then the Quran.
 #[test]
 fn the_shipped_lists_are_grouped_as_the_owner_asked() {
     let adhkar = shipped_adhkar();
@@ -371,21 +371,21 @@ fn the_shipped_lists_are_grouped_as_the_owner_asked() {
     assert_eq!(
         groups(0),
         [
+            ("asbahna", vec!["m03", "m07", "m06", "m11", "m04"]),
             (
                 "counted",
                 vec!["m14", "m15", "m18", "m19", "m20", "m10", "m17", "m21"]
             ),
             ("duas", vec!["m08", "m05", "m13", "m12", "m16", "m09"]),
-            ("asbahna", vec!["m03", "m07", "m06", "m11", "m04"]),
             ("quran", vec!["m_kursi", "m_muawwidhat"]),
         ]
     );
     assert_eq!(
         groups(1),
         [
+            ("amsayna", vec!["e03", "e07", "e06", "e11", "e04"]),
             ("counted", vec!["e14", "e15", "e18", "e10", "e17", "e19"]),
             ("duas", vec!["e08", "e05", "e13", "e12", "e16", "e09"]),
-            ("amsayna", vec!["e03", "e07", "e06", "e11", "e04"]),
             ("quran", vec!["e_kursi", "e_muawwidhat"]),
         ]
     );

@@ -18,25 +18,63 @@ pub fn data() -> Option<&'static Adhkar> {
         .as_ref()
 }
 
-/// Which part of a list a dhikr belongs to.
+/// Which part of a list a dhikr belongs to: one of the list's groups, by its
+/// place among them, or the hundreds. Each part has its own tab.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Part {
-    Main,
+    Group(usize),
     Hundreds,
 }
 
+/// The groups of a list, in shown order.
+pub fn groups(list: &List) -> Vec<&str> {
+    let mut groups: Vec<&str> = Vec::new();
+    for group in list.items.iter().filter_map(|dhikr| dhikr.group.as_deref()) {
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    groups
+}
+
+/// The part of one list dhikr, by its group's place among the list's groups.
+fn group_part(list: &List, dhikr: &Dhikr) -> Part {
+    let groups = groups(list);
+    let at = dhikr
+        .group
+        .as_deref()
+        .and_then(|group| groups.iter().position(|known| *known == group))
+        .unwrap_or_default();
+    Part::Group(at)
+}
+
 /// Which part a key belongs to.
-pub fn part_of(hundreds: &Hundreds, key: &str) -> Part {
+pub fn part_of(hundreds: &Hundreds, list: &List, key: &str) -> Part {
     if hundreds.items.iter().any(|dhikr| dhikr.key == key) {
-        Part::Hundreds
-    } else {
-        Part::Main
+        return Part::Hundreds;
+    }
+    list.items
+        .iter()
+        .find(|dhikr| dhikr.key == key)
+        .map_or(Part::Group(0), |dhikr| group_part(list, dhikr))
+}
+
+/// Every part of a list in shown order: its groups, and the hundreds at
+/// their end.
+pub fn parts(hundreds: &Hundreds, list: &List) -> Vec<Part> {
+    let groups = (0..groups(list).len().max(1)).map(Part::Group);
+    match hundreds.position {
+        Position::Start => std::iter::once(Part::Hundreds).chain(groups).collect(),
+        Position::End => groups.chain(std::iter::once(Part::Hundreds)).collect(),
     }
 }
 
 /// The dhikr of a list in shown order, with the part each belongs to.
 pub fn shown<'a>(hundreds: &'a Hundreds, list: &'a List) -> Vec<(Part, &'a Dhikr)> {
-    let main = list.items.iter().map(|dhikr| (Part::Main, dhikr));
+    let main = list
+        .items
+        .iter()
+        .map(|dhikr| (group_part(list, dhikr), dhikr));
     let extra = hundreds.items.iter().map(|dhikr| (Part::Hundreds, dhikr));
     match hundreds.position {
         Position::Start => extra.chain(main).collect(),
@@ -51,7 +89,7 @@ pub fn in_order(hundreds: &Hundreds, list: &List) -> Vec<ListDhikr> {
         .map(|(part, dhikr)| ListDhikr {
             key: dhikr.key.clone(),
             target: dhikr.count,
-            required: part == Part::Main || hundreds.required,
+            required: part != Part::Hundreds || hundreds.required,
         })
         .collect()
 }
@@ -70,6 +108,32 @@ mod tests {
             plain_text: None,
             group: None,
         }
+    }
+
+    #[test]
+    fn each_group_is_a_part_and_the_hundreds_are_the_last_one() {
+        let grouped = |key: &str, group: &str| Dhikr {
+            group: Some(group.to_owned()),
+            ..dhikr(key, 1)
+        };
+        let list = List {
+            key: "morning".into(),
+            deeds: Vec::new(),
+            items: vec![grouped("a", "x"), grouped("b", "x"), grouped("c", "y")],
+        };
+        let hundreds = Hundreds {
+            position: Position::End,
+            required: false,
+            items: vec![dhikr("h", 100)],
+        };
+        assert_eq!(groups(&list), ["x", "y"]);
+        assert_eq!(
+            parts(&hundreds, &list),
+            [Part::Group(0), Part::Group(1), Part::Hundreds]
+        );
+        assert_eq!(part_of(&hundreds, &list, "b"), Part::Group(0));
+        assert_eq!(part_of(&hundreds, &list, "c"), Part::Group(1));
+        assert_eq!(part_of(&hundreds, &list, "h"), Part::Hundreds);
     }
 
     #[test]

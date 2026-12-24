@@ -1,10 +1,10 @@
 //! The top of the screen: close, the list and its progress, tashkil, the two
-//! text sizes, and a button for each part of the list.
+//! text sizes, and a row of tabs, one for each group and one for the hundreds.
 
 use dioxus::prelude::*;
 
 use super::{ReaderProp, of, part_count, part_name};
-use crate::adhkar::{LAST_TEXT_STEP, Part};
+use crate::adhkar::{self, LAST_TEXT_STEP};
 use crate::ui::context::{use_actions, use_i18n};
 use crate::ui::icons::{LineIcon, line};
 
@@ -22,10 +22,7 @@ pub(super) fn Head(reader: ReaderProp) -> Element {
         (reading.tashkil(data), reading.text_step(data))
     };
     let here = reader.here();
-    let parts = match data.hundreds.position {
-        werdy_data::adhkar::Position::Start => [Part::Hundreds, Part::Main],
-        werdy_data::adhkar::Position::End => [Part::Main, Part::Hundreds],
-    };
+    let parts = adhkar::parts(&data.hundreds, reader.list);
     let tashkil_key = if tashkil {
         "adhkar-tashkil-on"
     } else {
@@ -76,6 +73,7 @@ pub(super) fn Head(reader: ReaderProp) -> Element {
                 "A+"
             }
         }
+        // One row that scrolls sideways when the tabs do not fit.
         div { class: "adhkar-parts", role: "group", aria_label: i18n.t("adhkar-parts"),
             for part in parts {
                 {
@@ -86,7 +84,7 @@ pub(super) fn Head(reader: ReaderProp) -> Element {
                             class: "adhkar-part",
                             aria_pressed: if part == here { "true" } else { "false" },
                             onclick: move |_| reader.show_part(part),
-                            span { {part_name(&i18n, data, part)} }
+                            span { {part_name(&i18n, data, reader.list, part)} }
                             " "
                             small { {of(&i18n, read, total)} }
                         }
