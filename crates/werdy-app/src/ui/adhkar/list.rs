@@ -38,7 +38,7 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
 
     let here = reader.here();
     let can_check_all = reader
-        .part_lines(here)
+        .check_all_lines(here)
         .iter()
         .any(|dhikr| !progress.is_read(dhikr));
     let next = progress

@@ -118,10 +118,14 @@ pub struct Dhikr {
 impl Dhikr {
     /// The message that names this dhikr's group.
     pub fn group_name_key(&self) -> Option<String> {
-        self.group
-            .as_ref()
-            .map(|group| format!("adhkar-group-{group}"))
+        self.group.as_deref().map(group_name_key)
     }
+}
+
+/// The message that names a group, which the screen shows on its tab and
+/// heading.
+pub fn group_name_key(group: &str) -> String {
+    format!("adhkar-group-{group}")
 }
 
 /// What can be wrong with an adhkar file.

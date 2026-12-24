@@ -517,8 +517,8 @@ fn check_all_takes_the_part_chosen_after_counting_one_of_the_hundreds() {
         reader.show_part(Part::Group(0));
         reader.set_text_step(3);
     });
-    // The first group, the five أصبحنا items, and nothing else.
-    assert_eq!(read, (5, 0));
+    // Check all marks every group of the list, whichever tab was pressed.
+    assert_eq!(read, (21, 0));
 }
 
 /// The buttons of the bottom bar, each with whether it can be pressed.
@@ -689,6 +689,16 @@ fn a_tab_shows_its_group_from_its_heading_or_its_first_unread_dhikr() {
             reader.show_part(Part::Group(2));
         }),
         "adhkar-row-m05"
+    );
+    // Everything needed read: the panel that marks the deed.
+    assert_eq!(
+        script(|reader| {
+            for line in reader.check_all_lines(Part::Group(0)) {
+                reader.check(&line.key);
+            }
+            reader.show_part(reader.needed_part());
+        }),
+        PANEL_ID
     );
 }
 

@@ -302,10 +302,19 @@ impl Reader {
         order
     }
 
+    /// What Check all marks with this part on screen: the hundreds, or else
+    /// every group of the list, as before the groups had tabs.
+    fn check_all_lines(self, part: Part) -> Vec<ListDhikr> {
+        let mut order = self.order();
+        let hundreds = part == Part::Hundreds;
+        order.retain(|dhikr| (self.part_of(&dhikr.key) == Part::Hundreds) == hundreds);
+        order
+    }
+
     /// Marks every dhikr of one part read, and stays on that part. The focus
     /// leaves the button, which goes away.
     fn check_all(mut self, part: Part) {
-        let lines = self.part_lines(part);
+        let lines = self.check_all_lines(part);
         let applied =
             self.act(|reading, phone, today, list| reading.check_all(phone, today, list, &lines));
         if applied.is_none() {
@@ -411,6 +420,7 @@ impl Reader {
         let unread = mine.find(|dhikr| !progress.is_read(dhikr));
         let to = match unread {
             Some(dhikr) if Some(dhikr.key.as_str()) != first => row_id(&dhikr.key),
+            None if part != Part::Hundreds && progress.is_finished(&order) => PANEL_ID.to_owned(),
             _ => part_id(part),
         };
         self.jump.set(Jump { to, focus: None });
