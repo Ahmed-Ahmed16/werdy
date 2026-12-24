@@ -6,7 +6,7 @@
 use werdy_core::{HalfAyahs, Mark, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
 use werdy_store::{MemoryStore, QuranPlan, Store};
 
-use super::{BrokenStore, TestResult, started, today};
+use super::{BrokenStore, SwitchingStore, TestResult, started, today};
 use crate::state::{Answered, SaveStatus};
 
 fn before(held: HalfAyahs) -> Result<QuranLogEntry, Box<dyn std::error::Error>> {
@@ -168,6 +168,21 @@ fn nothing_is_saved_when_the_records_cannot_be_read() -> TestResult {
     assert_eq!(answered, Answered::NotSaved);
     assert_eq!(state.save_status, SaveStatus::LoadFailed);
     assert_eq!(state.memorised_before(), None);
+    Ok(())
+}
+
+#[test]
+fn an_answer_is_not_written_into_an_account_that_switched_while_reading() -> TestResult {
+    let store = SwitchingStore::default();
+    let mut state = started(&store)?;
+    state.save_to(&store);
+    store.switches_on_load.set(true);
+
+    let answered = state.save_memorised_before(&store, None, HalfAyahs::new([0..14]));
+    state.save_to(&store);
+
+    assert_eq!(saved(&store.inner)?, []);
+    assert_eq!(answered, Answered::NotSaved);
     Ok(())
 }
 

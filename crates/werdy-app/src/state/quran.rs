@@ -68,11 +68,12 @@ impl AppState {
     }
 
     /// Reads what another tab or a sync saved, so that an edit made now is
-    /// newer than it. False when nothing should be written over the store.
-    fn read_newest(&mut self, store: &dyn Store) -> bool {
-        let owner_changed = self.owner_changed(store);
+    /// newer than it. False when nothing should be written over the store,
+    /// also when the read found that another account had signed in.
+    pub(super) fn read_newest(&mut self, store: &dyn Store) -> bool {
+        let generation = self.records_generation;
         self.reload_from(store);
-        !owner_changed && self.save_status != SaveStatus::LoadFailed
+        self.records_generation == generation && self.save_status != SaveStatus::LoadFailed
     }
 
     /// Whether the answer is now in the records.

@@ -1,5 +1,6 @@
 mod adhkar;
 mod quran;
+mod quran_log;
 mod reminders;
 mod stale_edits;
 
@@ -424,6 +425,8 @@ fn badges_from_history_that_arrives_later_open_calmly() -> TestResult {
 struct SwitchingStore {
     inner: MemoryStore,
     generation: Cell<u64>,
+    /// The next load finds that another account signed in.
+    switches_on_load: Cell<bool>,
 }
 
 impl Store for SwitchingStore {
@@ -432,6 +435,9 @@ impl Store for SwitchingStore {
     }
 
     fn load(&self) -> Result<Option<OwnerData>, StoreError> {
+        if self.switches_on_load.take() {
+            self.generation.set(self.generation.get() + 1);
+        }
         self.inner.load()
     }
 

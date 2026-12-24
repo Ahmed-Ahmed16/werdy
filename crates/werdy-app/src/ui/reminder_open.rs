@@ -152,6 +152,7 @@ mod tests {
             (Screen::Support, true),
             (Screen::SupportDashboard, true),
             (Screen::Settings, true),
+            (Screen::Quran, true),
         ] {
             assert_eq!(
                 reminder_destination(screen, is_today, false),
