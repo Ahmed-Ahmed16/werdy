@@ -243,9 +243,7 @@ pub fn stop_phone_warnings_on_sign_out() {
 const RECORDS_KEY: &str = "werdy.records";
 #[cfg(any(test, target_arch = "wasm32"))]
 const DEMO_RECORDS_KEY: &str = "werdy.demo.records";
-#[cfg(any(test, target_arch = "wasm32"))]
 const ADHKAR_KEY: &str = "werdy.adhkar";
-#[cfg(any(test, target_arch = "wasm32"))]
 const DEMO_ADHKAR_KEY: &str = "werdy.demo.adhkar";
 /// What the first paint needs, so index.html never parses the records
 /// (#444). Each data mode keeps its own copy next to its records.
@@ -260,6 +258,16 @@ pub enum DataMode {
     Demo,
 }
 
+impl DataMode {
+    /// The storage key of the adhkar record, which other tabs announce.
+    pub fn adhkar_key(self) -> &'static str {
+        match self {
+            Self::Normal => ADHKAR_KEY,
+            Self::Demo => DEMO_ADHKAR_KEY,
+        }
+    }
+}
+
 #[cfg(any(test, target_arch = "wasm32"))]
 fn push_upload_allowed(mode: DataMode) -> bool {
     mode == DataMode::Normal
@@ -271,13 +279,6 @@ impl DataMode {
         match self {
             Self::Normal => RECORDS_KEY,
             Self::Demo => DEMO_RECORDS_KEY,
-        }
-    }
-
-    fn adhkar_key(self) -> &'static str {
-        match self {
-            Self::Normal => ADHKAR_KEY,
-            Self::Demo => DEMO_ADHKAR_KEY,
         }
     }
 

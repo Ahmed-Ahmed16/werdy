@@ -99,6 +99,7 @@ const ARABIC: &[&str] = &[
     include_str!("../../../locales/ar/reminders.ftl"),
     include_str!("../../../locales/ar/cohort.ftl"),
     include_str!("../../../locales/ar/streak.ftl"),
+    include_str!("../../../locales/ar/adhkar.ftl"),
 ];
 const ENGLISH: &[&str] = &[
     include_str!("../../../locales/en/whats-new.ftl"),
@@ -115,6 +116,7 @@ const ENGLISH: &[&str] = &[
     include_str!("../../../locales/en/reminders.ftl"),
     include_str!("../../../locales/en/cohort.ftl"),
     include_str!("../../../locales/en/streak.ftl"),
+    include_str!("../../../locales/en/adhkar.ftl"),
 ];
 
 /// Translations shared by the UI, demo and reminders on this thread.

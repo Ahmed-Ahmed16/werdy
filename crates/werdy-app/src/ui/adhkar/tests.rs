@@ -1,0 +1,317 @@
+//! What the card and the screen show, as rendered pages.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+use werdy_core::WerdyDay;
+use werdy_store::{AdhkarPhone, MemoryStore, MemoryText, Store};
+
+use super::*;
+use crate::ui::context::Actions;
+use crate::ui::sharing::ReadOnly;
+
+/// One page to render.
+#[derive(Clone, Default)]
+struct Case {
+    english: bool,
+    card: bool,
+    list: &'static str,
+    open: Option<&'static str>,
+    /// Look at yesterday on Today.
+    past: bool,
+    read_only: bool,
+    /// Lines of the list already read.
+    read: Vec<String>,
+    tashkil_off: bool,
+    at_hundreds: bool,
+}
+
+thread_local! {
+    static CASE: RefCell<Case> = RefCell::default();
+}
+
+fn today() -> Result<WerdyDay, werdy_core::Error> {
+    WerdyDay::new(2026, 12, 24)
+}
+
+/// The dhikr of a list, in shown order.
+fn lines(list: &str) -> Vec<werdy_core::ListDhikr> {
+    let data = crate::adhkar::data().expect("adhkar");
+    let list = data
+        .lists
+        .iter()
+        .find(|entry| entry.key == list)
+        .expect("list");
+    crate::adhkar::in_order(&data.hundreds, list)
+}
+
+/// Every needed line of a list but the last `left`.
+fn needed_but(list: &str, left: usize) -> Vec<String> {
+    let needed: Vec<String> = lines(list)
+        .into_iter()
+        .filter(|dhikr| dhikr.required)
+        .map(|dhikr| dhikr.key)
+        .collect();
+    needed[..needed.len() - left].to_vec()
+}
+
+#[allow(clippy::unwrap_used)]
+fn harness() -> Element {
+    let case = CASE.with(|case| case.borrow().clone());
+    use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+    let state = use_signal(|| {
+        let mut app = AppState::start(&MemoryStore::default(), today().unwrap(), Vec::new());
+        app.data.settings.language = if case.english { "en" } else { "ar" }.to_owned();
+        app.data.settings.digits = werdy_store::Digits::Western;
+        app.data.first_run_complete = true;
+        if case.past {
+            app.show_previous_day();
+        }
+        app
+    });
+    use_context_provider(|| state);
+    let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+    use_context_provider(|| Actions::new(state, store));
+    if case.read_only {
+        use_context_provider(|| ReadOnly(true));
+    }
+    use_context_provider(|| {
+        Signal::new(AdhkarUi {
+            list: case.list.to_owned(),
+            open: case.open.map(str::to_owned),
+            at_hundreds: case.at_hundreds,
+            ..AdhkarUi::default()
+        })
+    });
+    use_context_provider(|| {
+        let phone = AdhkarPhone::new(Rc::new(MemoryText::default()));
+        let (_, saved) = phone.update(today().unwrap(), |record| {
+            record.prefs.tashkil = case.tashkil_off.then_some(false);
+            if !case.list.is_empty() {
+                let all = lines(case.list);
+                let progress = record.lists.entry(case.list.to_owned()).or_default();
+                for key in &case.read {
+                    progress.toggle_read(&all, key);
+                }
+            }
+        });
+        saved.unwrap();
+        AdhkarHandle(Rc::new(phone))
+    });
+    if case.card {
+        rsx! { AdhkarCard {} }
+    } else {
+        rsx! { AdhkarScreen {} }
+    }
+}
+
+fn rendered(case: Case) -> String {
+    CASE.with(|slot| *slot.borrow_mut() = case);
+    let mut dom = VirtualDom::new(harness);
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom).replace(['\u{2068}', '\u{2069}'], "")
+}
+
+/// The card, in English unless `arabic`, after some lines of the morning list.
+fn card(arabic: bool, read: Vec<String>) -> String {
+    rendered(Case {
+        english: !arabic,
+        card: true,
+        list: "morning",
+        read,
+        ..Case::default()
+    })
+}
+
+#[test]
+fn the_card_names_both_lists_in_both_languages_and_counts_the_needed_dhikr() {
+    let english = card(false, Vec::new());
+    for words in [
+        "Morning adhkar",
+        "Evening adhkar",
+        "0 of 21",
+        "0 of 19",
+        "The hundreds",
+        "Optional",
+        "0 of 3",
+        "Start",
+    ] {
+        assert!(english.contains(words), "missing {words}: {english}");
+    }
+    let arabic = card(true, Vec::new());
+    for words in ["أذكار الصباح", "أذكار المساء", "0 من 21", "المئات", "ابدأ"]
+    {
+        assert!(arabic.contains(words), "missing {words}: {arabic}");
+    }
+}
+
+#[test]
+fn a_card_line_says_start_continue_or_read() {
+    let started = card(false, vec!["m03".into()]);
+    assert!(started.contains("1 of 21"));
+    assert!(started.contains("Continue"));
+    let finished = card(false, needed_but("morning", 0));
+    assert!(finished.contains("21 of 21"));
+    assert!(finished.contains(">Read<"), "{finished}");
+}
+
+#[test]
+fn the_card_is_only_on_today_and_never_on_followed_records() {
+    for case in [
+        Case {
+            past: true,
+            ..Case::default()
+        },
+        Case {
+            read_only: true,
+            ..Case::default()
+        },
+    ] {
+        let html = rendered(Case {
+            card: true,
+            english: true,
+            ..case
+        });
+        assert!(!html.contains("adhkar"), "{html}");
+    }
+}
+
+fn list_page(read: Vec<String>) -> Case {
+    Case {
+        english: true,
+        list: "morning",
+        read,
+        ..Case::default()
+    }
+}
+
+/// The opening tag of the button labelled `label`.
+fn button(html: &str, label: &str) -> String {
+    let marked = format!("aria-label=\"{label}\"");
+    let at = html.find(&marked).unwrap_or_else(|| panic!("no {label}"));
+    let open = html[..at].rfind("<button").expect("a button");
+    let close = at + html[at..].find('>').expect("a tag end");
+    html[open..close].to_owned()
+}
+
+#[test]
+fn every_dhikr_has_a_named_circle_that_says_whether_it_is_read() {
+    let html = rendered(list_page(vec!["m_muawwidhat".into()]));
+    let unread = button(&html, "Dhikr 1: آيَةُ الْكُرْسِيِّ");
+    assert!(unread.contains("aria-pressed=\"false\""), "{unread}");
+    let read = button(&html, "Dhikr 2: الْمُعَوِّذَاتُ");
+    assert!(read.contains("aria-pressed=\"true\""), "{read}");
+    // 21 in the list and 3 hundreds, whose numbers start again.
+    let circles: Vec<_> = html
+        .split("<button")
+        .filter(|tag| tag.contains("class=\"adhkar-circle\""))
+        .collect();
+    assert_eq!(circles.len(), 24);
+    let pressed = circles
+        .iter()
+        .filter(|tag| tag.contains("aria-pressed=\"true\""));
+    assert_eq!(pressed.count(), 1);
+    assert!(html.contains("lang=\"ar\""));
+}
+
+#[test]
+fn a_line_shows_its_count_and_says_when_it_is_only_a_name() {
+    let html = rendered(list_page(Vec::new()));
+    assert!(html.contains("7 times"));
+    assert!(html.contains("0/7"), "the circle of a counted dhikr");
+    assert!(html.contains("Once"));
+    assert_eq!(
+        html.matches("The name of the dhikr, not its wording")
+            .count(),
+        3,
+        "two names in the list and one in the hundreds"
+    );
+    assert!(!html.contains("Morning adhkar finished"));
+    assert!(html.contains("0 of 21"));
+    assert!(html.contains("Start · Left: 21"), "{html}");
+    assert!(!html.contains(">Undo<"), "nothing to undo");
+    assert!(html.contains("role=\"status\""));
+}
+
+#[test]
+fn the_tashkil_button_carries_its_marks_only_while_they_show() {
+    for (tashkil_off, label) in [(false, ">تَشْكِيل<"), (true, ">تشكيل<")] {
+        let html = rendered(Case {
+            english: false,
+            tashkil_off,
+            ..list_page(Vec::new())
+        });
+        assert!(html.contains(label), "missing {label}: {html}");
+    }
+}
+
+#[test]
+fn hiding_the_tashkil_hides_it_in_every_line() {
+    let html = rendered(Case {
+        tashkil_off: true,
+        ..list_page(Vec::new())
+    });
+    assert!(html.contains("آية الكرسي"));
+    assert!(!html.contains('\u{064E}'), "a fatha is still shown");
+}
+
+#[test]
+fn a_finished_list_shows_the_panel_and_the_way_back() {
+    let html = rendered(list_page(needed_but("morning", 0)));
+    assert!(html.contains("Morning adhkar finished"), "{html}");
+    assert!(html.contains("Back to Today"));
+    // It sits between the list and the optional hundreds.
+    let panel = html.find("adhkar-finished").expect("panel");
+    let hundreds = html.find("adhkar-part-hundreds").expect("hundreds");
+    let last = html.find("adhkar-row-m21").expect("last line");
+    assert!(last < panel && panel < hundreds);
+}
+
+#[test]
+fn the_counter_names_its_ring_and_offers_to_skip_only_the_optional_hundreds() {
+    let counted = rendered(Case {
+        open: Some("m10"),
+        ..list_page(Vec::new())
+    });
+    let ring = button(&counted, "Count, 0 of 7");
+    assert!(ring.contains("id=\"adhkar-ring\""), "{ring}");
+    assert_eq!(counted.matches("adhkar-bead").count(), 7);
+    assert!(counted.contains("Tap anywhere to count"));
+    assert!(!counted.contains("Skip the hundreds"));
+
+    let hundred = rendered(Case {
+        open: Some("h_tasbih"),
+        ..list_page(Vec::new())
+    });
+    assert!(hundred.contains("Skip the hundreds"));
+    assert_eq!(hundred.matches("adhkar-bead").count(), 10, "ten to a bead");
+}
+
+/// The label of the part button that is pressed.
+fn pressed_part(html: &str) -> String {
+    let parts = html.split("adhkar-parts").nth(1).expect("parts");
+    parts
+        .split("<button")
+        .find(|tag| tag.contains("aria-pressed=\"true\""))
+        .expect("a pressed part")
+        .to_owned()
+}
+
+#[test]
+fn the_part_on_screen_is_the_pressed_one() {
+    let counting = rendered(Case {
+        open: Some("h_tahlil"),
+        ..list_page(Vec::new())
+    });
+    let from_the_card = rendered(Case {
+        at_hundreds: true,
+        ..list_page(Vec::new())
+    });
+    for html in [counting, from_the_card] {
+        let pressed = pressed_part(&html);
+        assert!(pressed.contains("The hundreds"), "{pressed}");
+    }
+    let pressed = pressed_part(&rendered(list_page(Vec::new())));
+    assert!(!pressed.contains("The hundreds"), "{pressed}");
+}

@@ -1,0 +1,162 @@
+//! A list: every dhikr with its circle, the finished panel after the last
+//! needed one, and the dock with Undo and Continue.
+
+use dioxus::prelude::*;
+use fluent_bundle::FluentValue;
+
+use super::{
+    HUNDREDS_ID, PANEL_ID, ReaderProp, TOP_ID, jump_script, line_id, part_name, row_id, times,
+    words,
+};
+use crate::adhkar::{self, Part};
+use crate::state::Screen;
+use crate::ui::context::{use_actions, use_i18n};
+use crate::ui::icons::{CheckIcon, LineIcon, line};
+
+#[component]
+pub(super) fn DhikrList(reader: ReaderProp) -> Element {
+    let ReaderProp(reader) = reader;
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let data = reader.data;
+    let progress = reader.progress();
+    let order = reader.order();
+    let shown = adhkar::shown(&data.hundreds, reader.list);
+    let tashkil = reader.reading.read().tashkil(data);
+    let finished = progress.is_finished(&order);
+    // The panel sits after the last needed dhikr.
+    let panel_after = order.iter().rposition(|dhikr| dhikr.required);
+    let (read, total) = progress.read_and_total(&order);
+    let jump = reader.jump;
+    // The list may not be on the page yet when the jump is set.
+    let mut mounted = use_signal(|| false);
+    use_effect(move || {
+        let jump = jump.read().clone();
+        if mounted() && !(jump.to.is_empty() && jump.focus.is_none()) {
+            document::eval(&jump_script(&jump));
+        }
+    });
+
+    let next = progress
+        .resume(&order)
+        .map(|key| adhkar::part_of(&data.hundreds, key));
+    let go = {
+        let word = i18n.t(if progress.can_undo() {
+            "adhkar-continue"
+        } else {
+            "adhkar-start"
+        });
+        let rest = if next == Some(Part::Hundreds) {
+            i18n.t("adhkar-hundreds")
+        } else {
+            i18n.t_with("adhkar-left", &[("count", FluentValue::from(total - read))])
+        };
+        format!("{word} · {rest}")
+    };
+
+    rsx! {
+        div { class: "adhkar-scroll", onmounted: move |_| mounted.set(true),
+            p { class: "adhkar-hint", id: TOP_ID, {i18n.t("adhkar-hint")} }
+            for (index, ((part, dhikr), line)) in shown.iter().zip(&order).enumerate() {
+                {
+                    let read = progress.is_read(line);
+                    let count = progress.count(line);
+                    let (text, name_only) = words(dhikr, tashkil);
+                    let number = shown[..=index].iter().filter(|(at, _)| at == part).count();
+                    let label = i18n.t_with(
+                        "adhkar-dhikr",
+                        &[
+                            ("number", FluentValue::from(number)),
+                            ("text", FluentValue::from(text.clone())),
+                        ],
+                    );
+                    let heading = *part == Part::Hundreds && number == 1;
+                    let mut detail = times(&i18n, line.target);
+                    if name_only {
+                        detail = format!("{detail} · {}", i18n.t("adhkar-name-only"));
+                    }
+                    let (check_key, open_key) = (dhikr.key.clone(), dhikr.key.clone());
+                    rsx! {
+                        Fragment { key: "{dhikr.key}",
+                            if heading {
+                                h2 { class: "adhkar-section", id: HUNDREDS_ID,
+                                    {part_name(&i18n, data, Part::Hundreds)}
+                                }
+                            }
+                            div {
+                                class: "adhkar-row",
+                                id: row_id(&dhikr.key),
+                                "data-read": if read { "true" } else { "false" },
+                                button {
+                                    r#type: "button",
+                                    class: "adhkar-circle",
+                                    aria_pressed: if read { "true" } else { "false" },
+                                    aria_label: "{label}",
+                                    onclick: move |_| reader.check(&check_key),
+                                    if read {
+                                        CheckIcon {}
+                                    } else if line.target > 1 {
+                                        span { dir: "ltr", "{count}/{line.target}" }
+                                    }
+                                }
+                                button {
+                                    r#type: "button",
+                                    class: "adhkar-line",
+                                    id: line_id(&dhikr.key),
+                                    onclick: move |_| reader.open_counter(&open_key),
+                                    span { class: "adhkar-text", lang: "ar", dir: "rtl", "{text}" }
+                                    small { "{detail}" }
+                                }
+                            }
+                            if finished && panel_after == Some(index) {
+                                div { class: "adhkar-finished", id: PANEL_ID, tabindex: "-1",
+                                    span { class: "adhkar-seal", aria_hidden: "true", CheckIcon {} }
+                                    h2 {
+                                        {
+                                            i18n.t_with(
+                                                "adhkar-finished",
+                                                &[("name", FluentValue::from(i18n.t(&reader.list.name_key())))],
+                                            )
+                                        }
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "secondary-button",
+                                        onclick: move |_| actions.view(|app| app.show_screen(Screen::Sheet)),
+                                        {i18n.t("adhkar-back")}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if progress.can_undo() || !finished {
+            div { class: "adhkar-dock",
+                if progress.can_undo() {
+                    button {
+                        r#type: "button",
+                        class: "secondary-button adhkar-undo",
+                        onclick: move |_| reader.undo(),
+                        LineIcon { path: line::UNDO }
+                        span { {i18n.t("adhkar-undo")} }
+                    }
+                }
+                if !finished {
+                    button {
+                        r#type: "button",
+                        class: "primary-button adhkar-go",
+                        onclick: move |_| {
+                            let order = reader.order();
+                            if let Some(key) = reader.progress().resume(&order) {
+                                reader.open_counter(key);
+                            }
+                        },
+                        "{go}"
+                    }
+                }
+            }
+        }
+    }
+}

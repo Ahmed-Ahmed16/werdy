@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::adhkar::AdhkarUi;
 use super::cohort::SupportUi;
 use super::context::use_actions;
 use crate::state::{AppState, Screen, SettingsPage};
@@ -20,7 +21,7 @@ enum Tab {
 impl Tab {
     fn shown(screen: Screen) -> Option<Self> {
         match screen {
-            Screen::Sheet => Some(Self::Today),
+            Screen::Sheet | Screen::Adhkar => Some(Self::Today),
             Screen::Reports => Some(Self::Reports),
             Screen::Deeds => Some(Self::Deeds),
             Screen::Support | Screen::SupportDashboard => Some(Self::Support),
@@ -59,10 +60,16 @@ enum Entry {
         student: Option<String>,
         generation: u64,
     },
+    /// An adhkar list under Today, and the counter of one dhikr above it
+    /// (#528).
+    Adhkar {
+        list: String,
+        dhikr: Option<String>,
+    },
 }
 
 impl Entry {
-    fn shown(app: &AppState, support: &SupportUi) -> Option<Self> {
+    fn shown(app: &AppState, support: &SupportUi, adhkar: &AdhkarUi) -> Option<Self> {
         match app.screen {
             Screen::SettingsPage(page) => Some(Self::Settings(page)),
             Screen::Streak => Some(Self::Streak {
@@ -73,24 +80,33 @@ impl Entry {
                 student: support.student.clone(),
                 generation: app.records_generation,
             }),
+            Screen::Adhkar => Some(Self::Adhkar {
+                list: adhkar.list.clone(),
+                dhikr: adhkar.open.clone(),
+            }),
             _ => None,
         }
     }
 
     fn parent(&self) -> Option<Self> {
-        if let Self::Cohort {
-            id,
-            student: Some(_),
-            generation,
-        } = self
-        {
-            Some(Self::Cohort {
+        match self {
+            Self::Cohort {
+                id,
+                student: Some(_),
+                generation,
+            } => Some(Self::Cohort {
                 id: id.clone(),
                 student: None,
                 generation: *generation,
-            })
-        } else {
-            None
+            }),
+            Self::Adhkar {
+                list,
+                dhikr: Some(_),
+            } => Some(Self::Adhkar {
+                list: list.clone(),
+                dhikr: None,
+            }),
+            _ => None,
         }
     }
 
@@ -107,17 +123,7 @@ impl Entry {
     }
 
     fn depth(&self) -> i32 {
-        if matches!(
-            self,
-            Self::Cohort {
-                student: Some(_),
-                ..
-            }
-        ) {
-            2
-        } else {
-            1
-        }
+        if self.parent().is_some() { 2 } else { 1 }
     }
 
     fn home(&self) -> Screen {
@@ -126,12 +132,12 @@ impl Entry {
             Self::Streak {
                 under_reports: true,
             } => Screen::Reports,
-            Self::Streak { .. } => Screen::Sheet,
+            Self::Streak { .. } | Self::Adhkar { .. } => Screen::Sheet,
             Self::Cohort { .. } => Screen::Support,
         }
     }
 
-    fn restore(&self, generation: u64, support: &mut SupportUi) -> Screen {
+    fn restore(&self, generation: u64, support: &mut SupportUi, adhkar: &mut AdhkarUi) -> Screen {
         match self {
             Self::Settings(page) => Screen::SettingsPage(*page),
             Self::Streak { .. } => Screen::Streak,
@@ -144,6 +150,12 @@ impl Entry {
                 Screen::SupportDashboard
             }
             Self::Cohort { .. } => Screen::Support,
+            Self::Adhkar { list, dhikr } => {
+                adhkar.list.clone_from(list);
+                adhkar.open.clone_from(dhikr);
+                adhkar.at_hundreds = false;
+                Screen::Adhkar
+            }
         }
     }
 }
@@ -270,6 +282,7 @@ pub fn use_back_button() {
     let state = use_context::<Signal<AppState>>();
     let actions = use_actions();
     let mut support = use_context::<Signal<SupportUi>>();
+    let mut adhkar = use_context::<Signal<AdhkarUi>>();
     let mut history = use_signal(BackHistory::default);
     let mut listener = use_hook(|| document::eval(LISTEN));
     use_drop(move || {
@@ -296,7 +309,11 @@ pub fn use_back_button() {
                 };
                 if !internal {
                     let screen = if let Some(entry) = entry {
-                        entry.restore(state.peek().records_generation, &mut support.write())
+                        entry.restore(
+                            state.peek().records_generation,
+                            &mut support.write(),
+                            &mut adhkar.write(),
+                        )
                     } else if let Some(tab) = destination.tab {
                         tab.screen()
                     } else {
@@ -307,7 +324,7 @@ pub fn use_back_button() {
                     actions.view(|app| app.show_screen(screen));
                 }
                 let app = state.peek();
-                let target = Entry::shown(&app, &support.peek());
+                let target = Entry::shown(&app, &support.peek(), &adhkar.peek());
                 for step in history.write().on_view(app.screen, target) {
                     step.apply();
                 }
@@ -319,7 +336,7 @@ pub fn use_back_button() {
         if !app.data.first_run_complete {
             return;
         }
-        let target = Entry::shown(&app, &support.read());
+        let target = Entry::shown(&app, &support.read(), &adhkar.read());
         for step in history.write().on_view(app.screen, target) {
             step.apply();
         }
@@ -371,6 +388,51 @@ mod tests {
     }
 
     #[test]
+    fn back_goes_from_the_counter_to_the_list_and_then_to_today() {
+        let adhkar = |dhikr: Option<&str>| Entry::Adhkar {
+            list: "morning".into(),
+            dhikr: dhikr.map(str::to_owned),
+        };
+        let mut history = BackHistory::default();
+        assert_eq!(
+            history.on_view(Screen::Adhkar, Some(adhkar(None))),
+            vec![Step::Push(adhkar(None))]
+        );
+        assert_eq!(
+            history.on_view(Screen::Adhkar, Some(adhkar(Some("m03")))),
+            vec![Step::Push(adhkar(Some("m03")))]
+        );
+        // Moving to the next dhikr keeps one counter entry.
+        assert_eq!(
+            history.on_view(Screen::Adhkar, Some(adhkar(Some("m04")))),
+            vec![Step::Replace(adhkar(Some("m04")))]
+        );
+        assert_eq!(
+            history.on_view(Screen::Adhkar, Some(adhkar(None))),
+            vec![Step::Back(1)]
+        );
+        history.moving_back = false;
+        history.current = Some(adhkar(None));
+        assert_eq!(history.on_view(Screen::Sheet, None), vec![Step::Back(1)]);
+        assert_eq!(adhkar(None).home(), Screen::Sheet);
+    }
+
+    #[test]
+    fn a_forward_step_opens_the_same_list_and_dhikr() {
+        let mut adhkar = AdhkarUi::default();
+        let entry = Entry::Adhkar {
+            list: "evening".into(),
+            dhikr: Some("e03".into()),
+        };
+
+        let screen = entry.restore(1, &mut SupportUi::default(), &mut adhkar);
+
+        assert_eq!(screen, Screen::Adhkar);
+        assert_eq!(adhkar.list, "evening");
+        assert_eq!(adhkar.open.as_deref(), Some("e03"));
+    }
+
+    #[test]
     fn opening_a_student_adds_to_the_dashboard_history() {
         let mut history = BackHistory::default();
         assert_eq!(
@@ -410,10 +472,11 @@ mod tests {
     #[test]
     fn forward_cannot_restore_a_student_from_a_previous_account() {
         let mut ui = SupportUi::default();
+        let adhkar = &mut AdhkarUi::default();
         let entry = cohort(Some("a"));
-        assert_eq!(entry.restore(2, &mut ui), Screen::Support);
+        assert_eq!(entry.restore(2, &mut ui, adhkar), Screen::Support);
         assert!(ui.student.is_none());
-        assert_eq!(entry.restore(1, &mut ui), Screen::SupportDashboard);
+        assert_eq!(entry.restore(1, &mut ui, adhkar), Screen::SupportDashboard);
         assert_eq!(ui.student.as_deref(), Some("a"));
     }
 }

@@ -133,6 +133,20 @@ Type sizes are in rem, so they follow the text size the person sets on the phone
 | `radius-pill` | half the height |
 | `stroke-thin`, `stroke-strong` | 1 px, 2 px | Card edges and outlined day cells |
 
+## Adhkar screen (issue #528)
+
+| Token | Value |
+| --- | --- |
+| `dhikr-size-1` | `1.125rem`: the smallest of the five text sizes of a dhikr |
+| `dhikr-size-2` | `1.3125rem` |
+| `dhikr-size-3` | `1.5rem`: the size shown first |
+| `dhikr-size-4` | `1.75rem` |
+| `dhikr-size-5` | `2.0625rem`: the largest |
+| `dhikr-line` | `2.15`: line height of a dhikr, so no harakah is cut |
+| `circle-size` | `3.5rem`: the circle that marks a whole dhikr |
+| `ring-size` | `min(58vw, 15rem, 30dvh)`: the ring of beads in the counter |
+| `bead-size` | `0.875rem`: one bead of that ring |
+
 ## Layout breakpoints (ADR 0022)
 
 | Token | Value | Layout |

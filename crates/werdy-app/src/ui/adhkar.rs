@@ -1,0 +1,515 @@
+//! The adhkar screen (issue #528): the card on Today, a list, and the
+//! counter where a tap anywhere counts. Rules and the day check live in
+//! `crate::adhkar`; this module draws them and passes taps on.
+
+mod card;
+mod counter;
+mod head;
+mod list;
+#[cfg(test)]
+mod tests;
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use dioxus::prelude::*;
+use fluent_bundle::FluentValue;
+use werdy_core::{ListDhikr, ListProgress, WerdyDay, without_tashkil};
+use werdy_data::adhkar::{Adhkar, Dhikr, List};
+use werdy_store::AdhkarPhone;
+
+use super::context::{Actions, I18n, use_i18n};
+use crate::adhkar::{self, Listing, Part, Reading, Said};
+use crate::state::{AppState, SaveStatus, Screen};
+use crate::{platform, ui::js_string};
+
+pub use card::AdhkarCard;
+
+const PAGE_JS: &str = include_str!("adhkar/page.js");
+
+/// Which list the screen shows and which dhikr the counter holds. The back
+/// button reads it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AdhkarUi {
+    pub list: String,
+    pub open: Option<String>,
+    /// The id of the control that opened the screen, which gets the focus
+    /// again on the way back.
+    pub opener: Option<String>,
+    /// Open the list at the hundreds.
+    pub at_hundreds: bool,
+}
+
+impl AdhkarUi {
+    /// The screen on one list, opened by the control with id `opener`.
+    pub fn open_list(list: &str, opener: String, at_hundreds: bool) -> Self {
+        Self {
+            list: list.to_owned(),
+            open: None,
+            opener: Some(opener),
+            at_hundreds,
+        }
+    }
+}
+
+/// The one record of counts on this phone, shared by the card, the screen
+/// and the demo's Reset.
+#[derive(Clone)]
+pub struct AdhkarHandle(pub Rc<AdhkarPhone>);
+
+/// The words to show for a dhikr, and whether they are only its name.
+fn words(dhikr: &Dhikr, tashkil: bool) -> (String, bool) {
+    match &dhikr.full_text {
+        // Approved wording is shown as it is written.
+        Some(full) => (full.clone(), false),
+        None if tashkil => (dhikr.text.clone(), dhikr.name_only),
+        None => (without_tashkil(&dhikr.text), dhikr.name_only),
+    }
+}
+
+/// How many times to say a dhikr, in words.
+fn times(i18n: &I18n, count: u32) -> String {
+    i18n.t_with("adhkar-times", &[("count", FluentValue::from(count))])
+}
+
+/// Read over total, such as "3 of 21".
+fn of(i18n: &I18n, done: usize, total: usize) -> String {
+    i18n.t_with(
+        "adhkar-of",
+        &[
+            ("done", FluentValue::from(done)),
+            ("total", FluentValue::from(total)),
+        ],
+    )
+}
+
+/// How many of the dhikr of one part are read, and how many there are.
+fn part_count(data: &Adhkar, list: &List, progress: &ListProgress, part: Part) -> (usize, usize) {
+    let order = adhkar::in_order(&data.hundreds, list);
+    let mine = order
+        .iter()
+        .filter(|dhikr| adhkar::part_of(&data.hundreds, &dhikr.key) == part);
+    let read = mine.clone().filter(|dhikr| progress.is_read(dhikr)).count();
+    (read, mine.count())
+}
+
+/// The name of a part, with "Optional" when the list does not need it.
+fn part_name(i18n: &I18n, data: &Adhkar, part: Part) -> String {
+    match part {
+        Part::Main => i18n.t("adhkar-main"),
+        Part::Hundreds if data.hundreds.required => i18n.t("adhkar-hundreds"),
+        Part::Hundreds => format!(
+            "{} · {}",
+            i18n.t("adhkar-hundreds"),
+            i18n.t("adhkar-optional")
+        ),
+    }
+}
+
+/// Brings one element of the list to the top of it, and can give another the
+/// focus without moving the page.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Jump {
+    to: String,
+    focus: Option<String>,
+}
+
+/// The first thing in the list.
+const TOP_ID: &str = "adhkar-hint";
+const PANEL_ID: &str = "adhkar-finished";
+const HUNDREDS_ID: &str = "adhkar-part-hundreds";
+
+fn row_id(key: &str) -> String {
+    format!("adhkar-row-{key}")
+}
+
+fn line_id(key: &str) -> String {
+    format!("adhkar-text-{key}")
+}
+
+/// What every part of the screen reads and calls.
+#[derive(Clone, Copy)]
+struct Reader {
+    data: &'static Adhkar,
+    list: &'static List,
+    state: Signal<AppState>,
+    ui: Signal<AdhkarUi>,
+    reading: Signal<Reading>,
+    phone: Signal<Rc<AdhkarPhone>>,
+    jump: Signal<Jump>,
+    /// The part the list was last sent to, until the next action.
+    chosen: Signal<Option<Part>>,
+    /// The last needed dhikr was just reached, so the list opens on the panel.
+    to_panel: Signal<bool>,
+}
+
+impl Reader {
+    fn order(self) -> Vec<ListDhikr> {
+        adhkar::in_order(&self.data.hundreds, self.list)
+    }
+
+    fn progress(self) -> ListProgress {
+        self.reading.read().progress(&self.list.key)
+    }
+
+    /// Today, read again for each action. Without a date the action is
+    /// ignored and the banner says so.
+    fn today(mut self) -> Option<WerdyDay> {
+        let settings = self.state.peek().data.settings.clone();
+        match platform::today_with_settings(&settings) {
+            Ok(today) => {
+                if self.state.peek().today != today {
+                    self.state.write().update_today(today);
+                    platform::reschedule_reminders(&self.state.peek().data);
+                }
+                Some(today)
+            }
+            Err(_) => {
+                self.state.write().save_status = SaveStatus::DateFailed;
+                None
+            }
+        }
+    }
+
+    /// Runs one action on the list with today's date.
+    fn act<T>(
+        mut self,
+        action: impl FnOnce(&mut Reading, &AdhkarPhone, WerdyDay, Listing<'_>) -> T,
+    ) -> Option<T> {
+        let today = self.today()?;
+        let order = self.order();
+        let listing = Listing {
+            key: &self.list.key,
+            dhikr: &order,
+        };
+        let phone = self.phone.peek().clone();
+        self.chosen.set(None);
+        Some(action(&mut self.reading.write(), &phone, today, listing))
+    }
+
+    fn finished(self) -> bool {
+        self.progress().is_finished(&self.order())
+    }
+
+    fn tap(self, key: &str) {
+        let ticket = self.act(|reading, phone, today, list| reading.tap(phone, today, list, key));
+        if let Some(Some(ticket)) = ticket {
+            self.move_on_after_a_pause(ticket);
+        }
+    }
+
+    fn move_on_after_a_pause(mut self, ticket: u64) {
+        let pause = Duration::from_millis(u64::from(self.data.move_on_ms));
+        spawn(async move {
+            crate::account::runtime::sleep(pause).await;
+            let order = self.order();
+            let listing = Listing {
+                key: &self.list.key,
+                dhikr: &order,
+            };
+            let open = self.ui.peek().open.clone();
+            let next = self
+                .reading
+                .write()
+                .move_on(listing, ticket, open.as_deref());
+            if let Some(next) = next {
+                if next.is_none() {
+                    let finished = self.finished();
+                    self.to_panel.set(finished);
+                }
+                self.ui.write().open = next;
+            }
+        });
+    }
+
+    /// The circle of one line.
+    fn check(mut self, key: &str) {
+        let was_finished = self.finished();
+        self.act(|reading, phone, today, list| reading.check(phone, today, list, key));
+        if !was_finished && self.finished() {
+            self.jump.set(Jump {
+                to: PANEL_ID.to_owned(),
+                focus: None,
+            });
+        }
+    }
+
+    /// Takes back a step and goes to its dhikr.
+    fn undo(mut self) {
+        let undone = self.act(|reading, phone, today, list| reading.undo(phone, today, list));
+        let Some(Some(key)) = undone else {
+            return;
+        };
+        if self.ui.peek().open.is_some() {
+            self.ui.write().open = Some(key);
+        } else {
+            self.jump.set(Jump {
+                to: row_id(&key),
+                focus: None,
+            });
+        }
+    }
+
+    fn open_counter(mut self, key: &str) {
+        self.reading.write().stop_move();
+        self.chosen.set(None);
+        self.ui.write().open = Some(key.to_owned());
+    }
+
+    /// From the counter back to the list.
+    fn close_counter(mut self) {
+        self.reading.write().stop_move();
+        self.ui.write().open = None;
+    }
+
+    /// From the counter to the list, and from the list to Today.
+    fn close(self, actions: Actions) {
+        if self.ui.peek().open.is_some() {
+            self.close_counter();
+        } else {
+            actions.view(|app| app.show_screen(Screen::Sheet));
+        }
+    }
+
+    /// Shows one part of the list, at its first unread dhikr.
+    fn show_part(mut self, part: Part) {
+        self.close_counter();
+        self.chosen.set(Some(part));
+        let progress = self.progress();
+        let order = self.order();
+        let mut mine = order
+            .iter()
+            .filter(|dhikr| adhkar::part_of(&self.data.hundreds, &dhikr.key) == part);
+        let first = mine.clone().next().map(|dhikr| dhikr.key.as_str());
+        let unread = mine.find(|dhikr| !progress.is_read(dhikr));
+        let to = match unread {
+            Some(dhikr) if Some(dhikr.key.as_str()) != first => row_id(&dhikr.key),
+            None if part == Part::Main && progress.is_finished(&order) => PANEL_ID.to_owned(),
+            _ if part == Part::Hundreds => HUNDREDS_ID.to_owned(),
+            _ => first.map(row_id).unwrap_or_default(),
+        };
+        self.jump.set(Jump { to, focus: None });
+    }
+
+    fn set_tashkil(self, on: bool) {
+        self.act(|reading, phone, today, _| {
+            reading.choose(phone, today, |prefs| prefs.tashkil = Some(on));
+        });
+    }
+
+    fn set_text_step(self, step: u8) {
+        self.act(|reading, phone, today, _| {
+            reading.choose(phone, today, |prefs| prefs.text_step = Some(step));
+        });
+    }
+
+    /// Where the list opens when it is first shown.
+    fn first_jump(self, progress: &ListProgress) -> Jump {
+        let order = self.order();
+        let to = if self.ui.peek().at_hundreds {
+            HUNDREDS_ID.to_owned()
+        } else if progress.is_finished(&order) {
+            PANEL_ID.to_owned()
+        } else if progress.can_undo() {
+            progress.resume(&order).map(row_id).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Jump { to, focus: None }
+    }
+}
+
+/// Runs the page script for as long as the screen is open.
+fn use_page(mut reading: Signal<Reading>, phone: Signal<Rc<AdhkarPhone>>) {
+    let mut page = use_hook(|| {
+        let page = document::eval(PAGE_JS);
+        let _ = page.send(platform::data_mode().adhkar_key());
+        page
+    });
+    use_drop(move || {
+        let _ = page.send(true);
+    });
+    use_hook(move || {
+        spawn(async move {
+            // Another tab saved a count.
+            while page.recv::<bool>().await.is_ok() {
+                let day = reading.peek().day;
+                let record = phone.peek().load(day);
+                reading.write().record = record;
+            }
+        })
+    });
+}
+
+/// The whole screen: a list, or the counter of one of its dhikr.
+#[component]
+pub fn AdhkarScreen() -> Element {
+    let i18n = use_i18n();
+    let mut state = use_context::<Signal<AppState>>();
+    let ui = use_context::<Signal<AdhkarUi>>();
+    let handle = use_context::<AdhkarHandle>();
+    let phone = use_signal(|| handle.0.clone());
+    let mut reading = use_signal(|| Reading::open(&handle.0, state.peek().today));
+    let mut jump = use_signal(Jump::default);
+    let chosen = use_signal(|| ui.peek().at_hundreds.then_some(Part::Hundreds));
+    let mut to_panel = use_signal(|| false);
+    use_page(reading, phone);
+
+    let data = adhkar::data();
+    let list_key = ui.read().list.clone();
+    let list = data.and_then(|data| data.lists.iter().find(|list| list.key == list_key));
+    let reader = data.zip(list).map(|(data, list)| Reader {
+        data,
+        list,
+        state,
+        ui,
+        reading,
+        phone,
+        jump,
+        chosen,
+        to_panel,
+    });
+
+    // The first view of the list, once.
+    use_hook(move || {
+        if let Some(reader) = reader {
+            let first = reader.first_jump(&reader.reading.peek().progress(&reader.list.key));
+            jump.set(first);
+        }
+    });
+    // Fajr passed while the screen was open: start the list again.
+    use_effect(move || {
+        let today = state.read().today;
+        if reading.peek().day != today {
+            let phone = phone.peek().clone();
+            reading.write().turn_to(&phone, today);
+        }
+    });
+    let mut shown_day = use_signal(|| reading.peek().day);
+    use_effect(move || {
+        let day = reading.read().day;
+        if *shown_day.peek() != day {
+            shown_day.set(day);
+            let mut ui = ui;
+            ui.write().open = None;
+            jump.set(Jump {
+                to: TOP_ID.to_owned(),
+                focus: None,
+            });
+        }
+    });
+    // Back on the list, by any way, the focus returns to the line.
+    let mut was_open = use_signal(|| None::<String>);
+    use_effect(move || {
+        let open = ui.read().open.clone();
+        if *was_open.peek() == open {
+            return;
+        }
+        // A part button or a new day already chose where the list opens.
+        let placed = chosen.peek().is_some() || reading.peek().new_day;
+        if let (None, Some(left), false) = (&open, was_open.peek().clone(), placed) {
+            let panel = std::mem::replace(&mut *to_panel.write(), false);
+            jump.set(if panel {
+                Jump {
+                    to: PANEL_ID.to_owned(),
+                    focus: None,
+                }
+            } else {
+                Jump {
+                    to: row_id(&left),
+                    focus: Some(line_id(&left)),
+                }
+            });
+        }
+        was_open.set(open);
+    });
+
+    // A list this version does not have goes back to Today.
+    let known = reader.is_some();
+    use_effect(move || {
+        if !known {
+            state.write().show_screen(Screen::Sheet);
+        }
+    });
+    let Some(reader) = reader else {
+        return rsx! {};
+    };
+
+    let order = reader.order();
+    let open = ui
+        .read()
+        .open
+        .clone()
+        .filter(|key| order.iter().any(|dhikr| dhikr.key == *key));
+    let (step, new_day, unsaved, said) = {
+        let reading = reading.read();
+        (
+            reading.text_step(reader.data),
+            reading.new_day,
+            reading.unsaved,
+            reading.said,
+        )
+    };
+    let said_text = said.1.map(|said| match said {
+        Said::Count { count, target } => of(&i18n, count as usize, target as usize),
+        Said::Finished => {
+            let name = i18n.t(&reader.list.name_key());
+            i18n.t_with("adhkar-finished", &[("name", FluentValue::from(name))])
+        }
+        Said::NewDay => i18n.t("adhkar-new-day"),
+    });
+
+    rsx! {
+        div {
+            class: "adhkar-screen",
+            "data-step": "{step}",
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Escape && ui.peek().open.is_some() {
+                    reader.close_counter();
+                }
+            },
+            head::Head { reader: ReaderProp(reader) }
+            if new_day {
+                p { class: "adhkar-notice", {i18n.t("adhkar-new-day")} }
+            }
+            if unsaved {
+                p { class: "adhkar-notice adhkar-warning", {i18n.t("adhkar-unsaved")} }
+            }
+            p { class: "sr-only", role: "status", aria_live: "polite",
+                // A new element each time, so the same words are said again.
+                for number in said_text.iter().map(|_| said.0) {
+                    span { key: "{number}", {said_text.clone()} }
+                }
+            }
+            if let Some(key) = open {
+                counter::Counter { reader: ReaderProp(reader), dhikr: key }
+            } else {
+                list::DhikrList { reader: ReaderProp(reader) }
+            }
+        }
+    }
+}
+
+/// The reader as a component property. Its signals carry every change, so two
+/// readers of one list are the same property.
+#[derive(Clone, Copy)]
+struct ReaderProp(Reader);
+
+impl PartialEq for ReaderProp {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.list.key == other.0.list.key && self.0.reading == other.0.reading
+    }
+}
+
+/// Scrolls the list to `jump`, then gives the focus.
+fn jump_script(jump: &Jump) -> String {
+    format!(
+        "const box = document.querySelector('.adhkar-scroll');\
+         const at = document.getElementById({to});\
+         if (box && at) box.scrollTop += at.getBoundingClientRect().top - box.getBoundingClientRect().top;\
+         const focus = {focus};\
+         if (focus) document.getElementById(focus)?.focus({{ preventScroll: true }});",
+        to = js_string(&jump.to),
+        focus = js_string(jump.focus.as_deref().unwrap_or_default()),
+    )
+}

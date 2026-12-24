@@ -2,6 +2,7 @@
 //! back to it; they hold no scoring.
 
 mod account;
+mod adhkar;
 mod back;
 mod badges;
 mod cohort;
@@ -132,10 +133,14 @@ fn reset_demo(
     let mut settled = AppState::start(&scratch, today, starter::slot_order());
     settled.settle_badges_on_open(&scratch);
     records.celebrated_badges = settled.data.celebrated_badges.clone();
-    // The demo's adhkar counts go with its records.
-    reading.clear().map_err(|error| error.to_string())?;
     store.save(&records).map_err(|error| error.to_string())?;
-    Ok(AppState::start(store, today, starter::slot_order()))
+    let mut fresh = AppState::start(store, today, starter::slot_order());
+    // The demo's adhkar counts go with its records, and only once the seed
+    // is saved, so a refused reset keeps both.
+    if reading.clear().is_err() {
+        fresh.save_status = SaveStatus::SaveFailed;
+    }
+    Ok(fresh)
 }
 
 /// The canvas colour of a palette, as `(light, dark)`.
@@ -460,11 +465,28 @@ mod tests {
         old.tap(deed, Tap::Done);
         old.save_to(&store);
         let before = store.load()?;
+        let reading = demo_reading();
+        let today = demo_today()?;
+        let (counted, saved) = reading.update(today, |record| {
+            record.prefs.text_step = Some(4);
+            let list = record.lists.entry("morning".into()).or_default();
+            list.tap(&[dhikr()], "a");
+        });
+        saved?;
 
         store.writes_left.set(0);
-        assert!(reset_demo(&store, &demo_reading()).is_err());
+        assert!(reset_demo(&store, &reading).is_err());
         assert!(store.load()? == before, "the old demo stays");
+        assert!(reading.load(today) == counted, "the old counts stay");
         Ok(())
+    }
+
+    fn dhikr() -> werdy_core::ListDhikr {
+        werdy_core::ListDhikr {
+            key: "a".into(),
+            target: 3,
+            required: true,
+        }
     }
 
     #[test]
@@ -781,6 +803,35 @@ mod tests {
             assert!(mutations.edits.iter().any(|edit| matches!(edit, dioxus::dioxus_core::Mutation::CreateTextNode { value, .. } if value == &expected)), "the Notifications page did not mount in {mode:?}");
         }
     }
+    // Until the adhkar ship (#528 ticket 6), nothing shows outside the demo.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_adhkar_card_shows_in_the_demo_only() {
+        use dioxus::prelude::*;
+        #[component]
+        fn ShellHarness(mode: DataMode) -> Element {
+            let texts = use_hook(|| Rc::new(crate::i18n::Texts::load()));
+            use_context_provider(|| texts);
+            let account = use_hook(|| Rc::new(demo_store()));
+            use_context_provider(|| crate::account::runtime::AccountHandle(account.clone()));
+            let initial = use_hook(|| {
+                let mut state = start_app_state(mode, &account).unwrap();
+                state.data.first_run_complete = true;
+                state.screen = crate::state::Screen::Sheet;
+                state
+            });
+            let store: Rc<dyn werdy_store::Store> = account;
+            rsx! { super::Shell { initial, store: super::StoreHandle(store), mode } }
+        }
+        for (mode, shown) in [(DataMode::Normal, false), (DataMode::Demo, true)] {
+            let mut dom = VirtualDom::new_with_props(ShellHarness, ShellHarnessProps { mode });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert!(html.contains("today-card"), "{mode:?}: {html}");
+            assert_eq!(html.contains("adhkar-card"), shown, "{mode:?}");
+        }
+    }
+
     #[test]
     #[allow(clippy::unwrap_used)]
     fn support_tab_mounts_with_real_and_demo_contexts() {
@@ -1086,6 +1137,12 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         }
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
+    use_context_provider(|| Signal::new(adhkar::AdhkarUi::default()));
+    // One record of counts for the card, the screen and the demo's Reset.
+    let adhkar_phone = use_context_provider(|| {
+        let text = platform::open_adhkar_store(mode);
+        adhkar::AdhkarHandle(Rc::new(werdy_store::AdhkarPhone::new(text)))
+    });
     let surface = surface::use_surface_provider();
     // One owner for the badge moment: a replay from the vault, or a badge
     // just earned. A new badge waits while a replay is open.
@@ -1181,6 +1238,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     // The rail and tab bar stay hidden through setup, its import step included (#504).
     let in_app =
         state.read().data.first_run_complete && state.read().screen != Screen::FirstRunImport;
+    // The adhkar screen takes the whole window: no tabs and no demo bar.
+    let reading = state.read().screen == Screen::Adhkar;
     let demo_banner = texts.get(language, "demo-banner", &[]);
     let demo_reset = texts.get(language, "demo-reset", &[]);
     let demo_leave = texts.get(language, "demo-leave", &[]);
@@ -1193,7 +1252,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
             "data-theme": theme.code(),
             "data-palette": palette.code(),
             "data-surface": surface.current.read().code(),
-            if in_app { rail::Rail {} }
+            if in_app && !reading { rail::Rail {} }
             // The badge moment hands focus here when the control that had it
             // is gone.
             main { id: badges::FOCUS_FALLBACK, tabindex: "-1", class: match state.read().screen {
@@ -1201,17 +1260,16 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
                 Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard | Screen::Streak => "page-content",
+                Screen::Adhkar => "adhkar-page",
             },
-                if mode == platform::DataMode::Demo {
+                if mode == platform::DataMode::Demo && !reading {
                     div { class: "demo-banner", role: "note",
                         span { {demo_banner} }
                         button {
                             class: "demo-action",
                             onclick: move |_| {
                                 let saved = store.read().clone();
-                                let reading =
-                                    werdy_store::AdhkarPhone::new(platform::open_adhkar_store(mode));
-                                match reset_demo(saved.as_ref(), &reading) {
+                                match reset_demo(saved.as_ref(), &adhkar_phone.0) {
                                     Ok(fresh) => state.set(fresh),
                                     Err(_) => state.write().save_status = SaveStatus::SaveFailed,
                                 }
@@ -1238,6 +1296,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                         header::DayHeader {}
                         div { class: "sheet-aside",
                             summary::TodayCard {}
+                            // Only the demo until the adhkar ship (#528 ticket 6).
+                            if mode == platform::DataMode::Demo { adhkar::AdhkarCard {} }
                             if wide_layout() { summary::WeekCard {} }
                         }
                         sheet::Sheet {}
@@ -1250,9 +1310,10 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::SupportDashboard => rsx! { support::DashboardScreen {} },
                     Screen::Editor(id) => rsx! { deeds::DeedEditor { key: "{id:?}", id } },
                     Screen::Streak => rsx! { streak::StreakScreen {} },
+                    Screen::Adhkar => rsx! { adhkar::AdhkarScreen {} },
                 }
             }
-            if in_app { rail::BottomNav {} }
+            if in_app && !reading { rail::BottomNav {} }
             if let Some(open) = note_open().filter(|open| open.records_generation == records_generation) {
                 note::NoteDialog {
                     key: "{open:?}",
