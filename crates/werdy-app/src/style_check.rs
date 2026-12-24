@@ -443,6 +443,43 @@ fn switch_tabs_wrap_instead_of_running_into_each_other() {
     assert!(include_str!("ui/cohort.rs").contains(r#"class: "cohort-switch cohort-periods""#));
 }
 
+/// A fieldset draws its legend across the card's top edge unless it floats.
+#[test]
+fn a_heading_in_an_editor_card_sits_inside_it() {
+    let legend = rule_body(APP_CSS, ".editor-card legend").expect("card heading");
+    assert!(has_declaration(legend, "float", "inline-start"));
+    assert!(has_declaration(legend, "inline-size", "100%"));
+}
+
+/// Lists of settings and people are hard to read across a whole desktop.
+#[test]
+fn settings_and_support_stay_narrow_on_a_wide_screen() {
+    let screen = rule_body(APP_CSS, ".settings-screen").expect("settings screen");
+    assert!(has_declaration(screen, "max-width", "var(--settings-max)"));
+    assert!(has_declaration(screen, "width", "100%"));
+}
+
+/// "System" is two words in Arabic and broke in two inside an equal third.
+/// The theme choices start from their own words, then share what is left.
+#[test]
+fn a_theme_choice_starts_from_the_width_of_its_words() {
+    let choice = rule_body(APP_CSS, ".theme-options .settings-choice").expect("theme choice");
+    assert!(has_declaration(choice, "flex-basis", "auto"));
+    assert!(include_str!("ui/settings.rs").contains(r#"class: "settings-options theme-options""#));
+}
+
+#[test]
+fn locked_reminder_controls_look_unavailable() {
+    for control in ["select", ".reminder-switch span"] {
+        let selector = format!(".reminder-rows:disabled {control}");
+        assert!(
+            rule_body(APP_CSS, &selector)
+                .is_some_and(|body| has_declaration(body, "opacity", "0.4")),
+            "{selector}"
+        );
+    }
+}
+
 #[test]
 fn responsive_rules_cover_phone_tablet_and_wide_web() {
     let tablet = media_block(APP_CSS, "(min-width: 600px)").expect("tablet rules");

@@ -3703,6 +3703,14 @@ button.report-dot-button:focus-visible {
   padding: var(--gap-l);
 }
 
+/* A legend otherwise sits across the card's top edge. Floated, it is an
+   ordinary first child inside the padding. */
+.editor-card legend {
+  float: inline-start;
+  inline-size: 100%;
+  padding: 0;
+}
+
 .editor-input {
   width: 100%;
   min-height: var(--touch-min);
@@ -4018,7 +4026,8 @@ button.report-dot-button:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--gap-l);
-  max-width: var(--content-max);
+  width: 100%;
+  max-width: var(--settings-max);
   margin-inline: auto;
 }
 
@@ -4496,6 +4505,11 @@ button.report-dot-button:focus-visible {
   outline-offset: 2px;
 }
 
+/* Equal thirds broke the longest theme name in two. */
+.theme-options .settings-choice {
+  flex-basis: auto;
+}
+
 .palette-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4640,6 +4654,19 @@ button.report-dot-button:focus-visible {
    saved choice. */
 .reminder-switch-waiting {
   opacity: 0.45;
+}
+
+/* Reminders this device cannot get yet, as when signed out. */
+.reminder-rows {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.reminder-rows:disabled select,
+.reminder-rows:disabled .reminder-switch span {
+  opacity: 0.4;
 }
 
 .reminder-switch input:focus-visible + span::before {
