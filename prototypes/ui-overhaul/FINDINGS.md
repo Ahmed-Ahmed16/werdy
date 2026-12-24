@@ -2,7 +2,7 @@
 
 Research only. No app code changed. Written 2026-12-24.
 
-**What was walked.** The live demo (`?demo`) in Arabic and English, light and dark, at 375 by 812, 320 by 568 and 1280 wide, plus first run and the signed out pages. This ran in a desktop Chrome that pretends to be a phone, not on a real phone. The code was read at commit `f2af0fc`. The Quran page and the adhkar screen have approved designs and were left out, except where Today has to make room for them.
+**What was walked.** The live demo (`?demo`) in Arabic and English, light and dark, at 375 by 812, 320 by 568 and 1280 wide, plus first run and the signed out pages. This ran in a desktop Chrome that pretends to be a phone, not on a real phone. The code was read at commit `f2af0fc`. While this was written, #537, #538 and #539 landed on `main` (typed decimal amounts, and an offer to mark the deed when a list of adhkar is finished). By their changed files they do not move the Today layout measured here. The Quran page and the adhkar screen have approved designs and were left out, except where Today has to make room for them.
 
 **Screenshots** are not in the repo. They are in the research session's scratchpad, folder `ui-shots`. File names are given where a picture carries the point.
 
