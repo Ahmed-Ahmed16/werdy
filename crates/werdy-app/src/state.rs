@@ -22,6 +22,7 @@ mod marks;
 mod navigation;
 mod notes;
 mod persistence;
+mod quran;
 mod reports;
 mod sets;
 mod settings;

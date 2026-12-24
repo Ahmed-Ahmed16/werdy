@@ -76,6 +76,8 @@ pub enum Screen {
     Editor(Option<DeedId>),
     /// The morning or evening adhkar, opened from the card on Today (#528).
     Adhkar,
+    /// The Quran page under Today, opened from a Quran deed (#530).
+    Quran,
 }
 
 impl AppState {

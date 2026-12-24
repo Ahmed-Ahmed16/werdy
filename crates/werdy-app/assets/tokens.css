@@ -186,6 +186,11 @@
   --dhikr-size-4: 1.75rem;
   --dhikr-size-5: 2.0625rem;
   --dhikr-line: 2.15;
+
+  /* The Quran page (issue 530): the narrowest cell of the juz and page grids,
+     and how tall the surah list grows before it scrolls. */
+  --quran-cell: max(44px, min(3rem, 16vw));
+  --quran-list-height: 16rem;
   --circle-size: 3.5rem;
   --ring-size: min(58vw, 15rem, 30dvh);
   --bead-size: 0.875rem;

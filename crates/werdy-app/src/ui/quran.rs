@@ -1,0 +1,463 @@
+//! The Quran page (issue #530): progress through the pages of the mushaf, and
+//! what was memorised before werdy. Only the demo until 0.9.5 ships.
+
+mod before;
+mod grid;
+#[cfg(test)]
+mod tests;
+
+use dioxus::prelude::*;
+use fluent_bundle::FluentValue;
+use werdy_core::{Amount, DeedId, Direction, HalfAyahs, Held, QuranCell, freshness, memorised};
+use werdy_data::quran::Quran;
+
+use self::before::BeforeQuestion;
+use self::grid::{Grid, GridCell};
+use super::context::{Actions, I18n, use_actions, use_i18n};
+use super::icons::{ChevronBack, ChevronForward};
+use super::sharing::read_only;
+use crate::i18n::amount_value;
+use crate::state::{AppState, Screen};
+use crate::{platform, quran};
+
+/// The button that opens the question again.
+const BEFORE_OPEN: &str = "quran-before-open";
+
+/// Whether the page can be reached. Only the demo until the owner says 0.9.5
+/// is ready, since a merge publishes the web app.
+#[derive(Clone, Copy)]
+pub struct QuranSwitch(bool);
+
+impl QuranSwitch {
+    pub fn of(mode: platform::DataMode) -> Self {
+        Self(mode == platform::DataMode::Demo)
+    }
+}
+
+fn switched_on() -> bool {
+    try_consume_context::<QuranSwitch>().is_some_and(|switch| switch.0)
+}
+
+/// The control that opened the page, which gets the focus again on the way
+/// back.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QuranUi {
+    opener: Option<String>,
+}
+
+fn open(mut ui: Signal<QuranUi>, actions: Actions, opener: &str) {
+    ui.write().opener = Some(opener.to_owned());
+    actions.view(|app| app.show_screen(Screen::Quran));
+}
+
+/// Back from the page, the focus returns to the control that opened it.
+fn focus_back(mut ui: Signal<QuranUi>, id: String) -> impl FnMut(MountedEvent) {
+    move |event: MountedEvent| {
+        if ui.peek().opener.as_deref() == Some(id.as_str()) {
+            ui.write().opener = None;
+            spawn(async move {
+                let _ = event.set_focus(true).await;
+            });
+        }
+    }
+}
+
+/// Whether the name of this deed's row opens the page: a starter deed for the
+/// Quran, on the owner's own sheet.
+pub fn opens_from(app: &AppState, deed: DeedId) -> bool {
+    let (true, false, Some(data)) = (switched_on(), read_only(), quran::data()) else {
+        return false;
+    };
+    let deeds = &data.page.deeds;
+    app.data
+        .starter_keys
+        .get(&deed)
+        .is_some_and(|key| [&deeds.memorise, &deeds.revise, &deeds.reading].contains(&key))
+}
+
+/// The name of a Quran deed on its row, as the way into the page.
+#[component]
+pub fn DeedLink(deed_id: DeedId, name: String) -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let ui = use_context::<Signal<QuranUi>>();
+    let id = format!("quran-open-{}", deed_id.0);
+    let opener = id.clone();
+
+    rsx! {
+        button {
+            r#type: "button",
+            class: "quran-open",
+            id: "{id}",
+            onmounted: focus_back(ui, id.clone()),
+            onclick: move |_| open(ui, actions, &opener),
+            span { class: "deed-name", id: "deed-name-{deed_id.0}", "{name}" }
+            ChevronForward {}
+            span { class: "sr-only", {i18n.t("quran-open")} }
+        }
+    }
+}
+
+/// Pages memorised out of the pages of the mushaf.
+fn held_line(i18n: &I18n, data: &Quran, held: &HalfAyahs) -> String {
+    i18n.t_with(
+        "quran-held-line",
+        &[
+            ("held", amount_value(data.mushaf.amount(held))),
+            ("total", FluentValue::from(data.mushaf.page_count())),
+        ],
+    )
+}
+
+/// The card on today's sheet, for someone who has used the page.
+#[component]
+pub fn QuranCard() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let state = use_context::<Signal<AppState>>();
+    let ui = use_context::<Signal<QuranUi>>();
+    let app = state.read();
+    let (true, false, true, true, Some(data)) = (
+        switched_on(),
+        read_only(),
+        app.is_today(),
+        app.quran_started(),
+        quran::data(),
+    ) else {
+        return rsx! {};
+    };
+    let line = held_line(&i18n, data, &memorised(&app.quran_logs()));
+
+    rsx! {
+        button {
+            r#type: "button",
+            class: "quran-card",
+            id: "quran-card",
+            onmounted: focus_back(ui, "quran-card".into()),
+            onclick: move |_| open(ui, actions, "quran-card"),
+            span { class: "quran-card-name", {i18n.t("quran-title")} }
+            small { "{line}" }
+            ChevronForward {}
+        }
+    }
+}
+
+/// When a cell was last seen, in words. `kind` is "seen" for a page and
+/// "oldest" for a juz.
+fn seen_words(i18n: &I18n, kind: &str, days: Option<u32>) -> String {
+    match days {
+        None => i18n.t(&format!("quran-{kind}-never")),
+        Some(0) => i18n.t(&format!("quran-{kind}-today")),
+        Some(1) => i18n.t(&format!("quran-{kind}-yesterday")),
+        Some(days) => i18n.t_with(
+            &format!("quran-{kind}-days"),
+            &[("days", FluentValue::from(days))],
+        ),
+    }
+}
+
+/// A cell as the grid draws it, with what a screen reader says.
+fn grid_cell(i18n: &I18n, data: &Quran, cell: QuranCell, juz: bool) -> GridCell {
+    let (name, seen_kind) = if juz {
+        ("juz", "oldest")
+    } else {
+        ("page", "seen")
+    };
+    let state = match cell.held {
+        Held::None => "none",
+        Held::Part => "part",
+        Held::All => "all",
+    };
+    let what = i18n.t_with(
+        &format!("quran-{name}-{state}"),
+        &[
+            ("number", FluentValue::from(cell.number)),
+            ("held", amount_value(cell.amount)),
+            ("of", amount_value(cell.of)),
+        ],
+    );
+    let (label, band) = if cell.held == Held::None {
+        (what, None)
+    } else {
+        let label = i18n.t_with(
+            "quran-label",
+            &[
+                ("what", FluentValue::from(what)),
+                (
+                    "seen",
+                    FluentValue::from(seen_words(i18n, seen_kind, cell.days)),
+                ),
+            ],
+        );
+        (label, Some(freshness(cell.days, &data.page.fresh_days)))
+    };
+    let whole = cell.of.hundredths().max(1);
+    GridCell {
+        number: cell.number,
+        label,
+        state,
+        band,
+        // More marks for a page seen more lately, so colour is never the only
+        // sign of it.
+        pips: band.map_or(0, |band| data.page.fresh_days.len() + 1 - band),
+        fill: cell.amount.hundredths() * 100 / whole,
+    }
+}
+
+/// What the marks and colours of the cells mean.
+#[component]
+fn Legend() -> Element {
+    let i18n = use_i18n();
+    let Some(data) = quran::data() else {
+        return rsx! {};
+    };
+    let limits = &data.page.fresh_days;
+    let days = |key: &str, days: u32| i18n.t_with(key, &[("days", FluentValue::from(days))]);
+    let mut entries: Vec<(&str, Option<usize>, String)> = Vec::new();
+    for (band, &limit) in limits.iter().enumerate() {
+        let text = match band.checked_sub(1).and_then(|before| limits.get(before)) {
+            None => days("quran-legend-first", limit),
+            Some(&before) => i18n.t_with(
+                "quran-legend-between",
+                &[
+                    ("from", FluentValue::from(before + 1)),
+                    ("to", FluentValue::from(limit)),
+                ],
+            ),
+        };
+        entries.push(("all", Some(band), text));
+    }
+    if let Some(&last) = limits.last() {
+        entries.push(("all", Some(limits.len()), days("quran-legend-older", last)));
+    }
+    entries.push(("part", None, i18n.t("quran-legend-part")));
+    entries.push(("none", None, i18n.t("quran-legend-none")));
+
+    rsx! {
+        ul { class: "quran-legend", aria_label: i18n.t("quran-legend"),
+            for (state , band , text) in entries {
+                li { key: "{text}",
+                    span {
+                        class: "quran-swatch",
+                        "data-held": state,
+                        "data-band": band.map(|band| band.to_string()),
+                        aria_hidden: "true",
+                        for pip in 0..band.map_or(0, |band| limits.len() + 1 - band) {
+                            i { key: "{pip}" }
+                        }
+                    }
+                    "{text}"
+                }
+            }
+        }
+    }
+}
+
+/// The direction the person memorises in: the plan's, or else the default.
+fn direction(data: &Quran, app: &AppState) -> Direction {
+    let order = |key: &str| {
+        let mut choices = data.page.directions.iter();
+        choices
+            .find(|choice| choice.key == key)
+            .map(|choice| choice.order)
+    };
+    let planned = app.data.settings.quran_plan.direction.as_deref();
+    planned
+        .and_then(order)
+        .or_else(|| order(&data.page.default_direction))
+        .unwrap_or(Direction::FromEnd)
+}
+
+/// The label of the button that opens the question again.
+fn before_key(app: &AppState) -> &'static str {
+    if app.memorised_before().is_some_and(|held| !held.is_empty()) {
+        "quran-before-change"
+    } else {
+        "quran-before-add"
+    }
+}
+
+/// Pages memorised out of all, with the juz grid and the pages of one juz.
+#[component]
+fn Progress(on_edit: EventHandler<()>) -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let mut chosen_juz = use_signal(|| None::<u32>);
+    let Some(data) = quran::data() else {
+        return rsx! {};
+    };
+    let app = state.read();
+    let (logs, today, mushaf) = (app.quran_logs(), app.today, &data.mushaf);
+    let held = memorised(&logs);
+    let total = mushaf.page_count();
+    let held_pages: Amount = mushaf.amount(&held);
+    let percent = held_pages.hundredths() as f64 / f64::from(total.max(1));
+    let open_juz = chosen_juz().unwrap_or_else(|| mushaf.juz_to_open(&held, direction(data, &app)));
+    let juz_cells = mushaf.juz_cells(&logs, today);
+    let juz_line = juz_cells
+        .iter()
+        .find(|cell| cell.number == open_juz)
+        .map(|cell| {
+            i18n.t_with(
+                "quran-juz-line",
+                &[
+                    ("number", FluentValue::from(cell.number)),
+                    ("held", amount_value(cell.amount)),
+                    ("of", amount_value(cell.of)),
+                ],
+            )
+        });
+    let juz_cells: Vec<GridCell> = juz_cells
+        .into_iter()
+        .map(|cell| grid_cell(&i18n, data, cell, true))
+        .collect();
+    let page_cells: Vec<GridCell> = mushaf
+        .page_cells(open_juz, &logs, today)
+        .into_iter()
+        .map(|cell| grid_cell(&i18n, data, cell, false))
+        .collect();
+
+    rsx! {
+        div { class: "quran-panel",
+            h2 { {i18n.t("quran-progress")} }
+            p { class: "quran-total",
+                span { class: "quran-amount", {i18n.amount(held_pages)} }
+                " "
+                span {
+                    {i18n.t_with("quran-of-total", &[("total", FluentValue::from(total))])}
+                }
+            }
+            div { class: "quran-bar", aria_hidden: "true",
+                span { style: "width:{percent}%" }
+            }
+            Grid {
+                id: "quran-juz",
+                label: i18n.t("quran-juz-grid"),
+                class: "quran-grid quran-juz-grid",
+                cells: juz_cells,
+                open: open_juz,
+                on_pick: move |juz| chosen_juz.set(Some(juz)),
+            }
+            if let Some(line) = juz_line {
+                h3 { class: "quran-juz-line", "{line}" }
+            }
+            // Keyed, so each juz starts its grid at its first page.
+            for juz in [open_juz] {
+                Grid {
+                    key: "{juz}",
+                    id: "quran-page",
+                    label: i18n.t_with("quran-pages-grid", &[("number", FluentValue::from(juz))]),
+                    class: "quran-grid quran-page-grid",
+                    cells: page_cells.clone(),
+                }
+            }
+            Legend {}
+            if !held.is_empty() && !read_only() {
+                button {
+                    r#type: "button",
+                    class: "secondary-button",
+                    id: BEFORE_OPEN,
+                    onclick: move |_| on_edit.call(()),
+                    {i18n.t(before_key(&app))}
+                }
+            }
+        }
+    }
+}
+
+/// Where the surah names and page numbers come from.
+#[component]
+fn Credit() -> Element {
+    let i18n = use_i18n();
+    let Some(data) = quran::data() else {
+        return rsx! {};
+    };
+    let credit = &data.credit;
+    let text = i18n.t_with(
+        "quran-credit",
+        &[
+            ("name", FluentValue::from(credit.name.as_str())),
+            ("licence", FluentValue::from(credit.licence.as_str())),
+        ],
+    );
+
+    rsx! {
+        p { class: "quran-credit",
+            a {
+                href: "{credit.url}",
+                target: "_blank",
+                rel: "noopener noreferrer",
+                ..super::settings::project_link_events(&credit.url),
+                "{text}"
+            }
+        }
+    }
+}
+
+#[component]
+pub fn QuranScreen() -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    let state = use_context::<Signal<AppState>>();
+    // The question shows by itself until it is answered or skipped.
+    let mut asking = use_signal(|| state.read().memorised_before().is_none() && !read_only());
+    let mut first = use_signal(|| true);
+    // The control that takes the focus once the question has left the page.
+    // The button that opens it again can move, so this waits for the redraw.
+    let mut focus_next = use_signal(|| None::<&'static str>);
+    use_effect(move || {
+        if let Some(id) = focus_next() {
+            platform::focus_element(id);
+            focus_next.set(None);
+        }
+    });
+    if !switched_on() {
+        return rsx! {};
+    }
+    let app = state.read();
+    let nothing_held = memorised(&app.quran_logs()).is_empty();
+    let mut edit = move |()| {
+        first.set(false);
+        asking.set(true);
+    };
+
+    rsx! {
+        section { class: "quran-screen",
+            header { class: "settings-page-header",
+                button {
+                    r#type: "button",
+                    class: "icon-button",
+                    id: "quran-back",
+                    aria_label: i18n.t("quran-back"),
+                    title: i18n.t("quran-back"),
+                    onclick: move |_| actions.view(|app| app.show_screen(Screen::Sheet)),
+                    ChevronBack {}
+                }
+                h1 { class: "day-title settings-page-title", {i18n.t("quran-title")} }
+            }
+            if nothing_held && !read_only() {
+                div { class: "quran-panel",
+                    p { {i18n.t("quran-before-why")} }
+                    button {
+                        r#type: "button",
+                        class: "primary-button",
+                        id: BEFORE_OPEN,
+                        onclick: move |_| edit(()),
+                        {i18n.t(before_key(&app))}
+                    }
+                }
+            }
+            Progress { on_edit: edit }
+            Credit {}
+            if asking() {
+                BeforeQuestion {
+                    first: first() && app.memorised_before().is_none(),
+                    on_close: move |()| {
+                        focus_next.set(Some(if first() { "quran-back" } else { BEFORE_OPEN }));
+                        asking.set(false);
+                    },
+                }
+            }
+        }
+    }
+}

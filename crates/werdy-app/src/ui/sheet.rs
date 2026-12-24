@@ -587,7 +587,11 @@ fn DeedRow(row: SheetRow) -> Element {
         li {
             div { class: "deed-row", role: "group", aria_labelledby: "deed-name-{deed_id.0}",
                 div { class: "deed-identity",
-                    span { class: "deed-name", id: "deed-name-{deed_id.0}", "{name}" }
+                    if super::quran::opens_from(&state.read(), deed_id) {
+                        super::quran::DeedLink { deed_id, name: name.clone() }
+                    } else {
+                        span { class: "deed-name", id: "deed-name-{deed_id.0}", "{name}" }
+                    }
                     if let Some(target) = target {
                         CountTag { deed_id, mark, target }
                     }

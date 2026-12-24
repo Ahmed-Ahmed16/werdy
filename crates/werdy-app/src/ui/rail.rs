@@ -28,7 +28,7 @@ impl NavItem {
             ),
             Screen::Settings => matches!(screen, Screen::Settings | Screen::SettingsPage(_)),
             Screen::Support => matches!(screen, Screen::Support | Screen::SupportDashboard),
-            Screen::Sheet => screen == Screen::Sheet,
+            Screen::Sheet => matches!(screen, Screen::Sheet | Screen::Quran),
             own => own == screen,
         }
     }

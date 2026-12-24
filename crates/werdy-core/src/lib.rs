@@ -107,6 +107,7 @@ mod prayer_columns;
 mod prayer_score;
 mod quran;
 mod quran_log;
+mod quran_page;
 mod report;
 mod score;
 mod sheet;
@@ -161,6 +162,7 @@ pub use quran::{
     Revision, mark_after_delete, memorised,
 };
 pub use quran_log::{MAX_FILLED_DEEDS, MAX_LOG_RANGES, QuranLogEntry, QuranLogId, check_log};
+pub use quran_page::{Held, MemorisedPick, QuranCell, days_since, freshness};
 pub use report::{
     Band, DayDot, DeedDay, DeedRank, MissedDeed, Period, PrayerDay, PrayerRow, PrayerSource,
     PrayerTally, RankedDeeds, Report, ReportLead, ScoreBands, SeriesEntry, SlotDeed, SlotScore,

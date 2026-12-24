@@ -7,6 +7,10 @@ cards = ["memorise", "revise", "log", "progress"]
 # What a log can name.
 log_units = ["page", "surah", "juz"]
 
+# The ways to say what was memorised before werdy, top to bottom. "ends" is
+# one field for each of the directions below.
+before_ways = ["ends", "juz", "surahs"]
+
 # The daily amounts offered. "none" pauses new memorisation. "typed" lets the
 # person type a number.
 new_amounts = ["none", "0.5", "1", "2"]

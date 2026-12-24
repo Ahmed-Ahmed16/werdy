@@ -50,6 +50,8 @@ pub struct Page {
     pub cards: Vec<Card>,
     /// What a log can name.
     pub log_units: Vec<LogUnit>,
+    /// The ways to say what was memorised before werdy, top to bottom.
+    pub before_ways: Vec<BeforeWay>,
     /// Daily amounts offered for new memorisation.
     pub new_amounts: Vec<Choice>,
     /// Daily amounts offered for revision.
@@ -85,6 +87,16 @@ pub enum LogUnit {
     Page,
     Surah,
     Juz,
+}
+
+/// A way to say what was memorised before werdy.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum BeforeWay {
+    /// From an end of the mushaf up to a surah.
+    Ends,
+    Juz,
+    Surahs,
 }
 
 /// One daily amount a plan offers, written as a string.
@@ -242,6 +254,7 @@ fn check_page(page: &Page, catalog: &Catalog) -> Result<(), Error> {
     let directions: Vec<&str> = page.directions.iter().map(|one| one.key.as_str()).collect();
     check_list("cards", &page.cards)?;
     check_list("log_units", &page.log_units)?;
+    check_list("before_ways", &page.before_ways)?;
     check_list("new_amounts", &page.new_amounts)?;
     check_list("revise_amounts", &page.revise_amounts)?;
     check_list("directions", &directions)?;

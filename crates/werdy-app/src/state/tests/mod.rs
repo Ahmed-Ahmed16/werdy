@@ -1,4 +1,5 @@
 mod adhkar;
+mod quran;
 mod reminders;
 mod stale_edits;
 

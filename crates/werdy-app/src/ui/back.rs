@@ -21,7 +21,7 @@ enum Tab {
 impl Tab {
     fn shown(screen: Screen) -> Option<Self> {
         match screen {
-            Screen::Sheet | Screen::Adhkar => Some(Self::Today),
+            Screen::Sheet | Screen::Adhkar | Screen::Quran => Some(Self::Today),
             Screen::Reports => Some(Self::Reports),
             Screen::Deeds => Some(Self::Deeds),
             Screen::Support | Screen::SupportDashboard => Some(Self::Support),
@@ -66,6 +66,8 @@ enum Entry {
         list: String,
         dhikr: Option<String>,
     },
+    /// The Quran page under Today (#530).
+    Quran,
 }
 
 impl Entry {
@@ -84,6 +86,7 @@ impl Entry {
                 list: adhkar.list.clone(),
                 dhikr: adhkar.open.clone(),
             }),
+            Screen::Quran => Some(Self::Quran),
             _ => None,
         }
     }
@@ -132,7 +135,7 @@ impl Entry {
             Self::Streak {
                 under_reports: true,
             } => Screen::Reports,
-            Self::Streak { .. } | Self::Adhkar { .. } => Screen::Sheet,
+            Self::Streak { .. } | Self::Adhkar { .. } | Self::Quran => Screen::Sheet,
             Self::Cohort { .. } => Screen::Support,
         }
     }
@@ -140,6 +143,7 @@ impl Entry {
     fn restore(&self, generation: u64, support: &mut SupportUi, adhkar: &mut AdhkarUi) -> Screen {
         match self {
             Self::Settings(page) => Screen::SettingsPage(*page),
+            Self::Quran => Screen::Quran,
             Self::Streak { .. } => Screen::Streak,
             Self::Cohort {
                 id,
@@ -430,6 +434,27 @@ mod tests {
         assert_eq!(screen, Screen::Adhkar);
         assert_eq!(adhkar.list, "evening");
         assert_eq!(adhkar.open.as_deref(), Some("e03"));
+    }
+
+    #[test]
+    fn back_goes_from_the_quran_page_to_today() -> Result<(), werdy_core::Error> {
+        let today = werdy_core::WerdyDay::new(2026, 12, 24)?;
+        let store = werdy_store::MemoryStore::default();
+        let mut app = AppState::start(&store, today, crate::starter::slot_order());
+        app.screen = Screen::Quran;
+        let entry = Entry::shown(&app, &SupportUi::default(), &AdhkarUi::default());
+
+        assert_eq!(entry, Some(Entry::Quran));
+        let mut history = BackHistory::default();
+        assert_eq!(
+            history.on_view(app.screen, entry),
+            vec![Step::Push(Entry::Quran)]
+        );
+        assert_eq!(history.on_view(Screen::Sheet, None), vec![Step::Back(1)]);
+        assert_eq!(Entry::Quran.home(), Screen::Sheet);
+        let restored = Entry::Quran.restore(1, &mut SupportUi::default(), &mut AdhkarUi::default());
+        assert_eq!(restored, Screen::Quran);
+        Ok(())
     }
 
     #[test]
