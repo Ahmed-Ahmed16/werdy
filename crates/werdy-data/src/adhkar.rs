@@ -233,7 +233,13 @@ fn check_groups(adhkar: &Adhkar) -> Result<(), Error> {
         let mut closed = BTreeSet::new();
         let mut current: Option<&str> = None;
         for dhikr in &list.items {
-            let Some(group) = dhikr.group.as_deref().filter(|g| !g.trim().is_empty()) else {
+            // The group names a message, so it holds only what a message id may.
+            let named = |g: &&str| {
+                !g.is_empty()
+                    && g.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            };
+            let Some(group) = dhikr.group.as_deref().filter(named) else {
                 return Err(Error::Group {
                     key: dhikr.key.clone(),
                 });

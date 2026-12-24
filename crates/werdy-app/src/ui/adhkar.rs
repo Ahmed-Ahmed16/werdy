@@ -618,10 +618,13 @@ impl PartialEq for ReaderProp {
 }
 
 /// Scrolls the list to `jump`, then gives the focus.
+/// A jump to a dhikr that opens a group or the hundreds shows its heading too.
 fn jump_script(jump: &Jump) -> String {
     format!(
         "const box = document.querySelector('.adhkar-scroll');\
-         const at = document.getElementById({to});\
+         let at = document.getElementById({to});\
+         const above = at?.previousElementSibling;\
+         if (above?.classList.contains('adhkar-section')) at = above;\
          if (box && at) box.scrollTop += at.getBoundingClientRect().top - box.getBoundingClientRect().top;\
          const focus = {focus};\
          if (focus) document.getElementById(focus)?.focus({{ preventScroll: true }});",

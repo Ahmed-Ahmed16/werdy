@@ -147,10 +147,10 @@ The pictures have a few printing slips, such as «هَذِا اليوم» for «
 
 ## Still open
 
+* The wording the app shows for «الصلاة على النبي»: ___.
+
 Where the owner's second copy (2026-12-24) differs from the tables, waiting on his word. Nothing here is changed yet.
 
 * «أعوذ بكلمات الله التامات» is marked evening only in his copy, but the morning table has it too.
 * His copy has no «اللهم إني أعوذ بك من الهم والحزن» and no «لا إله إلا الله وحده لا شريك له ... (10)». Both stay, in the duas and in the counted group.
 * His morning copy has a shorter «أصبحنا وأصبح الملك لله رب العالمين، اللهم إني أسألك خير هذا اليوم فتحه ونصره ونوره وبركته وهداه...», where the table has the long wording that matches the evening one.
-
-* The wording the app shows for «الصلاة على النبي»: ___.

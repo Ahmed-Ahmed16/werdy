@@ -314,6 +314,17 @@ fn every_list_dhikr_has_a_group_and_the_hundreds_have_none() {
         broken("count = 100\n", "count = 100\ngroup = \"a\"\n"),
         group("h_one")
     );
+    // A group names a message, so a space or a capital is refused.
+    for bad in ["a b", "A", "a-b"] {
+        assert_eq!(
+            broken(
+                "count = 1\ngroup = \"a\"\n",
+                &format!("count = 1\ngroup = \"{bad}\"\n")
+            ),
+            group("m_one"),
+            "{bad}"
+        );
+    }
 }
 
 #[test]
