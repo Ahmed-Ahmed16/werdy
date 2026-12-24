@@ -396,7 +396,7 @@ fn PrayersCard(
                     }
                 }
             }
-            div { class: "cohort-switch", role: "tablist", aria_label: i18n.t("support-periods"),
+            div { class: "cohort-switch cohort-periods", role: "tablist", aria_label: i18n.t("support-periods"),
                 for choice in PERIODS {
                     button {
                         key: "{period_keys(choice).0}",

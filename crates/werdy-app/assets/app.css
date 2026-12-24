@@ -2689,6 +2689,16 @@ main[tabindex="-1"]:focus {
   font-weight: var(--weight-bold);
 }
 
+@media (max-width: 359px) {
+  /* Five chips on one row. */
+  .period-chips { gap: 0; }
+  .period-chip {
+    min-inline-size: var(--touch-min);
+    padding-inline: var(--gap-xs);
+    font-size: var(--size-caption);
+  }
+}
+
 .period-nav,
 .report-row-head {
   display: flex;
@@ -2704,6 +2714,12 @@ main[tabindex="-1"]:focus {
   min-inline-size: 0;
   text-align: center;
   font-weight: var(--weight-semibold);
+}
+
+@media (max-width: 599px) {
+  /* The whole range on one line, between the two arrows. */
+  .period-nav { gap: var(--gap-xs); }
+  .period-dates { font-size: var(--size-caption); }
 }
 
 .period-dates small,
@@ -2764,7 +2780,7 @@ main[tabindex="-1"]:focus {
 }
 
 .report-lead-score[data-band="mid"] {
-  color: var(--mark-partial);
+  color: var(--mark-partial-text);
 }
 
 .report-lead-score[data-band="low"] {
@@ -2776,7 +2792,7 @@ main[tabindex="-1"]:focus {
 }
 
 .report-score[data-band="mid"] {
-  color: var(--mark-partial);
+  color: var(--mark-partial-text);
 }
 
 .report-score[data-band="low"] {
@@ -4794,15 +4810,19 @@ button.report-dot-button:focus-visible {
 }
 .cohort-card-title { margin: 0; font-size: var(--size-title); font-weight: var(--weight-bold); }
 .cohort-switch {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--gap-xs);
   background: var(--track);
   border-radius: var(--radius-control);
   padding: var(--gap-xs);
 }
+/* Equal shares while the words fit, then another row. */
 .cohort-switch button {
+  flex: 1 1 0;
+  max-inline-size: 100%;
+  overflow-wrap: break-word;
+  padding-inline: var(--gap-xs);
   min-height: var(--touch-min);
   border: 0;
   border-radius: calc(var(--radius-control) - 3px);
@@ -4810,6 +4830,9 @@ button.report-dot-button:focus-visible {
   color: var(--text-muted);
   font: inherit;
   font-size: var(--size-label);
+}
+.cohort-periods button {
+  white-space: nowrap;
 }
 .cohort-switch button[aria-selected="true"] {
   background: var(--surface);
@@ -4907,7 +4930,7 @@ button.report-dot-button:focus-visible {
   line-height: 1.1;
 }
 .cohort-summary strong[data-tone="good"] { color: var(--mark-done); }
-.cohort-summary strong[data-tone="mid"] { color: var(--mark-partial); }
+.cohort-summary strong[data-tone="mid"] { color: var(--mark-partial-text); }
 .cohort-summary strong[data-tone="low"] { color: var(--danger); }
 .cohort-tile-label { display: flex; align-items: center; gap: var(--gap-s); min-width: 0; }
 .cohort-tile-icon {

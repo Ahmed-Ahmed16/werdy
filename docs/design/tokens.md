@@ -25,6 +25,7 @@ UI text is not a token: it lives in Fluent files per language and feature, `loca
 | `on-mark-done` | `#FFFFFF` | `#08140D` | Check icon on Done |
 | `mark-partial` | `#E9A92E` | `#F0B64D` | Partial mark, middle days |
 | `on-mark-partial` | `#3B2A00` | `#2A1D00` | Half circle icon on Partial |
+| `mark-partial-text` | `#A06D00` | `#F0B64D` | A percentage in the middle band, written as text |
 | `mark-missed` | `#C2413A` | `#E5736A` | Missed mark, low days |
 | `on-mark-missed` | `#FFFFFF` | `#1C0705` | Cross icon on Missed |
 | `mark-open` | `#8A958E` (outline) | `#7C8983` (outline) | Open deeds and today in progress, always dashed or outlined, never filled |

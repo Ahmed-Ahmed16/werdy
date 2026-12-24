@@ -173,6 +173,18 @@ fn check_palette_contrast(
             );
         }
     }
+    // Large bold percentages: WCAG asks 3 to 1 of large text.
+    let ink = tokens.get("mark-partial-text").expect("amber ink exists");
+    for background in surfaces {
+        let ground = tokens.get(background).expect("background token exists");
+        for (theme, first, second) in [("light", &ink.0, &ground.0), ("dark", &ink.1, &ground.1)] {
+            let ratio = contrast(first, second).expect("valid hex colours");
+            assert!(
+                ratio >= 3.0,
+                "{palette} {theme} mark-partial-text on {background}: {ratio:.2}"
+            );
+        }
+    }
 }
 
 /// Returns raw colours written as hex, rgb or hsl.
@@ -198,7 +210,7 @@ fn raw_colours(css: &str) -> Vec<String> {
 #[test]
 fn every_colour_token_has_its_light_and_dark_value_in_css() {
     let tokens = colour_tokens();
-    assert_eq!(tokens.len(), 22, "colour table rows in tokens.md");
+    assert_eq!(tokens.len(), 23, "colour table rows in tokens.md");
     for (name, light, dark) in tokens {
         let property = format!("--{name}");
         assert!(has_declaration(
@@ -355,6 +367,73 @@ fn the_cohort_button_stops_floating_on_the_narrowest_phones() {
         ".cohort-fab",
         ("position", "static")
     ));
+}
+
+/// The mark's amber is too light to read as text on a light page. The marks
+/// keep it; a percentage written in amber uses the darker ink.
+#[test]
+fn amber_percentages_use_the_text_ink() {
+    for selector in [
+        r#".report-lead-score[data-band="mid"]"#,
+        r#".report-score[data-band="mid"]"#,
+        r#".cohort-summary strong[data-tone="mid"]"#,
+    ] {
+        assert!(
+            rule_body(APP_CSS, selector).is_some_and(|body| has_declaration(
+                body,
+                "color",
+                "var(--mark-partial-text)"
+            )),
+            "{selector}"
+        );
+    }
+}
+
+/// Five period chips need less padding to share one row on a 320px phone.
+#[test]
+fn the_report_periods_share_one_row_on_the_narrowest_phones() {
+    for (selector, declaration) in [
+        (".period-chips", ("gap", "0")),
+        (".period-chip", ("padding-inline", "var(--gap-xs)")),
+        // A short word such as "Year" still gets a 44px wide target.
+        (".period-chip", ("min-inline-size", "var(--touch-min)")),
+        (".period-chip", ("font-size", "var(--size-caption)")),
+    ] {
+        assert!(
+            media_rule_has(APP_CSS, "(max-width: 359px)", selector, declaration),
+            "{selector}"
+        );
+    }
+}
+
+#[test]
+fn the_report_date_range_is_small_enough_for_one_line_on_a_phone() {
+    for (selector, declaration) in [
+        (".period-nav", ("gap", "var(--gap-xs)")),
+        (".period-dates", ("font-size", "var(--size-caption)")),
+    ] {
+        assert!(
+            media_rule_has(APP_CSS, "(max-width: 599px)", selector, declaration),
+            "{selector}"
+        );
+    }
+}
+
+/// Equal columns made "Yesterday" run into "3 days" on a 320px phone. A tab
+/// keeps at least its own words, and a row that is full wraps.
+#[test]
+fn switch_tabs_wrap_instead_of_running_into_each_other() {
+    let bar = rule_body(APP_CSS, ".cohort-switch").expect("switch");
+    assert!(has_declaration(bar, "display", "flex"));
+    assert!(has_declaration(bar, "flex-wrap", "wrap"));
+    let tab = rule_body(APP_CSS, ".cohort-switch button").expect("switch tab");
+    assert!(has_declaration(tab, "flex", "1 1 0"));
+    assert!(has_declaration(tab, "max-inline-size", "100%"));
+    assert!(has_declaration(tab, "overflow-wrap", "break-word"));
+    assert!(!has_declaration(tab, "min-inline-size", "0"));
+    let period = rule_body(APP_CSS, ".cohort-periods button").expect("period tab");
+    assert!(has_declaration(period, "white-space", "nowrap"));
+    assert!(include_str!("ui/cohort.rs").contains(r#"class: "cohort-switch cohort-periods""#));
 }
 
 #[test]

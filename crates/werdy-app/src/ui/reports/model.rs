@@ -17,8 +17,13 @@ use crate::ui::context::I18n;
 pub(crate) fn range_text(i18n: &I18n, first: WerdyDay, last: WerdyDay) -> String {
     let (start_year, start_month, start_day) = first.date_parts();
     let (end_year, end_month, end_day) = last.date_parts();
+    let key = if start_year == end_year {
+        "reports-range-one-year"
+    } else {
+        "reports-range"
+    };
     i18n.t_with(
-        "reports-range",
+        key,
         &[
             ("startDay", FluentValue::from(start_day)),
             (
@@ -330,6 +335,27 @@ pub(super) fn short_date(i18n: &I18n, day: WerdyDay) -> String {
             ),
         ],
     )
+}
+
+/// The series without its opening months that say nothing: no deed was due
+/// in them, they have no note, and they come before the first mark. Only what
+/// is listed changes, never a total: a month left out has nothing due.
+pub(super) fn from_first_record<'a>(
+    series: &'a [SeriesEntry],
+    noted_days: &BTreeSet<WerdyDay>,
+    first_marked: Option<WerdyDay>,
+) -> &'a [SeriesEntry] {
+    let start = series.iter().position(|entry| match entry {
+        SeriesEntry::Day { .. } => true,
+        SeriesEntry::Month {
+            year, month, score, ..
+        } => {
+            score.due > 0
+                || entry_is_noted(entry, noted_days)
+                || first_marked.is_some_and(|first| first.year_month() <= (*year, *month))
+        }
+    });
+    &series[start.unwrap_or(series.len())..]
 }
 
 pub(super) fn entry_is_noted(entry: &SeriesEntry, noted_days: &BTreeSet<WerdyDay>) -> bool {

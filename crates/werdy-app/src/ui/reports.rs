@@ -25,9 +25,10 @@ pub(super) mod model;
 use model::{
     InlineDayStripContent, SelectedPrayerCell, ShareCell, band_name, change_line, day_bar_strip,
     day_in_bounds, deed_name, detail_label, entry_is_noted, entry_label, find_prayer_cell,
-    grid_density, habit_name_key, percent_text, prayer_cell_strip, prayer_deeds, prayer_dot_style,
-    range_text, retain_selected_day, retain_selected_prayer, series_label, share_cell, short_date,
-    toggle_day_selection, toggle_prayer_selection, toggle_slot_selection, trend_sign,
+    from_first_record, grid_density, habit_name_key, percent_text, prayer_cell_strip, prayer_deeds,
+    prayer_dot_style, range_text, retain_selected_day, retain_selected_prayer, series_label,
+    share_cell, short_date, toggle_day_selection, toggle_prayer_selection, toggle_slot_selection,
+    trend_sign,
 };
 
 const PERIODS: [(Period, &str); 5] = [
@@ -90,7 +91,7 @@ pub fn ReportsScreen() -> Element {
                         div { class: "report-layout",
                             section { class: "report-surface", id: "report-overview", tabindex: "-1", aria_label: i18n.t("reports-overview"),
                                 Headline { report: Rc::clone(&report), steps_back, fresh }
-                                DaysBlock { report: Rc::clone(&report), show_today: steps_back == 0 }
+                                DaysBlock { report: Rc::clone(&report), show_today: steps_back == 0, first_marked }
                                 LoggedOnTime { report: Rc::clone(&report) }
                             }
                             section { class: "report-surface", id: "report-deed-section", tabindex: "-1", aria_label: i18n.t("reports-deeds"),
@@ -239,26 +240,28 @@ fn TodayLink() -> Element {
 /// A coloured bar per day for short periods, a bar per month for long ones.
 /// The numbers sit in each bar's label and in the list under the legend.
 #[component]
-fn DaysBlock(report: Rc<Report>, show_today: bool) -> Element {
+fn DaysBlock(report: Rc<Report>, show_today: bool, first_marked: Option<WerdyDay>) -> Element {
     let i18n = use_i18n();
     let by_day = report
         .series
         .iter()
         .all(|entry| matches!(entry, SeriesEntry::Day { .. }));
     let signs = by_day && !report.noted_days.is_empty();
+    // A long period may start months before the first record.
+    let listed = from_first_record(&report.series, &report.noted_days, first_marked);
     rsx! {
         section { class: "report-block",
             h2 { class: "report-block-title", {i18n.t("reports-series")} }
             if by_day {
                 DayBars { report: Rc::clone(&report), show_today }
             } else {
-                Series { entries: report.series.clone(), noted_days: report.noted_days.clone(), late_noted_days: report.late_noted_days.clone(), show_today: false }
+                Series { entries: listed.to_vec(), noted_days: report.noted_days.clone(), late_noted_days: report.late_noted_days.clone(), show_today: false }
             }
             BandLegend { report: Rc::clone(&report), signs }
             details { class: "report-numbers",
                 summary { {i18n.t("reports-show-numbers")} }
                 ul {
-                    for (index, entry) in report.series.iter().enumerate() {
+                    for (index, entry) in listed.iter().enumerate() {
                         li { key: "{index}", {entry_label(&i18n, entry, &report.noted_days, &report.late_noted_days)} }
                     }
                 }
@@ -1732,6 +1735,66 @@ mod tests {
         assert!(html.contains("لون الخانة"));
         assert!(html.contains("report-dot\" role=\"img\" data-kind=\"low\""));
         assert!(html.contains("report-dot\" role=\"img\" data-kind=\"none\""));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn opening_months_with_nothing_to_say_are_not_listed() {
+        use super::model::from_first_record;
+
+        let month = |number, due| SeriesEntry::Month {
+            year: 2026,
+            month: number,
+            score: Score {
+                earned: Default::default(),
+                due,
+                percent: (due > 0).then_some(0),
+            },
+            band: None,
+        };
+        let first = |series: &[SeriesEntry]| match series.first() {
+            Some(SeriesEntry::Month { month, .. }) => Some(*month),
+            _ => None,
+        };
+        let may = WerdyDay::new(2026, 5, 3).unwrap();
+        let none = BTreeSet::new();
+
+        // Nothing due before May: the list starts at the first mark.
+        let quiet = [month(3, 0), month(4, 0), month(5, 9), month(6, 0)];
+        let listed = from_first_record(&quiet, &none, Some(may));
+        assert_eq!((first(listed), listed.len()), (Some(5), 2));
+        // Deeds due before the first mark count in the average, so they stay.
+        let due = [month(3, 0), month(4, 9), month(5, 9)];
+        assert_eq!(first(from_first_record(&due, &none, Some(may))), Some(4));
+        // A note is a record too.
+        let noted = BTreeSet::from([WerdyDay::new(2026, 4, 1).unwrap()]);
+        assert_eq!(first(from_first_record(&quiet, &noted, Some(may))), Some(4));
+        // Nothing ever marked: only months with something due are listed.
+        assert_eq!(first(from_first_record(&due, &none, None)), Some(4));
+        assert!(from_first_record(&quiet[..2], &none, None).is_empty());
+    }
+
+    #[test]
+    fn the_year_list_starts_at_the_first_record() {
+        let html = rendered_for(&["five_prayers"], "en", Some(25), Period::Year);
+        assert!(!html.contains("no deeds due"), "{html}");
+        assert!(html.contains("November 2026:"), "{html}");
+    }
+
+    #[test]
+    fn a_range_inside_one_year_names_the_year_once() {
+        let week = rendered(&["quran"], "en", Some(25));
+        assert!(week.contains("23 November to 29 November 2026"), "{week}");
+        let arabic = rendered(&["quran"], "ar", Some(25));
+        assert!(
+            arabic.contains("من 23 نوفمبر إلى 29 نوفمبر 2026"),
+            "{arabic}"
+        );
+        let year = rendered_for(&["quran"], "en", Some(25), Period::Year);
+        assert!(
+            year.contains("30 November 2025 to 29 November 2026"),
+            "{year}"
+        );
     }
 
     #[test]
