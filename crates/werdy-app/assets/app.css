@@ -5440,6 +5440,7 @@ button.report-dot-button:focus-visible {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
   padding: 0 var(--page-gutter) var(--gap-l);
 }
 
@@ -5541,6 +5542,28 @@ button.report-dot-button:focus-visible {
 
 .adhkar-finished button {
   align-self: stretch;
+}
+
+.adhkar-finished p,
+.adhkar-offered {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--size-label);
+}
+
+.adhkar-offered {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  padding: 0;
+  list-style: none;
+}
+
+.adhkar-offered li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap-s);
 }
 
 .adhkar-seal {

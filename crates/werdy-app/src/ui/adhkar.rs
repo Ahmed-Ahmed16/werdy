@@ -4,6 +4,7 @@
 
 mod card;
 mod counter;
+mod finished;
 mod head;
 mod list;
 #[cfg(test)]
@@ -14,7 +15,7 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
-use werdy_core::{ListDhikr, ListProgress, WerdyDay, without_tashkil};
+use werdy_core::{DeedId, ListDhikr, ListProgress, WerdyDay, without_tashkil};
 use werdy_data::adhkar::{Adhkar, Dhikr, List};
 use werdy_store::AdhkarPhone;
 
@@ -141,6 +142,8 @@ struct Reader {
     chosen: Signal<Option<Part>>,
     /// The last needed dhikr was just reached, so the list opens on the panel.
     to_panel: Signal<bool>,
+    /// The deeds the panel's button marked since the day began.
+    marked_here: Signal<Vec<DeedId>>,
 }
 
 impl Reader {
@@ -256,6 +259,26 @@ impl Reader {
         self.ui.write().open = Some(key.to_owned());
     }
 
+    /// Marks the open deeds of the list done, then keeps the focus on the
+    /// panel, whose button goes away.
+    fn mark_deeds(mut self, actions: Actions) {
+        let open: Vec<DeedId> = self
+            .state
+            .peek()
+            .adhkar_offer(self.list)
+            .iter()
+            .filter(|row| !row.is_done())
+            .map(|row| row.deed)
+            .collect();
+        let (list, day) = (self.list, self.reading.peek().day);
+        actions.change(move |app| app.mark_adhkar_done(list, day));
+        self.marked_here.set(open);
+        self.jump.set(Jump {
+            to: PANEL_ID.to_owned(),
+            focus: Some(PANEL_ID.to_owned()),
+        });
+    }
+
     /// From the counter back to the list.
     fn close_counter(mut self) {
         self.reading.write().stop_move();
@@ -353,6 +376,7 @@ pub fn AdhkarScreen() -> Element {
     let mut jump = use_signal(Jump::default);
     let chosen = use_signal(|| ui.peek().at_hundreds.then_some(Part::Hundreds));
     let mut to_panel = use_signal(|| false);
+    let mut marked_here = use_signal(Vec::new);
     use_page(reading, phone);
 
     let data = adhkar::data();
@@ -368,6 +392,7 @@ pub fn AdhkarScreen() -> Element {
         jump,
         chosen,
         to_panel,
+        marked_here,
     });
 
     // The first view of the list, once.
@@ -390,6 +415,7 @@ pub fn AdhkarScreen() -> Element {
         let day = reading.read().day;
         if *shown_day.peek() != day {
             shown_day.set(day);
+            marked_here.set(Vec::new());
             let mut ui = ui;
             ui.write().open = None;
             jump.set(Jump {
