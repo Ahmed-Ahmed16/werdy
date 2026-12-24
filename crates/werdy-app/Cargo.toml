@@ -27,6 +27,8 @@ serde_json = { version = "1.0.145", features = ["raw_value"] }
 
 [dev-dependencies]
 dioxus-ssr = "0.7.10"
+# Events a test can fire, to click through a page as a person would.
+dioxus-html = { version = "0.7.10", default-features = false, features = ["serialize"] }
 werdy-bench = { path = "../werdy-bench" }
 fluent-syntax = "0.12.0"
 

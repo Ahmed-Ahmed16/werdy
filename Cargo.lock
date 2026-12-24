@@ -6242,6 +6242,7 @@ name = "werdy-app"
 version = "0.9.0"
 dependencies = [
  "dioxus",
+ "dioxus-html",
  "dioxus-ssr",
  "fluent-bundle",
  "fluent-syntax",
