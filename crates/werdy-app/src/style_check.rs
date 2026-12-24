@@ -291,6 +291,51 @@ fn mark_touch_sized(css: &str, selector: &str) -> bool {
     })
 }
 
+/// `anywhere` lets a column shrink below its longest word, so a weekday split
+/// in two on a 320px phone. The tools move to their own row instead.
+#[test]
+fn the_date_heading_wraps_the_tools_before_it_splits_a_word() {
+    let dates = rule_body(APP_CSS, ".day-dates").expect("date column");
+    assert!(has_declaration(dates, "overflow-wrap", "break-word"));
+    assert!(!has_declaration(dates, "min-inline-size", "0"));
+    let nav = rule_body(APP_CSS, ".day-nav").expect("date and arrows");
+    assert!(has_declaration(nav, "flex", "1 1 0"));
+    assert!(!has_declaration(nav, "min-inline-size", "0"));
+    let row = rule_body(APP_CSS, ".day-header-row").expect("header row");
+    assert!(has_declaration(row, "flex-wrap", "wrap"));
+}
+
+#[test]
+fn the_wide_slot_strip_wraps_instead_of_cutting_a_chip() {
+    for (property, value) in [
+        ("flex-wrap", "wrap"),
+        ("-webkit-mask-image", "none"),
+        ("mask-image", "none"),
+    ] {
+        assert!(
+            media_rule_has(
+                APP_CSS,
+                "(min-width: 840px)",
+                ".slot-strip",
+                (property, value)
+            ),
+            "{property}"
+        );
+    }
+}
+
+/// Seven 44px days need the card's own padding and no gaps on a 375px phone.
+#[test]
+fn week_strip_days_use_the_full_card_width() {
+    let body = rule_body(APP_CSS, ".week-ribbon-mobile").expect("week strip");
+    assert!(has_declaration(body, "gap", "0"));
+    assert!(has_declaration(
+        body,
+        "margin-inline",
+        "calc(-1 * var(--gap-s))"
+    ));
+}
+
 #[test]
 fn responsive_rules_cover_phone_tablet_and_wide_web() {
     let tablet = media_block(APP_CSS, "(min-width: 600px)").expect("tablet rules");

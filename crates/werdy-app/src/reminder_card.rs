@@ -14,6 +14,8 @@ pub struct CardContext {
     pub needs_home_screen: bool,
     pub signed_in: bool,
     pub saved_location: bool,
+    /// The install banner is on screen. One helper card shows at a time.
+    pub install_offered: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -53,6 +55,7 @@ pub fn card_needs(context: CardContext) -> Option<CardNeeds> {
         || context.dismissed
         || !context.first_run_complete
         || context.welcome
+        || context.install_offered
         || context.permission_denied
         || (!context.supported && !context.needs_home_screen)
     {
@@ -103,6 +106,7 @@ mod tests {
         needs_home_screen: false,
         signed_in: true,
         saved_location: true,
+        install_offered: false,
     };
 
     #[test]
@@ -168,6 +172,13 @@ mod tests {
                 "unsupported",
                 CardContext {
                     supported: false,
+                    ..READY
+                },
+            ),
+            (
+                "install banner showing",
+                CardContext {
+                    install_offered: true,
                     ..READY
                 },
             ),

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use werdy_core::{DailySheet, DeedId, SheetRow, SheetSlot, SlotKey, Weekday, WerdyDay};
+use werdy_core::{
+    DailySheet, DeedId, SheetRow, SheetSlot, SlotKey, TodaySummary, Weekday, WerdyDay,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct SlotProgress {
@@ -210,6 +212,13 @@ pub fn folds_on_its_own(slot: &SheetSlot, yellow: &[DeedId]) -> bool {
     slot.all_entered && !slot.rows.iter().any(|row| yellow.contains(&row.deed_id))
 }
 
+/// Whether today has nothing left: every expected deed is done or missed, and
+/// there is at least one. A partial mark may be a count still going up, and a
+/// line that appears then would move the stepper between two taps.
+pub fn day_is_clear(summary: &TodaySummary) -> bool {
+    summary.open == 0 && summary.partial == 0 && summary.done + summary.missed > 0
+}
+
 /// The fold button opens all sections only when every section is folded.
 pub fn fold_all_opens(open: &[bool]) -> bool {
     !open.is_empty() && open.iter().all(|open| !open)
@@ -271,6 +280,28 @@ mod tests {
             added_later: false,
             target: None,
             tag: None,
+        }
+    }
+
+    #[test]
+    fn a_day_is_clear_only_when_marked_deeds_leave_none_open() {
+        let day = |done, partial, open, missed| TodaySummary {
+            done,
+            partial,
+            open,
+            missed,
+        };
+        for (summary, clear) in [
+            // No deeds are expected, so there is nothing to finish.
+            (day(0, 0, 0, 0), false),
+            (day(2, 0, 1, 0), false),
+            (day(3, 0, 0, 0), true),
+            // A missed deed has its mark, so nothing is left.
+            (day(2, 0, 0, 1), true),
+            // A partial deed may be a count still going up, so not yet.
+            (day(0, 1, 0, 2), false),
+        ] {
+            assert_eq!(day_is_clear(&summary), clear, "{summary:?}");
         }
     }
 

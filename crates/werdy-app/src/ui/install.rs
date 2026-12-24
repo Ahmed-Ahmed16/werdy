@@ -94,6 +94,12 @@ impl Install {
         has_something_to_show(self.hint(), (self.failed)())
     }
 
+    /// Asks the browser again. A failure from an earlier try is over by then.
+    async fn recheck(mut self) {
+        self.failed.set(false);
+        self.browser.set(check().await);
+    }
+
     async fn prompt(mut self) {
         let shown = dioxus::document::eval(PROMPT).join::<bool>().await;
         self.failed.set(!matches!(shown, Ok(true)));
@@ -104,13 +110,15 @@ impl Install {
 #[cfg(target_arch = "wasm32")]
 pub(super) fn use_install() -> Install {
     let mut browser = use_signal(BrowserInstall::default);
-    let failed = use_signal(|| false);
+    let mut failed = use_signal(|| false);
     use_future(move || async move {
         loop {
             browser.set(check().await);
             if dioxus::document::eval(OFFERED).await.is_err() {
                 break;
             }
+            // A new offer, or an install: an earlier failure no longer holds.
+            failed.set(false);
         }
     });
     Install { browser, failed }
@@ -166,19 +174,53 @@ fn local_storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
 }
 
+/// The sheet banner's state. The shell holds it, so the browser is asked once
+/// and the reminder card can wait while the banner is up.
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy)]
+pub struct Banner {
+    install: Install,
+    closed: Signal<bool>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Banner {
+    pub(super) fn showing(&self) -> bool {
+        !(self.closed)() && self.install.visible()
+    }
+
+    fn close(mut self) {
+        if let Some(storage) = local_storage() {
+            // Best effort: a blocked store only means it shows again later.
+            let _ = storage.set_item(BANNER_CLOSED_KEY, "1");
+        }
+        self.closed.set(true);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn provide_banner() {
+    let install = use_install();
+    let closed = use_signal(|| {
+        local_storage()
+            .is_some_and(|storage| matches!(storage.get_item(BANNER_CLOSED_KEY), Ok(Some(_))))
+    });
+    use_context_provider(|| Banner { install, closed });
+}
+
 /// Install banner on the daily sheet, so people find it without opening Settings.
 #[cfg(target_arch = "wasm32")]
 #[component]
 pub fn InstallBanner() -> Element {
     let i18n = super::context::use_i18n();
-    let install = use_install();
-    let mut closed = use_signal(|| {
-        local_storage()
-            .is_some_and(|storage| matches!(storage.get_item(BANNER_CLOSED_KEY), Ok(Some(_))))
-    });
-    if closed() || !install.visible() {
+    let banner = use_context::<Banner>();
+    // The shell keeps the state, so look again each time Today opens: werdy may
+    // have been installed from Settings or from the browser menu since.
+    use_future(move || banner.install.recheck());
+    if !banner.showing() {
         return rsx! {};
     }
+    let install = banner.install;
     rsx! {
         section { class: "install-banner", aria_label: i18n.t("install-title"),
             div { class: "install-banner-text",
@@ -186,13 +228,7 @@ pub fn InstallBanner() -> Element {
                 InstallBody { install }
             }
             button { class: "install-banner-close", aria_label: i18n.t("install-close"),
-                onclick: move |_| {
-                    if let Some(storage) = local_storage() {
-                        // Best effort: a blocked store only means it shows again later.
-                        let _ = storage.set_item(BANNER_CLOSED_KEY, "1");
-                    }
-                    closed.set(true);
-                },
+                onclick: move |_| banner.close(),
                 "\u{00D7}"
             }
         }
@@ -235,6 +271,19 @@ mod tests {
         for (name, input, expected) in cases {
             assert_eq!(install_hint(input), expected, "{name}");
         }
+    }
+
+    /// Chrome's menu can install while Today is open. The app only looks
+    /// again when the page says so.
+    #[test]
+    fn the_page_tells_the_app_when_it_has_been_installed() {
+        let page = include_str!("../../index.html");
+        let handler = page
+            .split("addEventListener(\"appinstalled\"")
+            .nth(1)
+            .and_then(|rest| rest.split("});").next())
+            .unwrap_or_default();
+        assert!(handler.contains("new Event(\"werdyinstall\")"), "{handler}");
     }
 
     #[test]

@@ -1122,6 +1122,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     use_context_provider(|| clock_slot);
     #[cfg(target_arch = "wasm32")]
     reminders::provide_web_reminder_device();
+    #[cfg(target_arch = "wasm32")]
+    install::provide_banner();
     sheet::provide_fold_choices(state.peek().today);
     let cohort_version = use_signal(|| 0_u32);
     let account_status = use_context::<Signal<crate::account::runtime::AccountView>>();
