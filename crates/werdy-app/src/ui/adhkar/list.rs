@@ -6,7 +6,8 @@ use fluent_bundle::FluentValue;
 
 use super::finished::FinishedPanel;
 use super::{
-    HUNDREDS_ID, ReaderProp, TOP_ID, Words, jump_script, line_id, part_name, row_id, times, words,
+    HUNDREDS_ID, ReaderProp, TOP_ID, UNDO_ID, Words, jump_script, line_id, part_name, row_id,
+    times, words,
 };
 use crate::adhkar::{self, Part};
 use crate::ui::context::use_i18n;
@@ -127,38 +128,36 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
             }
             QuranCredit {}
         }
-        if progress.can_undo() || !finished || can_check_all {
-            div { class: "adhkar-dock",
-                if progress.can_undo() {
-                    button {
-                        r#type: "button",
-                        class: "secondary-button adhkar-undo",
-                        onclick: move |_| reader.undo(),
-                        LineIcon { path: line::UNDO }
-                        span { {i18n.t("adhkar-undo")} }
+        // Every button keeps its place: a disabled one is unseen but keeps
+        // its room, so a second tap never lands on another button.
+        div { class: "adhkar-dock",
+            button {
+                r#type: "button",
+                class: "secondary-button adhkar-undo",
+                id: UNDO_ID,
+                disabled: !progress.can_undo(),
+                onclick: move |_| reader.undo(),
+                LineIcon { path: line::UNDO }
+                span { {i18n.t("adhkar-undo")} }
+            }
+            button {
+                r#type: "button",
+                class: "secondary-button adhkar-all",
+                disabled: !can_check_all,
+                onclick: move |_| reader.check_all(here),
+                {i18n.t("adhkar-check-all")}
+            }
+            button {
+                r#type: "button",
+                class: "primary-button adhkar-go",
+                disabled: finished,
+                onclick: move |_| {
+                    let order = reader.order();
+                    if let Some(key) = reader.progress().resume(&order) {
+                        reader.open_counter(key);
                     }
-                }
-                if can_check_all {
-                    button {
-                        r#type: "button",
-                        class: "secondary-button adhkar-all",
-                        onclick: move |_| reader.check_all(here),
-                        {i18n.t("adhkar-check-all")}
-                    }
-                }
-                if !finished {
-                    button {
-                        r#type: "button",
-                        class: "primary-button adhkar-go",
-                        onclick: move |_| {
-                            let order = reader.order();
-                            if let Some(key) = reader.progress().resume(&order) {
-                                reader.open_counter(key);
-                            }
-                        },
-                        "{go}"
-                    }
-                }
+                },
+                "{go}"
             }
         }
     }

@@ -5698,27 +5698,28 @@ button.report-dot-button:focus-visible {
   min-width: 0;
 }
 
-/* Quiet beside the gold button. It takes the row when that button is gone. */
+/* Quiet beside the gold button. */
 .adhkar-all {
   min-height: var(--touch-min);
   white-space: nowrap;
 }
 
-.adhkar-dock > .adhkar-all:last-child {
-  flex: 1;
+/* Unseen, but its room stays, so no button moves under a second tap. */
+.adhkar-dock > button:disabled {
+  visibility: hidden;
 }
 
 /* Three buttons on a narrow phone: less padding, and Undo is its arrow. */
 @media (max-width: 420px) {
-  .adhkar-dock:has(.adhkar-all) > button {
+  .adhkar-dock > button {
     padding-inline: var(--gap-s);
   }
 
-  .adhkar-dock:has(.adhkar-all) .adhkar-undo {
+  .adhkar-dock .adhkar-undo {
     min-width: var(--touch-min);
   }
 
-  .adhkar-dock:has(.adhkar-all) .adhkar-undo span {
+  .adhkar-dock .adhkar-undo span {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
