@@ -6225,6 +6225,11 @@ span.quran-cell {
   min-block-size: var(--mark-icon);
 }
 
+/* An unchosen juz has its number in the middle of the box. */
+.quran-pick .quran-pick-mark:empty {
+  display: none;
+}
+
 .quran-pick-mark .icon {
   inline-size: var(--mark-icon);
   block-size: var(--mark-icon);

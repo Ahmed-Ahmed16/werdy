@@ -3,18 +3,20 @@
 // A set of one range is meant, not the numbers in it.
 #![allow(clippy::single_range_in_vec_init, clippy::unwrap_used)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
 use werdy_core::{Deed, Direction, HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
 use werdy_store::{Digits, MemoryStore, Store};
 
-use super::direction;
+use super::{QuranScreen, QuranSwitch, QuranUi, direction};
 use crate::account::AccountStore;
 use crate::account::storage::MemoryVault;
 use crate::platform::DataMode;
 use crate::state::{AppState, Screen};
+use crate::ui::context::Actions;
+use crate::ui::sharing::ReadOnlyRecords;
 use crate::ui::{Shell, StoreHandle, start_app_state};
 
 #[derive(Clone)]
@@ -98,7 +100,12 @@ fn shell(
     });
     let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { mode });
     dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
+    drawn(&dom)
+}
+
+/// The page's HTML, without what a reader does not see.
+fn drawn(dom: &VirtualDom) -> String {
+    dioxus_ssr::render(dom)
         .replace(['\u{2068}', '\u{2069}'], "")
         .replace("&#39;", "'")
 }
@@ -263,4 +270,148 @@ fn the_memorising_direction_comes_from_the_plan_or_else_the_data() {
         app.data.settings.quran_plan.direction = Some(planned.into());
         assert_eq!(direction(data, &app), expected, "{planned}");
     }
+}
+
+thread_local! {
+    static HELD: Cell<Option<(Signal<AppState>, Signal<QuranUi>)>> = const { Cell::new(None) };
+}
+
+fn day() -> werdy_core::WerdyDay {
+    werdy_core::WerdyDay::new(2026, 12, 1).unwrap()
+}
+
+/// The page on its own, with a hold on its state so that a test can change it
+/// while the page is open.
+#[component]
+fn Alone() -> Element {
+    use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+    let store = use_hook(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+    let state = use_signal(|| {
+        let mut app = AppState::start(store.as_ref(), day(), crate::starter::slot_order());
+        app.data.settings.language = "en".into();
+        app.screen = Screen::Quran;
+        app
+    });
+    let store = use_signal(|| store);
+    use_context_provider(|| state);
+    use_context_provider(|| Actions::new(state, store));
+    use_context_provider(|| QuranSwitch::of(DataMode::Demo));
+    let ui = use_context_provider(|| {
+        Signal::new(QuranUi {
+            opener: Some("quran-open-1".into()),
+        })
+    });
+    HELD.set(Some((state, ui)));
+    let screen = state.read().screen;
+    rsx! {
+        if screen == Screen::Quran {
+            QuranScreen {}
+        }
+    }
+}
+
+/// The page, drawn once, and its state and opener.
+fn alone() -> (VirtualDom, Signal<AppState>, Signal<QuranUi>) {
+    let mut dom = VirtualDom::new(Alone);
+    dom.rebuild_in_place();
+    let (state, ui) = HELD.get().unwrap();
+    (dom, state, ui)
+}
+
+/// Changes the state, then draws what changed.
+fn change(dom: &mut VirtualDom, mut state: Signal<AppState>, edit: impl FnOnce(&mut AppState)) {
+    dom.in_runtime(|| edit(&mut state.write()));
+    dom.render_immediate(&mut dioxus::core::NoOpMutations);
+}
+
+#[test]
+fn an_answer_that_arrives_does_not_turn_the_open_question_into_another() {
+    let (mut dom, state, _) = alone();
+    let asked = drawn(&dom);
+    assert!(asked.contains(">Skip<"), "{asked}");
+
+    change(&mut dom, state, |app| {
+        let log = QuranLog {
+            kind: QuranLogKind::Before,
+            day: None,
+            ranges: last_juz(),
+        };
+        let entry = QuranLogEntry::new(QuranLogId::BEFORE, log, Vec::new(), app.today);
+        app.data
+            .set_quran_log(QuranLogId::BEFORE, Some(entry.unwrap()), 1)
+            .unwrap();
+    });
+
+    let after = drawn(&dom);
+    assert!(after.contains("quran-amount\">23<"), "it arrived: {after}");
+    assert!(after.contains(">Skip<"), "{after}");
+    assert!(!after.contains(">Cancel<"), "{after}");
+    assert!(after.contains("disabled=true>Save<"), "{after}");
+}
+
+// Otherwise the focus would jump to the deed or the card much later.
+#[test]
+fn only_leaving_for_today_keeps_what_gets_the_focus_back() {
+    for (to, kept) in [
+        (Screen::Sheet, true),
+        (Screen::Reports, false),
+        (Screen::Settings, false),
+    ] {
+        let (mut dom, state, ui) = alone();
+
+        change(&mut dom, state, |app| app.show_screen(to));
+
+        assert_eq!(
+            dom.in_runtime(|| ui.peek().opener.is_some()),
+            kept,
+            "{to:?}"
+        );
+    }
+}
+
+/// A watched person's sheet, inside an app that has the page switched on.
+#[component]
+fn Watched() -> Element {
+    use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+    use_context_provider(|| Signal::new("morning"));
+    use_context_provider(|| QuranSwitch::of(DataMode::Demo));
+    use_context_provider(|| Signal::new(QuranUi::default()));
+    let records = use_hook(|| {
+        let catalog = crate::editor_data::catalog().unwrap();
+        let rule = crate::starter::rule(catalog.deed("quran_reading").unwrap()).unwrap();
+        let mut records = werdy_store::OwnerData {
+            first_run_complete: true,
+            ..Default::default()
+        };
+        let id = records.next_deed_id();
+        records.last_deed_id = id.0;
+        records.deeds.push(Deed::new(id, day(), rule));
+        records.starter_keys.insert(id, "quran_reading".into());
+        let log = QuranLog {
+            kind: QuranLogKind::Before,
+            day: None,
+            ranges: last_juz(),
+        };
+        let entry = QuranLogEntry::new(QuranLogId::BEFORE, log, Vec::new(), day());
+        records
+            .set_quran_log(QuranLogId::BEFORE, Some(entry.unwrap()), 1)
+            .unwrap();
+        records
+    });
+    rsx! {
+        ReadOnlyRecords { records, language: "en", today: day() }
+    }
+}
+
+#[test]
+fn a_watched_persons_sheet_has_no_way_into_the_page() {
+    let mut dom = VirtualDom::new(Watched);
+    dom.rebuild_in_place();
+    // The watched records land after the first draw.
+    dom.render_immediate(&mut dioxus::core::NoOpMutations);
+    let sheet = drawn(&dom);
+
+    assert!(sheet.contains("deed-name-1"), "{sheet}");
+    assert!(!sheet.contains("class=\"quran-open\""), "{sheet}");
+    assert!(!sheet.contains("class=\"quran-card\""), "{sheet}");
 }

@@ -45,6 +45,13 @@ pub struct QuranUi {
     opener: Option<String>,
 }
 
+impl QuranUi {
+    /// Nothing gets the focus back: the page was left some other way.
+    pub fn forget(&mut self) {
+        self.opener = None;
+    }
+}
+
 fn open(mut ui: Signal<QuranUi>, actions: Actions, opener: &str) {
     ui.write().opener = Some(opener.to_owned());
     actions.view(|app| app.show_screen(Screen::Quran));
@@ -65,7 +72,10 @@ fn focus_back(mut ui: Signal<QuranUi>, id: String) -> impl FnMut(MountedEvent) {
 /// Whether the name of this deed's row opens the page: a starter deed for the
 /// Quran, on the owner's own sheet.
 pub fn opens_from(app: &AppState, deed: DeedId) -> bool {
-    let (true, false, Some(data)) = (switched_on(), read_only(), quran::data()) else {
+    if !switched_on() || read_only() {
+        return false;
+    }
+    let Some(data) = quran::data() else {
         return false;
     };
     let deeds = &data.page.deeds;
@@ -116,14 +126,11 @@ pub fn QuranCard() -> Element {
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
     let ui = use_context::<Signal<QuranUi>>();
+    if !switched_on() || read_only() {
+        return rsx! {};
+    }
     let app = state.read();
-    let (true, false, true, true, Some(data)) = (
-        switched_on(),
-        read_only(),
-        app.is_today(),
-        app.quran_started(),
-        quran::data(),
-    ) else {
+    let (true, true, Some(data)) = (app.is_today(), app.quran_started(), quran::data()) else {
         return rsx! {};
     };
     let line = held_line(&i18n, data, &memorised(&app.quran_logs()));
@@ -399,9 +406,21 @@ pub fn QuranScreen() -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
-    // The question shows by itself until it is answered or skipped.
-    let mut asking = use_signal(|| state.read().memorised_before().is_none() && !read_only());
-    let mut first = use_signal(|| true);
+    // Whether the question is open, and then whether the page asked it by
+    // itself, which it does until it is answered or skipped. That stays so
+    // while it is open, whatever arrives.
+    let mut asking =
+        use_signal(|| (state.read().memorised_before().is_none() && !read_only()).then_some(true));
+    // Left for anywhere but Today, nothing there takes the focus later.
+    let mut ui = use_context::<Signal<QuranUi>>();
+    use_drop(move || {
+        let to_today = state
+            .try_peek()
+            .is_ok_and(|app| app.screen == Screen::Sheet);
+        if !to_today && let Ok(mut ui) = ui.try_write() {
+            ui.forget();
+        }
+    });
     // The control that takes the focus once the question has left the page.
     // The button that opens it again can move, so this waits for the redraw.
     let mut focus_next = use_signal(|| None::<&'static str>);
@@ -416,10 +435,7 @@ pub fn QuranScreen() -> Element {
     }
     let app = state.read();
     let nothing_held = memorised(&app.quran_logs()).is_empty();
-    let mut edit = move |()| {
-        first.set(false);
-        asking.set(true);
-    };
+    let mut edit = move |()| asking.set(Some(false));
 
     rsx! {
         section { class: "quran-screen",
@@ -449,12 +465,12 @@ pub fn QuranScreen() -> Element {
             }
             Progress { on_edit: edit }
             Credit {}
-            if asking() {
+            if let Some(first) = asking() {
                 BeforeQuestion {
-                    first: first() && app.memorised_before().is_none(),
+                    first,
                     on_close: move |()| {
-                        focus_next.set(Some(if first() { "quran-back" } else { BEFORE_OPEN }));
-                        asking.set(false);
+                        focus_next.set(Some(if first { "quran-back" } else { BEFORE_OPEN }));
+                        asking.set(None);
                     },
                 }
             }

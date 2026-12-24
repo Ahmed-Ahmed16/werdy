@@ -10,8 +10,9 @@ use werdy_data::quran::{BeforeWay, Quran};
 
 use super::super::context::{I18n, use_actions, use_i18n};
 use super::super::icons::{CheckIcon, HalfIcon};
+use super::super::summary::StatusBanner;
 use crate::i18n::{Language, amount_value};
-use crate::state::AppState;
+use crate::state::{Answered, AppState};
 use crate::{platform, quran};
 
 const DIALOG: &str = "quran-question";
@@ -28,6 +29,13 @@ fn surah_name(i18n: &I18n, data: &Quran, number: u32) -> String {
     format!("{}. {}", i18n.num(number), name.unwrap_or_default())
 }
 
+/// The choices for a saved answer.
+fn saved_pick(saved: Option<&HalfAyahs>) -> MemorisedPick {
+    quran::data().map_or_else(MemorisedPick::default, |data| {
+        MemorisedPick::from_saved(&data.mushaf, saved.cloned().unwrap_or_default())
+    })
+}
+
 /// `first` is the question as the page asks it by itself, which can be
 /// skipped. Opened again, it can be cancelled.
 #[component]
@@ -35,12 +43,10 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
-    let pick = use_signal(|| {
-        let held = state.peek().memorised_before().cloned().unwrap_or_default();
-        quran::data().map_or_else(MemorisedPick::default, |data| {
-            MemorisedPick::from_saved(&data.mushaf, held)
-        })
-    });
+    // The answer the question shows. Saving never writes over a newer one.
+    let mut opened_with = use_signal(|| state.peek().memorised_before().cloned());
+    let mut pick = use_signal(|| saved_pick(opened_with.peek().as_ref()));
+    let mut changed = use_signal(|| false);
     use_effect(|| platform::show_modal(DIALOG));
     let Some(data) = quran::data() else {
         return rsx! {};
@@ -54,8 +60,22 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
         let held = held.clone();
         move |_| {
             let held = held.clone();
-            actions.change_with_store(|app, store| app.save_memorised_before(store, held));
-            close();
+            // Stays so when today's date cannot be read and nothing runs.
+            let mut answered = Answered::default();
+            actions.change_with_store(|app, store| {
+                answered = app.save_memorised_before(store, opened_with.peek().as_ref(), held);
+            });
+            match answered {
+                Answered::Saved => close(),
+                Answered::Changed => {
+                    let newer = state.peek().memorised_before().cloned();
+                    pick.set(saved_pick(newer.as_ref()));
+                    opened_with.set(newer);
+                    changed.set(true);
+                }
+                // The status line says why, and the choices stay.
+                Answered::NotSaved => {}
+            }
         }
     };
 
@@ -95,6 +115,10 @@ pub fn BeforeQuestion(first: bool, on_close: EventHandler<()>) -> Element {
                 }
             }
             div { class: "quran-question-foot",
+                StatusBanner {}
+                if changed() {
+                    p { class: "status-banner", role: "alert", {i18n.t("quran-before-changed")} }
+                }
                 p { role: "status",
                     {i18n.t_with("quran-before-total", &[("pages", amount_value(data.mushaf.amount(&held)))])}
                 }

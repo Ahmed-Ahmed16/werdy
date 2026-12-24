@@ -6,7 +6,8 @@
 use werdy_core::{HalfAyahs, Mark, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
 use werdy_store::{MemoryStore, QuranPlan, Store};
 
-use super::{TestResult, started, today};
+use super::{BrokenStore, TestResult, started, today};
+use crate::state::{Answered, SaveStatus};
 
 fn before(held: HalfAyahs) -> Result<QuranLogEntry, Box<dyn std::error::Error>> {
     let log = QuranLog {
@@ -36,9 +37,11 @@ fn what_was_memorised_before_is_one_log_without_a_day_or_a_deed() -> TestResult 
     assert_eq!(state.memorised_before(), None);
     assert!(!state.quran_started());
 
-    state.save_memorised_before(&store, HalfAyahs::new([0..14]));
+    let first = HalfAyahs::new([0..14]);
+    let answered = state.save_memorised_before(&store, None, first.clone());
+    assert_eq!(answered, Answered::Saved);
     state.save_to(&store);
-    state.save_memorised_before(&store, HalfAyahs::new([0..20]));
+    state.save_memorised_before(&store, Some(&first), HalfAyahs::new([0..20]));
     state.save_to(&store);
 
     assert_eq!(saved(&store)?, [before(HalfAyahs::new([0..20]))?]);
@@ -84,6 +87,90 @@ fn skipping_never_replaces_an_answer_that_arrived_meanwhile() -> TestResult {
     Ok(())
 }
 
+/// Another tab or phone answers while the question is open here.
+fn answer_elsewhere(store: &MemoryStore, held: HalfAyahs, at: u64) -> TestResult {
+    let mut elsewhere = store.load()?.ok_or("nothing saved")?;
+    elsewhere.set_quran_log(QuranLogId::BEFORE, Some(before(held)?), at)?;
+    store.save(&elsewhere)?;
+    Ok(())
+}
+
+/// Saving from a question that opened with `opened_with`, after `newer`
+/// arrived: nothing is written, and saving again on purpose works.
+fn saving_over(
+    store: &MemoryStore,
+    state: &mut crate::state::AppState,
+    opened_with: Option<HalfAyahs>,
+    chosen: HalfAyahs,
+    newer: HalfAyahs,
+) -> TestResult {
+    let answered = state.save_memorised_before(store, opened_with.as_ref(), chosen.clone());
+    state.save_to(store);
+
+    assert_eq!(saved(store)?, [before(newer.clone())?]);
+    assert_eq!(answered, Answered::Changed);
+    assert_eq!(state.memorised_before(), Some(&newer), "it is shown");
+
+    let answered = state.save_memorised_before(store, Some(&newer), chosen.clone());
+    state.save_to(store);
+    assert_eq!(answered, Answered::Saved);
+    assert_eq!(saved(store)?, [before(chosen)?]);
+    Ok(())
+}
+
+#[test]
+fn saving_an_empty_question_never_erases_an_answer_that_arrived_meanwhile() -> TestResult {
+    let store = MemoryStore::default();
+    let mut state = started(&store)?;
+    state.save_to(&store);
+    let newer = HalfAyahs::new([0..14]);
+    answer_elsewhere(&store, newer.clone(), 1)?;
+
+    saving_over(&store, &mut state, None, HalfAyahs::default(), newer)
+}
+
+#[test]
+fn saving_choices_never_replaces_an_answer_that_arrived_meanwhile() -> TestResult {
+    let store = MemoryStore::default();
+    let mut state = started(&store)?;
+    state.save_to(&store);
+    let newer = HalfAyahs::new([0..14]);
+    answer_elsewhere(&store, newer.clone(), 1)?;
+
+    saving_over(&store, &mut state, None, HalfAyahs::new([0..30]), newer)
+}
+
+#[test]
+fn a_reopened_question_never_replaces_a_newer_answer() -> TestResult {
+    let store = MemoryStore::default();
+    let mut state = started(&store)?;
+    let opened_with = HalfAyahs::new([0..20]);
+    state.save_memorised_before(&store, None, opened_with.clone());
+    state.save_to(&store);
+    let newer = HalfAyahs::new([0..14]);
+    answer_elsewhere(&store, newer.clone(), u64::MAX / 2)?;
+
+    saving_over(
+        &store,
+        &mut state,
+        Some(opened_with),
+        HalfAyahs::new([0..30]),
+        newer,
+    )
+}
+
+#[test]
+fn nothing_is_saved_when_the_records_cannot_be_read() -> TestResult {
+    let mut state = started(&MemoryStore::default())?;
+
+    let answered = state.save_memorised_before(&BrokenStore, None, HalfAyahs::new([0..14]));
+
+    assert_eq!(answered, Answered::NotSaved);
+    assert_eq!(state.save_status, SaveStatus::LoadFailed);
+    assert_eq!(state.memorised_before(), None);
+    Ok(())
+}
+
 #[test]
 fn a_new_answer_wins_over_a_saved_one_dated_ahead_of_this_phone() -> TestResult {
     let store = MemoryStore::default();
@@ -98,7 +185,10 @@ fn a_new_answer_wins_over_a_saved_one_dated_ahead_of_this_phone() -> TestResult 
     )?;
     store.save(&elsewhere)?;
 
-    state.save_memorised_before(&store, HalfAyahs::new([0..30]));
+    // The question opens with it, so a new answer is meant to replace it.
+    state.reload_from(&store);
+    let shown = state.memorised_before().cloned();
+    state.save_memorised_before(&store, shown.as_ref(), HalfAyahs::new([0..30]));
     state.save_to(&store);
 
     let records = store.load()?.ok_or("nothing saved")?;

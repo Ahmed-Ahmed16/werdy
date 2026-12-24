@@ -106,6 +106,7 @@ quran-before-total = سيُعلَّم محفوظًا: { $pages } { $pages ->
         [many] صفحةً
        *[other] صفحة
     }
+quran-before-changed = تغيّر هذا من جهاز آخر. راجعه ثم احفظ مرة أخرى.
 quran-before-save = حفظ
 quran-before-skip = تخطَّ
 quran-before-cancel = إلغاء

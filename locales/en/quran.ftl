@@ -62,6 +62,7 @@ quran-before-total = Marked as memorised: { $pages ->
         [one] { $pages } page
        *[other] { $pages } pages
     }
+quran-before-changed = This changed on another device. Check it, then save again.
 quran-before-save = Save
 quran-before-skip = Skip
 quran-before-cancel = Cancel

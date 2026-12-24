@@ -5,6 +5,19 @@ use werdy_store::{QuranPlan, Store};
 
 use super::{AppState, SaveStatus};
 
+/// What became of an answer to "what had you already memorised".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Answered {
+    /// Nothing was written: the saved data or today's date could not be read.
+    #[default]
+    NotSaved,
+    /// It is in the records.
+    Saved,
+    /// Another tab or phone answered while the question was open, so nothing
+    /// was written.
+    Changed,
+}
+
 impl AppState {
     /// Everything logged on the page.
     pub fn quran_logs(&self) -> Vec<QuranLog> {
@@ -27,10 +40,22 @@ impl AppState {
     }
 
     /// Saves what was memorised before werdy. It has no day and changes no
-    /// deed. The caller saves the records.
-    pub fn save_memorised_before(&mut self, store: &dyn Store, held: HalfAyahs) {
-        if self.read_newest(store) {
-            self.write_memorised_before(held);
+    /// deed. `opened_with` is the answer the question showed when it opened:
+    /// another one saved since is kept. The caller saves the records.
+    pub fn save_memorised_before(
+        &mut self,
+        store: &dyn Store,
+        opened_with: Option<&HalfAyahs>,
+        held: HalfAyahs,
+    ) -> Answered {
+        if !self.read_newest(store) {
+            Answered::NotSaved
+        } else if self.memorised_before() != opened_with {
+            Answered::Changed
+        } else if self.write_memorised_before(held) {
+            Answered::Saved
+        } else {
+            Answered::NotSaved
         }
     }
 
@@ -50,7 +75,8 @@ impl AppState {
         !owner_changed && self.save_status != SaveStatus::LoadFailed
     }
 
-    fn write_memorised_before(&mut self, ranges: HalfAyahs) {
+    /// Whether the answer is now in the records.
+    fn write_memorised_before(&mut self, ranges: HalfAyahs) -> bool {
         let log = QuranLog {
             kind: QuranLogKind::Before,
             day: None,
@@ -67,5 +93,6 @@ impl AppState {
         if saved.is_none() {
             self.save_status = SaveStatus::SaveFailed;
         }
+        saved.is_some()
     }
 }
