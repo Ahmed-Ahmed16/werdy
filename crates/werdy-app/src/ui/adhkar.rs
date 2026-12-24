@@ -58,13 +58,38 @@ impl AdhkarUi {
 #[derive(Clone)]
 pub struct AdhkarHandle(pub Rc<AdhkarPhone>);
 
-/// The words to show for a dhikr, and whether they are only its name.
-fn words(dhikr: &Dhikr, tashkil: bool) -> (String, bool) {
+/// What one dhikr shows.
+struct Words {
+    /// The name, as a heading above the words of a named dhikr.
+    name: Option<String>,
+    text: String,
+    /// `text` is only the name.
+    name_only: bool,
+}
+
+fn words(dhikr: &Dhikr, tashkil: bool) -> Words {
+    let text = || {
+        if tashkil {
+            dhikr.text.clone()
+        } else {
+            without_tashkil(&dhikr.text)
+        }
+    };
     match &dhikr.full_text {
-        // Approved wording is shown as it is written.
-        Some(full) => (full.clone(), false),
-        None if tashkil => (dhikr.text.clone(), dhikr.name_only),
-        None => (without_tashkil(&dhikr.text), dhikr.name_only),
+        // Approved wording is shown as its source writes each form.
+        Some(full) => Words {
+            name: Some(text()),
+            text: match &dhikr.plain_text {
+                Some(plain) if !tashkil => plain.clone(),
+                _ => full.clone(),
+            },
+            name_only: false,
+        },
+        None => Words {
+            name: None,
+            text: text(),
+            name_only: dhikr.name_only,
+        },
     }
 }
 
@@ -119,6 +144,8 @@ struct Jump {
 const TOP_ID: &str = "adhkar-hint";
 const PANEL_ID: &str = "adhkar-finished";
 const HUNDREDS_ID: &str = "adhkar-part-hundreds";
+/// The Undo of the list's bottom bar.
+const UNDO_ID: &str = "adhkar-undo";
 
 fn row_id(key: &str) -> String {
     format!("adhkar-row-{key}")
@@ -138,8 +165,10 @@ struct Reader {
     reading: Signal<Reading>,
     phone: Signal<Rc<AdhkarPhone>>,
     jump: Signal<Jump>,
-    /// The part the list was last sent to, until the next action.
+    /// The part the person chose, until a dhikr's count changes.
     chosen: Signal<Option<Part>>,
+    /// A part button already chose where the list opens.
+    placed: Signal<bool>,
     /// The last needed dhikr was just reached, so the list opens on the panel.
     to_panel: Signal<bool>,
     /// The deeds the panel's button marked since the day began.
@@ -174,7 +203,8 @@ impl Reader {
         }
     }
 
-    /// Runs one action on the list with today's date.
+    /// Runs one action on the list with today's date. `None` when it was
+    /// dropped, for want of a date or because the day turned.
     fn act<T>(
         mut self,
         action: impl FnOnce(&mut Reading, &AdhkarPhone, WerdyDay, Listing<'_>) -> T,
@@ -186,8 +216,17 @@ impl Reader {
             dhikr: &order,
         };
         let phone = self.phone.peek().clone();
-        self.chosen.set(None);
-        Some(action(&mut self.reading.write(), &phone, today, listing))
+        let said = self.reading.peek().said.0;
+        let result = action(&mut self.reading.write(), &phone, today, listing);
+        let reading = self.reading.peek();
+        if reading.new_day {
+            return None;
+        }
+        // Only a count is told, and after one the part follows the reading.
+        if reading.said.0 != said {
+            self.chosen.set(None);
+        }
+        Some(result)
     }
 
     fn finished(self) -> bool {
@@ -225,10 +264,57 @@ impl Reader {
         });
     }
 
-    /// The circle of one line.
+    /// The part on screen: the open dhikr's, else the one last asked for,
+    /// else the one Continue would open.
+    fn here(self) -> Part {
+        let part = |key: &str| adhkar::part_of(&self.data.hundreds, key);
+        self.ui
+            .read()
+            .open
+            .as_deref()
+            .map(part)
+            .or((self.chosen)())
+            .or_else(|| self.progress().resume(&self.order()).map(part))
+            .unwrap_or(Part::Main)
+    }
+
+    /// Every dhikr of one part, in shown order.
+    fn part_lines(self, part: Part) -> Vec<ListDhikr> {
+        let mut order = self.order();
+        order.retain(|dhikr| adhkar::part_of(&self.data.hundreds, &dhikr.key) == part);
+        order
+    }
+
+    /// Marks every dhikr of one part read, and stays on that part. The focus
+    /// leaves the button, which goes away.
+    fn check_all(mut self, part: Part) {
+        let lines = self.part_lines(part);
+        let applied =
+            self.act(|reading, phone, today, list| reading.check_all(phone, today, list, &lines));
+        if applied.is_none() {
+            return;
+        }
+        self.chosen.set(Some(part));
+        let (to, focus) = if self.finished() {
+            (PANEL_ID, PANEL_ID)
+        } else {
+            ("", UNDO_ID)
+        };
+        self.jump.set(Jump {
+            to: to.to_owned(),
+            focus: Some(focus.to_owned()),
+        });
+    }
+
+    /// The circle of one line. The list stays on the part of that line.
     fn check(mut self, key: &str) {
         let was_finished = self.finished();
-        self.act(|reading, phone, today, list| reading.check(phone, today, list, key));
+        let applied =
+            self.act(|reading, phone, today, list| reading.check(phone, today, list, key));
+        if applied.is_some() {
+            let part = adhkar::part_of(&self.data.hundreds, key);
+            self.chosen.set(Some(part));
+        }
         if !was_finished && self.finished() {
             self.jump.set(Jump {
                 to: PANEL_ID.to_owned(),
@@ -255,7 +341,7 @@ impl Reader {
 
     fn open_counter(mut self, key: &str) {
         self.reading.write().open_counter();
-        self.chosen.set(None);
+        self.placed.set(false);
         self.ui.write().open = Some(key.to_owned());
     }
 
@@ -298,6 +384,7 @@ impl Reader {
     fn show_part(mut self, part: Part) {
         self.close_counter();
         self.chosen.set(Some(part));
+        self.placed.set(true);
         let progress = self.progress();
         let order = self.order();
         let mut mine = order
@@ -374,7 +461,8 @@ pub fn AdhkarScreen() -> Element {
     let phone = use_signal(|| handle.0.clone());
     let mut reading = use_signal(|| Reading::open(&handle.0, state.peek().today));
     let mut jump = use_signal(Jump::default);
-    let chosen = use_signal(|| ui.peek().at_hundreds.then_some(Part::Hundreds));
+    let mut chosen = use_signal(|| ui.peek().at_hundreds.then_some(Part::Hundreds));
+    let placed = use_signal(|| false);
     let mut to_panel = use_signal(|| false);
     let mut marked_here = use_signal(Vec::new);
     use_page(reading, phone);
@@ -391,6 +479,7 @@ pub fn AdhkarScreen() -> Element {
         phone,
         jump,
         chosen,
+        placed,
         to_panel,
         marked_here,
     });
@@ -416,6 +505,7 @@ pub fn AdhkarScreen() -> Element {
         if *shown_day.peek() != day {
             shown_day.set(day);
             marked_here.set(Vec::new());
+            chosen.set(None);
             let mut ui = ui;
             ui.write().open = None;
             jump.set(Jump {
@@ -432,7 +522,7 @@ pub fn AdhkarScreen() -> Element {
             return;
         }
         // A part button or a new day already chose where the list opens.
-        let placed = chosen.peek().is_some() || reading.peek().new_day;
+        let placed = *placed.peek() || reading.peek().new_day;
         if let (None, Some(left), false) = (&open, was_open.peek().clone(), placed) {
             let panel = std::mem::replace(&mut *to_panel.write(), false);
             jump.set(if panel {

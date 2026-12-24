@@ -221,3 +221,45 @@ fn the_plain_form_drops_the_tashkil_and_the_kashida_and_nothing_else() {
         "\u{622}\u{623}\u{625}\u{649}\u{629} \u{63F}\u{641}\u{653}\u{654}\u{655}\u{671}\u{60C}.";
     assert_eq!(without_tashkil(kept), kept);
 }
+
+#[test]
+fn check_all_is_the_same_as_tapping_every_unread_circle() {
+    let list = [dhikr("a", 7), dhikr("b", 1), dhikr("c", 3)];
+    let mut tapped = ListProgress::default();
+    taps(&mut tapped, &list, "a", 2);
+    tapped.toggle_read(&list, "b");
+    let mut all = tapped.clone();
+
+    tapped.toggle_read(&list, "a");
+    tapped.toggle_read(&list, "c");
+    all.check_all(&list);
+
+    for line in &list {
+        assert_eq!(all.count(line), line.target, "{}", line.key);
+    }
+    // A circle gives the same earlier count back either way.
+    for key in ["a", "b", "c"] {
+        tapped.toggle_read(&list, key);
+        all.toggle_read(&list, key);
+    }
+    for line in &list {
+        assert_eq!(all.count(line), tapped.count(line), "{}", line.key);
+    }
+}
+
+#[test]
+fn one_undo_takes_back_all_of_a_check_all_and_nothing_before_it() {
+    let list = [dhikr("a", 100), dhikr("b", 3), dhikr("c", 1)];
+    let mut progress = ListProgress::default();
+    taps(&mut progress, &list, "a", 40);
+    taps(&mut progress, &list, "b", 1);
+    let before: Vec<u32> = list.iter().map(|line| progress.count(line)).collect();
+
+    progress.check_all(&list);
+    assert_eq!(progress.undo(&list).as_deref(), Some("a"));
+
+    let after: Vec<u32> = list.iter().map(|line| progress.count(line)).collect();
+    assert_eq!(after, before);
+    assert_eq!(progress.undo(&list).as_deref(), Some("b"));
+    assert_eq!(progress.count(&list[1]), 0);
+}

@@ -6,7 +6,8 @@ use fluent_bundle::FluentValue;
 
 use super::finished::FinishedPanel;
 use super::{
-    HUNDREDS_ID, ReaderProp, TOP_ID, jump_script, line_id, part_name, row_id, times, words,
+    HUNDREDS_ID, ReaderProp, TOP_ID, UNDO_ID, Words, jump_script, line_id, part_name, row_id,
+    times, words,
 };
 use crate::adhkar::{self, Part};
 use crate::ui::context::use_i18n;
@@ -35,6 +36,11 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
         }
     });
 
+    let here = reader.here();
+    let can_check_all = reader
+        .part_lines(here)
+        .iter()
+        .any(|dhikr| !progress.is_read(dhikr));
     let next = progress
         .resume(&order)
         .map(|key| adhkar::part_of(&data.hundreds, key));
@@ -59,13 +65,17 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                 {
                     let read = progress.is_read(line);
                     let count = progress.count(line);
-                    let (text, name_only) = words(dhikr, tashkil);
+                    let Words {
+                        name,
+                        text,
+                        name_only,
+                    } = words(dhikr, tashkil);
                     let number = shown[..=index].iter().filter(|(at, _)| at == part).count();
                     let label = i18n.t_with(
                         "adhkar-dhikr",
                         &[
                             ("number", FluentValue::from(number)),
-                            ("text", FluentValue::from(text.clone())),
+                            ("text", FluentValue::from(name.clone().unwrap_or_else(|| text.clone()))),
                         ],
                     );
                     let heading = *part == Part::Hundreds && number == 1;
@@ -102,6 +112,9 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                                     class: "adhkar-line",
                                     id: line_id(&dhikr.key),
                                     onclick: move |_| reader.open_counter(&open_key),
+                                    if let Some(name) = &name {
+                                        span { class: "adhkar-name", lang: "ar", dir: "rtl", "{name}" }
+                                    }
                                     span { class: "adhkar-text", lang: "ar", dir: "rtl", "{text}" }
                                     small { "{detail}" }
                                 }
@@ -113,31 +126,66 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                     }
                 }
             }
+            QuranCredit {}
         }
-        if progress.can_undo() || !finished {
-            div { class: "adhkar-dock",
-                if progress.can_undo() {
-                    button {
-                        r#type: "button",
-                        class: "secondary-button adhkar-undo",
-                        onclick: move |_| reader.undo(),
-                        LineIcon { path: line::UNDO }
-                        span { {i18n.t("adhkar-undo")} }
+        // Every button keeps its place: a disabled one is unseen but keeps
+        // its room, so a second tap never lands on another button.
+        div { class: "adhkar-dock",
+            button {
+                r#type: "button",
+                class: "secondary-button adhkar-undo",
+                id: UNDO_ID,
+                disabled: !progress.can_undo(),
+                onclick: move |_| reader.undo(),
+                LineIcon { path: line::UNDO }
+                span { {i18n.t("adhkar-undo")} }
+            }
+            button {
+                r#type: "button",
+                class: "secondary-button adhkar-all",
+                disabled: !can_check_all,
+                onclick: move |_| reader.check_all(here),
+                {i18n.t("adhkar-check-all")}
+            }
+            button {
+                r#type: "button",
+                class: "primary-button adhkar-go",
+                disabled: finished,
+                onclick: move |_| {
+                    let order = reader.order();
+                    if let Some(key) = reader.progress().resume(&order) {
+                        reader.open_counter(key);
                     }
-                }
-                if !finished {
-                    button {
-                        r#type: "button",
-                        class: "primary-button adhkar-go",
-                        onclick: move |_| {
-                            let order = reader.order();
-                            if let Some(key) = reader.progress().resume(&order) {
-                                reader.open_counter(key);
-                            }
-                        },
-                        "{go}"
-                    }
-                }
+                },
+                "{go}"
+            }
+        }
+    }
+}
+
+/// Names and links the source of the Quran words, as its licence asks.
+#[component]
+fn QuranCredit() -> Element {
+    let i18n = use_i18n();
+    let Some(credit) = adhkar::data().and_then(|data| data.quran_credit.as_ref()) else {
+        return rsx! {};
+    };
+    let text = i18n.t_with(
+        "adhkar-quran-credit",
+        &[
+            ("name", FluentValue::from(credit.name.as_str())),
+            ("licence", FluentValue::from(credit.licence.as_str())),
+        ],
+    );
+
+    rsx! {
+        p { class: "quran-credit",
+            a {
+                href: "{credit.url}",
+                target: "_blank",
+                rel: "noopener noreferrer",
+                ..crate::ui::settings::project_link_events(&credit.url),
+                "{text}"
             }
         }
     }
