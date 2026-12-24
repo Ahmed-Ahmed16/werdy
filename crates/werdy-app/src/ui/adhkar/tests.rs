@@ -305,11 +305,54 @@ fn each_group_has_its_heading_above_its_first_dhikr_in_both_languages() {
             ..list_page(Vec::new())
         });
         assert_eq!(headings(&html), expected, "{list}");
-        // The first heading comes before the first dhikr of its group.
-        let first = html.find("adhkar-section").expect("a heading");
-        let row = html.find("class=\"adhkar-row\"").expect("a row");
-        assert!(first < row, "{list}");
+        // Each heading sits right above the first dhikr of its group.
+        let data = crate::adhkar::data().expect("adhkar");
+        let items = &data
+            .lists
+            .iter()
+            .find(|l| l.key == list)
+            .expect("list")
+            .items;
+        let mut firsts: Vec<&str> = items
+            .iter()
+            .enumerate()
+            .filter(|(at, item)| *at == 0 || items[at - 1].group != item.group)
+            .map(|(_, item)| item.key.as_str())
+            .collect();
+        firsts.push(&data.hundreds.items[0].key);
+        let after: Vec<String> = html
+            .split("</h2>")
+            .skip(1)
+            .take(firsts.len())
+            .map(|rest| {
+                let row = rest.split('>').next().unwrap_or_default();
+                row.split("id=\"")
+                    .nth(1)
+                    .and_then(|id| id.split('"').next())
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
+        let expected: Vec<String> = firsts.iter().map(|key| row_id(key)).collect();
+        assert_eq!(after, expected, "{list}");
     }
+}
+
+#[test]
+fn a_jump_to_the_first_dhikr_of_a_group_shows_its_heading() {
+    let script = jump_script(&Jump {
+        to: row_id("m08"),
+        focus: Some(UNDO_ID.to_owned()),
+    });
+    assert!(script.contains("previousElementSibling"), "{script}");
+    assert!(
+        script.contains("classList.contains('adhkar-section')"),
+        "{script}"
+    );
+    assert!(
+        script.contains(UNDO_ID),
+        "the focus still goes where it was asked"
+    );
 }
 
 #[test]
