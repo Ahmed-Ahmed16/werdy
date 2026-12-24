@@ -194,12 +194,14 @@ fn DeedListRow(deed: Deed) -> Element {
     }
 }
 
-fn error_key(error: EditorError) -> &'static str {
+pub(super) fn error_key(error: EditorError) -> &'static str {
     match error {
         EditorError::EmptyName => "editor-error-empty-name",
         EditorError::NameTooLong => "editor-error-name-too-long",
         EditorError::NoWeekday => "editor-error-no-weekday",
         EditorError::InvalidTarget => "editor-error-invalid-target",
+        EditorError::TargetNotAmount => "editor-error-target-not-amount",
+        EditorError::FractionTarget => "editor-error-whole-target",
         EditorError::MissingDeed => "editor-error-missing-deed",
         EditorError::LockedDeed => "editor-error-locked-deed",
         EditorError::StarterAlreadyTracked => "editor-error-starter-already-tracked",
@@ -252,6 +254,11 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
     let units = catalog.units.clone();
     let first_range = ranges.first().and_then(|choice| choice.range().ok());
     let selected = draft();
+    let types_target = state.read().types_target(
+        selected.target_typed.as_deref(),
+        selected.target_amount,
+        &selected.target_unit,
+    );
     let archived = {
         let app = state.read();
         id.and_then(|id| app.data.deeds.iter().find(|deed| deed.id == id))
@@ -335,9 +342,13 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
                 p { class: "deeds-meta", {i18n.t("editor-target-help")} }
                 if selected.target_enabled {
                     div { class: "target-controls",
-                        button { class: "step-button", aria_label: i18n.t("editor-target-minus"), onclick: move |_| { let amount = werdy_core::decrease_target_amount(draft().target_amount); draft.write().target_amount = amount; }, "−" }
-                        output { {i18n.amount(selected.target_amount)} }
-                        button { class: "step-button", aria_label: i18n.t("editor-target-plus"), onclick: move |_| { let amount = werdy_core::increase_target_amount(draft().target_amount); draft.write().target_amount = amount; }, "+" }
+                        button { class: "step-button", aria_label: i18n.t("editor-target-minus"), onclick: move |_| draft.write().step_target(false), "−" }
+                        if types_target {
+                            TargetInput { value: selected.target_typed.clone().unwrap_or_else(|| i18n.amount(selected.target_amount)), oninput: move |text| draft.write().target_typed = Some(text) }
+                        } else {
+                            output { {i18n.amount(selected.target_amount)} }
+                        }
+                        button { class: "step-button", aria_label: i18n.t("editor-target-plus"), onclick: move |_| draft.write().step_target(true), "+" }
                         label { class: "editor-label", r#for: "target-unit", {i18n.t("editor-unit")} }
                         UnitSelect { units: units.iter().map(|unit| unit.key.clone()).collect::<Vec<_>>(), chosen: selected.target_unit.clone(), onchange: move |unit| draft.write().target_unit = unit }
                     }
@@ -356,6 +367,21 @@ pub fn DeedEditor(id: Option<DeedId>) -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A target typed by hand, for a unit that takes decimals (#530).
+#[component]
+pub(super) fn TargetInput(value: String, oninput: EventHandler<String>) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        input {
+            class: "editor-input target-input",
+            inputmode: "decimal",
+            aria_label: i18n.t("editor-target"),
+            value: "{value}",
+            oninput: move |event| oninput.call(event.value()),
         }
     }
 }

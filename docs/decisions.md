@@ -2,6 +2,13 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0077 (2026-12-24): Amounts in pages take decimals, so "whole numbers only" means whole units only
+A deed counted in pages takes amounts with up to two decimal places, such as 20.5. Times, rakaat and hours stay whole. The unit decides, through `places` in `data/starter-sets.toml`. This changes one part of the owner's counter rule of 2026-10-28 (`docs/context/werd-behaviour.md`): direct entry accepted whole numbers only, and that limit now holds only for a whole unit. Nothing typed is ever rounded. A fraction for a whole unit is refused with a message.
+
+Writing decimals stays behind `WRITE_DECIMALS` in the app until the owner says 0.9.5 is ready, since a merge publishes the web app. The demo has it on. The full spec is issue #530.
+
+Why: half a page and 20.5 pages are real amounts. Revisit: if another unit needs fractions, give it places.
+
 ## 0076 (2026-12-24): The adhkar are data, and their counts stay on the phone
 The morning and evening adhkar, their order, counts, the hundreds and the behaviour numbers live in `data/adhkar.toml`, compiled into the app. The owner approved the text in `docs/context/adhkar-texts.md`, and a test compares the data with it, so no letter changes by accident. A change to that file runs the app checks in CI.
 

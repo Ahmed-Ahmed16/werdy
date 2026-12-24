@@ -61,6 +61,17 @@ impl Amount {
         Self::from_hundredths(hundredths)
     }
 
+    /// Whether this amount has at most `places` decimal places.
+    pub fn fits(self, places: u8) -> bool {
+        self.0.is_multiple_of(step(places))
+    }
+
+    /// Half of this amount, rounded half up to `places` decimal places: at
+    /// least one step and never above this amount.
+    pub fn half(self, places: u8) -> Self {
+        Fraction::from_ratio(1, 2).map_or(self, |half| self.part(half, places))
+    }
+
     /// Adds, stopping at `MAX`.
     pub fn saturating_add(self, other: Self) -> Self {
         Self(self.0.saturating_add(other.0).min(Self::MAX.0))
@@ -74,11 +85,7 @@ impl Amount {
     /// `fraction` of this amount, rounded half up to `places` decimal places
     /// (none, one or two): at least one step and never above this amount.
     pub(crate) fn part(self, fraction: Fraction, places: u8) -> Self {
-        let step: u128 = match places {
-            0 => 100,
-            1 => 10,
-            _ => 1,
-        };
+        let step = u128::from(step(places));
         // Stored fraction parts can use all 128 bits, so both are shortened
         // until the product fits. Real marks are far smaller and stay exact.
         let shift = (u128::BITS - fraction.denominator().leading_zeros()).saturating_sub(64);
@@ -87,6 +94,15 @@ impl Amount {
         let steps = (numerator * u128::from(self.0) * 2 + denominator) / (denominator * 2);
         let part = steps.max(1) * step;
         u64::try_from(part).map_or(self, |part| Self(part.min(self.0)))
+    }
+}
+
+/// The hundredths in one step of `places` decimal places.
+fn step(places: u8) -> u64 {
+    match places {
+        0 => 100,
+        1 => 10,
+        _ => 1,
     }
 }
 

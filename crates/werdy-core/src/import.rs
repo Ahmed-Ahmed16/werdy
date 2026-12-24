@@ -39,6 +39,8 @@ pub enum ImportValue {
     Missed,
     /// A whole number.
     Number(u32),
+    /// A number that is not whole, such as 20.5.
+    Decimal(Amount),
     /// An empty box. It never counts.
     Blank,
 }
@@ -68,6 +70,8 @@ pub enum BadReason {
     /// The name belongs to two or more of the owner's deeds, so werdy can
     /// not tell which one the line means.
     SameName,
+    /// A fraction for a deed whose unit takes whole numbers.
+    NotWhole,
 }
 
 /// A line werdy could not read, with its number in the pasted text.
@@ -140,6 +144,18 @@ pub struct ImportPreview {
     /// The largest number on an unknown name's lines, a hint for a count
     /// goal when the owner adds it as a deed (#501).
     pub unknown_numbers: BTreeMap<String, u32>,
+    /// The largest number that is not whole on an unknown name's lines.
+    pub unknown_decimals: BTreeMap<String, Amount>,
+}
+
+impl ImportPreview {
+    /// The goal hint for an unknown name whose lines hold a fraction: its
+    /// largest number. `None` when all its numbers are whole.
+    pub fn fraction_goal(&self, name: &str) -> Option<Amount> {
+        let largest = *self.unknown_decimals.get(name)?;
+        let whole = self.unknown_numbers.get(name).copied().map(Amount::whole);
+        Some(whole.map_or(largest, |whole| whole.max(largest)))
+    }
 }
 
 /// Why a whole import was refused.
@@ -184,6 +200,20 @@ pub fn read_import(
     read_import_daily(text, deeds, marks, range, &rule)
 }
 
+/// Reads like `read_import_daily`, but also reads amounts with up to two
+/// decimal places (#530). `takes_fraction` says whether the count goal a deed
+/// had on a day takes one; a fraction for a goal that does not is a bad line.
+pub fn read_import_amounts(
+    text: &str,
+    deeds: &[ImportDeed],
+    marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
+    range: (WerdyDay, WerdyDay),
+    rule: &dyn Fn(DeedId, WerdyDay) -> Option<ImportDay>,
+    takes_fraction: &dyn Fn(DeedId, WerdyDay) -> bool,
+) -> Result<ImportPreview, ImportRefused> {
+    read_lines(text, deeds, marks, range, rule, Some(takes_fraction))
+}
+
 /// Reads pasted text into a preview, like `read_import`, but asks `rule` how
 /// each deed stands on each day: `None` when the deed is not on the sheet
 /// that day, otherwise its goal and schedule that day. A goal changed later never changes what an old day meant.
@@ -191,8 +221,21 @@ pub fn read_import_daily(
     text: &str,
     deeds: &[ImportDeed],
     marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
+    range: (WerdyDay, WerdyDay),
+    rule: &dyn Fn(DeedId, WerdyDay) -> Option<ImportDay>,
+) -> Result<ImportPreview, ImportRefused> {
+    read_lines(text, deeds, marks, range, rule, None)
+}
+
+/// The reading behind `read_import_daily` and `read_import_amounts`. Without
+/// `takes_fraction` only whole numbers are read.
+fn read_lines(
+    text: &str,
+    deeds: &[ImportDeed],
+    marks: &BTreeMap<(DeedId, WerdyDay), MarkEntry>,
     (first, end): (WerdyDay, WerdyDay),
     rule: &dyn Fn(DeedId, WerdyDay) -> Option<ImportDay>,
+    takes_fraction: Option<&dyn Fn(DeedId, WerdyDay) -> bool>,
 ) -> Result<ImportPreview, ImportRefused> {
     if text.len() > IMPORT_MAX_BYTES {
         return Err(ImportRefused::TooLarge);
@@ -253,7 +296,7 @@ pub fn read_import_daily(
             preview.bad.push(bad(BadReason::NoDeed));
             continue;
         }
-        let Some(value) = parse_value(value) else {
+        let Some(value) = parse_value(value, takes_fraction.is_some()) else {
             preview.bad.push(bad(BadReason::UnknownValue));
             continue;
         };
@@ -284,6 +327,9 @@ pub fn read_import_daily(
                     if let ImportValue::Number(number) = value {
                         let most = preview.unknown_numbers.entry(key).or_default();
                         *most = (*most).max(number);
+                    } else if let ImportValue::Decimal(amount) = value {
+                        let most = preview.unknown_decimals.entry(key).or_insert(amount);
+                        *most = (*most).max(amount);
                     }
                 }
                 continue;
@@ -293,6 +339,13 @@ pub fn read_import_daily(
             preview.bad.push(bad(BadReason::NotDue));
             continue;
         };
+        if matches!(value, ImportValue::Decimal(_))
+            && on_day.goal.is_some()
+            && takes_fraction.is_some_and(|takes| !takes(deed.id, day))
+        {
+            preview.bad.push(bad(BadReason::NotWhole));
+            continue;
+        }
         let Some(mark) = convert(value, on_day.goal) else {
             preview.bad.push(bad(BadReason::PartialOnCount));
             continue;
@@ -502,6 +555,9 @@ pub fn convert(value: ImportValue, goal: Option<Amount>) -> Option<Mark> {
         (ImportValue::Partial, Some(_)) => None,
         (ImportValue::Done, Some(goal)) => Some(Mark::Count(goal)),
         (ImportValue::Number(count), Some(_)) => Some(Mark::Count(Amount::whole(count))),
+        // Never 0, since 0 is whole, so a yes or no deed reads it as done.
+        (ImportValue::Decimal(_), None) => Some(Mark::Done),
+        (ImportValue::Decimal(amount), Some(_)) => Some(Mark::Count(amount)),
     }
 }
 
@@ -610,7 +666,7 @@ fn is_format_mark(ch: char) -> bool {
     )
 }
 
-fn parse_value(text: &str) -> Option<ImportValue> {
+fn parse_value(text: &str, decimals: bool) -> Option<ImportValue> {
     let value = western_digits(text).to_lowercase();
     match value.as_str() {
         "" => Some(ImportValue::Blank),
@@ -621,6 +677,10 @@ fn parse_value(text: &str) -> Option<ImportValue> {
         number if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => {
             number.parse().ok().map(ImportValue::Number)
         }
+        number if decimals => Amount::parse(number).map(|amount| {
+            let whole = amount.as_whole().map(ImportValue::Number);
+            whole.unwrap_or(ImportValue::Decimal(amount))
+        }),
         _ => None,
     }
 }
@@ -633,4 +693,16 @@ fn western_digits(text: &str) -> String {
             _ => ch,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Amount, Fraction, Mark, mark_worth};
+
+    #[test]
+    fn a_count_of_zero_with_no_goal_is_worth_one() {
+        // Today's behaviour, kept. An import never writes such a count, since
+        // `convert` reads 0 as missed.
+        assert_eq!(mark_worth(Mark::Count(Amount::ZERO), None), Fraction::ONE);
+    }
 }
