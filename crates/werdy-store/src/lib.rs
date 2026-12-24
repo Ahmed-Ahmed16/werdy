@@ -504,6 +504,18 @@ impl OwnerData {
         self.replace_deed_note(id, note, changed_at)
     }
 
+    /// Records a log a person saved or deleted, with a time that grows in this
+    /// copy.
+    pub fn set_quran_log(
+        &mut self,
+        id: QuranLogId,
+        log: Option<QuranLogEntry>,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        let changed_at = now.max(self.quran_log_time(id).unwrap_or(0).saturating_add(1));
+        self.replace_quran_log(id, log, changed_at)
+    }
+
     /// Installs a Quran log state with its original revision. `None` deletes.
     pub fn replace_quran_log(
         &mut self,

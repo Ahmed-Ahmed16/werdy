@@ -249,7 +249,7 @@ fn SettingsProjectActions() -> Element {
 }
 
 #[cfg(target_os = "android")]
-fn project_link_events(url: &'static str) -> Vec<Attribute> {
+pub(super) fn project_link_events(url: &'static str) -> Vec<Attribute> {
     vec![dioxus::events::onclick(move |event: MouseEvent| {
         event.prevent_default();
         // Let the WebView finish this event before the main thread opens the link.
@@ -262,7 +262,7 @@ fn project_link_events(url: &'static str) -> Vec<Attribute> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn project_link_events(_url: &'static str) -> Vec<Attribute> {
+pub(super) fn project_link_events(_url: &'static str) -> Vec<Attribute> {
     Vec::new()
 }
 

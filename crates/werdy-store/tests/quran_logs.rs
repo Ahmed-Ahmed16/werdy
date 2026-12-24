@@ -245,3 +245,36 @@ fn the_later_change_to_a_log_wins_from_either_copy() -> TestResult {
     }
     Ok(())
 }
+
+// A person's edit must win the merge even when this phone's clock is behind
+// the one that wrote the saved log.
+#[test]
+fn an_edit_on_a_slow_clock_is_still_newer_than_the_saved_log() -> TestResult {
+    let mut stored = OwnerData::default();
+    stored.replace_quran_log(QuranLogId::BEFORE, Some(before(0..10)?), 1_000)?;
+    let mut edited = stored.clone();
+
+    edited.set_quran_log(QuranLogId::BEFORE, Some(before(0..20)?), 5)?;
+
+    assert_eq!(edited.quran_log_revisions[&QuranLogId::BEFORE], 1_001);
+    let merged = merge_records(&stored, &edited)?;
+    assert_eq!(merged.quran_logs, [before(0..20)?]);
+
+    // A deletion, and a log made again after it, move on from each other too.
+    edited.set_quran_log(QuranLogId::BEFORE, None, 5)?;
+    assert_eq!(edited.cleared_quran_logs[&QuranLogId::BEFORE], 1_002);
+    edited.set_quran_log(QuranLogId::BEFORE, Some(before(0..30)?), 5)?;
+    assert_eq!(edited.quran_log_revisions[&QuranLogId::BEFORE], 1_003);
+    Ok(())
+}
+
+#[test]
+fn an_edit_takes_the_phone_time_when_it_is_later() -> TestResult {
+    let mut records = OwnerData::default();
+    records.replace_quran_log(FIRST, Some(log(FIRST, 0..10, &[])?), 1_000)?;
+
+    records.set_quran_log(FIRST, Some(log(FIRST, 0..20, &[])?), 2_000)?;
+
+    assert_eq!(records.quran_log_revisions[&FIRST], 2_000);
+    Ok(())
+}

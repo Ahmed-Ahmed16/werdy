@@ -1,5 +1,5 @@
 use werdy_core::{Amount, HalfAyahs, Mushaf, PageHalf, QURAN_HALF_AYAHS};
-use werdy_data::quran::{Error, Quran, builtin, parse};
+use werdy_data::quran::{BeforeWay, Error, Quran, builtin, parse};
 
 const MUSHAF: &str = include_str!("../../../data/quran-mushaf.toml");
 const PAGE: &str = include_str!("../../../data/quran-page.toml");
@@ -62,6 +62,14 @@ fn surahs_and_juz_of_the_shipped_mushaf_add_up() {
     assert_eq!(mushaf.juz(30).map(|juz| juz.end), Some(QURAN_HALF_AYAHS));
 }
 
+#[test]
+fn the_shipped_page_offers_three_ways_to_say_what_was_memorised_before() {
+    assert_eq!(
+        shipped().page.before_ways,
+        [BeforeWay::Ends, BeforeWay::Juz, BeforeWay::Surahs]
+    );
+}
+
 /// The shipped files with one line of one of them changed.
 fn broken(mushaf: (&str, &str), page: (&str, &str)) -> Result<Quran, Error> {
     let catalog = werdy_data::builtin().map_err(Error::Starters)?;
@@ -101,6 +109,14 @@ fn page_choices_that_do_not_hold_together_are_refused() {
         (
             ("[\"page\", \"surah\", \"juz\"]", "[]"),
             Error::Empty("log_units"),
+        ),
+        (
+            ("[\"ends\", \"juz\", \"surahs\"]", "[]"),
+            Error::Empty("before_ways"),
+        ),
+        (
+            ("\"juz\", \"surahs\"]", "\"juz\", \"juz\"]"),
+            Error::Repeated("before_ways"),
         ),
         (
             ("default_new = \"0.5\"", "default_new = \"3\""),

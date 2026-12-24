@@ -22,6 +22,7 @@ mod modal_sheet;
 mod note;
 mod note_prompt;
 mod prayer_icon;
+mod quran;
 mod rail;
 #[cfg(target_arch = "wasm32")]
 mod reminder_card;
@@ -1140,6 +1141,8 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     });
     use_context_provider(|| Signal::new(cohort::SupportUi::default()));
     use_context_provider(|| Signal::new(adhkar::AdhkarUi::default()));
+    use_context_provider(|| Signal::new(quran::QuranUi::default()));
+    use_context_provider(|| quran::QuranSwitch::of(mode));
     // One record of counts for the card, the screen and the demo's Reset.
     let adhkar_phone = use_context_provider(|| {
         let text = platform::open_adhkar_store(mode);
@@ -1261,7 +1264,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                 Screen::FirstRunSets | Screen::FirstRunOwnDeeds | Screen::FirstRunLocation | Screen::FirstRunWatcher | Screen::FirstRunSummary | Screen::FirstRunImport | Screen::SetPicker => "onboarding-content",
                 Screen::Sheet => "panes",
                 Screen::Reports => "report-panes",
-                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard | Screen::Streak => "page-content",
+                Screen::Deeds | Screen::Editor(_) | Screen::Settings | Screen::SettingsPage(_) | Screen::Support | Screen::SupportDashboard | Screen::Streak | Screen::Quran => "page-content",
                 Screen::Adhkar => "adhkar-page",
             },
                 if mode == platform::DataMode::Demo && !reading {
@@ -1300,6 +1303,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                             summary::TodayCard {}
                             // Only the demo until the adhkar ship (#528 ticket 6).
                             if mode == platform::DataMode::Demo { adhkar::AdhkarCard {} }
+                            quran::QuranCard {}
                             if wide_layout() { summary::WeekCard {} }
                         }
                         sheet::Sheet {}
@@ -1313,6 +1317,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
                     Screen::Editor(id) => rsx! { deeds::DeedEditor { key: "{id:?}", id } },
                     Screen::Streak => rsx! { streak::StreakScreen {} },
                     Screen::Adhkar => rsx! { adhkar::AdhkarScreen {} },
+                    Screen::Quran => rsx! { quran::QuranScreen {} },
                 }
             }
             if in_app && !reading { rail::BottomNav {} }

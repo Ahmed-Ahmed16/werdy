@@ -5879,6 +5879,417 @@ button.report-dot-button:focus-visible {
 }
 /* The adhkar: end. */
 
+/* The Quran page (issue 530). */
+.quran-screen {
+  padding-block-start: var(--gap-s);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-l);
+  inline-size: 100%;
+  max-inline-size: var(--dialog-max-width);
+  margin-inline: auto;
+  color: var(--text);
+}
+
+/* Large text never squeezes the back button. */
+.quran-screen .icon-button {
+  flex: none;
+}
+
+.quran-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-m);
+  padding: var(--gap-l);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.quran-panel h2,
+.quran-panel h3,
+.quran-panel p,
+.quran-question h2,
+.quran-question p {
+  margin: 0;
+}
+
+.quran-panel h2,
+.quran-question h2 {
+  font-size: var(--size-title);
+}
+
+.quran-panel h3 {
+  font-size: var(--size-label);
+}
+
+.quran-total,
+.quran-why,
+.quran-credit {
+  color: var(--text-muted);
+}
+
+.quran-amount {
+  color: var(--text);
+  font-size: var(--size-headline);
+  font-weight: var(--weight-bold);
+}
+
+.quran-bar {
+  display: flex;
+  block-size: var(--bar-thickness);
+  border-radius: var(--radius-pill);
+  background: var(--track);
+  overflow: hidden;
+}
+
+.quran-bar span {
+  background: var(--mark-done);
+}
+
+.quran-grid,
+.quran-juz-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--quran-cell)), 1fr));
+  gap: var(--gap-xs);
+}
+
+.quran-cell,
+.quran-swatch {
+  --quran-tone: var(--mark-partial);
+  --quran-ink: var(--on-mark-partial);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bar-gap);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-mark);
+  background: var(--track);
+  color: var(--text);
+}
+
+.quran-cell {
+  min-inline-size: 0;
+  min-block-size: var(--quran-cell);
+  padding: var(--bar-gap);
+  font-size: var(--size-caption);
+  touch-action: manipulation;
+}
+
+span.quran-cell {
+  cursor: default;
+}
+
+.quran-cell:focus-visible {
+  outline: var(--stroke-strong) solid var(--primary);
+  outline-offset: var(--stroke-strong);
+}
+
+.quran-cell[aria-pressed="true"] {
+  border: var(--stroke-strong) solid var(--primary);
+  box-shadow: 0 0 0 var(--stroke-strong) var(--primary);
+  font-weight: var(--weight-bold);
+}
+
+/* Seen lately, a while ago, and then longer ago or never. */
+:is(.quran-cell, .quran-swatch)[data-band="0"] {
+  --quran-tone: var(--mark-done);
+  --quran-ink: var(--on-mark-done);
+}
+
+:is(.quran-cell, .quran-swatch)[data-band="1"] {
+  --quran-tone: color-mix(in srgb, var(--mark-done) 45%, var(--surface));
+  --quran-ink: var(--text);
+}
+
+:is(.quran-cell, .quran-swatch)[data-held="all"] {
+  background: var(--quran-tone);
+  color: var(--quran-ink);
+}
+
+/* Part of it: filled from the bottom, with a broken edge. */
+:is(.quran-cell, .quran-swatch)[data-held="part"] {
+  border-style: dashed;
+  background: linear-gradient(
+    to top,
+    var(--quran-tone) var(--quran-fill, 50%),
+    var(--track) var(--quran-fill, 50%)
+  );
+}
+
+.quran-cell[data-held="part"] .quran-cell-number,
+.quran-cell[data-held="part"] .quran-pips:not(:empty) {
+  padding-inline: var(--gap-xs);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.quran-pips,
+.quran-swatch {
+  flex-direction: row;
+  gap: var(--bar-gap);
+}
+
+.quran-pips {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--sign-dot);
+}
+
+.quran-pips i,
+.quran-swatch i {
+  inline-size: var(--sign-dot);
+  block-size: var(--sign-dot);
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.quran-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s) var(--gap-m);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.quran-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+}
+
+.quran-swatch {
+  flex: none;
+  inline-size: var(--mark-face);
+  block-size: var(--mark-icon);
+}
+
+.quran-credit {
+  margin: 0;
+  text-align: center;
+  font-size: var(--size-caption);
+}
+
+.quran-credit a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--touch-min);
+  color: var(--primary);
+  touch-action: manipulation;
+}
+
+/* A Quran deed's name on the sheet opens the page. */
+.quran-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  min-block-size: var(--mark-touch);
+  margin-block: calc(-1 * var(--gap-xs));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+
+.quran-open .icon {
+  inline-size: var(--mark-icon);
+  block-size: var(--mark-icon);
+  color: var(--primary);
+}
+
+.quran-card {
+  inline-size: 100%;
+  min-block-size: var(--touch-min);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "name go"
+    "line go";
+  align-items: center;
+  column-gap: var(--gap-s);
+  padding: var(--gap-s) var(--gap-m);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  text-align: start;
+}
+
+.quran-card-name {
+  grid-area: name;
+  font-weight: var(--weight-semibold);
+}
+
+.quran-card small {
+  grid-area: line;
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+}
+
+.quran-card .icon {
+  grid-area: go;
+}
+
+.quran-question {
+  box-sizing: border-box;
+  inline-size: min(100%, var(--dialog-max-width));
+  max-inline-size: 100%;
+  max-block-size: 100dvh;
+  margin: auto auto 0;
+  padding: var(--gap-l) var(--gap-l) 0;
+  border: 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--surface);
+  color: var(--text);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* A focused control never stops under the buttons at the foot. */
+  scroll-padding-block-end: calc(3 * var(--touch-min));
+}
+
+.quran-question[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-l);
+}
+
+.quran-question::backdrop {
+  background: color-mix(in srgb, var(--overlay) var(--overlay-opacity), transparent);
+}
+
+/* The question scrolls, so its parts keep their own height. */
+.quran-question > * {
+  flex: none;
+}
+
+.quran-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-weight: var(--weight-semibold);
+}
+
+.quran-field legend {
+  margin-block-end: var(--gap-s);
+  padding: 0;
+}
+
+.quran-field select,
+.quran-search {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--touch-min);
+  padding-inline: var(--gap-m);
+  border: var(--stroke-thin) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: max(16px, var(--size-body));
+  touch-action: manipulation;
+}
+
+.quran-pick,
+.quran-surah {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  border: var(--stroke-thin) solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: var(--weight-regular);
+}
+
+.quran-pick {
+  flex-direction: column;
+  justify-content: center;
+  min-block-size: var(--quran-cell);
+  padding: var(--bar-gap);
+  border-radius: var(--radius-mark);
+  font-size: var(--size-caption);
+}
+
+.quran-surahs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  max-block-size: var(--quran-list-height);
+  /* Room for the focus ring of a row. */
+  padding: calc(2 * var(--stroke-strong));
+  overflow-y: auto;
+}
+
+.quran-surah {
+  flex: none;
+  justify-content: space-between;
+  gap: var(--gap-s);
+  min-block-size: var(--touch-min);
+  padding-inline: var(--gap-m);
+  border-radius: var(--radius-control);
+  text-align: start;
+}
+
+:is(.quran-pick, .quran-surah):is([aria-pressed="true"], [aria-pressed="mixed"]) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  font-weight: var(--weight-semibold);
+}
+
+.quran-pick-mark {
+  display: flex;
+  justify-content: center;
+  min-inline-size: var(--mark-icon);
+  min-block-size: var(--mark-icon);
+}
+
+/* An unchosen juz has its number in the middle of the box. */
+.quran-pick .quran-pick-mark:empty {
+  display: none;
+}
+
+.quran-pick-mark .icon {
+  inline-size: var(--mark-icon);
+  block-size: var(--mark-icon);
+}
+
+.quran-question-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+  margin-inline: calc(-1 * var(--gap-l));
+  padding: var(--gap-s) var(--gap-l) var(--gap-l);
+  border-block-start: var(--stroke-thin) solid var(--border);
+  background: var(--surface);
+}
+
+.quran-question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}
+
+.quran-question-actions button {
+  flex: 1;
+}
+
+/* On a short screen or with large text the buttons scroll with the rest. */
+@media (min-height: 36em) {
+  .quran-question-foot {
+    position: sticky;
+    inset-block-end: 0;
+  }
+}
+
 /* Safe areas: start. Keep this condition in step with the viewport in
    index.html. The insets are physical in both Arabic and English. */
 @supports (-webkit-touch-callout: none) {
@@ -5914,6 +6325,15 @@ button.report-dot-button:focus-visible {
 
   .first-run-footer {
     padding-bottom: calc(var(--gap-s) + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* The question covers the page, so it keeps its own insets. */
+  .quran-question {
+    padding-top: calc(var(--gap-l) + env(safe-area-inset-top, 0px));
+  }
+
+  .quran-question-foot {
+    padding-bottom: calc(var(--gap-l) + env(safe-area-inset-bottom, 0px));
   }
 
   /* The adhkar screen is fixed, so it keeps its own insets. */

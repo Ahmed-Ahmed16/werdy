@@ -149,6 +149,13 @@ Type sizes are in rem, so they follow the text size the person sets on the phone
 | `ring-size` | `min(58vw, 15rem, 30dvh)`: the ring of beads in the counter |
 | `bead-size` | `0.875rem`: one bead of that ring |
 
+## Quran page (issue #530)
+
+| Token | Value |
+| --- | --- |
+| `quran-cell` | at least 44 px (`max(44px, min(3rem, 16vw))`): narrowest cell of the juz and page grids |
+| `quran-list-height` | 16 rem: the surah list grows this tall, then scrolls |
+
 ## Layout breakpoints (ADR 0022)
 
 | Token | Value | Layout |

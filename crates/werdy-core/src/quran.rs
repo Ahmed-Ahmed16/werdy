@@ -337,7 +337,10 @@ impl Mushaf {
 
     /// The pages a range touches, each with its number, its own half ayahs and
     /// the part of the range on it.
-    fn on_pages(&self, range: &Range<u32>) -> impl Iterator<Item = (u32, Range<u32>, Range<u32>)> {
+    pub(crate) fn on_pages(
+        &self,
+        range: &Range<u32>,
+    ) -> impl Iterator<Item = (u32, Range<u32>, Range<u32>)> {
         let (from, to) = (range.start, range.end);
         let first = self.pages.partition_point(|&start| start <= from);
         (1..=self.page_count())
