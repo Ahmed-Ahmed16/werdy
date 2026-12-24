@@ -4,8 +4,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use werdy_core::{Deed, DeedId, Mark, MarkEntry, WerdyDay};
+use werdy_core::{
+    DAY_MILLIS, DayBoundary, DayBoundaryPlan, Deed, DeedId, Mark, MarkEntry, WerdyDay,
+};
 use werdy_store::{DeedName, OwnerData};
+use werdy_sync::CohortFlagContext;
 
 use super::{CohortError, CohortInfo, CohortSource, DeedScope, NewDeed, StudentInfo};
 
@@ -64,6 +67,8 @@ pub struct FakeCohorts {
     cohorts: Vec<CohortInfo>,
     students: Vec<StudentInfo>,
     me_in_cohort: Option<String>,
+    /// None in a cohort with nobody in it.
+    flag_context: Option<CohortFlagContext>,
 }
 
 impl FakeCohorts {
@@ -79,7 +84,7 @@ impl FakeCohorts {
                 },
             })
             .collect();
-        let students = STUDENTS
+        let students: Vec<StudentInfo> = STUDENTS
             .iter()
             .enumerate()
             .filter_map(|(index, (cohort, name, steady, silent))| {
@@ -97,6 +102,7 @@ impl FakeCohorts {
             .collect();
         Self {
             me_in_cohort: cohorts.first().map(|cohort| cohort.name.clone()),
+            flag_context: Some(flag_context(&students, today)),
             cohorts,
             students,
         }
@@ -109,7 +115,32 @@ impl FakeCohorts {
             cohorts: Vec::new(),
             students: Vec::new(),
             me_in_cohort: None,
+            flag_context: None,
         }
+    }
+}
+
+/// Day times for the made up students, so the dashboard can judge them as it
+/// judges a real cohort: plain UTC days, yesterday the latest one finished,
+/// and the server's default flag rules.
+fn flag_context(students: &[StudentInfo], today: WerdyDay) -> CohortFlagContext {
+    let end_ms = today.days_since_unix_epoch() * DAY_MILLIS;
+    let plan = DayBoundaryPlan {
+        first_day: days_before(today, HISTORY_DAYS),
+        boundaries: vec![DayBoundary {
+            day: days_before(today, 1),
+            start_ms: end_ms - DAY_MILLIS,
+            end_ms,
+        }],
+    };
+    CohortFlagContext {
+        under_logged_percent: 50,
+        flag_run_days: 2,
+        now_ms: end_ms,
+        plans: students
+            .iter()
+            .map(|student| (student.id.clone(), plan.clone()))
+            .collect(),
     }
 }
 
@@ -178,6 +209,10 @@ fn student(
 }
 
 impl CohortSource for FakeCohorts {
+    fn demo_flag_context(&self) -> Option<CohortFlagContext> {
+        self.flag_context.clone()
+    }
+
     fn cohorts(&self) -> Vec<CohortInfo> {
         self.cohorts.clone()
     }
