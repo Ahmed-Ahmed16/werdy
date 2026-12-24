@@ -17,3 +17,8 @@ all = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
 panic = "warn"
+
+# Panics still name the file and line. Full debug data made each build folder
+# almost twice as large, and every worktree has its own.
+[profile.dev]
+debug = "line-tables-only"
