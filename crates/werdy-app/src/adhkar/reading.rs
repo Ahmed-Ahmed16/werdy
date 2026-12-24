@@ -175,6 +175,13 @@ impl Reading {
         self.pause = None;
     }
 
+    /// Opens a counter. The person has seen the new day by then, so closing
+    /// the counter goes back to its line and not to the top.
+    pub fn open_counter(&mut self) {
+        self.stop_move();
+        self.new_day = false;
+    }
+
     /// One step on a list, unless the day turned.
     fn step(
         &mut self,
@@ -354,6 +361,18 @@ mod tests {
         reading.tap(&phone, tomorrow, list(&lines), "a");
         assert!(!reading.new_day);
         assert_eq!(count(&reading, &lines, 0), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn opening_a_counter_ends_the_new_day_without_a_count() -> TestResult {
+        let (_, phone) = memory_phone();
+        let mut reading = Reading::open(&phone, today()?);
+        assert!(reading.turn_to(&phone, today()?.next()?));
+
+        reading.open_counter();
+
+        assert!(!reading.new_day, "closing it would lose the line");
         Ok(())
     }
 
