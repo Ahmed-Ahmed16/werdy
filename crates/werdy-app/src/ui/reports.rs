@@ -1766,6 +1766,13 @@ mod tests {
         // Deeds due before the first mark count in the average, so they stay.
         let due = [month(3, 0), month(4, 9), month(5, 9)];
         assert_eq!(first(from_first_record(&due, &none, Some(may))), Some(4));
+        // Marks imported from before a deed was added have nothing due, and
+        // their month is still listed.
+        let april = WerdyDay::new(2026, 4, 2).unwrap();
+        assert_eq!(
+            first(from_first_record(&quiet, &none, Some(april))),
+            Some(4)
+        );
         // A note is a record too.
         let noted = BTreeSet::from([WerdyDay::new(2026, 4, 1).unwrap()]);
         assert_eq!(first(from_first_record(&quiet, &noted, Some(may))), Some(4));

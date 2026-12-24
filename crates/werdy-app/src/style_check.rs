@@ -173,14 +173,16 @@ fn check_palette_contrast(
             );
         }
     }
-    // Large bold percentages: WCAG asks 3 to 1 of large text.
+    // The amber ink reads as any text on a card. On the other grounds it is
+    // only for large bold percentages, where WCAG asks 3 to 1.
     let ink = tokens.get("mark-partial-text").expect("amber ink exists");
     for background in surfaces {
         let ground = tokens.get(background).expect("background token exists");
         for (theme, first, second) in [("light", &ink.0, &ground.0), ("dark", &ink.1, &ground.1)] {
             let ratio = contrast(first, second).expect("valid hex colours");
+            let least = if background == "surface" { 4.5 } else { 3.0 };
             assert!(
-                ratio >= 3.0,
+                ratio >= least,
                 "{palette} {theme} mark-partial-text on {background}: {ratio:.2}"
             );
         }
@@ -389,28 +391,33 @@ fn amber_percentages_use_the_text_ink() {
     }
 }
 
-/// Five period chips need less padding to share one row on a 320px phone.
+/// The five periods share one row from 320px up. English took two rows up
+/// to 374px, so the spacing gives way there and the words keep their size.
 #[test]
-fn the_report_periods_share_one_row_on_the_narrowest_phones() {
+fn the_report_periods_share_one_row_on_small_phones() {
     for (selector, declaration) in [
         (".period-chips", ("gap", "0")),
+        (".period-chips", ("padding-inline", "0")),
         (".period-chip", ("padding-inline", "var(--gap-xs)")),
-        // A short word such as "Year" still gets a 44px wide target.
+        // A short word such as "Year" still gets a full target.
         (".period-chip", ("min-inline-size", "var(--touch-min)")),
-        (".period-chip", ("font-size", "var(--size-caption)")),
     ] {
         assert!(
-            media_rule_has(APP_CSS, "(max-width: 359px)", selector, declaration),
+            media_rule_has(APP_CSS, "(max-width: 374px)", selector, declaration),
             "{selector}"
         );
     }
+    let small = media_block(APP_CSS, "(max-width: 374px)").expect("small phones");
+    assert!(!small.contains("font-size"));
 }
 
+/// The dates carry meaning, so they keep a reading size on a phone and may
+/// take two lines. The narrower gap gives them the room there is.
 #[test]
-fn the_report_date_range_is_small_enough_for_one_line_on_a_phone() {
+fn the_report_date_range_keeps_a_reading_size_on_a_phone() {
     for (selector, declaration) in [
         (".period-nav", ("gap", "var(--gap-xs)")),
-        (".period-dates", ("font-size", "var(--size-caption)")),
+        (".period-dates", ("font-size", "var(--size-label)")),
     ] {
         assert!(
             media_rule_has(APP_CSS, "(max-width: 599px)", selector, declaration),

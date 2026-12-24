@@ -2689,13 +2689,15 @@ main[tabindex="-1"]:focus {
   font-weight: var(--weight-bold);
 }
 
-@media (max-width: 359px) {
+@media (max-width: 374px) {
   /* Five chips on one row. */
-  .period-chips { gap: 0; }
+  .period-chips {
+    gap: 0;
+    padding-inline: 0;
+  }
   .period-chip {
     min-inline-size: var(--touch-min);
     padding-inline: var(--gap-xs);
-    font-size: var(--size-caption);
   }
 }
 
@@ -2717,9 +2719,9 @@ main[tabindex="-1"]:focus {
 }
 
 @media (max-width: 599px) {
-  /* The whole range on one line, between the two arrows. */
+  /* Room for the range between the two arrows. A long one takes two lines. */
   .period-nav { gap: var(--gap-xs); }
-  .period-dates { font-size: var(--size-caption); }
+  .period-dates { font-size: var(--size-label); }
 }
 
 .period-dates small,
