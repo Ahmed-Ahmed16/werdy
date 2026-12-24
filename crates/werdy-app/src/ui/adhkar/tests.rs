@@ -244,9 +244,9 @@ fn button(html: &str, label: &str) -> String {
 #[test]
 fn every_dhikr_has_a_named_circle_that_says_whether_it_is_read() {
     let html = rendered(list_page(vec!["m_muawwidhat".into()]));
-    let unread = button(&html, "Dhikr 1: آيَةُ الْكُرْسِيِّ");
+    let unread = button(&html, "Dhikr 20: آيَةُ الْكُرْسِيِّ");
     assert!(unread.contains("aria-pressed=\"false\""), "{unread}");
-    let read = button(&html, "Dhikr 2: الْمُعَوِّذَاتُ");
+    let read = button(&html, "Dhikr 21: الْمُعَوِّذَاتُ");
     assert!(read.contains("aria-pressed=\"true\""), "{read}");
     // 21 in the list and 3 hundreds, whose numbers start again.
     let circles: Vec<_> = html
@@ -259,6 +259,57 @@ fn every_dhikr_has_a_named_circle_that_says_whether_it_is_read() {
         .filter(|tag| tag.contains("aria-pressed=\"true\""));
     assert_eq!(pressed.count(), 1);
     assert!(html.contains("lang=\"ar\""));
+}
+
+/// The text of every section heading, in order.
+fn headings(html: &str) -> Vec<String> {
+    html.split("<h2 class=\"adhkar-section\"")
+        .skip(1)
+        .filter_map(|rest| {
+            let start = rest.find('>')? + 1;
+            let end = rest.find("</h2>")?;
+            Some(rest[start..end].to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn each_group_has_its_heading_above_its_first_dhikr_in_both_languages() {
+    for (english, list, expected) in [
+        (
+            true,
+            "morning",
+            [
+                "Said a number of times",
+                "Duas",
+                "Asbahna",
+                "Quran",
+                "The hundreds · Optional",
+            ],
+        ),
+        (
+            false,
+            "evening",
+            [
+                "أذكار بعدد",
+                "أدعية",
+                "أمسينا",
+                "القرآن",
+                "المئات · اختياري",
+            ],
+        ),
+    ] {
+        let html = rendered(Case {
+            english,
+            list,
+            ..list_page(Vec::new())
+        });
+        assert_eq!(headings(&html), expected, "{list}");
+        // The first heading comes before the first dhikr of its group.
+        let first = html.find("adhkar-section").expect("a heading");
+        let row = html.find("class=\"adhkar-row\"").expect("a row");
+        assert!(first < row, "{list}");
+    }
 }
 
 #[test]
@@ -305,7 +356,11 @@ fn hiding_the_tashkil_hides_it_in_every_line() {
 #[test]
 fn the_quran_shows_its_words_under_the_name_and_its_source() {
     let data = crate::adhkar::data().expect("adhkar");
-    let kursi = &data.lists[0].items[0];
+    let kursi = data.lists[0]
+        .items
+        .iter()
+        .find(|item| item.key == "m_kursi")
+        .expect("Ayat al Kursi");
     for tashkil_off in [false, true] {
         let html = rendered(Case {
             tashkil_off,

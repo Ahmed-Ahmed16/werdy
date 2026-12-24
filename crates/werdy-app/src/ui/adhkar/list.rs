@@ -79,6 +79,11 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                         ],
                     );
                     let heading = *part == Part::Hundreds && number == 1;
+                    // A group's heading sits above its first dhikr.
+                    let group = dhikr
+                        .group_name_key()
+                        .filter(|_| index == 0 || shown[index - 1].1.group != dhikr.group)
+                        .map(|key| i18n.t(&key));
                     let mut detail = times(&i18n, line.target);
                     if name_only {
                         detail = format!("{detail} · {}", i18n.t("adhkar-name-only"));
@@ -90,6 +95,9 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                                 h2 { class: "adhkar-section", id: HUNDREDS_ID,
                                     {part_name(&i18n, data, Part::Hundreds)}
                                 }
+                            }
+                            if let Some(group) = group {
+                                h2 { class: "adhkar-section", "{group}" }
                             }
                             div {
                                 class: "adhkar-row",

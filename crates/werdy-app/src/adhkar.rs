@@ -68,6 +68,7 @@ mod tests {
             name_only: false,
             full_text: None,
             plain_text: None,
+            group: None,
         }
     }
 
