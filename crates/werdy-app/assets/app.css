@@ -5469,18 +5469,29 @@ button.report-dot-button:focus-visible {
   color: var(--primary);
 }
 
+/* One row of tabs that scrolls sideways when they do not fit. */
 .adhkar-parts {
   display: flex;
   gap: var(--gap-s);
   padding: 0 var(--page-gutter) var(--gap-s);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-inline: var(--page-gutter);
+  scrollbar-width: none;
+}
+
+.adhkar-parts::-webkit-scrollbar {
+  display: none;
 }
 
 .adhkar-part {
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 auto;
   min-height: var(--touch-min);
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  touch-action: manipulation;
   align-items: center;
   justify-content: center;
   column-gap: var(--gap-s);

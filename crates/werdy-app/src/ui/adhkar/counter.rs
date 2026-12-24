@@ -94,7 +94,7 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
                             // Back to the adhkar the list still needs.
                             onclick: move |event: MouseEvent| {
                                 event.stop_propagation();
-                                reader.show_part(Part::Main);
+                                reader.show_part(reader.needed_part());
                             },
                             "{i18n.t(\"adhkar-optional\")} · {i18n.t(\"adhkar-skip\")}"
                         }

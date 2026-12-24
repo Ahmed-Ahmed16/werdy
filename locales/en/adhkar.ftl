@@ -2,6 +2,13 @@
 adhkar-list-morning = Morning adhkar
 adhkar-list-evening = Evening adhkar
 
+# The groups of a list, each with its heading. Keys come from data/adhkar.toml.
+adhkar-group-counted = Said a number of times
+adhkar-group-duas = Duas
+adhkar-group-asbahna = Asbahna
+adhkar-group-amsayna = Amsayna
+adhkar-group-quran = Quran
+
 # The card on Today
 adhkar-title = Adhkar
 adhkar-open = Open the adhkar

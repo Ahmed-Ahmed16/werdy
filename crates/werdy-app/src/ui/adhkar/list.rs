@@ -6,8 +6,8 @@ use fluent_bundle::FluentValue;
 
 use super::finished::FinishedPanel;
 use super::{
-    HUNDREDS_ID, ReaderProp, TOP_ID, UNDO_ID, Words, jump_script, line_id, part_name, row_id,
-    times, words,
+    ReaderProp, TOP_ID, UNDO_ID, Words, jump_script, line_id, part_id, part_name, row_id, times,
+    words,
 };
 use crate::adhkar::{self, Part};
 use crate::ui::context::use_i18n;
@@ -38,12 +38,12 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
 
     let here = reader.here();
     let can_check_all = reader
-        .part_lines(here)
+        .check_all_lines(here)
         .iter()
         .any(|dhikr| !progress.is_read(dhikr));
     let next = progress
         .resume(&order)
-        .map(|key| adhkar::part_of(&data.hundreds, key));
+        .map(|key| adhkar::part_of(&data.hundreds, reader.list, key));
     let go = {
         let word = i18n.t(if progress.can_undo() {
             "adhkar-continue"
@@ -70,7 +70,12 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                         text,
                         name_only,
                     } = words(dhikr, tashkil);
-                    let number = shown[..=index].iter().filter(|(at, _)| at == part).count();
+                    // The hundreds count from one again; the groups count on.
+                    let hundred = *part == Part::Hundreds;
+                    let number = shown[..=index]
+                        .iter()
+                        .filter(|(at, _)| (*at == Part::Hundreds) == hundred)
+                        .count();
                     let label = i18n.t_with(
                         "adhkar-dhikr",
                         &[
@@ -78,7 +83,9 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                             ("text", FluentValue::from(name.clone().unwrap_or_else(|| text.clone()))),
                         ],
                     );
-                    let heading = *part == Part::Hundreds && number == 1;
+                    // A part's heading sits above its first dhikr.
+                    let heading = (index == 0 || shown[index - 1].0 != *part)
+                        .then(|| (part_id(*part), part_name(&i18n, data, reader.list, *part)));
                     let mut detail = times(&i18n, line.target);
                     if name_only {
                         detail = format!("{detail} · {}", i18n.t("adhkar-name-only"));
@@ -86,10 +93,8 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                     let (check_key, open_key) = (dhikr.key.clone(), dhikr.key.clone());
                     rsx! {
                         Fragment { key: "{dhikr.key}",
-                            if heading {
-                                h2 { class: "adhkar-section", id: HUNDREDS_ID,
-                                    {part_name(&i18n, data, Part::Hundreds)}
-                                }
+                            if let Some((id, name)) = heading {
+                                h2 { class: "adhkar-section", id: "{id}", "{name}" }
                             }
                             div {
                                 class: "adhkar-row",

@@ -244,9 +244,9 @@ fn button(html: &str, label: &str) -> String {
 #[test]
 fn every_dhikr_has_a_named_circle_that_says_whether_it_is_read() {
     let html = rendered(list_page(vec!["m_muawwidhat".into()]));
-    let unread = button(&html, "Dhikr 1: آيَةُ الْكُرْسِيِّ");
+    let unread = button(&html, "Dhikr 20: آيَةُ الْكُرْسِيِّ");
     assert!(unread.contains("aria-pressed=\"false\""), "{unread}");
-    let read = button(&html, "Dhikr 2: الْمُعَوِّذَاتُ");
+    let read = button(&html, "Dhikr 21: الْمُعَوِّذَاتُ");
     assert!(read.contains("aria-pressed=\"true\""), "{read}");
     // 21 in the list and 3 hundreds, whose numbers start again.
     let circles: Vec<_> = html
@@ -259,6 +259,100 @@ fn every_dhikr_has_a_named_circle_that_says_whether_it_is_read() {
         .filter(|tag| tag.contains("aria-pressed=\"true\""));
     assert_eq!(pressed.count(), 1);
     assert!(html.contains("lang=\"ar\""));
+}
+
+/// The text of every section heading, in order.
+fn headings(html: &str) -> Vec<String> {
+    html.split("<h2 class=\"adhkar-section\"")
+        .skip(1)
+        .filter_map(|rest| {
+            let start = rest.find('>')? + 1;
+            let end = rest.find("</h2>")?;
+            Some(rest[start..end].to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn each_group_has_its_heading_above_its_first_dhikr_in_both_languages() {
+    for (english, list, expected) in [
+        (
+            true,
+            "morning",
+            [
+                "Asbahna",
+                "Said a number of times",
+                "Duas",
+                "Quran",
+                "The hundreds · Optional",
+            ],
+        ),
+        (
+            false,
+            "evening",
+            [
+                "أمسينا",
+                "أذكار بعدد",
+                "أدعية",
+                "القرآن",
+                "المئات · اختياري",
+            ],
+        ),
+    ] {
+        let html = rendered(Case {
+            english,
+            list,
+            ..list_page(Vec::new())
+        });
+        assert_eq!(headings(&html), expected, "{list}");
+        // Each heading sits right above the first dhikr of its group.
+        let data = crate::adhkar::data().expect("adhkar");
+        let items = &data
+            .lists
+            .iter()
+            .find(|l| l.key == list)
+            .expect("list")
+            .items;
+        let mut firsts: Vec<&str> = items
+            .iter()
+            .enumerate()
+            .filter(|(at, item)| *at == 0 || items[at - 1].group != item.group)
+            .map(|(_, item)| item.key.as_str())
+            .collect();
+        firsts.push(&data.hundreds.items[0].key);
+        let after: Vec<String> = html
+            .split("</h2>")
+            .skip(1)
+            .take(firsts.len())
+            .map(|rest| {
+                let row = rest.split('>').next().unwrap_or_default();
+                row.split("id=\"")
+                    .nth(1)
+                    .and_then(|id| id.split('"').next())
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
+        let expected: Vec<String> = firsts.iter().map(|key| row_id(key)).collect();
+        assert_eq!(after, expected, "{list}");
+    }
+}
+
+#[test]
+fn a_jump_to_the_first_dhikr_of_a_group_shows_its_heading() {
+    let script = jump_script(&Jump {
+        to: row_id("m08"),
+        focus: Some(UNDO_ID.to_owned()),
+    });
+    assert!(script.contains("previousElementSibling"), "{script}");
+    assert!(
+        script.contains("classList.contains('adhkar-section')"),
+        "{script}"
+    );
+    assert!(
+        script.contains(UNDO_ID),
+        "the focus still goes where it was asked"
+    );
 }
 
 #[test]
@@ -305,7 +399,11 @@ fn hiding_the_tashkil_hides_it_in_every_line() {
 #[test]
 fn the_quran_shows_its_words_under_the_name_and_its_source() {
     let data = crate::adhkar::data().expect("adhkar");
-    let kursi = &data.lists[0].items[0];
+    let kursi = data.lists[0]
+        .items
+        .iter()
+        .find(|item| item.key == "m_kursi")
+        .expect("Ayat al Kursi");
     for tashkil_off in [false, true] {
         let html = rendered(Case {
             tashkil_off,
@@ -370,11 +468,15 @@ fn check_all_after(steps: impl FnOnce(Reader)) -> (usize, usize) {
         steps(reader);
         reader.check_all(reader.here());
         let progress = reader.progress();
-        let read = |part| {
-            let lines = reader.part_lines(part);
-            lines.iter().filter(|line| progress.is_read(line)).count()
+        let read = |hundreds: bool| {
+            let lines = reader.order();
+            lines
+                .iter()
+                .filter(|line| (reader.part_of(&line.key) == Part::Hundreds) == hundreds)
+                .filter(|line| progress.is_read(line))
+                .count()
         };
-        (read(Part::Main), read(Part::Hundreds))
+        (read(false), read(true))
     })
 }
 
@@ -390,15 +492,17 @@ fn check_all_stays_on_the_chosen_part_after_the_text_size_changes() {
 #[test]
 fn check_all_stays_on_the_part_of_the_circle_that_was_pressed_last() {
     let hundreds = check_all_after(|reader| {
-        for line in reader.part_lines(Part::Hundreds) {
+        for line in reader.check_all_lines(Part::Hundreds) {
             reader.check(&line.key);
         }
     });
     assert_eq!(hundreds, (0, 3));
 
     let main = check_all_after(|reader| {
-        for line in reader.part_lines(Part::Main) {
-            reader.check(&line.key);
+        for line in reader.order() {
+            if reader.part_of(&line.key) != Part::Hundreds {
+                reader.check(&line.key);
+            }
         }
     });
     assert_eq!(main, (21, 0));
@@ -410,9 +514,10 @@ fn check_all_takes_the_part_chosen_after_counting_one_of_the_hundreds() {
         reader.open_counter("h_tasbih");
         reader.tap("h_tasbih");
         reader.close_counter();
-        reader.show_part(Part::Main);
+        reader.show_part(Part::Group(0));
         reader.set_text_step(3);
     });
+    // Check all marks every group of the list, whichever tab was pressed.
     assert_eq!(read, (21, 0));
 }
 
@@ -514,6 +619,87 @@ fn the_part_on_screen_is_the_pressed_one() {
     }
     let pressed = pressed_part(&rendered(list_page(Vec::new())));
     assert!(!pressed.contains("The hundreds"), "{pressed}");
+}
+
+/// The text of every tab in the row at the top, in order.
+fn tabs(html: &str) -> Vec<String> {
+    let row = html.split("adhkar-parts").nth(1).expect("the tabs");
+    let row = row.split("</div>").next().unwrap_or_default();
+    row.split("<button")
+        .skip(1)
+        .filter_map(|tag| {
+            let span = tag.split("<span>").nth(1)?;
+            Some(span.split("</span>").next()?.to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn the_tabs_at_the_top_are_the_groups_then_the_hundreds() {
+    let html = rendered(list_page(Vec::new()));
+    assert_eq!(
+        tabs(&html),
+        [
+            "Asbahna",
+            "Said a number of times",
+            "Duas",
+            "Quran",
+            "The hundreds · Optional"
+        ]
+    );
+    // The first group is the one on screen when the list opens.
+    assert!(pressed_part(&html).contains("Asbahna"));
+    let html = rendered(Case {
+        english: false,
+        list: "evening",
+        ..list_page(Vec::new())
+    });
+    assert_eq!(
+        tabs(&html),
+        [
+            "أمسينا",
+            "أذكار بعدد",
+            "أدعية",
+            "القرآن",
+            "المئات · اختياري"
+        ]
+    );
+}
+
+#[test]
+fn a_tab_shows_its_group_from_its_heading_or_its_first_unread_dhikr() {
+    let script = |steps: fn(Reader)| -> String {
+        let mut dom = VirtualDom::new(probe);
+        dom.rebuild_in_place();
+        let reader = READER.get().expect("a reader");
+        dom.in_scope(ScopeId::APP, || {
+            steps(reader);
+            reader.jump.peek().to.clone()
+        })
+    };
+    // Nothing read: the group's heading.
+    assert_eq!(
+        script(|reader| reader.show_part(Part::Group(2))),
+        "adhkar-group-2"
+    );
+    // The first of the duas read: the next one.
+    assert_eq!(
+        script(|reader| {
+            reader.check("m08");
+            reader.show_part(Part::Group(2));
+        }),
+        "adhkar-row-m05"
+    );
+    // Everything needed read: the panel that marks the deed.
+    assert_eq!(
+        script(|reader| {
+            for line in reader.check_all_lines(Part::Group(0)) {
+                reader.check(&line.key);
+            }
+            reader.show_part(reader.needed_part());
+        }),
+        PANEL_ID
+    );
 }
 
 /// The finished morning list with these deeds on the sheet, and the panel only.

@@ -1,12 +1,21 @@
 //! The top of the screen: close, the list and its progress, tashkil, the two
-//! text sizes, and a button for each part of the list.
+//! text sizes, and a row of tabs, one for each group and one for the hundreds.
 
 use dioxus::prelude::*;
 
 use super::{ReaderProp, of, part_count, part_name};
-use crate::adhkar::{LAST_TEXT_STEP, Part};
+use crate::adhkar::{self, LAST_TEXT_STEP};
 use crate::ui::context::{use_actions, use_i18n};
 use crate::ui::icons::{LineIcon, line};
+
+/// Scrolls the row of tabs, and only that row, to show the pressed tab.
+const PRESSED_INTO_VIEW: &str = "const row = document.querySelector('.adhkar-parts');\
+     const tab = row?.querySelector('[aria-pressed=\"true\"]');\
+     if (row && tab) {\
+       const a = row.getBoundingClientRect(), b = tab.getBoundingClientRect();\
+       if (b.left < a.left) row.scrollLeft -= a.left - b.left + 16;\
+       else if (b.right > a.right) row.scrollLeft += b.right - a.right + 16;\
+     }";
 
 #[component]
 pub(super) fn Head(reader: ReaderProp) -> Element {
@@ -22,10 +31,15 @@ pub(super) fn Head(reader: ReaderProp) -> Element {
         (reading.tashkil(data), reading.text_step(data))
     };
     let here = reader.here();
-    let parts = match data.hundreds.position {
-        werdy_data::adhkar::Position::Start => [Part::Hundreds, Part::Main],
-        werdy_data::adhkar::Position::End => [Part::Main, Part::Hundreds],
-    };
+    let parts = adhkar::parts(&data.hundreds, reader.list);
+    // The pressed tab stays in view when the part on screen changes.
+    let mut mounted = use_signal(|| false);
+    use_effect(move || {
+        let _ = reader.here();
+        if mounted() {
+            document::eval(PRESSED_INTO_VIEW);
+        }
+    });
     let tashkil_key = if tashkil {
         "adhkar-tashkil-on"
     } else {
@@ -76,7 +90,12 @@ pub(super) fn Head(reader: ReaderProp) -> Element {
                 "A+"
             }
         }
-        div { class: "adhkar-parts", role: "group", aria_label: i18n.t("adhkar-parts"),
+        // One row that scrolls sideways when the tabs do not fit.
+        div {
+            class: "adhkar-parts",
+            role: "group",
+            aria_label: i18n.t("adhkar-parts"),
+            onmounted: move |_| mounted.set(true),
             for part in parts {
                 {
                     let (read, total) = part_count(data, reader.list, &progress, part);
@@ -86,7 +105,7 @@ pub(super) fn Head(reader: ReaderProp) -> Element {
                             class: "adhkar-part",
                             aria_pressed: if part == here { "true" } else { "false" },
                             onclick: move |_| reader.show_part(part),
-                            span { {part_name(&i18n, data, part)} }
+                            span { {part_name(&i18n, data, reader.list, part)} }
                             " "
                             small { {of(&i18n, read, total)} }
                         }

@@ -2,6 +2,13 @@
 adhkar-list-morning = أذكار الصباح
 adhkar-list-evening = أذكار المساء
 
+# The groups of a list, each with its heading. Keys come from data/adhkar.toml.
+adhkar-group-counted = أذكار بعدد
+adhkar-group-duas = أدعية
+adhkar-group-asbahna = أصبحنا
+adhkar-group-amsayna = أمسينا
+adhkar-group-quran = القرآن
+
 # The card on Today
 adhkar-title = الأذكار
 adhkar-open = فتح الأذكار

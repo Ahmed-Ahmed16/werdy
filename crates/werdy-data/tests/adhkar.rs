@@ -128,6 +128,7 @@ deeds = ["morning_adhkar"]
 key = "m_one"
 text = "first"
 count = 1
+group = "a"
 
 [[lists]]
 key = "evening"
@@ -137,9 +138,11 @@ deeds = ["evening_adhkar"]
 key = "e_one"
 text = "second"
 count = 3
+group = "a"
 "#;
 
-const SMALL_FTL: &str = "adhkar-list-morning = Morning\nadhkar-list-evening = Evening\n";
+const SMALL_FTL: &str =
+    "adhkar-list-morning = Morning\nadhkar-list-evening = Evening\nadhkar-group-a = A\n";
 
 /// The error for `SMALL` with `from` replaced by `to`.
 #[allow(clippy::expect_used)]
@@ -183,7 +186,7 @@ fn a_key_is_used_once_in_the_whole_file() {
 fn every_list_has_a_dhikr() {
     assert_eq!(
         broken(
-            "[[lists.items]]\nkey = \"m_one\"\ntext = \"first\"\ncount = 1\n",
+            "[[lists.items]]\nkey = \"m_one\"\ntext = \"first\"\ncount = 1\ngroup = \"a\"\n",
             "items = []\n"
         ),
         Error::EmptyList {
@@ -244,7 +247,7 @@ fn the_behaviour_numbers_are_in_range() {
 #[test]
 fn every_list_has_a_name_in_both_languages() {
     let catalog = werdy_data::builtin().expect("the shipped starter sets load");
-    let morning_only = "adhkar-list-morning = Morning\n";
+    let morning_only = "adhkar-list-morning = Morning\nadhkar-group-a = A\n";
     let missing = |locale| Error::MissingName {
         locale,
         name: "adhkar-list-evening".into(),
@@ -258,7 +261,7 @@ fn every_list_has_a_name_in_both_languages() {
         Err(missing("en"))
     );
     // A message with no value names nothing.
-    let no_value = "adhkar-list-morning = Morning\nadhkar-list-evening = \n";
+    let no_value = "adhkar-list-morning = Morning\nadhkar-list-evening = \nadhkar-group-a = A\n";
     assert_eq!(
         load(SMALL, &catalog, SMALL_FTL, no_value),
         Err(missing("en"))
@@ -292,6 +295,98 @@ fn the_shipped_lists_mark_their_adhkar_deeds_and_the_names_are_flagged() {
             "e_kursi",
             "e_muawwidhat",
             "h_salah"
+        ]
+    );
+}
+
+#[test]
+fn every_list_dhikr_has_a_group_and_the_hundreds_have_none() {
+    let group = |key: &str| Error::Group { key: key.into() };
+    assert_eq!(
+        broken("count = 3\ngroup = \"a\"\n", "count = 3\n"),
+        group("e_one")
+    );
+    assert_eq!(
+        broken("count = 1\ngroup = \"a\"\n", "count = 1\ngroup = \" \"\n"),
+        group("m_one")
+    );
+    assert_eq!(
+        broken("count = 100\n", "count = 100\ngroup = \"a\"\n"),
+        group("h_one")
+    );
+    // A group names a message, so a space or a capital is refused.
+    for bad in ["a b", "A", "a-b"] {
+        assert_eq!(
+            broken(
+                "count = 1\ngroup = \"a\"\n",
+                &format!("count = 1\ngroup = \"{bad}\"\n")
+            ),
+            group("m_one"),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn the_dhikr_of_a_group_sit_together() {
+    let split = "count = 1\ngroup = \"a\"\n\n[[lists.items]]\nkey = \"m_two\"\ntext = \"x\"\ncount = 1\ngroup = \"b\"\n\n[[lists.items]]\nkey = \"m_three\"\ntext = \"y\"\ncount = 1\ngroup = \"a\"\n";
+    assert_eq!(
+        broken("count = 1\ngroup = \"a\"\n", split),
+        Error::SplitGroup {
+            list: "morning".into(),
+            group: "a".into()
+        }
+    );
+}
+
+#[test]
+fn every_group_has_a_name_in_both_languages() {
+    let catalog = werdy_data::builtin().expect("the shipped starter sets load");
+    let lists_only = "adhkar-list-morning = Morning\nadhkar-list-evening = Evening\n";
+    assert_eq!(
+        load(SMALL, &catalog, SMALL_FTL, lists_only),
+        Err(Error::MissingName {
+            locale: "en",
+            name: "adhkar-group-a".into()
+        })
+    );
+}
+
+/// The groups the owner set on 2026-12-24, in his order: the أصبحنا (or
+/// أمسينا) items, the items said a number of times, the duas, then the Quran.
+#[test]
+fn the_shipped_lists_are_grouped_as_the_owner_asked() {
+    let adhkar = shipped_adhkar();
+    let groups = |index: usize| -> Vec<(&str, Vec<&str>)> {
+        let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+        for item in &adhkar.lists[index].items {
+            let group = item.group.as_deref().unwrap_or_default();
+            match groups.last_mut() {
+                Some((last, keys)) if *last == group => keys.push(&item.key),
+                _ => groups.push((group, vec![&item.key])),
+            }
+        }
+        groups
+    };
+    assert_eq!(
+        groups(0),
+        [
+            ("asbahna", vec!["m03", "m07", "m06", "m11", "m04"]),
+            (
+                "counted",
+                vec!["m14", "m15", "m18", "m19", "m20", "m10", "m17", "m21"]
+            ),
+            ("duas", vec!["m08", "m05", "m13", "m12", "m16", "m09"]),
+            ("quran", vec!["m_kursi", "m_muawwidhat"]),
+        ]
+    );
+    assert_eq!(
+        groups(1),
+        [
+            ("amsayna", vec!["e03", "e07", "e06", "e11", "e04"]),
+            ("counted", vec!["e14", "e15", "e18", "e10", "e17", "e19"]),
+            ("duas", vec!["e08", "e05", "e13", "e12", "e16", "e09"]),
+            ("quran", vec!["e_kursi", "e_muawwidhat"]),
         ]
     );
 }

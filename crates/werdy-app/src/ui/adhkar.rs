@@ -114,15 +114,19 @@ fn part_count(data: &Adhkar, list: &List, progress: &ListProgress, part: Part) -
     let order = adhkar::in_order(&data.hundreds, list);
     let mine = order
         .iter()
-        .filter(|dhikr| adhkar::part_of(&data.hundreds, &dhikr.key) == part);
+        .filter(|dhikr| adhkar::part_of(&data.hundreds, list, &dhikr.key) == part);
     let read = mine.clone().filter(|dhikr| progress.is_read(dhikr)).count();
     (read, mine.count())
 }
 
-/// The name of a part, with "Optional" when the list does not need it.
-fn part_name(i18n: &I18n, data: &Adhkar, part: Part) -> String {
+/// The name of a part: its group's name, or the hundreds with "Optional"
+/// when the list does not need them.
+fn part_name(i18n: &I18n, data: &Adhkar, list: &List, part: Part) -> String {
     match part {
-        Part::Main => i18n.t("adhkar-main"),
+        Part::Group(at) => adhkar::groups(list).get(at).map_or_else(
+            || i18n.t("adhkar-main"),
+            |group| i18n.t(&format!("adhkar-group-{group}")),
+        ),
         Part::Hundreds if data.hundreds.required => i18n.t("adhkar-hundreds"),
         Part::Hundreds => format!(
             "{} · {}",
@@ -149,6 +153,14 @@ const UNDO_ID: &str = "adhkar-undo";
 
 fn row_id(key: &str) -> String {
     format!("adhkar-row-{key}")
+}
+
+/// The heading of a part: a group's own, or the hundreds'.
+fn part_id(part: Part) -> String {
+    match part {
+        Part::Group(at) => format!("adhkar-group-{at}"),
+        Part::Hundreds => HUNDREDS_ID.to_owned(),
+    }
 }
 
 fn line_id(key: &str) -> String {
@@ -267,7 +279,7 @@ impl Reader {
     /// The part on screen: the open dhikr's, else the one last asked for,
     /// else the one Continue would open.
     fn here(self) -> Part {
-        let part = |key: &str| adhkar::part_of(&self.data.hundreds, key);
+        let part = |key: &str| self.part_of(key);
         self.ui
             .read()
             .open
@@ -275,20 +287,27 @@ impl Reader {
             .map(part)
             .or((self.chosen)())
             .or_else(|| self.progress().resume(&self.order()).map(part))
-            .unwrap_or(Part::Main)
+            .unwrap_or(Part::Group(0))
     }
 
-    /// Every dhikr of one part, in shown order.
-    fn part_lines(self, part: Part) -> Vec<ListDhikr> {
+    /// The part a key belongs to in this list.
+    fn part_of(self, key: &str) -> Part {
+        adhkar::part_of(&self.data.hundreds, self.list, key)
+    }
+
+    /// What Check all marks with this part on screen: the hundreds, or else
+    /// every group of the list, as before the groups had tabs.
+    fn check_all_lines(self, part: Part) -> Vec<ListDhikr> {
         let mut order = self.order();
-        order.retain(|dhikr| adhkar::part_of(&self.data.hundreds, &dhikr.key) == part);
+        let hundreds = part == Part::Hundreds;
+        order.retain(|dhikr| (self.part_of(&dhikr.key) == Part::Hundreds) == hundreds);
         order
     }
 
     /// Marks every dhikr of one part read, and stays on that part. The focus
     /// leaves the button, which goes away.
     fn check_all(mut self, part: Part) {
-        let lines = self.part_lines(part);
+        let lines = self.check_all_lines(part);
         let applied =
             self.act(|reading, phone, today, list| reading.check_all(phone, today, list, &lines));
         if applied.is_none() {
@@ -312,7 +331,7 @@ impl Reader {
         let applied =
             self.act(|reading, phone, today, list| reading.check(phone, today, list, key));
         if applied.is_some() {
-            let part = adhkar::part_of(&self.data.hundreds, key);
+            let part = self.part_of(key);
             self.chosen.set(Some(part));
         }
         if !was_finished && self.finished() {
@@ -389,16 +408,24 @@ impl Reader {
         let order = self.order();
         let mut mine = order
             .iter()
-            .filter(|dhikr| adhkar::part_of(&self.data.hundreds, &dhikr.key) == part);
+            .filter(|dhikr| self.part_of(&dhikr.key) == part);
         let first = mine.clone().next().map(|dhikr| dhikr.key.as_str());
         let unread = mine.find(|dhikr| !progress.is_read(dhikr));
         let to = match unread {
             Some(dhikr) if Some(dhikr.key.as_str()) != first => row_id(&dhikr.key),
-            None if part == Part::Main && progress.is_finished(&order) => PANEL_ID.to_owned(),
-            _ if part == Part::Hundreds => HUNDREDS_ID.to_owned(),
-            _ => first.map(row_id).unwrap_or_default(),
+            None if part != Part::Hundreds && progress.is_finished(&order) => PANEL_ID.to_owned(),
+            _ => part_id(part),
         };
         self.jump.set(Jump { to, focus: None });
+    }
+
+    /// The part of the first needed dhikr still unread, else the first group.
+    fn needed_part(self) -> Part {
+        let progress = self.progress();
+        self.order()
+            .iter()
+            .find(|dhikr| dhikr.required && !progress.is_read(dhikr))
+            .map_or(Part::Group(0), |dhikr| self.part_of(&dhikr.key))
     }
 
     fn set_tashkil(self, on: bool) {
@@ -618,10 +645,13 @@ impl PartialEq for ReaderProp {
 }
 
 /// Scrolls the list to `jump`, then gives the focus.
+/// A jump to a dhikr that opens a group or the hundreds shows its heading too.
 fn jump_script(jump: &Jump) -> String {
     format!(
         "const box = document.querySelector('.adhkar-scroll');\
-         const at = document.getElementById({to});\
+         let at = document.getElementById({to});\
+         const above = at?.previousElementSibling;\
+         if (above?.classList.contains('adhkar-section')) at = above;\
          if (box && at) box.scrollTop += at.getBoundingClientRect().top - box.getBoundingClientRect().top;\
          const focus = {focus};\
          if (focus) document.getElementById(focus)?.focus({{ preventScroll: true }});",

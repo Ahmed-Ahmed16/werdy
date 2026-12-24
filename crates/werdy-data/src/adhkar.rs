@@ -109,6 +109,23 @@ pub struct Dhikr {
     /// as it is, never derived.
     #[serde(default)]
     pub plain_text: Option<String>,
+    /// The group of a list's dhikr, which has its own heading. Every list
+    /// dhikr has one and the hundreds have none.
+    #[serde(default)]
+    pub group: Option<String>,
+}
+
+impl Dhikr {
+    /// The message that names this dhikr's group.
+    pub fn group_name_key(&self) -> Option<String> {
+        self.group.as_deref().map(group_name_key)
+    }
+}
+
+/// The message that names a group, which the screen shows on its tab and
+/// heading.
+pub fn group_name_key(group: &str) -> String {
+    format!("adhkar-group-{group}")
 }
 
 /// What can be wrong with an adhkar file.
@@ -132,8 +149,12 @@ pub enum Error {
     ZeroBeadGroup,
     /// `text_step` is not one of the text sizes.
     TextStep { step: u8 },
-    /// A list has no name in one locale file.
+    /// A list or a group has no name in one locale file.
     MissingName { locale: &'static str, name: String },
+    /// A list's dhikr has no group, or one of the hundreds has one.
+    Group { key: String },
+    /// A group's dhikr do not sit together in a list.
+    SplitGroup { list: String, group: String },
     /// The starter catalog, which holds the deed keys, did not load.
     Starters(crate::Error),
 }
@@ -154,6 +175,13 @@ impl fmt::Display for Error {
             Self::TextStep { step } => write!(f, "text_step {step} is not below {TEXT_STEPS}"),
             Self::MissingName { locale, name } => {
                 write!(f, "name {name} is missing from the {locale} file")
+            }
+            Self::Group { key } => write!(
+                f,
+                "dhikr {key} needs a group in a list and none in the hundreds"
+            ),
+            Self::SplitGroup { list, group } => {
+                write!(f, "group {group} of list {list} is split")
             }
             Self::Starters(error) => error.fmt(f),
         }
@@ -193,7 +221,45 @@ fn check(adhkar: &Adhkar, catalog: &Catalog) -> Result<(), Error> {
         });
     }
     check_lists(adhkar, catalog)?;
-    check_dhikr(adhkar)
+    check_dhikr(adhkar)?;
+    check_groups(adhkar)
+}
+
+/// Every list dhikr has a group, no hundred has one, and the dhikr of one
+/// group sit together.
+fn check_groups(adhkar: &Adhkar) -> Result<(), Error> {
+    if let Some(dhikr) = adhkar.hundreds.items.iter().find(|d| d.group.is_some()) {
+        return Err(Error::Group {
+            key: dhikr.key.clone(),
+        });
+    }
+    for list in &adhkar.lists {
+        let mut closed = BTreeSet::new();
+        let mut current: Option<&str> = None;
+        for dhikr in &list.items {
+            // The group names a message, so it holds only what a message id may.
+            let named = |g: &&str| {
+                !g.is_empty()
+                    && g.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            };
+            let Some(group) = dhikr.group.as_deref().filter(named) else {
+                return Err(Error::Group {
+                    key: dhikr.key.clone(),
+                });
+            };
+            if current != Some(group) {
+                if !closed.insert(group) {
+                    return Err(Error::SplitGroup {
+                        list: list.key.clone(),
+                        group: group.to_owned(),
+                    });
+                }
+                current = Some(group);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_lists(adhkar: &Adhkar, catalog: &Catalog) -> Result<(), Error> {
@@ -252,9 +318,19 @@ fn check_dhikr(adhkar: &Adhkar) -> Result<(), Error> {
 }
 
 fn check_names(adhkar: &Adhkar, locale: &'static str, ftl: &str) -> Result<(), Error> {
-    for list in &adhkar.lists {
-        let name = list.name_key();
-        // A list name is one line, so an empty rest of the line is no name.
+    let groups = adhkar
+        .lists
+        .iter()
+        .flat_map(|list| &list.items)
+        .filter_map(Dhikr::group_name_key);
+    let names: BTreeSet<String> = adhkar
+        .lists
+        .iter()
+        .map(List::name_key)
+        .chain(groups)
+        .collect();
+    for name in names {
+        // A name is one line, so an empty rest of the line is no name.
         let named = ftl.lines().any(|line| {
             line.split_once('=')
                 .is_some_and(|(id, value)| id.trim_end() == name && !value.trim().is_empty())
