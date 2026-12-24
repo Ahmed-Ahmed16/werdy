@@ -105,6 +105,13 @@ impl MemorisedPick {
         }
     }
 
+    /// An end with no surah named is not an answer yet, and saving it would
+    /// wipe the one before. An empty pick of one's own is how to clear.
+    pub fn can_save(&self) -> bool {
+        self.way
+            .is_none_or(|direction| self.run(direction).is_some())
+    }
+
     /// What is held by the way that is chosen.
     pub fn held(&self, mushaf: &Mushaf) -> HalfAyahs {
         match self.way {
@@ -157,6 +164,13 @@ impl Mushaf {
         let mut pages = self.on_pages(&span).map(|(number, ..)| number);
         let first = pages.next()?;
         Some(first..=pages.last().unwrap_or(first))
+    }
+
+    /// The way a person with no plan memorises: from the end their answer
+    /// about before werdy is one run from, else `default`.
+    pub fn memorised_direction(&self, saved: &HalfAyahs, default: Direction) -> Direction {
+        let pick = MemorisedPick::from_saved(self, saved.clone(), default);
+        pick.way().unwrap_or(default)
     }
 
     /// The surahs from one end of the mushaf up to `to`, going in

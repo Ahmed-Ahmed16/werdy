@@ -178,6 +178,49 @@ fn a_tap_on_a_partly_held_stretch_takes_all_of_it() -> TestResult {
     Ok(())
 }
 
+// Saving an end with no surah named would wipe what was saved before.
+#[test]
+fn an_end_with_no_surah_cannot_be_saved() -> TestResult {
+    let mushaf = mushaf()?;
+    let mut pick = MemorisedPick::from_saved(&mushaf, halves([16..20]), Direction::FromEnd);
+    assert!(pick.can_save());
+    pick.set_way(Some(Direction::FromStart));
+    assert!(!pick.can_save());
+    pick.set_run(Direction::FromStart, Some(1));
+    assert!(pick.can_save());
+    // An empty pick of one's own is how everything is cleared.
+    pick.set_way(None);
+    assert!(pick.held(&mushaf).is_empty());
+    assert!(pick.can_save());
+    Ok(())
+}
+
+// Someone with no plan goes on from where their answer started.
+#[test]
+fn one_run_from_an_end_says_which_way_the_person_memorises() -> TestResult {
+    let mushaf = mushaf()?;
+    let (start, end) = (Direction::FromStart, Direction::FromEnd);
+    for (saved, default, expected) in [
+        (halves([0..16]), end, start),
+        (halves([16..20]), end, end),
+        (halves([16..20]), start, end),
+        // Not one run, so the usual way.
+        (halves([0..6, 16..20]), end, end),
+        (halves([8..10]), start, start),
+        (halves([0..3]), end, end),
+        // Nothing, or all of it, says nothing.
+        (HalfAyahs::default(), start, start),
+        (halves([0..20]), end, end),
+    ] {
+        assert_eq!(
+            mushaf.memorised_direction(&saved, default),
+            expected,
+            "{saved:?} {default:?}"
+        );
+    }
+    Ok(())
+}
+
 // What a tap on a page or a juz offers to log.
 #[test]
 fn a_tap_offers_memorising_until_all_of_it_is_memorised() {
