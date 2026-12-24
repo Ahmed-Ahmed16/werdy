@@ -190,6 +190,7 @@ fn an_end_with_no_surah_cannot_be_saved() -> TestResult {
     assert!(pick.can_save());
     // An empty pick of one's own is how everything is cleared.
     pick.set_way(None);
+    pick.toggle(&(16..20));
     assert!(pick.held(&mushaf).is_empty());
     assert!(pick.can_save());
     Ok(())
