@@ -12,6 +12,7 @@ pub mod derived;
 
 use derived::{Memo, Versioned};
 
+mod adhkar;
 mod editor;
 mod first_run;
 mod import;
@@ -28,6 +29,7 @@ mod sign_up_window;
 mod starter_rules;
 mod streak;
 
+pub use adhkar::Offered;
 use editor::DeedChange;
 pub use editor::{EditorDraft, EditorError};
 pub use location::LocationRequest;
