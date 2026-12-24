@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use werdy_core::{DailySheet, DeedId, SheetRow, SheetSlot, SlotKey, Weekday, WerdyDay};
+use werdy_core::{
+    DailySheet, DeedId, SheetRow, SheetSlot, SlotKey, TodaySummary, Weekday, WerdyDay,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct SlotProgress {
@@ -210,6 +212,12 @@ pub fn folds_on_its_own(slot: &SheetSlot, yellow: &[DeedId]) -> bool {
     slot.all_entered && !slot.rows.iter().any(|row| yellow.contains(&row.deed_id))
 }
 
+/// Whether today has nothing left: at least one expected deed has a mark and
+/// none is open.
+pub fn day_is_clear(summary: &TodaySummary) -> bool {
+    summary.open == 0 && summary.done + summary.partial + summary.missed > 0
+}
+
 /// The fold button opens all sections only when every section is folded.
 pub fn fold_all_opens(open: &[bool]) -> bool {
     !open.is_empty() && open.iter().all(|open| !open)
@@ -271,6 +279,25 @@ mod tests {
             added_later: false,
             target: None,
             tag: None,
+        }
+    }
+
+    #[test]
+    fn a_day_is_clear_only_when_marked_deeds_leave_none_open() {
+        let day = |done, partial, open, missed| TodaySummary {
+            done,
+            partial,
+            open,
+            missed,
+        };
+        for (summary, clear) in [
+            // No deeds are expected, so there is nothing to finish.
+            (day(0, 0, 0, 0), false),
+            (day(2, 0, 1, 0), false),
+            (day(3, 0, 0, 0), true),
+            (day(0, 1, 0, 2), true),
+        ] {
+            assert_eq!(day_is_clear(&summary), clear, "{summary:?}");
         }
     }
 

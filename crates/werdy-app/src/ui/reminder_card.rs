@@ -48,6 +48,7 @@ pub(super) fn ReminderCard(is_today: bool, welcome: bool) -> Element {
     let handle = use_context::<AccountHandle>();
     let device = use_context::<WebReminderDevice>();
     let mut failed = use_signal(|| false);
+    let banner = try_use_context::<super::install::Banner>();
     let Some(status) = (device.browser)() else {
         return rsx! {};
     };
@@ -67,6 +68,7 @@ pub(super) fn ReminderCard(is_today: bool, welcome: bool) -> Element {
             needs_home_screen: status.ios && !status.standalone,
             signed_in: account.read().signed_in,
             saved_location: app.data.settings.location.is_some(),
+            install_offered: banner.is_some_and(|banner| banner.showing()),
         })
     };
     let Some(needs) = needs else {
