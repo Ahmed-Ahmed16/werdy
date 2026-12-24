@@ -36,6 +36,31 @@ impl Amount {
             .flatten()
     }
 
+    /// Reads a typed amount: ASCII, Arabic Indic or Persian digits, with `.`,
+    /// `,` or `٫` as the decimal mark, so `.5` and `20.` are fine. `None` for
+    /// anything else, an amount above `MAX`, or more than two places, which are
+    /// never rounded (so `1,000` is not read as 1).
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let (whole, places) = text.split_once(['.', ',', '٫']).unwrap_or((text, ""));
+        if whole.is_empty() && places.is_empty() {
+            return None;
+        }
+        let padding = std::iter::repeat_n('0', 2_usize.checked_sub(places.chars().count())?);
+        let mut digits = whole.chars().chain(places.chars()).chain(padding);
+        let hundredths = digits.try_fold(0_u64, |total, digit| {
+            let zero = match digit {
+                '0'..='9' => '0',
+                '٠'..='٩' => '٠',
+                '۰'..='۹' => '۰',
+                _ => return None,
+            };
+            let value = u32::from(digit) - u32::from(zero);
+            total.checked_mul(10)?.checked_add(u64::from(value))
+        })?;
+        Self::from_hundredths(hundredths)
+    }
+
     /// Adds, stopping at `MAX`.
     pub fn saturating_add(self, other: Self) -> Self {
         Self(self.0.saturating_add(other.0).min(Self::MAX.0))

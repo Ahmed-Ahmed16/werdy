@@ -13,6 +13,7 @@ use std::fmt;
 use serde::Deserialize;
 
 pub mod adhkar;
+pub mod quran;
 
 const BUILTIN_DATA: &str = include_str!("../../../data/starter-sets.toml");
 const BUILTIN_AR: &str = include_str!("../../../locales/ar/starter-sets.ftl");
