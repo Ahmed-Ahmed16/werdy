@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use werdy_store::Location;
 use werdy_store::Store;
+use werdy_store::TextStore;
 
 mod clock;
 mod dom;
@@ -242,6 +243,10 @@ pub fn stop_phone_warnings_on_sign_out() {
 const RECORDS_KEY: &str = "werdy.records";
 #[cfg(any(test, target_arch = "wasm32"))]
 const DEMO_RECORDS_KEY: &str = "werdy.demo.records";
+#[cfg(any(test, target_arch = "wasm32"))]
+const ADHKAR_KEY: &str = "werdy.adhkar";
+#[cfg(any(test, target_arch = "wasm32"))]
+const DEMO_ADHKAR_KEY: &str = "werdy.demo.adhkar";
 /// What the first paint needs, so index.html never parses the records
 /// (#444). Each data mode keeps its own copy next to its records.
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -266,6 +271,13 @@ impl DataMode {
         match self {
             Self::Normal => RECORDS_KEY,
             Self::Demo => DEMO_RECORDS_KEY,
+        }
+    }
+
+    fn adhkar_key(self) -> &'static str {
+        match self {
+            Self::Normal => ADHKAR_KEY,
+            Self::Demo => DEMO_ADHKAR_KEY,
         }
     }
 
@@ -394,6 +406,55 @@ pub fn app_address() -> String {
     }
 }
 
+/// Where the adhkar record is kept: browser localStorage on the web, or a
+/// file in Android's no backup folder, so a new phone starts fresh. Without
+/// that folder every save fails and the counts stay in memory. Uses memory
+/// elsewhere.
+pub fn open_adhkar_store(mode: DataMode) -> Rc<dyn TextStore> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        Rc::new(web::LocalText(mode.adhkar_key()))
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = mode;
+        match android_folder("getNoBackupFilesDir") {
+            Some(folder) => Rc::new(werdy_store::TextFile::new(folder.join("adhkar.json"))),
+            None => Rc::new(NoFolder),
+        }
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    {
+        let _ = mode;
+        Rc::new(werdy_store::MemoryText::default())
+    }
+}
+
+#[cfg(target_os = "android")]
+struct NoFolder;
+
+#[cfg(target_os = "android")]
+impl NoFolder {
+    fn missing() -> werdy_store::StoreError {
+        werdy_store::StoreError::Backend("no app folder".to_owned())
+    }
+}
+
+#[cfg(target_os = "android")]
+impl TextStore for NoFolder {
+    fn read(&self) -> Result<Option<String>, werdy_store::StoreError> {
+        Err(Self::missing())
+    }
+
+    fn write(&self, _text: &str) -> Result<(), werdy_store::StoreError> {
+        Err(Self::missing())
+    }
+
+    fn remove(&self) -> Result<(), werdy_store::StoreError> {
+        Err(Self::missing())
+    }
+}
+
 /// Opens browser localStorage on the web or a private JSON file on Android.
 /// Uses memory elsewhere, or when Android's files folder cannot be read.
 pub fn open_store(mode: DataMode) -> Rc<dyn Store> {
@@ -418,19 +479,25 @@ pub fn open_store(mode: DataMode) -> Rc<dyn Store> {
 
 #[cfg(target_os = "android")]
 pub(crate) fn android_store_path() -> Option<std::path::PathBuf> {
+    android_folder("getFilesDir").map(|folder| folder.join("werdy.json"))
+}
+
+/// A folder of this app, as the activity's `getter` method names it.
+#[cfg(target_os = "android")]
+fn android_folder(getter: &str) -> Option<std::path::PathBuf> {
     use manganis::jni::objects::JString;
 
     manganis::android::with_activity(|env, activity| {
         let path = (|| -> manganis::jni::errors::Result<std::path::PathBuf> {
             let folder = env
-                .call_method(activity, "getFilesDir", "()Ljava/io/File;", &[])?
+                .call_method(activity, getter, "()Ljava/io/File;", &[])?
                 .l()?;
             let absolute = env
                 .call_method(&folder, "getAbsolutePath", "()Ljava/lang/String;", &[])?
                 .l()?;
             let absolute = JString::from(absolute);
             let absolute: String = env.get_string(&absolute)?.into();
-            Ok(std::path::PathBuf::from(absolute).join("werdy.json"))
+            Ok(std::path::PathBuf::from(absolute))
         })();
         match path {
             Ok(path) => Some(path),
@@ -646,6 +713,12 @@ mod tests {
             super::DataMode::Demo.appearance_key(),
             "werdy.demo.appearance"
         );
+    }
+
+    #[test]
+    fn the_adhkar_record_has_its_own_key_in_each_mode() {
+        assert_eq!(super::DataMode::Normal.adhkar_key(), "werdy.adhkar");
+        assert_eq!(super::DataMode::Demo.adhkar_key(), "werdy.demo.adhkar");
     }
 
     #[test]
@@ -1036,7 +1109,7 @@ mod web {
     use std::rc::Rc;
 
     use wasm_bindgen::{JsCast, closure::Closure};
-    use werdy_store::{OwnerData, Store, StoreError, from_json, to_json};
+    use werdy_store::{OwnerData, Store, StoreError, TextStore, from_json, to_json};
 
     pub struct WatchHandle {
         window: Option<web_sys::Window>,
@@ -1156,6 +1229,27 @@ mod web {
             .local_storage()
             .map_err(|error| StoreError::Backend(format!("{error:?}")))?
             .ok_or_else(|| StoreError::Backend("no localStorage".to_owned()))
+    }
+
+    /// The adhkar record's place in localStorage.
+    pub struct LocalText(pub &'static str);
+
+    impl TextStore for LocalText {
+        fn read(&self) -> Result<Option<String>, StoreError> {
+            storage()?.get_item(self.0).map_err(refused)
+        }
+
+        fn write(&self, text: &str) -> Result<(), StoreError> {
+            storage()?.set_item(self.0, text).map_err(refused)
+        }
+
+        fn remove(&self) -> Result<(), StoreError> {
+            storage()?.remove_item(self.0).map_err(refused)
+        }
+    }
+
+    fn refused(error: wasm_bindgen::JsValue) -> StoreError {
+        StoreError::Backend(format!("{error:?}"))
     }
 
     impl Store for LocalStore {
