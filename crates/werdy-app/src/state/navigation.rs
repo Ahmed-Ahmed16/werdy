@@ -42,6 +42,8 @@ pub enum SettingsPage {
     /// Import past history into the sign up window (#171).
     Import,
     Account,
+    /// Version, updates and project links.
+    About,
 }
 
 /// Screen selected in the navigation.

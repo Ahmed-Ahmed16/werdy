@@ -335,7 +335,7 @@ pub fn WebReminderSettings() -> Element {
             if config::VAPID_PUBLIC_KEY.is_empty() {
                 p { role: "status", {i18n.t("reminders-push-unavailable")} }
             } else if !signed_in {
-                p { role: "status", {i18n.t("reminders-push-signed-out")} }
+                PushSignIn { can_sign_in: handle.0.enabled }
             } else if !saved_location {
                 button { class: "settings-location", onclick: move |_| actions.view(|app| app.show_screen(crate::state::Screen::FirstRunLocation)), {i18n.t("reminders-location")} }
             } else if let Some(status) = status {
@@ -387,20 +387,38 @@ pub fn WebReminderSettings() -> Element {
                 ios: status.ios,
             }
         }
-        PrayerReminderRows {}
+        PrayerReminderRows { unavailable: !signed_in }
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[component]
+fn PushSignIn(can_sign_in: bool) -> Element {
+    let i18n = use_i18n();
+    let actions = use_actions();
+    rsx! {
+        p { role: "status", {i18n.t("reminders-push-signed-out")} }
+        if can_sign_in {
+            button { r#type: "button", class: "primary-button",
+                onclick: move |_| actions.view(|app| app.show_screen(crate::state::Screen::SettingsPage(crate::state::SettingsPage::Account))),
+                {i18n.t("reminders-sheet-sign-in")}
+            }
+        }
     }
 }
 
 #[component]
-pub(super) fn PrayerReminderRows() -> Element {
+pub(super) fn PrayerReminderRows(#[props(default)] unavailable: bool) -> Element {
     let i18n = use_i18n();
     rsx! {
-        section { class: "settings-card",
-            h2 { class: "slot-title", {i18n.t("reminders-prayer-group")} }
-            for prayer in Prayer::ALL {
-                SlotReminderRow { key: "{prayer}", slot: prayer.key().to_owned() }
+        fieldset { class: "reminder-rows", disabled: unavailable,
+            section { class: "settings-card",
+                h2 { class: "slot-title", {i18n.t("reminders-prayer-group")} }
+                for prayer in Prayer::ALL {
+                    SlotReminderRow { key: "{prayer}", slot: prayer.key().to_owned() }
+                }
+                StreakReminderRow {}
             }
-            StreakReminderRow {}
         }
     }
 }
@@ -683,6 +701,53 @@ mod tests {
                 ar.contains("الإعدادات") || ar.contains("إعدادات"),
                 "{key}: {ar}"
             );
+        }
+    }
+
+    /// Signed out, a phone browser can get no reminder: the note leads to
+    /// sign in, and the switches cannot be pressed.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn signed_out_reminders_offer_sign_in_and_lock_the_switches() {
+        use std::rc::Rc;
+
+        use dioxus::prelude::*;
+        use werdy_core::WerdyDay;
+        use werdy_store::{MemoryStore, Store};
+
+        use crate::state::AppState;
+        use crate::ui::context::Actions;
+
+        #[component]
+        fn Harness(signed_out: bool) -> Element {
+            use_context_provider(|| Rc::new(Texts::load()));
+            let state = use_signal(|| {
+                let today = WerdyDay::new(2026, 12, 10).unwrap();
+                let mut app = AppState::start(&MemoryStore::default(), today, Vec::new());
+                app.data.settings.language = "en".into();
+                app
+            });
+            let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            rsx! {
+                if signed_out {
+                    super::PushSignIn { can_sign_in: true }
+                }
+                super::PrayerReminderRows { unavailable: signed_out }
+            }
+        }
+
+        for signed_out in [true, false] {
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { signed_out });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            let rows = html.split("<fieldset").nth(1).unwrap_or_default();
+            let tag = rows.split('>').next().unwrap_or_default();
+            assert!(!rows.is_empty(), "{html}");
+            assert_eq!(tag.contains("disabled"), signed_out, "{tag}");
+            assert_eq!(html.contains("Sign in to use reminders."), signed_out);
+            assert_eq!(html.contains(">Sign in</button>"), signed_out);
         }
     }
 

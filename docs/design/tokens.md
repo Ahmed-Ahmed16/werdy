@@ -126,6 +126,7 @@ Type sizes are in rem, so they follow the text size the person sets on the phone
 | `radius-bar` | 3 px: corners of a day bar |
 | `sign-dot` | 4 px: the dot under a day bar that has a day note |
 | `count-input` | 6 rem: width of the field for typing a count |
+| `settings-max` | 40 rem: the widest the Settings pages and the Support tab get |
 | `rail-width` | 96 px (navigation rail on tablet and wide web) |
 | `gap-xs`, `gap-s`, `gap-m`, `gap-l` | 4, 8, 12, 16 px |
 | `page-gutter` | 16 px (phone), 28 px (tablet) |
