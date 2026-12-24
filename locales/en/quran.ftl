@@ -11,6 +11,8 @@ quran-of-total = of { $total } pages memorised
 quran-juz-grid = Juz
 quran-juz-line = Juz { $number }: { $held } of { $of } pages memorised
 quran-pages-grid = Pages of juz { $number }
+quran-tap-page = Tap a page to log that you memorised or revised it
+quran-log-juz = Log juz { $number }
 # The spoken name of a cell: what it is, then when it was last seen.
 quran-label = { $what }, { $seen }
 quran-juz-all = Juz { $number }, memorised
@@ -49,8 +51,13 @@ quran-before-add = Add what I had memorised before
 quran-before-change = Change what I had memorised before
 quran-before-title = What had you already memorised?
 quran-before-why = It has no date and changes no deed. You can change it later on this page.
-quran-run-from_naas = From An Naas back to surah
-quran-run-from_faatiha = From Al Faatiha to the end of surah
+# One of these ways to answer is chosen.
+quran-before-way-from_naas = From An Naas back
+quran-before-way-from_faatiha = From Al Faatiha
+quran-before-way-choose = I will choose myself
+# The surah named is counted whole.
+quran-before-reached-from_naas = I reached surah (all of it)
+quran-before-reached-from_faatiha = I reached the end of surah
 quran-run-none = None
 quran-before-juz = Juz
 # The spoken name of a juz toggle.

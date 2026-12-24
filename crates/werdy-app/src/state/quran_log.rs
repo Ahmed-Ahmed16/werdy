@@ -2,9 +2,9 @@
 //! undo and delete, a count behind its logs, and the plan.
 
 use werdy_core::{
-    Amount, DeedId, Fill, HalfAyahs, LogFill, Mark, MarkEntry, PagesDeed, QuranLog, QuranLogEntry,
-    QuranLogId, QuranLogKind, Target, WerdyDay, count_behind_logs, daily_sheet, fill,
-    mark_after_delete, out_of_reach,
+    Amount, DeedId, Direction, Fill, HalfAyahs, LogFill, Mark, MarkEntry, PagesDeed, QuranLog,
+    QuranLogEntry, QuranLogId, QuranLogKind, Target, WerdyDay, count_behind_logs, daily_sheet,
+    fill, mark_after_delete, out_of_reach,
 };
 use werdy_data::quran::{Choice, Quran};
 use werdy_store::{QuranPlan, Store};
@@ -101,6 +101,19 @@ impl Job {
             Self::Reading => &deeds.reading,
         }
     }
+}
+
+/// The order a direction key stands for.
+fn order_of(data: &Quran, key: &str) -> Option<Direction> {
+    let mut choices = data.page.directions.iter();
+    choices
+        .find(|choice| choice.key == key)
+        .map(|choice| choice.order)
+}
+
+/// The direction of a person nothing else is known of.
+pub fn default_direction(data: &Quran) -> Direction {
+    order_of(data, &data.page.default_direction).unwrap_or(Direction::FromEnd)
 }
 
 /// A random id for a new log, never the "before" one.
@@ -397,6 +410,23 @@ impl AppState {
         }
     }
 
+    /// The direction the person memorises in: the plan's, or else what their
+    /// answer about before werdy shows.
+    pub fn quran_direction(&self) -> Direction {
+        let Some(data) = quran::data() else {
+            return Direction::FromEnd;
+        };
+        let planned = self.data.settings.quran_plan.direction.as_deref();
+        planned
+            .and_then(|key| order_of(data, key))
+            .unwrap_or_else(|| {
+                let default = default_direction(data);
+                self.memorised_before().map_or(default, |saved| {
+                    data.mushaf.memorised_direction(saved, default)
+                })
+            })
+    }
+
     /// The plan: the direction and the two deeds' pages targets, or the
     /// defaults of the data where there is none.
     pub fn quran_plan_view(&self) -> PlanView {
@@ -409,18 +439,19 @@ impl AppState {
                 .and_then(|deed| deed.rule_on(self.today))
                 .and_then(|rule| rule.target.as_ref())
                 .filter(|target| data.is_some_and(|data| target.unit() == data.page.page_unit));
-            target.map_or_else(
-                || match default {
-                    Some(Choice::Pages(amount)) => amount,
-                    _ => Amount::ZERO,
-                },
-                |target| target.amount(),
-            )
+            let unset = match default {
+                Some(Choice::Pages(amount)) => amount,
+                _ => Amount::ZERO,
+            };
+            target.map_or(unset, |target| target.amount())
         };
         let new = amount(Job::Memorise, data.map(|data| data.page.default_new));
         PlanView {
             direction: plan.direction.clone().unwrap_or_else(|| {
-                data.map_or_else(String::new, |data| data.page.default_direction.clone())
+                let shown = self.quran_direction();
+                let mut choices = data.into_iter().flat_map(|data| &data.page.directions);
+                let key = choices.find(|choice| choice.order == shown);
+                key.map_or_else(String::new, |choice| choice.key.clone())
             }),
             new: (!plan.new_paused).then_some(new),
             revise: amount(Job::Revise, data.map(|data| data.page.default_revise)),

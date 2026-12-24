@@ -1,7 +1,9 @@
 //! What logging on the Quran page does to the day's deeds (#530): the rules
 //! that protect the numbers.
 
-use werdy_core::{Amount, DeedId, Fill, HalfAyahs, Mark, MarkEntry, QuranLogKind, WerdyDay};
+use werdy_core::{
+    Amount, DeedId, Direction, Fill, HalfAyahs, Mark, MarkEntry, QuranLogKind, WerdyDay,
+};
 use werdy_store::{MemoryStore, Store, merge_records};
 
 use super::{BrokenStore, SwitchingStore, TestResult, started, today};
@@ -341,6 +343,48 @@ fn a_plan_sheet_writes_only_what_was_changed_on_it() -> TestResult {
     assert_eq!(target(&here, Job::Revise), Some(Amount::whole(5)));
     let view = here.quran_plan_view();
     assert_eq!((view.direction.as_str(), view.new), ("from_faatiha", None));
+    Ok(())
+}
+
+// The sheet shows the way the answer implies. Only showing it never writes it
+// over a plan saved meanwhile.
+#[test]
+fn an_untouched_direction_does_not_write_over_a_newer_plan() -> TestResult {
+    let data = crate::quran::data().ok_or("no data")?;
+    let store = MemoryStore::default();
+    let mut here = started(&store)?;
+    let answer = data.mushaf.surah_run(Direction::FromStart, 2);
+    here.save_memorised_before(&store, None, answer);
+    here.save_to(&store);
+    let mut there = here.clone();
+    let opened = here.quran_plan_view();
+    assert_eq!(opened.direction, "from_faatiha");
+
+    let newer = PlanView {
+        direction: "from_naas".into(),
+        ..opened.clone()
+    };
+    assert!(save_plan(&mut there, &store, &newer));
+    assert!(here.save_quran_plan(&store, &opened, &opened));
+    assert_eq!(here.quran_plan_view().direction, "from_naas");
+    Ok(())
+}
+
+// The first plan writes the way it showed, touched or not.
+#[test]
+fn a_first_plan_keeps_the_direction_it_showed() -> TestResult {
+    let data = crate::quran::data().ok_or("no data")?;
+    let store = MemoryStore::default();
+    let mut state = started(&store)?;
+    let answer = data.mushaf.surah_run(Direction::FromStart, 2);
+    state.save_memorised_before(&store, None, answer);
+    state.save_to(&store);
+    let opened = state.quran_plan_view();
+    assert!(state.save_quran_plan(&store, &opened, &opened));
+    assert_eq!(
+        state.data.settings.quran_plan.direction.as_deref(),
+        Some("from_faatiha")
+    );
     Ok(())
 }
 

@@ -43,7 +43,7 @@ pub(crate) use notes::new_note_id;
 pub use notes::{NoteError, NotePrompt};
 pub use persistence::SaveStatus;
 pub use quran::Answered;
-pub use quran_log::{Effect, Job, Line, NewLog, PlanView, Removal, Undo};
+pub use quran_log::{Effect, Job, Line, NewLog, PlanView, Removal, Undo, default_direction};
 use settings::PendingSettings;
 use starter_rules::apply_friday_selection_edit;
 pub use streak::StreakMoment;

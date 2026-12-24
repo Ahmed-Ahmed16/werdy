@@ -7,8 +7,9 @@ cards = ["memorise", "revise", "log", "progress"]
 # What a log can name.
 log_units = ["page", "surah", "juz"]
 
-# The ways to say what was memorised before werdy, top to bottom. "ends" is
-# one field for each of the directions below.
+# The ways to say what was memorised before werdy, top to bottom. A person
+# picks one. "ends" is one way for each of the directions below. "juz" and
+# "surahs" are the pickers of the last way, "I will choose myself".
 before_ways = ["ends", "juz", "surahs"]
 
 # The daily amounts offered. "none" pauses new memorisation. "typed" lets the

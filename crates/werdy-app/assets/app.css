@@ -6372,6 +6372,11 @@ span.quran-cell {
   align-self: flex-start;
 }
 
+/* Empty until there is something to say, and then it takes no room. */
+.quran-status:empty {
+  position: absolute;
+}
+
 .quran-saved {
   flex-direction: row;
   flex-wrap: wrap;
