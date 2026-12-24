@@ -295,13 +295,6 @@ impl Reader {
         adhkar::part_of(&self.data.hundreds, self.list, key)
     }
 
-    /// Every dhikr of one part, in shown order.
-    fn part_lines(self, part: Part) -> Vec<ListDhikr> {
-        let mut order = self.order();
-        order.retain(|dhikr| self.part_of(&dhikr.key) == part);
-        order
-    }
-
     /// What Check all marks with this part on screen: the hundreds, or else
     /// every group of the list, as before the groups had tabs.
     fn check_all_lines(self, part: Part) -> Vec<ListDhikr> {

@@ -492,7 +492,7 @@ fn check_all_stays_on_the_chosen_part_after_the_text_size_changes() {
 #[test]
 fn check_all_stays_on_the_part_of_the_circle_that_was_pressed_last() {
     let hundreds = check_all_after(|reader| {
-        for line in reader.part_lines(Part::Hundreds) {
+        for line in reader.check_all_lines(Part::Hundreds) {
             reader.check(&line.key);
         }
     });
