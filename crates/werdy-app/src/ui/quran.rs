@@ -1,5 +1,5 @@
 //! The Quran page (issue #530): progress through the pages of the mushaf, and
-//! what was memorised before werdy. Only the demo until 0.9.5 ships.
+//! what was memorised before werdy.
 
 mod before;
 mod dialog;
@@ -28,7 +28,7 @@ use super::context::{Actions, I18n, use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward};
 use super::sharing::read_only;
 use crate::i18n::{Language, amount_value};
-use crate::state::{AppState, NewLog, Screen};
+use crate::state::{AppState, NewLog, Screen, SettingsPage};
 use crate::{platform, quran};
 
 /// The button that opens the question again.
@@ -48,17 +48,6 @@ fn tapped_control(tapped: Tapped) -> String {
     }
 }
 
-/// Whether the page can be reached. Only the demo until the owner says 0.9.5
-/// is ready, since a merge publishes the web app.
-#[derive(Clone, Copy)]
-pub struct QuranSwitch(bool);
-
-impl QuranSwitch {
-    pub fn of(mode: platform::DataMode) -> Self {
-        Self(mode == platform::DataMode::Demo)
-    }
-}
-
 /// The dialog open over the page, besides the first question.
 #[derive(Clone, PartialEq)]
 enum Open {
@@ -75,10 +64,6 @@ enum Open {
     Delete(QuranLogId),
 }
 
-pub(super) fn switched_on() -> bool {
-    try_consume_context::<QuranSwitch>().is_some_and(|switch| switch.0)
-}
-
 /// The control that opened the page, which gets the focus again on the way
 /// back.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -90,6 +75,29 @@ impl QuranUi {
     /// Nothing gets the focus back: the page was left some other way.
     pub fn forget(&mut self) {
         self.opener = None;
+    }
+}
+
+fn link_id(deed: DeedId) -> String {
+    format!("quran-open-{}", deed.0)
+}
+
+/// A folded section hides the name that opened the page, so opening the
+/// section later must not move the focus to it.
+pub fn forget_hidden_opener(mut ui: Signal<QuranUi>, mut hidden: impl Iterator<Item = DeedId>) {
+    let opener = ui.peek().opener.clone();
+    if opener.is_some_and(|opener| hidden.any(|deed| opener == link_id(deed))) {
+        ui.write().forget();
+    }
+}
+
+/// Where the page's back button goes: Settings when it was opened from its
+/// row there, else Today.
+fn back_to(screen: Screen) -> Screen {
+    if screen == Screen::SettingsPage(SettingsPage::Quran) {
+        Screen::Settings
+    } else {
+        Screen::Sheet
     }
 }
 
@@ -113,7 +121,7 @@ fn focus_back(mut ui: Signal<QuranUi>, id: String) -> impl FnMut(MountedEvent) {
 /// Whether the name of this deed's row opens the page: a starter deed for the
 /// Quran, on the owner's own sheet.
 pub fn opens_from(app: &AppState, deed: DeedId) -> bool {
-    if !switched_on() || read_only() {
+    if read_only() {
         return false;
     }
     let Some(data) = quran::data() else {
@@ -132,7 +140,7 @@ pub fn DeedLink(deed_id: DeedId, name: String) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let ui = use_context::<Signal<QuranUi>>();
-    let id = format!("quran-open-{}", deed_id.0);
+    let id = link_id(deed_id);
     let opener = id.clone();
 
     rsx! {
@@ -281,7 +289,7 @@ pub fn QuranCard() -> Element {
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
     let ui = use_context::<Signal<QuranUi>>();
-    if !switched_on() || read_only() {
+    if read_only() {
         return rsx! {};
     }
     let app = state.read();
@@ -624,9 +632,6 @@ pub fn QuranScreen() -> Element {
     let mut open = use_signal(|| None::<Open>);
     // What the last confirm can take back, while the page stays open.
     let mut undo = use_signal(|| None::<Confirmed>);
-    if !switched_on() {
-        return rsx! {};
-    }
     let app = state.read();
     let nothing_held = app.quran_records().held.is_empty();
     let cards = quran::data().map_or(&[][..], |data| &data.page.cards);
@@ -647,7 +652,7 @@ pub fn QuranScreen() -> Element {
                     id: "quran-back",
                     aria_label: i18n.t("quran-back"),
                     title: i18n.t("quran-back"),
-                    onclick: move |_| actions.view(|app| app.show_screen(Screen::Sheet)),
+                    onclick: move |_| actions.view(|app| app.show_screen(back_to(app.screen))),
                     ChevronBack {}
                 }
                 h1 { class: "day-title settings-page-title", {i18n.t("quran-title")} }

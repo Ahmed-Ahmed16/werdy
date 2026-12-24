@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use werdy_core::SlotKey;
 
-use crate::state::Screen;
+use crate::state::{Screen, SettingsPage};
 
 #[derive(Clone, Copy)]
 pub(super) struct ReminderTarget(Signal<Option<SlotKey>>);
@@ -35,6 +35,8 @@ fn reminder_destination(screen: Screen, is_today: bool, protected: bool) -> Remi
         return ReminderDestination::Stay;
     }
     match screen {
+        // The same page Today opens, so a prayer leaves it from here too.
+        Screen::SettingsPage(SettingsPage::Quran) => ReminderDestination::OpenToday,
         Screen::Sheet if is_today => ReminderDestination::Jump,
         Screen::Sheet
         | Screen::Reports
@@ -153,6 +155,7 @@ mod tests {
             (Screen::SupportDashboard, true),
             (Screen::Settings, true),
             (Screen::Quran, true),
+            (Screen::SettingsPage(SettingsPage::Quran), true),
         ] {
             assert_eq!(
                 reminder_destination(screen, is_today, false),

@@ -52,7 +52,6 @@ fn save_plan(state: &mut AppState, store: &dyn Store, plan: &PlanView) -> bool {
 /// Five prayers and a saved plan of one new page a day.
 fn planned(store: &dyn Store) -> Result<(AppState, DeedId), Box<dyn std::error::Error>> {
     let mut state = started(store)?;
-    state.write_decimals = true;
     assert!(save_plan(&mut state, store, &plan(Some(100))));
     let deed = state.quran_deed(Job::Memorise).ok_or("no deed")?;
     Ok((state, deed))
@@ -170,7 +169,6 @@ fn deleting_a_log_takes_its_pages_off_and_clears_at_zero() -> TestResult {
 fn a_deed_without_a_target_stays_done_until_its_last_log_goes() -> TestResult {
     let store = MemoryStore::default();
     let mut state = started(&store)?;
-    state.write_decimals = true;
     state.toggle_set("quran")?;
     state.save_to(&store);
     let deed = state.quran_deed(Job::Memorise).ok_or("no deed")?;
@@ -228,7 +226,6 @@ fn a_log_after_a_hand_done_leaves_the_mark_and_counts_once() -> TestResult {
 fn a_log_can_be_for_yesterday_and_no_earlier() -> TestResult {
     let store = MemoryStore::default();
     let mut state = started(&store)?;
-    state.write_decimals = true;
     state.toggle_set("quran")?;
     state.save_to(&store);
     let deed = state.quran_deed(Job::Memorise).ok_or("no deed")?;
@@ -252,7 +249,6 @@ fn a_log_can_be_for_yesterday_and_no_earlier() -> TestResult {
 fn reading_fills_its_deed_only_when_ticked_and_revising_adds_no_progress() -> TestResult {
     let store = MemoryStore::default();
     let mut state = started(&store)?;
-    state.write_decimals = true;
     state.toggle_set("quran")?;
     state.save_to(&store);
     let reading = state.quran_deed(Job::Reading).ok_or("no deed")?;
@@ -393,7 +389,6 @@ fn a_first_plan_keeps_the_direction_it_showed() -> TestResult {
 fn a_plan_set_after_a_log_counts_only_what_was_logged() -> TestResult {
     let store = MemoryStore::default();
     let mut state = started(&store)?;
-    state.write_decimals = true;
     state.toggle_set("quran")?;
     state.save_to(&store);
     let deed = state.quran_deed(Job::Memorise).ok_or("no deed")?;

@@ -999,9 +999,8 @@ mod tests {
         assert!(app.type_count(DeedId(1), " 5.5 "));
         assert_eq!(app.data.marks, before);
 
-        // Typing a new decimal is not offered yet, so the old count stays.
-        assert!(!app.type_count(DeedId(1), "6.5"));
-        assert_eq!(app.data.marks, before);
+        assert!(app.type_count(DeedId(1), "6.5"));
+        assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(hundredths(650))));
         assert!(app.type_count(DeedId(1), "6"));
         assert_eq!(app.mark(DeedId(1)), Some(Mark::Count(Amount::whole(6))));
     }

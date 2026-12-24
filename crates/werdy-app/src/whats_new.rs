@@ -202,13 +202,13 @@ mod tests {
     }
 
     #[test]
-    fn upgrading_from_0_8_6_shows_0_9_0_and_keeps_folded_history()
+    fn upgrading_from_0_9_0_shows_0_9_5_and_keeps_folded_history()
     -> Result<(), Box<dyn std::error::Error>> {
         let releases = load()?;
         let shown = notes_to_show(&releases, Some("0.8.0"), CURRENT_VERSION, MAX_VERSIONS);
         assert_eq!(
             shown.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(),
-            vec!["0.9.0", "0.8.6", "0.8.5"]
+            vec!["0.9.5", "0.9.0", "0.8.6"]
         );
         assert_eq!(
             shown[0]
@@ -217,10 +217,10 @@ mod tests {
                 .map(|group| group.section)
                 .collect::<Vec<_>>(),
             vec![
-                Section::Settings,
                 Section::Sheet,
+                Section::Support,
                 Section::Reports,
-                Section::Support
+                Section::Settings
             ]
         );
         assert_eq!(
@@ -229,18 +229,17 @@ mod tests {
                 .iter()
                 .map(|group| group.notes.len())
                 .sum::<usize>(),
-            7
+            8
         );
-        // 0.8.1 had no notes of its own, so a reader on it opens on 0.9.0.
-        assert_eq!(
-            notes_to_show(&releases, Some("0.8.1"), CURRENT_VERSION, MAX_VERSIONS)[0].version,
-            "0.9.0"
-        );
-        assert_eq!(
-            notes_to_show(&releases, Some("0.8.6"), CURRENT_VERSION, MAX_VERSIONS)[0].version,
-            "0.9.0"
-        );
-        assert!(notes_to_show(&releases, Some("0.9.0"), CURRENT_VERSION, MAX_VERSIONS).is_empty());
+        // 0.8.1 had no notes of its own, so a reader on it opens on 0.9.5.
+        for seen in ["0.8.1", "0.8.6", "0.9.0"] {
+            assert_eq!(
+                notes_to_show(&releases, Some(seen), CURRENT_VERSION, MAX_VERSIONS)[0].version,
+                "0.9.5",
+                "{seen}"
+            );
+        }
+        assert!(notes_to_show(&releases, Some("0.9.5"), CURRENT_VERSION, MAX_VERSIONS).is_empty());
         Ok(())
     }
 

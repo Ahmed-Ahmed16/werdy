@@ -28,6 +28,8 @@ struct Case {
     at_hundreds: bool,
     /// Starter deeds on the sheet, each with its mark today.
     deeds: Vec<(&'static str, Option<Tap>)>,
+    /// Render what the name of the first deed opens, not a page.
+    link: bool,
 }
 
 thread_local! {
@@ -120,7 +122,10 @@ fn harness() -> Element {
         saved.unwrap();
         AdhkarHandle(Rc::new(phone))
     });
-    if case.card {
+    if case.link {
+        let opens = list_opened_from(&state.read(), state.read().data.deeds[0].id);
+        rsx! { "{opens:?}" }
+    } else if case.card {
         rsx! { AdhkarCard {} }
     } else {
         rsx! { AdhkarScreen {} }
@@ -175,6 +180,26 @@ fn a_card_line_says_start_continue_or_read() {
     let finished = card(false, needed_but("morning", 0));
     assert!(finished.contains("21 of 21"));
     assert!(finished.contains(">Read<"), "{finished}");
+}
+
+#[test]
+fn a_deed_name_opens_its_list_only_on_the_own_sheet_today() {
+    let own = Case {
+        link: true,
+        deeds: vec![("morning_adhkar", None)],
+        ..Case::default()
+    };
+    assert_eq!(rendered(own.clone()), "Some(&#34;morning&#34;)");
+    let past = Case {
+        past: true,
+        ..own.clone()
+    };
+    assert_eq!(rendered(past), "None");
+    let watched = Case {
+        read_only: true,
+        ..own
+    };
+    assert_eq!(rendered(watched), "None");
 }
 
 #[test]

@@ -11,17 +11,19 @@ use std::rc::Rc;
 use dioxus::core::{AttributeValue, ElementId, Template, WriteMutations};
 use dioxus::html::{PlatformEventData, SerializedMouseData};
 use dioxus::prelude::*;
-use werdy_core::{Deed, Direction, HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind};
+use werdy_core::{
+    Deed, DeedId, Direction, HalfAyahs, QuranLog, QuranLogEntry, QuranLogId, QuranLogKind,
+};
 use werdy_store::{Digits, MemoryStore, Store};
 
 use super::before::BeforeQuestion;
 use super::log::{Confirmed, Saved};
 use super::plan::PlanDialog;
-use super::{QuranScreen, QuranSwitch, QuranUi};
+use super::{QuranScreen, QuranUi};
 use crate::account::AccountStore;
 use crate::account::storage::MemoryVault;
 use crate::platform::DataMode;
-use crate::state::{AppState, NewLog, SaveStatus, Screen};
+use crate::state::{AppState, NewLog, SaveStatus, Screen, Tap};
 use crate::ui::context::Actions;
 use crate::ui::sharing::{ReadOnly, ReadOnlyRecords};
 use crate::ui::{Shell, StoreHandle, start_app_state};
@@ -132,19 +134,16 @@ fn last_juz() -> HalfAyahs {
     HalfAyahs::new(data.mushaf.juz(30))
 }
 
-// Until 0.9.5 ships, nothing of the page shows outside the demo.
 #[test]
-fn the_quran_page_shows_in_the_demo_only() {
-    for (mode, shown) in [(DataMode::Normal, false), (DataMode::Demo, true)] {
-        // Even someone whose records hold a log, as a sync could leave them.
+fn the_quran_page_shows_outside_the_demo_too() {
+    for mode in [DataMode::Normal, DataMode::Demo] {
         let today = shell(mode, Screen::Sheet, "en", Some(last_juz()));
-        assert!(today.contains("today-card"), "{mode:?}: {today}");
-        assert_eq!(today.contains("class=\"quran-open\""), shown, "{mode:?}");
-        assert_eq!(today.contains("class=\"quran-card\""), shown, "{mode:?}");
+        assert!(today.contains("class=\"quran-open\""), "{mode:?}: {today}");
+        assert!(today.contains("class=\"quran-card\""), "{mode:?}");
 
         let screen = shell(mode, Screen::Quran, "en", None);
-        assert_eq!(screen.contains("quran-screen"), shown, "{mode:?}");
-        assert_eq!(screen.contains("quran-before"), shown, "{mode:?}");
+        assert!(screen.contains("quran-screen"), "{mode:?}");
+        assert!(screen.contains("quran-before"), "{mode:?}");
     }
 }
 
@@ -620,7 +619,6 @@ fn Alone() -> Element {
     let store = use_signal(|| store);
     use_context_provider(|| state);
     use_context_provider(|| Actions::new(state, store));
-    use_context_provider(|| QuranSwitch::of(DataMode::Demo));
     let ui = use_context_provider(|| {
         Signal::new(QuranUi {
             opener: Some("quran-open-1".into()),
@@ -694,12 +692,20 @@ fn only_leaving_for_today_keeps_what_gets_the_focus_back() {
     }
 }
 
-/// A watched person's sheet, inside an app that has the page switched on.
+#[test]
+fn back_returns_to_settings_when_the_page_was_opened_there() {
+    use crate::state::SettingsPage;
+
+    let from_settings = Screen::SettingsPage(SettingsPage::Quran);
+    assert_eq!(super::back_to(from_settings), Screen::Settings);
+    assert_eq!(super::back_to(Screen::Quran), Screen::Sheet);
+}
+
+/// A watched person's sheet, inside the app.
 #[component]
 fn Watched() -> Element {
     use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
     use_context_provider(|| Signal::new("morning"));
-    use_context_provider(|| QuranSwitch::of(DataMode::Demo));
     use_context_provider(|| Signal::new(QuranUi::default()));
     let records = use_hook(|| {
         let catalog = crate::editor_data::catalog().unwrap();
@@ -767,7 +773,6 @@ fn Demo(read_only: bool, today: werdy_core::WerdyDay) -> Element {
         }
     });
     use_context_provider(|| ReadOnly(read_only));
-    use_context_provider(|| QuranSwitch::of(DataMode::Demo));
     use_context_provider(|| Signal::new(QuranUi::default()));
     rsx! {
         QuranScreen {}
@@ -909,4 +914,46 @@ fn the_arabic_list_of_pages_reads_from_the_right() {
         &[("list", "a".into()), ("next", "b".into())],
     );
     assert!(joined.contains("\u{200F}،"), "{joined:?}");
+}
+
+// Otherwise opening the section later would move the focus to the name.
+#[test]
+fn a_folded_section_forgets_the_name_that_opened_the_page() {
+    fn app() -> Element {
+        use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+        let today = day();
+        let state = use_signal(|| {
+            let catalog = crate::editor_data::catalog().unwrap();
+            let rule = crate::starter::rule(catalog.deed("quran_reading").unwrap()).unwrap();
+            let slot = rule.slot.clone();
+            let mut app = AppState::start(&MemoryStore::default(), today, vec![slot]);
+            app.data.first_run_complete = true;
+            app.data.deeds.push(Deed::new(DeedId(1), today, rule));
+            app.data
+                .starter_keys
+                .insert(DeedId(1), "quran_reading".into());
+            app.tap(DeedId(1), Tap::Done);
+            app
+        });
+        let store = use_signal(|| Rc::new(MemoryStore::default()) as Rc<dyn Store>);
+        use_context_provider(|| state);
+        use_context_provider(|| Actions::new(state, store));
+        use_context_provider(|| Signal::new("morning"));
+        use_context_provider(|| {
+            Signal::new(QuranUi {
+                opener: Some("quran-open-1".into()),
+            })
+        });
+        crate::ui::sheet::provide_fold_choices(today);
+        rsx! { crate::ui::sheet::Sheet {} }
+    }
+
+    let mut dom = VirtualDom::new(app);
+    dom.rebuild_in_place();
+    assert!(!drawn(&dom).contains("quran-open-1"));
+    let ui = dom.in_scope(ScopeId::APP, consume_context::<Signal<QuranUi>>);
+    assert_eq!(
+        dom.in_scope(ScopeId::APP, || ui.peek().opener.clone()),
+        None
+    );
 }

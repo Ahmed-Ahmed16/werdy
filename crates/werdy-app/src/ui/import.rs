@@ -73,9 +73,8 @@ fn replace_line(text: &str, number: usize, fixed: &str) -> String {
 }
 
 /// The text key that says why a line could not be read.
-fn reason_key(reason: BadReason, decimals: bool) -> &'static str {
+fn reason_key(reason: BadReason) -> &'static str {
     match reason {
-        BadReason::UnknownValue if decimals => "import-bad-unknown-value-decimal",
         BadReason::NotThreeFields => "import-bad-not-three-fields",
         BadReason::NoDate => "import-bad-no-date",
         BadReason::OutsideWindow => "import-bad-outside-window",
@@ -104,8 +103,6 @@ fn BadLineRow(
     text: String,
     reason: BadReason,
     skipped: bool,
-    // Whether this import reads amounts such as 20.5.
-    #[props(default)] decimals: bool,
     on_fix: EventHandler<String>,
     on_skip: EventHandler<bool>,
 ) -> Element {
@@ -120,7 +117,7 @@ fn BadLineRow(
         div { class: "import-row",
             p { class: "import-row-title",
                 span { "{line_label}" }
-                span { class: "import-row-meta", {i18n.t(reason_key(reason, decimals))} }
+                span { class: "import-row-meta", {i18n.t(reason_key(reason))} }
             }
             input { class: "import-line-input", r#type: "text", dir: "auto",
                 spellcheck: "false", autocomplete: "off",
@@ -475,7 +472,6 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
                                             text: bad.text.clone(),
                                             reason: bad.reason,
                                             skipped: picked.skipped_lines.contains(&bad.line),
-                                            decimals: state.read().writes_decimals(),
                                             on_fix: move |fixed: String| {
                                                 let next_text = replace_line(&text.read(), bad.line, &fixed);
                                                 let mut picks = choices.read().clone();

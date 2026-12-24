@@ -4,6 +4,7 @@ adhkar-list-evening = Evening adhkar
 
 # The card on Today
 adhkar-title = Adhkar
+adhkar-open = Open the adhkar
 adhkar-of = { $done } of { $total }
 adhkar-start = Start
 adhkar-continue = Continue

@@ -7,6 +7,7 @@ use werdy_store::{Digits, Palette, PrayerMethod, Theme};
 
 use super::context::{use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward, GitHubMark, LineIcon, WerdyLogo, line};
+use super::sharing::read_only;
 use super::surface::Surface;
 use crate::i18n::Language;
 use crate::links::{ProjectLinkKind, project_links_now};
@@ -74,6 +75,13 @@ pub fn settings_rows(installable: bool, importable: bool) -> Vec<SettingsRow> {
             "settings-location-date",
             "settings-location-date-summary",
             line::PIN,
+        ),
+        row(
+            SettingsPage::Quran,
+            SettingsGroup::App,
+            "quran-title",
+            "settings-quran-summary",
+            line::BOOK,
         ),
     ];
     if importable {
@@ -151,6 +159,9 @@ pub fn SettingsScreen() -> Element {
     let mut groups: Vec<(SettingsGroup, Vec<SettingsRow>)> = Vec::new();
     for row in rows {
         if row.page == SettingsPage::Account && account.is_none() {
+            continue;
+        }
+        if row.page == SettingsPage::Quran && read_only() {
             continue;
         }
         match groups.last_mut() {
@@ -271,6 +282,10 @@ pub(super) fn project_link_events(_url: &'static str) -> Vec<Attribute> {
 pub fn SettingsPageScreen(page: SettingsPage) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
+    // The Quran page brings its own header.
+    if page == SettingsPage::Quran {
+        return rsx! { super::quran::QuranScreen {} };
+    }
     let (title, icon) = settings_rows(true, true)
         .into_iter()
         .find(|row| row.page == page)
@@ -301,6 +316,7 @@ pub fn SettingsPageScreen(page: SettingsPage) -> Element {
         SettingsPage::Import => rsx! { super::import::ImportSettings {} },
         SettingsPage::Account => rsx! { super::account::AccountSection {} },
         SettingsPage::About => rsx! { AboutSettings {} },
+        SettingsPage::Quran => rsx! {},
     };
 
     rsx! {
@@ -606,6 +622,7 @@ mod tests {
                     accounts,
                 )))
             });
+            use_context_provider(|| Signal::new(crate::ui::quran::QuranUi::default()));
             match page {
                 Some(page) => rsx! { SettingsPageScreen { page } },
                 None => rsx! { SettingsScreen {} },
@@ -633,6 +650,14 @@ mod tests {
             assert!(about.contains(&version), "{language}: {about}");
             assert!(about.contains("settings-project-button"), "{language}");
         }
+    }
+
+    #[test]
+    fn settings_has_a_row_into_the_quran_page() {
+        let home = render_settings("en");
+        assert!(home.contains("Quran tracking"), "{home}");
+        let page = render_page("en", Some(SettingsPage::Quran));
+        assert!(page.contains("quran-screen"), "{page}");
     }
 
     /// Without an account, About must not sit under an "Account" heading.
@@ -770,11 +795,19 @@ mod tests {
         use SettingsPage::*;
         assert_eq!(
             pages(false),
-            [Notifications, Appearance, Location, Account, About]
+            [Notifications, Appearance, Location, Quran, Account, About]
         );
         assert_eq!(
             pages(true),
-            [Notifications, Appearance, Location, Install, Account, About]
+            [
+                Notifications,
+                Appearance,
+                Location,
+                Quran,
+                Install,
+                Account,
+                About
+            ]
         );
         let with_import: Vec<SettingsPage> = settings_rows(true, true)
             .iter()
@@ -786,6 +819,7 @@ mod tests {
                 Notifications,
                 Appearance,
                 Location,
+                Quran,
                 Import,
                 Install,
                 Account,

@@ -345,6 +345,36 @@ async function checkOffline(page, network, server) {
   if (await page.evaluate(records) !== saved) throw new Error("offline mark lost on reload");
 }
 
+// The adhkar list and counter on the smallest phone: a tap on the counting
+// area counts, and nothing runs off the screen (#528).
+async function checkAdhkar(browser, device, base) {
+  const page = await browser.newPage({ ...playwright.devices[device], viewport: { width: 320, height: 568 } });
+  try {
+    await page.goto(`${base}/?demo`);
+    const fits = async (where) => {
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+      if (wide) throw new Error(`The adhkar ${where} runs off a 320px screen`);
+    };
+    await page.locator("#adhkar-card-morning").click();
+    await page.locator(".adhkar-screen").waitFor();
+    await fits("list");
+    // The first dhikr said more than once, so one tap stays on it.
+    const counted = page.locator(".adhkar-row").filter({ has: page.locator(".adhkar-circle span") }).first();
+    await counted.locator(".adhkar-line").click();
+    const ring = page.locator(".adhkar-ring");
+    await ring.waitFor();
+    const before = await ring.getAttribute("aria-label");
+    await page.locator(".adhkar-dhikr").tap();
+    await page.waitForFunction(
+      (label) => document.querySelector(".adhkar-ring")?.getAttribute("aria-label") !== label,
+      before,
+    );
+    await fits("counter");
+  } finally {
+    await page.close();
+  }
+}
+
 // Check the static icon Safari can discover before the app starts.
 async function checkHomeIcon(page) {
   await page.evaluate(async () => {
@@ -448,6 +478,7 @@ async function check(engine) {
     await checkCohortNavigation(page);
     await checkLocation(page);
     await checkHabitRows(browser, device, base);
+    await checkAdhkar(browser, device, base);
     await checkOffline(page, network, server);
   } catch (error) {
     failures.push(`${engine}: ${error.stack ?? error}`);
