@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use werdy_core::{
     Amount, CategoryKey, Deed, DeedId, DeedRule, MarkEntry, Schedule, SlotKey, Target, Weekday,
-    WerdyDay, convert_mark_for_target, delete_deed,
+    WerdyDay, convert_mark_for_target, decrease_target_amount, delete_deed, increase_target_amount,
 };
 use werdy_store::{ClockTime, DeedName};
 
@@ -22,10 +22,30 @@ pub struct EditorDraft {
     pub target_enabled: bool,
     pub target_amount: Amount,
     pub target_unit: String,
+    /// The target as typed by hand, read at save. `None` when not typed.
+    pub target_typed: Option<String>,
     pub reminder: Option<ClockTime>,
     /// What the editor opened with, so a save writes only what the person
     /// changed. `None` for a new deed.
     pub(crate) opened: Option<Opened>,
+}
+
+/// The target after its minus or plus button. It steps from what was typed,
+/// or from `amount` when that text is not an amount.
+pub fn stepped_target(typed: Option<&str>, amount: Amount, up: bool) -> Amount {
+    let from = typed_or(typed, amount).unwrap_or(amount);
+    if up {
+        increase_target_amount(from)
+    } else {
+        decrease_target_amount(from)
+    }
+}
+
+/// The amount of a target field: what was typed in it, else `amount`.
+fn typed_or(typed: Option<&str>, amount: Amount) -> Result<Amount, EditorError> {
+    typed.map_or(Ok(amount), |text| {
+        Amount::parse(text).ok_or(EditorError::TargetNotAmount)
+    })
 }
 
 /// The values of a deed when its editor opened.
@@ -47,6 +67,7 @@ impl Default for EditorDraft {
             target_enabled: false,
             target_amount: Amount::whole(1),
             target_unit: "times".to_owned(),
+            target_typed: None,
             reminder: None,
             opened: None,
         }
@@ -66,15 +87,24 @@ impl EditorDraft {
         }
     }
 
+    /// The minus or plus button of the target. It steps from what was typed,
+    /// or from the last amount when that text is not one.
+    pub fn step_target(&mut self, up: bool) {
+        let typed = self.target_typed.take();
+        self.target_amount = stepped_target(typed.as_deref(), self.target_amount, up);
+    }
+
     pub(super) fn rule(&self) -> Result<DeedRule, EditorError> {
         if matches!(&self.schedule, Schedule::Weekdays(days) if days.is_empty()) {
             return Err(EditorError::NoWeekday);
         }
-        let target = self
-            .target_enabled
-            .then(|| Target::new(self.target_amount, &self.target_unit))
-            .transpose()
-            .map_err(|_| EditorError::InvalidTarget)?;
+        let target = if self.target_enabled {
+            let amount = typed_or(self.target_typed.as_deref(), self.target_amount)?;
+            let target = Target::new(amount, &self.target_unit);
+            Some(target.map_err(|_| EditorError::InvalidTarget)?)
+        } else {
+            None
+        };
         Ok(DeedRule {
             schedule: self.schedule.clone(),
             target,
@@ -90,6 +120,10 @@ pub enum EditorError {
     NameTooLong,
     NoWeekday,
     InvalidTarget,
+    /// The typed target is not a number with up to two decimal places.
+    TargetNotAmount,
+    /// A target with a fraction for a unit that takes whole numbers.
+    FractionTarget,
     MissingDeed,
     LockedDeed,
     StarterAlreadyTracked,
@@ -144,6 +178,29 @@ pub(super) enum DeedChange {
 }
 
 impl AppState {
+    /// The amount of a target field for `unit`: what was typed, else
+    /// `amount`. A unit without decimals refuses a fraction rather than
+    /// rounding it.
+    pub fn read_target(
+        &self,
+        typed: Option<&str>,
+        amount: Amount,
+        unit: &str,
+    ) -> Result<Amount, EditorError> {
+        let amount = typed_or(typed, amount)?;
+        if self.writes_decimals() && !amount.fits(self.places(unit)) {
+            return Err(EditorError::FractionTarget);
+        }
+        Ok(amount)
+    }
+
+    /// Whether a target shows as a field to type in: for a unit with
+    /// decimals, for a fraction that must be typed again, and once typed in.
+    pub fn types_target(&self, typed: Option<&str>, amount: Amount, unit: &str) -> bool {
+        self.writes_decimals()
+            && (typed.is_some() || self.places(unit) > 0 || amount.as_whole().is_none())
+    }
+
     /// Returns the stored name of a deed.
     pub fn deed_name(&self, deed_id: DeedId) -> Option<&DeedName> {
         self.data.names.get(&deed_id)
@@ -157,6 +214,7 @@ impl AppState {
         };
         let reminder = self.data.settings.reminders.deeds.get(&id).copied();
         Some(EditorDraft {
+            target_typed: None,
             opened: Some(Opened {
                 rule: rule.clone(),
                 name: name.clone(),
@@ -203,6 +261,13 @@ impl AppState {
             return Err(EditorError::NameTooLong);
         }
         let rule = draft.rule()?;
+        // A target left as it was stays, whatever its unit takes.
+        let opened = draft.opened.as_ref();
+        if let Some(target) = &rule.target
+            && opened.and_then(|opened| opened.rule.target.as_ref()) != Some(target)
+        {
+            self.read_target(None, target.amount(), target.unit())?;
+        }
         let created = id.is_none();
         let mut rule_changed = false;
         let mut edit = None;
@@ -235,12 +300,14 @@ impl AppState {
                 if old_target.is_some() != new_target.is_some()
                     && let Some(entry) = self.data.marks.get(&(id, self.today)).copied()
                 {
+                    let places = new_target
+                        .as_ref()
+                        .map_or(0, |target| self.places(target.unit()));
                     let mark = convert_mark_for_target(
                         entry.mark,
                         old_target.as_ref(),
                         new_target.as_ref(),
-                        // Whole counts only: nothing here writes decimals yet (#530).
-                        0,
+                        places,
                     );
                     self.data.set_mark(
                         id,

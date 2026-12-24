@@ -19,7 +19,10 @@ use crate::cohort::{
     StudentRow, Tone, cohort_summary, dashboard_rows, deed_rows, month_calendar, prayer_block,
     students_without_rows,
 };
-use crate::{account::runtime::AccountView, state::AppState};
+use crate::{
+    account::runtime::AccountView,
+    state::{AppState, stepped_target},
+};
 
 /// The cohort source, shared by every Support screen. A change bumps the
 /// version so the screens read again.
@@ -1124,6 +1127,17 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentChoice>) -> Element {
     let mut goal_on = use_signal(|| false);
     let mut goal_amount = use_signal(|| Amount::whole(1));
     let mut goal_unit = use_signal(|| "times".to_owned());
+    // The goal as typed by hand, for a unit that takes decimals.
+    let mut goal_typed = use_signal(|| None::<String>);
+    let types_goal = app.read().types_target(
+        goal_typed.read().as_deref(),
+        goal_amount(),
+        &goal_unit.read(),
+    );
+    let mut step_goal = move |up: bool| {
+        let typed = goal_typed.take();
+        goal_amount.set(stepped_target(typed.as_deref(), goal_amount(), up));
+    };
     let units = use_hook(|| {
         crate::editor_data::catalog()
             .ok()
@@ -1221,11 +1235,17 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentChoice>) -> Element {
                 form { id: "support-add-custom", class: "cohort-custom",
                     onsubmit: {let add = add.clone(); move |event: FormEvent| {
                         event.prevent_default();
-                        let draft = CustomDeedDraft {
-                            name: name(),
-                            weekdays: weekdays(),
-                            goal: goal_on().then(|| (goal_amount(), goal_unit())),
+                        let goal = goal_on()
+                            .then(|| app.read().read_target(goal_typed().as_deref(), goal_amount(), &goal_unit()))
+                            .transpose();
+                        let goal = match goal {
+                            Ok(amount) => amount.map(|amount| (amount, goal_unit())),
+                            Err(problem) => {
+                                message.set(Some(super::deeds::error_key(problem)));
+                                return;
+                            }
                         };
+                        let draft = CustomDeedDraft { name: name(), weekdays: weekdays(), goal };
                         match draft.deed() {
                             Ok(deed) => add(deed),
                             Err(CustomDeedError::EmptyName) => message.set(Some("support-error-name")),
@@ -1267,10 +1287,14 @@ fn AddDeedSheet(scope: DeedScope, students: Vec<StudentChoice>) -> Element {
                         if goal_on() {
                             div { class: "target-controls",
                                 button { class: "step-button", r#type: "button", aria_label: i18n.t("editor-target-minus"),
-                                    onclick: move |_| goal_amount.set(werdy_core::decrease_target_amount(goal_amount())), "−" }
-                                output { {i18n.amount(goal_amount())} }
+                                    onclick: move |_| step_goal(false), "−" }
+                                if types_goal {
+                                    super::deeds::TargetInput { value: goal_typed().unwrap_or_else(|| i18n.amount(goal_amount())), oninput: move |text| goal_typed.set(Some(text)) }
+                                } else {
+                                    output { {i18n.amount(goal_amount())} }
+                                }
                                 button { class: "step-button", r#type: "button", aria_label: i18n.t("editor-target-plus"),
-                                    onclick: move |_| goal_amount.set(werdy_core::increase_target_amount(goal_amount())), "+" }
+                                    onclick: move |_| step_goal(true), "+" }
                                 label { class: "editor-label", r#for: "target-unit", {i18n.t("editor-unit")} }
                                 super::deeds::UnitSelect { units: units.clone(), chosen: goal_unit(), onchange: move |unit| goal_unit.set(unit) }
                             }

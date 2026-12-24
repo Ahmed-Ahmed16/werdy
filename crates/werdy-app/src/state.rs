@@ -29,9 +29,11 @@ mod starter_rules;
 mod streak;
 
 use editor::DeedChange;
-pub use editor::{EditorDraft, EditorError};
+pub use editor::{EditorDraft, EditorError, stepped_target};
 pub use location::LocationRequest;
-pub use marks::{Tap, is_on, is_on_counted, parse_count, shown_count};
+#[cfg(test)]
+pub use marks::parse_count;
+pub use marks::{Tap, is_on, is_on_counted, parse_typed_count, shown_count};
 pub use navigation::{Screen, SettingsPage, current_slot};
 pub(crate) use notes::new_note_id;
 pub use notes::{NoteError, NotePrompt};
@@ -40,6 +42,11 @@ use settings::PendingSettings;
 use starter_rules::apply_friday_selection_edit;
 pub use streak::StreakMoment;
 use streak::{has_history, settled_before_history};
+
+/// Whether this copy lets a person write amounts such as 20.5 (#530). Off
+/// until the owner says 0.9.5 is ready, since a merge publishes the web app.
+/// The demo has its own store, so it is on there.
+const WRITE_DECIMALS: bool = false;
 
 /// Everything the screen shows, in one place.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +58,8 @@ pub struct AppState {
     pub today: WerdyDay,
     /// The day on screen. Never after today.
     pub viewing: WerdyDay,
+    /// `WRITE_DECIMALS`, which tests turn on.
+    pub(crate) write_decimals: bool,
     pending_note_prompt: Option<NotePrompt>,
     /// Place order from the data file: time slots, then groups, then any time.
     pub slot_order: Vec<SlotKey>,
@@ -123,6 +132,22 @@ struct Derived {
 }
 
 impl AppState {
+    /// Whether this person can write amounts that are not whole.
+    pub fn writes_decimals(&self) -> bool {
+        self.write_decimals || self.data.demo_generation.is_some()
+    }
+
+    /// How many decimal places an amount in `unit` may be written with.
+    pub fn places(&self, unit: &str) -> u8 {
+        if !self.writes_decimals() {
+            return 0;
+        }
+        crate::editor_data::catalog()
+            .ok()
+            .and_then(|catalog| catalog.units.iter().find(|known| known.key == unit))
+            .map_or(0, |known| known.places)
+    }
+
     /// How many times each derived number was built, for tests.
     #[cfg(test)]
     pub(crate) fn derived_builds(&self) -> BTreeMap<&'static str, usize> {
@@ -143,6 +168,9 @@ impl AppState {
         ])
     }
 }
+
+#[cfg(test)]
+mod decimal_tests;
 
 #[cfg(test)]
 mod friday_tests;

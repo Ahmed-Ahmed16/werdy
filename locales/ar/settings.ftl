@@ -167,6 +167,7 @@ import-prompt-deeds = أعمالي في وِردي هي: { $deeds }. استخد�
 import-prompt-days = اكتب فقط الأيام من { $first } إلى { $last }، واترك ما سواها.
 import-prompt-dates = اكتب التاريخ بالميلادي بصيغة YYYY-MM-DD. إن كان السجل بالتاريخ الهجري فحوّله. وإن كان فيه أرقام الأيام فقط أو لا يذكر الشهر أو السنة، فتوقف واسألني عن الشهر والسنة وأول يوم قبل أن تجيب.
 import-prompt-lines = لكل يوم وعمل اكتب سطرًا واحدًا: التاريخ | اسم العمل | القيمة. القيمة هي done أو partial أو missed أو رقم صحيح، أو لا شيء إذا كانت الخانة فارغة. لا تخمّن قيمة لخانة فارغة.
+import-prompt-lines-decimals = لكل يوم وعمل اكتب سطرًا واحدًا: التاريخ | اسم العمل | القيمة. القيمة هي done أو partial أو missed أو رقم، أو لا شيء إذا كانت الخانة فارغة. يمكن أن يحمل الرقم خانتين عشريتين على الأكثر، مثل 2.5. لا تخمّن قيمة لخانة فارغة.
 import-prompt-wrap = ابدأ إجابتك بسطر WERDY IMPORT 1 واختمها بسطر END، ولا تكتب بينهما غير هذه الأسطر.
 
 ## Import: names werdy does not know (#501)
@@ -208,6 +209,8 @@ import-bad-no-date = التاريخ ليس تاريخًا صحيحًا بصيغ�
 import-bad-outside-window = اليوم خارج الأيام التي يمكنك استيرادها.
 import-bad-no-deed = اسم العمل غير موجود.
 import-bad-unknown-value = القيمة يجب أن تكون done أو partial أو missed أو رقمًا أو فارغة.
+import-bad-unknown-value-decimal = القيمة يجب أن تكون done أو partial أو missed أو رقمًا بخانتين عشريتين على الأكثر أو فارغة.
+import-bad-not-whole = هذا العمل يقبل الأعداد الصحيحة فقط.
 import-bad-twice = هذا اليوم وهذا العمل جاءا في سطر سابق.
 import-bad-partial-on-count = هذا العمل بعدد، فيحتاج رقمًا لا partial.
 import-bad-not-due = هذا العمل ليس في ورقتك في ذلك اليوم.

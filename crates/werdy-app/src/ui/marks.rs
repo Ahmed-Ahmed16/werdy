@@ -7,7 +7,7 @@ use werdy_core::{Amount, DeedId, Mark};
 use super::context::{use_actions, use_i18n};
 use super::icons::{CheckIcon, CrossIcon, HalfIcon};
 use crate::i18n::amount_value;
-use crate::state::{AppState, Tap, is_on, is_on_counted, parse_count, shown_count};
+use crate::state::{AppState, Tap, is_on, is_on_counted, parse_typed_count, shown_count};
 
 /// One mark button, drawn small inside a full finger sized tap area.
 /// A second tap on a button that is on clears the mark. With a target, done
@@ -94,6 +94,8 @@ pub fn CountEntry(
     deed_id: DeedId,
     mark: Option<Mark>,
     target: Amount,
+    // The decimal places the deed's unit takes.
+    #[props(default)] places: u8,
     // Shared with the row's mark buttons, so they know the field is open.
     #[props(default)] editing: Option<Signal<bool>>,
 ) -> Element {
@@ -181,13 +183,14 @@ pub fn CountEntry(
                     deed_id,
                     target,
                     draft: draft(),
+                    places,
                     read_only,
                     on_input: move |value| {
                         typed.set(true);
                         draft.set(value);
                     },
                     on_step: move |delta| {
-                        step_draft_signal(mark, draft, delta, apply_count);
+                        step_draft_signal(mark, draft, delta, places, apply_count);
                     },
                     on_preset: apply_count,
                     on_save: move |_| save(),
@@ -221,7 +224,10 @@ pub fn CountEntry(
             }
             if open && invalid() {
                 span { class: "count-error", role: "alert",
-                    {i18n.t_with("count-invalid", &[("max", FluentValue::from(u32::MAX))])}
+                    {i18n.t_with(
+                        if places == 0 { "count-invalid" } else { "count-invalid-decimal" },
+                        &[("max", FluentValue::from(u32::MAX))],
+                    )}
                 }
             }
         }
@@ -233,6 +239,8 @@ fn CountStepper(
     deed_id: DeedId,
     target: Amount,
     draft: String,
+    // The decimal places the deed's unit takes.
+    #[props(default)] places: u8,
     read_only: bool,
     on_input: EventHandler<String>,
     on_step: EventHandler<i32>,
@@ -241,7 +249,7 @@ fn CountStepper(
     on_cancel: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
-    let half = half_target(target);
+    let half = half_target(target, places);
     let half_label = i18n.t_with("count-preset-half-label", &[("count", amount_value(half))]);
     let goal_label = i18n.t_with(
         "count-preset-goal-label",
@@ -288,7 +296,13 @@ fn CountStepper(
                 input {
                     id: "count-input-{deed_id.0}",
                     class: "count-input",
-                    r#type: "number", inputmode: "numeric", min: "0", max: "{u32::MAX}", step: "1",
+                    // A number field with a step refuses 20.5, and the iOS
+                    // number pad has no decimal key.
+                    r#type: if places == 0 { "number" } else { "text" },
+                    inputmode: if places == 0 { "numeric" } else { "decimal" },
+                    min: (places == 0).then_some("0"),
+                    max: (places == 0).then(|| u32::MAX.to_string()),
+                    step: (places == 0).then_some("1"),
                     aria_label: i18n.t("count-edit"),
                     aria_describedby: "count-progress-{deed_id.0}",
                     value: "{draft}",
@@ -377,9 +391,13 @@ pub(crate) fn step_count(current: Amount, delta: i32) -> Amount {
     }
 }
 
-/// Half preset for a counted deed: half the target, rounded up to a whole
-/// number so the preset reaches at least half of the goal, and 0 for 0.
-pub(crate) fn half_target(target: Amount) -> Amount {
+/// Half preset for a counted deed, and 0 for 0. A unit with decimals takes
+/// half the target rounded half up to its places. A whole unit rounds up to a
+/// whole number, so the preset reaches at least half of the goal.
+pub(crate) fn half_target(target: Amount, places: u8) -> Amount {
+    if places > 0 {
+        return target.half(places);
+    }
     let half = target.hundredths().div_ceil(200);
     u32::try_from(half).map_or(Amount::MAX, Amount::whole)
 }
@@ -397,8 +415,8 @@ fn apply_stepper_count(
 
 /// Starting count for a quick step: the typed draft when valid, otherwise
 /// the saved count on the mark.
-pub(crate) fn stepper_base(draft: &str, mark: Option<Mark>) -> Amount {
-    parse_count(draft).map_or_else(|| shown_count(mark), Amount::whole)
+pub(crate) fn stepper_base(draft: &str, mark: Option<Mark>, places: u8) -> Amount {
+    parse_typed_count(draft, places).unwrap_or_else(|| shown_count(mark))
 }
 
 /// Reads the draft signal and drops its borrow before applying the next step,
@@ -407,10 +425,11 @@ fn step_draft_signal(
     mark: Option<Mark>,
     draft: Signal<String>,
     delta: i32,
+    places: u8,
     mut apply_count: impl FnMut(Amount),
 ) {
     let current_draft = draft.peek().clone();
-    if let Some(next) = next_stepper_count(mark, &current_draft, delta) {
+    if let Some(next) = next_stepper_count(mark, &current_draft, delta, places) {
         apply_count(next);
     }
 }
@@ -418,11 +437,16 @@ fn step_draft_signal(
 /// Next count for a quick step, or `None` when stepping down from an unmarked
 /// deed with an empty draft so tapping minus does not turn an open deed into a
 /// miss.
-pub(crate) fn next_stepper_count(mark: Option<Mark>, draft: &str, delta: i32) -> Option<Amount> {
+pub(crate) fn next_stepper_count(
+    mark: Option<Mark>,
+    draft: &str,
+    delta: i32,
+    places: u8,
+) -> Option<Amount> {
     if mark.is_none() && draft.trim().is_empty() && delta < 0 {
         return None;
     }
-    Some(step_count(stepper_base(draft, mark), delta))
+    Some(step_count(stepper_base(draft, mark, places), delta))
 }
 
 /// What leaving the count field does with the draft.
@@ -604,7 +628,7 @@ mod tests {
             (u32::MAX, 2_147_483_648),
         ] {
             assert_eq!(
-                half_target(Amount::whole(target)),
+                half_target(Amount::whole(target), 0),
                 Amount::whole(expected_half),
                 "target={target}"
             );
@@ -698,40 +722,40 @@ mod tests {
 
     #[test]
     fn stepper_base_prefers_valid_draft_and_falls_back_to_mark() {
-        assert_eq!(stepper_base("25", None), Amount::whole(25));
+        assert_eq!(stepper_base("25", None, 0), Amount::whole(25));
         assert_eq!(
-            stepper_base("٢٥", Some(Mark::Count(Amount::whole(4)))),
+            stepper_base("٢٥", Some(Mark::Count(Amount::whole(4))), 0),
             Amount::whole(25)
         );
         assert_eq!(
-            stepper_base("", Some(Mark::Count(Amount::whole(12)))),
+            stepper_base("", Some(Mark::Count(Amount::whole(12))), 0),
             Amount::whole(12)
         );
         assert_eq!(
-            stepper_base("bad", Some(Mark::Count(Amount::whole(12)))),
+            stepper_base("bad", Some(Mark::Count(Amount::whole(12))), 0),
             Amount::whole(12)
         );
-        assert_eq!(stepper_base("", None), Amount::whole(0));
+        assert_eq!(stepper_base("", None, 0), Amount::whole(0));
     }
 
     #[test]
     fn next_stepper_count_ignores_negative_steps_on_unmarked_empty_draft() {
-        assert_eq!(next_stepper_count(None, "", -1), None);
-        assert_eq!(next_stepper_count(None, "", -10), None);
-        assert_eq!(next_stepper_count(None, "   ", -1), None);
-        assert_eq!(next_stepper_count(None, "", 1), Some(Amount::whole(1)));
-        assert_eq!(next_stepper_count(None, "", 10), Some(Amount::whole(10)));
-        assert_eq!(next_stepper_count(None, "5", -1), Some(Amount::whole(4)));
+        assert_eq!(next_stepper_count(None, "", -1, 0), None);
+        assert_eq!(next_stepper_count(None, "", -10, 0), None);
+        assert_eq!(next_stepper_count(None, "   ", -1, 0), None);
+        assert_eq!(next_stepper_count(None, "", 1, 0), Some(Amount::whole(1)));
+        assert_eq!(next_stepper_count(None, "", 10, 0), Some(Amount::whole(10)));
+        assert_eq!(next_stepper_count(None, "5", -1, 0), Some(Amount::whole(4)));
         assert_eq!(
-            next_stepper_count(Some(Mark::Count(Amount::whole(0))), "", -1),
+            next_stepper_count(Some(Mark::Count(Amount::whole(0))), "", -1, 0),
             Some(Amount::whole(0))
         );
         assert_eq!(
-            next_stepper_count(Some(Mark::Count(Amount::whole(5))), "", -10),
+            next_stepper_count(Some(Mark::Count(Amount::whole(5))), "", -10, 0),
             Some(Amount::whole(0))
         );
         assert_eq!(
-            next_stepper_count(Some(Mark::Count(Amount::whole(5))), "5", -10),
+            next_stepper_count(Some(Mark::Count(Amount::whole(5))), "5", -10, 0),
             Some(Amount::whole(0))
         );
     }
@@ -741,6 +765,7 @@ mod tests {
         Empty,
         Filled,
         OpenStepper,
+        PagesStepper,
     }
 
     #[allow(clippy::unwrap_used)]
@@ -772,6 +797,20 @@ mod tests {
                         deed_id: DeedId(3),
                         target: Amount::whole(33),
                         draft: "10".to_owned(),
+                        read_only: false,
+                        on_input: |_| {},
+                        on_step: |_| {},
+                        on_preset: |_| {},
+                        on_save: |_| {},
+                        on_cancel: |_| {},
+                    }
+                },
+                Fixture::PagesStepper => rsx! {
+                    CountStepper {
+                        deed_id: DeedId(3),
+                        target: Amount::whole(1),
+                        draft: String::new(),
+                        places: 2,
                         read_only: false,
                         on_input: |_| {},
                         on_step: |_| {},
@@ -846,7 +885,7 @@ mod tests {
             use_hook(move || {
                 for delta in [10, 1, -1, -10] {
                     let current_mark = *mark.peek();
-                    step_draft_signal(current_mark, draft, delta, &mut apply);
+                    step_draft_signal(current_mark, draft, delta, 0, &mut apply);
                     sink.borrow_mut().push(draft.peek().clone());
                 }
             });
@@ -857,6 +896,37 @@ mod tests {
         dom.rebuild_in_place();
         results.extend(results_cell.borrow().iter().cloned());
         assert_eq!(results, vec!["10", "11", "10", "0"]);
+    }
+
+    #[test]
+    fn half_of_a_pages_target_keeps_the_fraction() {
+        assert_eq!(half_target(Amount::whole(1), 2), hundredths(50));
+        assert_eq!(half_target(hundredths(2050), 2), hundredths(1025));
+        // A whole unit still rounds up to a whole number.
+        assert_eq!(half_target(hundredths(2050), 0), Amount::whole(11));
+    }
+
+    #[test]
+    fn quick_steps_start_from_a_typed_decimal() {
+        assert_eq!(
+            next_stepper_count(None, "٢٠٫٥", 1, 2),
+            Some(hundredths(2150))
+        );
+        assert_eq!(stepper_base("6.5", None, 0), Amount::ZERO);
+    }
+
+    #[test]
+    fn a_pages_count_box_is_a_text_field_with_a_decimal_pad() {
+        let pages = render_in_app("en", Fixture::PagesStepper);
+        assert!(pages.contains("type=\"text\""), "{pages}");
+        assert!(pages.contains("inputmode=\"decimal\""), "{pages}");
+        // A number field with a step would refuse 20.5.
+        assert!(!pages.contains("step=\"1\""), "{pages}");
+        assert!(pages.contains("Set count to half, 0.5"), "{pages}");
+
+        let whole = render_in_app("en", Fixture::OpenStepper);
+        assert!(whole.contains("type=\"number\""), "{whole}");
+        assert!(whole.contains("inputmode=\"numeric\""), "{whole}");
     }
 
     fn hundredths(value: u64) -> Amount {
@@ -940,7 +1010,7 @@ mod tests {
     fn quick_steps_keep_the_fraction_of_a_decimal_count() {
         let mut app = pages_app(Amount::whole(20), Mark::Count(hundredths(150)));
         let step = |app: &mut AppState, draft: &str, delta| {
-            let next = next_stepper_count(app.mark(DeedId(1)), draft, delta)
+            let next = next_stepper_count(app.mark(DeedId(1)), draft, delta, 0)
                 .unwrap_or_else(|| unreachable!());
             apply_stepper_count(app, DeedId(1), next)
         };

@@ -68,6 +68,7 @@ count-edit = Enter count
 count-empty = #
 count-goal = Goal { $target }
 count-invalid = Enter a whole number from 0 to { $max }.
+count-invalid-decimal = Enter a number from 0 to { $max }, with up to two decimal places.
 count-step-minus-10 = Decrease count by 10
 count-step-minus-1 = Decrease count by 1
 count-step-plus-1 = Increase count by 1

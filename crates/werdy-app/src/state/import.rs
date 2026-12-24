@@ -4,7 +4,8 @@
 
 use werdy_core::{
     Amount, DayStatus, DeedId, ImportDay, ImportDeed, ImportPreview, ImportRefused,
-    LATE_SIGN_UP_DAYS, MarkEntry, Schedule, WerdyDay, first_markable_day, read_import_daily,
+    LATE_SIGN_UP_DAYS, MarkEntry, Schedule, WerdyDay, first_markable_day, read_import_amounts,
+    read_import_daily,
 };
 use werdy_store::{DeedName, Store};
 
@@ -32,6 +33,11 @@ pub enum NameChoice {
     NewDeed {
         /// The count goal, or `None` for a yes or no deed.
         goal: Option<u32>,
+    },
+    /// Add it as a new deed counted in pages, for lines with a fraction.
+    NewPagesDeed {
+        /// The page goal.
+        goal: Amount,
     },
     /// It is one of the owner's deeds. `rename` gives that deed the import's
     /// name; otherwise the deed keeps its own name.
@@ -147,8 +153,9 @@ impl AppState {
         }
         let texts = Texts::load();
         let names = self.import_deeds_in(language);
+        let decimals = self.writes_decimals();
         Some(build_import_prompt(
-            &texts, language, source, &names, first, last,
+            &texts, language, source, &names, first, last, decimals,
         ))
     }
 
@@ -271,13 +278,11 @@ impl AppState {
                     aliases.entry(deed).or_default().extend(old_names);
                 }
                 NameChoice::NewDeed { goal } => {
-                    let draft = EditorDraft {
-                        name: name.clone(),
-                        target_enabled: goal.is_some(),
-                        target_amount: Amount::whole(goal.unwrap_or(1).max(1)),
-                        ..EditorDraft::default()
-                    };
-                    added.push(self.save_deed(None, &draft)?);
+                    let goal = goal.map(|goal| (Amount::whole(goal.max(1)), "times"));
+                    added.push(self.add_imported_deed(name, goal)?);
+                }
+                NameChoice::NewPagesDeed { goal } => {
+                    added.push(self.add_imported_deed(name, Some((goal, "pages")))?);
                 }
             }
         }
@@ -285,6 +290,25 @@ impl AppState {
         // on the days before sign up, like a set added later (#496).
         self.join_sign_up_window(&added);
         Ok(aliases)
+    }
+
+    /// Adds a deed under the import's name, counted when `goal` holds an
+    /// amount and its unit.
+    fn add_imported_deed(
+        &mut self,
+        name: &str,
+        goal: Option<(Amount, &str)>,
+    ) -> Result<DeedId, EditorError> {
+        let mut draft = EditorDraft {
+            name: name.to_owned(),
+            ..EditorDraft::default()
+        };
+        if let Some((amount, unit)) = goal {
+            draft.target_enabled = true;
+            draft.target_amount = amount;
+            unit.clone_into(&mut draft.target_unit);
+        }
+        self.save_deed(None, &draft)
     }
 
     fn import_preview_aliased(
@@ -317,12 +341,15 @@ impl AppState {
         // A deed in the sign up window reads as open from the window's first
         // day. Each day takes the goal the deed had on that day, so a goal
         // changed since then never rescales an old day.
-        let rule = |id: DeedId, day: WerdyDay| {
+        let as_read = |id: DeedId| {
             let deed = self.data.deeds.iter().find(|deed| deed.id == id)?;
-            let deed = match window {
+            Some(match window {
                 Some(window) if window.deeds.contains(&id) => deed.with_window_open(window.end),
                 _ => deed.clone(),
-            };
+            })
+        };
+        let rule = |id: DeedId, day: WerdyDay| {
+            let deed = as_read(id)?;
             // A once a week deed is open on every day of a week with no
             // mark yet, and a when it comes up deed on any day, so only a
             // day that is not on the sheet at all refuses a line.
@@ -337,7 +364,23 @@ impl AppState {
                 once_a_week: rule.is_some_and(|rule| rule.schedule == Schedule::OnceAWeek),
             })
         };
-        Some(read_import_daily(text, &deeds, marks, range, &rule))
+        if !self.writes_decimals() {
+            return Some(read_import_daily(text, &deeds, marks, range, &rule));
+        }
+        let takes_fraction = |id: DeedId, day: WerdyDay| {
+            as_read(id).is_some_and(|deed| {
+                let target = deed.rule_on(day).and_then(|rule| rule.target.as_ref());
+                target.is_some_and(|target| self.places(target.unit()) > 0)
+            })
+        };
+        Some(read_import_amounts(
+            text,
+            &deeds,
+            marks,
+            range,
+            &rule,
+            &takes_fraction,
+        ))
     }
 
     /// Writes the preview's marks. Each carries today as its entry day, so
@@ -539,6 +582,7 @@ pub fn build_import_prompt(
     names: &[String],
     first: WerdyDay,
     last: WerdyDay,
+    decimals: bool,
 ) -> String {
     use fluent_bundle::FluentValue;
     let separator = texts.get(language, "import-prompt-name-separator", &[]);
@@ -561,7 +605,15 @@ pub fn build_import_prompt(
             ],
         ),
         texts.get(language, "import-prompt-dates", &[]),
-        texts.get(language, "import-prompt-lines", &[]),
+        texts.get(
+            language,
+            if decimals {
+                "import-prompt-lines-decimals"
+            } else {
+                "import-prompt-lines"
+            },
+            &[],
+        ),
         texts.get(language, "import-prompt-wrap", &[]),
     ];
     strip_isolation(&paragraphs.join("\n\n"))

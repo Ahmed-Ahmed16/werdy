@@ -4,7 +4,8 @@ if (input) {
     let replace = true;
     // Number inputs can discard Arabic digits before Rust receives an input event.
     const insertArabicDigits = (event, text) => {
-        if (!/[٠-٩]/u.test(text)) {
+        // A text field takes a decimal as typed, and werdy reads any digit set.
+        if (input.type === "text" || !/[٠-٩]/u.test(text)) {
             replace = false;
             return;
         }
