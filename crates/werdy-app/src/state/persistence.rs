@@ -152,6 +152,7 @@ impl AppState {
             data: Versioned::new(data),
             today,
             viewing: today,
+            write_decimals: super::WRITE_DECIMALS,
             pending_note_prompt: None,
             slot_order,
             save_status,

@@ -38,6 +38,17 @@ adhkar-ring = Count, { $count } of { $target }
 
 # Said and shown
 adhkar-finished = { $name } finished
+adhkar-mark = Mark “{ $deed }” done
+adhkar-mark-many =
+    { $count ->
+        [one] Mark one deed done
+       *[other] Mark { $count } deeds done
+    }
+adhkar-change = Change to Done
+adhkar-current = “{ $deed }” is marked { $mark }
+adhkar-unmarked = Not marked
+adhkar-already = “{ $deed }” is already marked
+adhkar-marked = “{ $deed }” marked done
 adhkar-back = Back to Today
 adhkar-new-day = A new day started. The list begins again.
 adhkar-unsaved = werdy cannot save your counts on this device. They will be lost if you close the app.

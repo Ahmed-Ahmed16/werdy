@@ -102,7 +102,29 @@ pub fn parse_count(text: &str) -> Option<u32> {
     })
 }
 
+/// Reads a count typed for a unit with `places` decimal places. A whole unit
+/// takes what `parse_count` takes. Nothing is ever rounded.
+pub fn parse_typed_count(text: &str, places: u8) -> Option<Amount> {
+    if places == 0 {
+        parse_count(text).map(Amount::whole)
+    } else {
+        Amount::parse(text).filter(|amount| amount.fits(places))
+    }
+}
+
 impl AppState {
+    /// The decimal places a count of this deed may be typed with on the day
+    /// on screen.
+    pub fn count_places(&self, deed_id: DeedId) -> u8 {
+        self.data
+            .deeds
+            .iter()
+            .find(|deed| deed.id == deed_id)
+            .and_then(|deed| deed.rule_on(self.viewing))
+            .and_then(|rule| rule.target.as_ref())
+            .map_or(0, |target| self.places(target.unit()))
+    }
+
     /// Returns the mark for a deed on the day on screen.
     pub fn mark(&self, deed_id: DeedId) -> Option<Mark> {
         self.data
@@ -147,14 +169,19 @@ impl AppState {
 
     /// Invalid text leaves the old mark intact. Zero records an explicit miss.
     pub fn type_count(&mut self, deed_id: DeedId, text: &str) -> bool {
-        let Some(count) = parse_count(text) else {
+        let places = self.count_places(deed_id);
+        let Some(count) = parse_typed_count(text, places) else {
             // A count with a fraction, from another device, opens in the field
-            // as it is. Left unchanged it is kept. Typing a new one is not
-            // offered yet (#530).
+            // as it is. Left unchanged it is kept, even where a new one can
+            // not be typed.
             let kept = shown_count(self.mark(deed_id));
             return kept.as_whole().is_none() && text.trim() == kept.to_string();
         };
-        self.set_count(deed_id, Amount::whole(count));
+        // With decimals, the same amount typed again is not written, so a past
+        // day's on time entry keeps its entry day (ADR 0021).
+        if places == 0 || self.mark(deed_id) != Some(Mark::Count(count)) {
+            self.set_count(deed_id, count);
+        }
         true
     }
 

@@ -4,20 +4,18 @@
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 
+use super::finished::FinishedPanel;
 use super::{
-    HUNDREDS_ID, PANEL_ID, ReaderProp, TOP_ID, jump_script, line_id, part_name, row_id, times,
-    words,
+    HUNDREDS_ID, ReaderProp, TOP_ID, jump_script, line_id, part_name, row_id, times, words,
 };
 use crate::adhkar::{self, Part};
-use crate::state::Screen;
-use crate::ui::context::{use_actions, use_i18n};
+use crate::ui::context::use_i18n;
 use crate::ui::icons::{CheckIcon, LineIcon, line};
 
 #[component]
 pub(super) fn DhikrList(reader: ReaderProp) -> Element {
     let ReaderProp(reader) = reader;
     let i18n = use_i18n();
-    let actions = use_actions();
     let data = reader.data;
     let progress = reader.progress();
     let order = reader.order();
@@ -109,23 +107,7 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                                 }
                             }
                             if finished && panel_after == Some(index) {
-                                div { class: "adhkar-finished", id: PANEL_ID, tabindex: "-1",
-                                    span { class: "adhkar-seal", aria_hidden: "true", CheckIcon {} }
-                                    h2 {
-                                        {
-                                            i18n.t_with(
-                                                "adhkar-finished",
-                                                &[("name", FluentValue::from(i18n.t(&reader.list.name_key())))],
-                                            )
-                                        }
-                                    }
-                                    button {
-                                        r#type: "button",
-                                        class: "secondary-button",
-                                        onclick: move |_| actions.view(|app| app.show_screen(Screen::Sheet)),
-                                        {i18n.t("adhkar-back")}
-                                    }
-                                }
+                                FinishedPanel { reader: ReaderProp(reader) }
                             }
                         }
                     }

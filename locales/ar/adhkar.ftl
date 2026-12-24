@@ -40,6 +40,19 @@ adhkar-ring = العدّ، { $count } من { $target }
 
 # Said and shown
 adhkar-finished = أتممت { $name }
+adhkar-mark = علّم «{ $deed }» تم
+adhkar-mark-many =
+    { $count ->
+        [one] علّم عملًا واحدًا تم
+        [two] علّم العملين تم
+        [few] علّم { $count } أعمال تم
+       *[other] علّم { $count } عملًا تم
+    }
+adhkar-change = غيّره إلى تم
+adhkar-current = علامة «{ $deed }»: { $mark }
+adhkar-unmarked = بلا علامة
+adhkar-already = «{ $deed }» معلّم من قبل
+adhkar-marked = علّمت «{ $deed }» تم
 adhkar-back = العودة إلى اليوم
 adhkar-new-day = بدأ يوم جديد. تبدأ القائمة من أولها.
 adhkar-unsaved = لا يستطيع وِردي حفظ عدّك على هذا الجهاز. سيضيع إذا أغلقت التطبيق.

@@ -4,10 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use werdy_core::WerdyDay;
-use werdy_store::{AdhkarPhone, MemoryStore, MemoryText, Store};
+use werdy_core::{Deed, WerdyDay};
+use werdy_store::{AdhkarPhone, DeedName, MemoryStore, MemoryText, Store};
 
 use super::*;
+use crate::state::Tap;
 use crate::ui::context::Actions;
 use crate::ui::sharing::ReadOnly;
 
@@ -25,6 +26,8 @@ struct Case {
     read: Vec<String>,
     tashkil_off: bool,
     at_hundreds: bool,
+    /// Starter deeds on the sheet, each with its mark today.
+    deeds: Vec<(&'static str, Option<Tap>)>,
 }
 
 thread_local! {
@@ -57,6 +60,21 @@ fn needed_but(list: &str, left: usize) -> Vec<String> {
 }
 
 #[allow(clippy::unwrap_used)]
+fn add_deed(app: &mut AppState, key: &str, tap: Option<Tap>) {
+    let starter = crate::editor_data::catalog().unwrap().deed(key).unwrap();
+    let id = app.data.next_deed_id();
+    app.data.last_deed_id = id.0;
+    let rule = crate::starter::rule(starter).unwrap();
+    app.data.deeds.push(Deed::new(id, today().unwrap(), rule));
+    app.data.starter_keys.insert(id, key.to_owned());
+    let name = DeedName::Key(starter.name.clone());
+    app.data.names.insert(id, name);
+    if let Some(tap) = tap {
+        app.tap(id, tap);
+    }
+}
+
+#[allow(clippy::unwrap_used)]
 fn harness() -> Element {
     let case = CASE.with(|case| case.borrow().clone());
     use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
@@ -65,6 +83,9 @@ fn harness() -> Element {
         app.data.settings.language = if case.english { "en" } else { "ar" }.to_owned();
         app.data.settings.digits = werdy_store::Digits::Western;
         app.data.first_run_complete = true;
+        for &(key, tap) in &case.deeds {
+            add_deed(&mut app, key, tap);
+        }
         if case.past {
             app.show_previous_day();
         }
@@ -314,4 +335,79 @@ fn the_part_on_screen_is_the_pressed_one() {
     }
     let pressed = pressed_part(&rendered(list_page(Vec::new())));
     assert!(!pressed.contains("The hundreds"), "{pressed}");
+}
+
+/// The finished morning list with these deeds on the sheet, and the panel only.
+fn panel(english: bool, deeds: Vec<(&'static str, Option<Tap>)>) -> String {
+    let html = rendered(Case {
+        english,
+        deeds,
+        ..list_page(needed_but("morning", 0))
+    });
+    let from = html.find("id=\"adhkar-finished\"").expect("panel");
+    let to = html.find("adhkar-part-hundreds").expect("hundreds");
+    html[from..to].to_owned()
+}
+
+#[test]
+fn a_list_with_no_deed_on_the_sheet_offers_nothing() {
+    let html = panel(true, Vec::new());
+    assert_eq!(html.matches("<button").count(), 1, "{html}");
+    assert!(html.contains("Back to Today"));
+}
+
+#[test]
+fn one_open_deed_is_offered_by_name_in_both_languages() {
+    let deeds = vec![("morning_adhkar", None)];
+    let english = panel(true, deeds.clone());
+    assert!(english.contains("Mark “Morning adhkar” done"), "{english}");
+    assert!(!english.contains("is marked"), "{english}");
+    let arabic = panel(false, deeds);
+    assert!(arabic.contains("علّم «أذكار الصباح» تم"), "{arabic}");
+}
+
+#[test]
+fn a_partial_or_missed_deed_shows_its_mark_before_the_change() {
+    for (tap, mark) in [(Tap::Partial, "Partial"), (Tap::Missed, "Missed")] {
+        let html = panel(true, vec![("morning_adhkar", Some(tap))]);
+        let current = format!("“Morning adhkar” is marked {mark}");
+        assert!(html.contains(&current), "{html}");
+        assert!(html.contains("Change to Done"), "{html}");
+    }
+}
+
+#[test]
+fn a_deed_already_done_is_said_so_without_a_button() {
+    let html = panel(true, vec![("morning_adhkar", Some(Tap::Done))]);
+    assert!(
+        html.contains("“Morning adhkar” is already marked"),
+        "{html}"
+    );
+    assert_eq!(html.matches("<button").count(), 1, "{html}");
+}
+
+#[test]
+fn several_deeds_share_one_button_and_each_shows_its_mark() {
+    let html = panel(
+        true,
+        vec![
+            ("morning_adhkar", None),
+            ("lv_morning_adhkar", Some(Tap::Done)),
+        ],
+    );
+    assert_eq!(html.matches("primary-button").count(), 1, "{html}");
+    assert!(html.contains("Mark one deed done"), "{html}");
+    assert_eq!(html.matches("<li").count(), 2, "{html}");
+    assert!(html.contains("Not marked"), "{html}");
+    assert!(html.contains("Done"), "{html}");
+}
+
+#[test]
+fn two_done_deeds_of_one_name_are_said_once() {
+    let done = Some(Tap::Done);
+    let html = panel(
+        true,
+        vec![("morning_adhkar", done), ("lv_morning_adhkar", done)],
+    );
+    assert_eq!(html.matches("is already marked").count(), 1, "{html}");
 }

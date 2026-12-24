@@ -62,6 +62,17 @@ test("Arabic digits still reach the input when insertText is unavailable", () =>
     assert.deepEqual(events, ["input", "input"]);
 });
 
+test("a text field keeps what was typed, so a decimal is never rewritten", () => {
+    const listeners = {};
+    const input = { type: "text", focus() {}, select() {}, addEventListener(kind, listener) { listeners[kind] = listener; } };
+    openCounter({
+        document: { getElementById: () => input, execCommand: () => assert.fail("nothing to rewrite") }
+    });
+    for (const source of ["beforeinput", "paste"]) {
+        listeners[source]({ data: "٢٠٫٥", clipboardData: { getData: () => "٢٠٫٥" }, preventDefault() { assert.fail("the browser types it"); } });
+    }
+});
+
 function createStepperHarness() {
     const inputListeners = {};
     const stepperListeners = {};

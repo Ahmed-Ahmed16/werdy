@@ -68,6 +68,7 @@ count-edit = أدخل العدد
 count-empty = #
 count-goal = الهدف { $target }
 count-invalid = أدخل عددًا صحيحًا من 0 إلى { $max }.
+count-invalid-decimal = أدخل عددًا من 0 إلى { $max }، بخانتين عشريتين على الأكثر.
 count-step-minus-10 = إنقاص العدد بمقدار 10
 count-step-minus-1 = إنقاص العدد بمقدار 1
 count-step-plus-1 = زيادة العدد بمقدار 1

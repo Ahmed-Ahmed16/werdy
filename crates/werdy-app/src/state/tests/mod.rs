@@ -1,3 +1,4 @@
+mod adhkar;
 mod reminders;
 mod stale_edits;
 
