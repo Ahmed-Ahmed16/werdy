@@ -157,14 +157,9 @@ impl AppState {
     }
 
     /// Applies a done or missed tap made while the deed's count field is open.
-    /// A mark that stays the same is not written again, so a past day's on
-    /// time entry keeps its entry day (ADR 0021).
     pub fn set_counted(&mut self, deed_id: DeedId, tap: Tap, target: Amount) {
-        let current = self.mark(deed_id);
-        let mark = set_counted(current, tap, target);
-        if mark != current {
-            self.set_mark(deed_id, mark);
-        }
+        let mark = set_counted(self.mark(deed_id), tap, target);
+        self.set_mark(deed_id, mark);
     }
 
     /// Invalid text leaves the old mark intact. Zero records an explicit miss.
@@ -177,11 +172,7 @@ impl AppState {
             let kept = shown_count(self.mark(deed_id));
             return kept.as_whole().is_none() && text.trim() == kept.to_string();
         };
-        // With decimals, the same amount typed again is not written, so a past
-        // day's on time entry keeps its entry day (ADR 0021).
-        if places == 0 || self.mark(deed_id) != Some(Mark::Count(count)) {
-            self.set_count(deed_id, count);
-        }
+        self.set_count(deed_id, count);
         true
     }
 
@@ -190,7 +181,15 @@ impl AppState {
         self.set_mark(deed_id, Some(Mark::Count(count)));
     }
 
+    /// Records a mark on the day on screen. A mark equal to the one already
+    /// there is not written again, so a past day's on time entry keeps its
+    /// entry day (ADR 0021, #540). This covers typing the same count, a step
+    /// or preset that lands on the same amount, and a tap that keeps the mark.
     pub(super) fn set_mark(&mut self, deed_id: DeedId, mark: Option<Mark>) {
+        if self.mark(deed_id) == mark {
+            self.pending_note_prompt = None;
+            return;
+        }
         let day = self.viewing;
         let before = werdy_core::should_prompt_for_note(&self.data.records(), deed_id, day);
         // The entry day is today, so core can flag a late mark (ADR 0021).
