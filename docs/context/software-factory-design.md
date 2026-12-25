@@ -149,7 +149,7 @@ Each of these needs the owner's yes, because it changes a rule he wrote.
 | 1 (done) | `software-factory` | Create the public repo with the README, levels and templates | A new project could follow the README |
 | 2 (done) | `software-factory` | The gate with its tests, and the shared action | Every line of the gate in section 5 has a test, and breaking a rule on purpose turns a test red |
 | 3 | werdy | `factory.toml`, the calling workflow and the rule changes. The gate reports but does not block. After the merge: the `owner-approved` label, and the trigger opened for `factory-gate.yml` only | It gives the right level on real pull requests |
-| 4 | GitHub settings | Protect `main`: pull requests only, with `check` and `factory/gate` required | A test pull request with no review can not be merged. First, `check` in `ci.yml` must run and require the SQL tests when `supabase/**` changes, because today they report on their own |
+| 4 | werdy, then GitHub settings | First, `check` in `ci.yml` must run and require the SQL tests when `supabase/**` changes, because today they report on their own. Then protect `main`: pull requests only, with `check` and `factory/gate` required | A test pull request with no review can not be merged. |
 | 5 | werdy | One small Level 3 issue goes through the whole path | It is merged, and the owner has a list of what he still checked by hand |
 
 Step 3 reports before it blocks because a mistake in the gate would otherwise stop the other sessions working on werdy. If the gate breaks after step 4, the owner removes it from the required checks in the GitHub settings.
