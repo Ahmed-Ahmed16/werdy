@@ -245,40 +245,72 @@ fn a_stale_tab_that_drops_a_weekday_keeps_the_friday_exclusion() -> TestResult {
     Ok(())
 }
 
+const COPY: DeedId = DeedId(2);
+
+/// Two Dhuhr starter copies in storage, a tab with the editor open on the
+/// copy, and then duplicate repair folding the copy into DHUHR in storage.
+/// `kept_name` is written on the kept deed by the repair's device.
+fn folded_copy(
+    today: WerdyDay,
+    kept_name: Option<DeedName>,
+) -> TestResult<(MemoryStore, AppState, EditorDraft)> {
+    let mut sheet = old_dhuhr_sheet(today.previous()?);
+    let rule = rule_on(&sheet, today)?;
+    sheet
+        .deeds
+        .push(werdy_core::Deed::new(COPY, today.previous()?, rule));
+    sheet.names.insert(COPY, sheet.names[&DHUHR].clone());
+    sheet.starter_keys.insert(COPY, "dhuhr_on_time".into());
+    sheet.last_deed_id = COPY.0;
+    let store = MemoryStore::default();
+    store.save(&sheet)?;
+    let stale = AppState::start(&store, today, slot_order());
+    let draft = stale.draft_for(COPY).ok_or("missing copy draft")?;
+
+    let mut repaired = saved(&store)?;
+    assert!(repaired.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    assert_eq!(repaired.resolved_deed_id(COPY), DHUHR);
+    if let Some(name) = kept_name {
+        repaired.names.insert(DHUHR, name);
+    }
+    store.save(&repaired)?;
+    Ok((store, stale, draft))
+}
+
 #[test]
 fn a_stale_edit_of_a_folded_starter_copy_lands_on_the_kept_deed() -> TestResult {
     // #526 case 2: the copy was deleted by duplicate repair, and the edit was
     // dropped while the save said it worked.
     let today = thursday()?;
-    let mut sheet = old_dhuhr_sheet(today.previous()?);
-    let copy = DeedId(2);
-    let rule = rule_on(&sheet, today)?;
-    sheet
-        .deeds
-        .push(werdy_core::Deed::new(copy, today.previous()?, rule));
-    sheet.names.insert(copy, sheet.names[&DHUHR].clone());
-    sheet.starter_keys.insert(copy, "dhuhr_on_time".into());
-    sheet.last_deed_id = copy.0;
-    let store = MemoryStore::default();
-    store.save(&sheet)?;
-    let mut stale = AppState::start(&store, today, slot_order());
-    let mut draft = stale.draft_for(copy).ok_or("missing copy draft")?;
+    let (store, mut stale, draft) = folded_copy(today, None)?;
 
-    let mut repaired = saved(&store)?;
-    assert!(repaired.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
-    let kept = repaired.resolved_deed_id(copy);
-    assert_eq!(kept, DHUHR);
-    store.save(&repaired)?;
-
-    draft = with_target(draft);
+    let mut draft = with_target(draft);
     draft.name = "Dhuhr at my mosque".to_owned();
-    stale.save_deed(Some(copy), &draft)?;
+    stale.save_deed(Some(COPY), &draft)?;
     stale.save_to(&store);
 
     assert_eq!(stale.save_status, SaveStatus::Saved);
     let data = saved(&store)?;
-    assert!(data.deeds.iter().all(|deed| deed.id != copy));
+    assert!(data.deeds.iter().all(|deed| deed.id != COPY));
     assert_eq!(rule_on(&data, today)?.target, four_rakahs()?);
-    assert_eq!(data.names[&kept], DeedName::Text(draft.name.clone()));
+    assert_eq!(data.names[&DHUHR], DeedName::Text(draft.name.clone()));
+    Ok(())
+}
+
+#[test]
+fn a_name_typed_for_a_folded_copy_does_not_replace_the_kept_deeds_typed_name() -> TestResult {
+    // As in the fold itself: the kept deed's typed name wins.
+    let today = thursday()?;
+    let typed = DeedName::Text("Dhuhr with family".to_owned());
+    let (store, mut stale, draft) = folded_copy(today, Some(typed.clone()))?;
+
+    let mut draft = with_target(draft);
+    draft.name = "Dhuhr at work".to_owned();
+    stale.save_deed(Some(COPY), &draft)?;
+    stale.save_to(&store);
+
+    let data = saved(&store)?;
+    assert_eq!(data.names[&DHUHR], typed);
+    assert_eq!(rule_on(&data, today)?.target, four_rakahs()?);
     Ok(())
 }
