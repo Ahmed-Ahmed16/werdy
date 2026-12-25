@@ -17,10 +17,16 @@ $sources = @(
     @{ From = 'crates/werdy-app/assets/tokens.css'; To = 'tokens.css' },
     @{ From = 'crates/werdy-app/public/icons/favicon.svg'; To = 'favicon.svg' },
     @{ From = 'crates/werdy-app/public/apple-touch-icon.png'; To = 'apple-touch-icon.png' },
-    @{ From = 'crates/werdy-app/assets/fonts/LICENSE.txt'; To = 'fonts/LICENSE.txt' }
+    @{ From = 'crates/werdy-app/assets/fonts/LICENSE.txt'; To = 'fonts/LICENSE.txt' },
+    @{ From = 'crates/werdy-app/assets/fonts/Amiri-LICENSE.txt'; To = 'fonts/Amiri-LICENSE.txt' }
 )
 foreach ($weight in 'Regular', 'Medium', 'SemiBold', 'Bold') {
     $font = "IBMPlexSansArabic-$weight.woff2"
+    $sources += @{ From = "crates/werdy-app/assets/fonts/$font"; To = "fonts/$font" }
+}
+# tokens.css also names the Amiri faces, so they ship with it (decision 0080).
+foreach ($weight in 'Regular', 'Bold') {
+    $font = "Amiri-$weight.woff2"
     $sources += @{ From = "crates/werdy-app/assets/fonts/$font"; To = "fonts/$font" }
 }
 foreach ($shot in 'today-en', 'today-ar', 'reports-en', 'reports-ar-dark', 'cohort-ar', 'deeds-en') {

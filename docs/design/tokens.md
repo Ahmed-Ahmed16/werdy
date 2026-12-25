@@ -97,8 +97,10 @@ Type sizes are in rem, so they follow the text size the person sets on the phone
 
 | Token | Value |
 | --- | --- |
-| `font-family` | IBM Plex Sans Arabic (covers Arabic and Latin); Noto Sans Arabic to compare, `___` |
-| `line-height-body` | 1.5 |
+| `font-family` | IBM Plex Sans Arabic (covers Arabic and Latin): every label, button, deed name and number |
+| `font-naskh` | "Amiri", "IBM Plex Sans Arabic", serif, for the words of a dhikr and the Arabic adhkar heading (decision 0080). Amiri draws Arabic only, so Latin text inside falls back to Plex |
+| `line-height-body` | 1.5, in English |
+| `line-height-body-ar` | 1.7, for the app in Arabic, so marks never touch the line above (decision 0080) |
 | `size-micro` | 0.625 rem (10 px): a count inside a tiny day cell |
 | `size-caption-small` | 0.6875 rem (11 px): small print under a number or a day, such as a weekday letter |
 | `size-caption` | 0.8125 rem (13 px at the default text size) |
