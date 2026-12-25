@@ -5614,7 +5614,9 @@ button.report-dot-button:focus-visible {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
-  font-size: calc(var(--dhikr-size) * 0.75);
+  /* Amiri looks smaller than Plex at the same size, so the list line is
+     0.85 of the counter size, not 0.75 (0080). */
+  font-size: calc(var(--dhikr-size) * 0.85);
   line-height: var(--dhikr-line);
 }
 
