@@ -42,11 +42,19 @@ function fakeKv() {
         rows,
         failNext: false,
         get: async (key) => rows.get(key),
-        put: (key, value) =>
+        stall: false,
+        putIfNewer: (key, row) =>
             new Promise((resolve, reject) => {
                 const fail = kv.failNext;
                 kv.failNext = false;
-                waiting.push(() => (fail ? reject(new Error("write failed")) : (rows.set(key, value), resolve())));
+                if (kv.stall) return;
+                waiting.push(() => {
+                    if (fail) return reject(new Error("write failed"));
+                    const stored = rows.get(key);
+                    if (stored && stored.seq >= row.seq) return resolve(false);
+                    rows.set(key, row);
+                    resolve(true);
+                });
             }),
         del: (key) =>
             new Promise((resolve) => {
@@ -152,7 +160,7 @@ test("writes reach IndexedDB in order, and only the newest one moves the marker"
     assert.equal(local.getItem("werdy.records.spilled"), String(row.seq));
 });
 
-test("a value that fits again goes back to localStorage", async () => {
+test("a key that has spilled stays spilled, so it does not move back and forth", async () => {
     const local = fakeLocal(200);
     const kv = fakeKv();
     const spill = load()(local, kv);
@@ -160,9 +168,9 @@ test("a value that fits again goes back to localStorage", async () => {
     await kv.flush();
     spill.set("werdy.records", "small again");
     await kv.flush();
-    assert.equal(local.getItem("werdy.records"), "small again");
-    assert.equal(local.getItem("werdy.records.spilled"), null);
-    assert.equal(kv.rows.has("werdy.records"), false);
+    assert.equal(local.getItem("werdy.records"), null);
+    assert.notEqual(local.getItem("werdy.records.spilled"), null);
+    assert.equal(kv.rows.get("werdy.records").value, "small again");
     assert.equal(spill.get("werdy.records"), "small again");
 });
 
@@ -207,4 +215,127 @@ test("another tab's spilled write is loaded and announced", async () => {
     assert.equal(spill.get("werdy.records"), "back");
     await spill.storageEvent("werdy.session", "x");
     assert.equal(seen.length, 2);
+});
+
+test("removing a key that never spilled does not open IndexedDB", () => {
+    const local = fakeLocal(200);
+    let opened = 0;
+    const kv = { get: async () => { opened += 1; }, putIfNewer: async () => { opened += 1; }, del: async () => { opened += 1; } };
+    const spill = load()(local, kv);
+    spill.set("werdy.sync", "{}");
+    spill.remove("werdy.sync");
+    assert.equal(opened, 0);
+    assert.equal(local.getItem("werdy.sync"), null);
+});
+
+test("a copy another tab saves while this tab moves the key is kept, and this tab is told", async () => {
+    const local = fakeLocal(200);
+    const kv = fakeKv();
+    const told = [];
+    const tabA = load()(local, kv, (key) => told.push(key));
+    const tabB = load()(local, kv);
+    tabA.set("werdy.records", "old");
+    tabA.set("werdy.records", big("a"));
+    // Tab B saves a smaller value that fits before A's move is stored.
+    tabB.set("werdy.records", "from B");
+    await kv.flush();
+    assert.equal(local.getItem("werdy.records"), "from B");
+    assert.equal(local.getItem("werdy.records.spilled"), null);
+    assert.deepEqual(told, ["werdy.records"]);
+    assert.equal(tabA.get("werdy.records"), "from B");
+    assert.throws(() => tabA.set("werdy.records", "next"), /did not reach IndexedDB/);
+});
+
+test("an older write from another tab never replaces a newer one in IndexedDB", async () => {
+    const local = fakeLocal(200);
+    const kv = fakeKv();
+    let clockA = 1;
+    let clockB = 100;
+    const tabA = load()(local, kv, () => {}, () => clockA++);
+    const tabB = load()(local, kv, () => {}, () => clockB++);
+    tabA.set("werdy.records", big("a"));
+    await kv.flush();
+    await tabB.ready();
+    assert.equal(tabB.get("werdy.records"), big("a"));
+    tabB.set("werdy.records", big("b"));
+    await kv.flush();
+    // Tab A has not heard of B's write and saves with an older clock.
+    tabA.set("werdy.records", big("c"));
+    await kv.flush();
+    await tabA.settled();
+    assert.equal(kv.rows.get("werdy.records").value, big("b"));
+    assert.equal(tabA.get("werdy.records"), big("b"));
+    assert.throws(() => tabA.set("werdy.records", big("d")), /did not reach IndexedDB/);
+    assert.notEqual(local.getItem("werdy.records.spilled"), null);
+});
+
+test("while another tab's move loads, this tab reads the copy it last saw instead of failing", async () => {
+    const local = fakeLocal(200);
+    const kv = fakeKv();
+    const told = [];
+    const tabB = load()(local, kv, (key) => told.push(key));
+    local.setItem("werdy.records", "seen by B");
+    assert.equal(tabB.get("werdy.records"), "seen by B");
+    // Tab A moves it.
+    const tabA = load()(local, kv);
+    tabA.set("werdy.records", big("a"));
+    await kv.flush();
+    assert.equal(local.getItem("werdy.records"), null);
+    assert.equal(tabB.get("werdy.records"), "seen by B");
+    assert.throws(() => tabB.set("werdy.records", "x"), /still loading/);
+    await tabB.settled();
+    assert.deepEqual(told, ["werdy.records"]);
+    assert.equal(tabB.get("werdy.records"), big("a"));
+});
+
+test("a marker that does not fit puts the old copy back", async () => {
+    const local = fakeLocal(330);
+    const kv = fakeKv();
+    const spill = load()(local, kv);
+    spill.set("werdy.sync", "x".repeat(290));
+    // Fill the rest, so neither the new value nor the marker fits.
+    local.setItem("werdy.lease", "y".repeat(16));
+    spill.set("werdy.sync", big("s"));
+    await kv.flush();
+    // Dropping the old copy frees room, so here the marker fits after all.
+    assert.notEqual(local.getItem("werdy.sync.spilled"), null);
+    assert.equal(local.getItem("werdy.sync"), null);
+
+    const tight = fakeLocal(30);
+    const kv2 = fakeKv();
+    const second = load()(tight, kv2);
+    tight.setItem("werdy.lease", "z".repeat(18));
+    second.set("werdy.sync", big("t"));
+    await kv2.flush();
+    assert.equal(tight.getItem("werdy.sync.spilled"), null);
+    assert.throws(() => second.set("werdy.sync", big("u")), /did not reach IndexedDB/);
+});
+
+test("a write that never answers counts as failed", async () => {
+    const local = fakeLocal(200);
+    const kv = fakeKv();
+    kv.stall = true;
+    const spill = load()(local, kv, () => {}, () => Date.now(), { write: 20 });
+    spill.set("werdy.records", "saved");
+    spill.set("werdy.records", big("a"));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(local.getItem("werdy.records"), "saved");
+    kv.stall = false;
+    assert.throws(() => spill.set("werdy.records", big("b")), /did not reach IndexedDB/);
+});
+
+test("a load that finishes after this tab wrote does not undo the write", async () => {
+    const local = fakeLocal(200);
+    const kv = fakeKv();
+    let clock = 1000;
+    kv.rows.set("werdy.records", { seq: 5, value: big("old") });
+    local.setItem("werdy.records.spilled", "5");
+    const spill = load()(local, kv, () => {}, () => clock++);
+    await spill.ready();
+    // Another tab's marker event starts a load; this tab writes before it ends.
+    const event = spill.storageEvent("werdy.records.spilled", "6");
+    kv.rows.set("werdy.records", { seq: 6, value: big("other") });
+    spill.set("werdy.records", big("mine"));
+    await event;
+    assert.equal(spill.get("werdy.records"), big("mine"));
 });
