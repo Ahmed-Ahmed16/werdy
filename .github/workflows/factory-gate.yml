@@ -1,0 +1,33 @@
+# The merge gate. Copied from templates/factory-gate.yml in
+# https://github.com/Ahmed-Ahmed16/software-factory and pinned to one commit.
+# Read "Merging" in AGENTS.md section 5 first.
+name: Factory gate
+
+on:
+  # Runs the version of this file on the project's main branch, so a pull
+  # request can not change its own gate. Never check out its code here.
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions: {}
+
+# One run at a time for each pull request, and none is dropped.
+concurrency:
+  group: factory-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  gate:
+    if: github.event_name == 'pull_request_target' || github.event.issue.pull_request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: Ahmed-Ahmed16/software-factory@aeba5945f5fe832fcb47c28f00e2259c6d07d871
