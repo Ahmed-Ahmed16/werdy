@@ -210,3 +210,75 @@ fn a_stale_tabs_edit_keeps_a_deed_archived_by_another_tab() -> TestResult {
     assert_eq!(rule_on(&data, today)?.target, four_rakahs()?);
     Ok(())
 }
+
+#[test]
+fn a_stale_tab_that_drops_a_weekday_keeps_the_friday_exclusion() -> TestResult {
+    // #526 case 1: the schedule used to count as one field, so Friday came back.
+    let today = thursday()?;
+    let store = dhuhr_store(today)?;
+    let mut stale = AppState::start(&store, today, slot_order());
+    let mut current = AppState::start(&store, today, slot_order());
+    let mut draft = open_editor(&stale)?;
+    current.apply_friday_jumuah(&store, &BTreeSet::new());
+
+    draft.schedule = Schedule::Weekdays(
+        [
+            Weekday::Monday,
+            Weekday::Wednesday,
+            Weekday::Thursday,
+            Weekday::Friday,
+            Weekday::Saturday,
+            Weekday::Sunday,
+        ]
+        .into(),
+    );
+    stale.save_deed(Some(DHUHR), &draft)?;
+    stale.save_to(&store);
+
+    let rule = rule_on(&saved(&store)?, today)?;
+    let Schedule::Weekdays(days) = &rule.schedule else {
+        return Err(format!("{:?}", rule.schedule).into());
+    };
+    assert!(!days.contains(&Weekday::Friday), "{days:?}");
+    assert!(!days.contains(&Weekday::Tuesday), "{days:?}");
+    assert_eq!(days.len(), 5, "{days:?}");
+    Ok(())
+}
+
+#[test]
+fn a_stale_edit_of_a_folded_starter_copy_lands_on_the_kept_deed() -> TestResult {
+    // #526 case 2: the copy was deleted by duplicate repair, and the edit was
+    // dropped while the save said it worked.
+    let today = thursday()?;
+    let mut sheet = old_dhuhr_sheet(today.previous()?);
+    let copy = DeedId(2);
+    let rule = rule_on(&sheet, today)?;
+    sheet
+        .deeds
+        .push(werdy_core::Deed::new(copy, today.previous()?, rule));
+    sheet.names.insert(copy, sheet.names[&DHUHR].clone());
+    sheet.starter_keys.insert(copy, "dhuhr_on_time".into());
+    sheet.last_deed_id = copy.0;
+    let store = MemoryStore::default();
+    store.save(&sheet)?;
+    let mut stale = AppState::start(&store, today, slot_order());
+    let mut draft = stale.draft_for(copy).ok_or("missing copy draft")?;
+
+    let mut repaired = saved(&store)?;
+    assert!(repaired.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+    let kept = repaired.resolved_deed_id(copy);
+    assert_eq!(kept, DHUHR);
+    store.save(&repaired)?;
+
+    draft = with_target(draft);
+    draft.name = "Dhuhr at my mosque".to_owned();
+    stale.save_deed(Some(copy), &draft)?;
+    stale.save_to(&store);
+
+    assert_eq!(stale.save_status, SaveStatus::Saved);
+    let data = saved(&store)?;
+    assert!(data.deeds.iter().all(|deed| deed.id != copy));
+    assert_eq!(rule_on(&data, today)?.target, four_rakahs()?);
+    assert_eq!(data.names[&kept], DeedName::Text(draft.name.clone()));
+    Ok(())
+}

@@ -2,6 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{Amount, CalendarSettings, Error, HijriRange, MarkEntry, Weekday, WerdyDay};
 
+const ALL_WEEKDAYS: [Weekday; 7] = [
+    Weekday::Monday,
+    Weekday::Tuesday,
+    Weekday::Wednesday,
+    Weekday::Thursday,
+    Weekday::Friday,
+    Weekday::Saturday,
+    Weekday::Sunday,
+];
+
 /// Rule that says which calendar days a deed is due.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -25,16 +35,7 @@ impl Schedule {
     /// Returns `None` when removing the weekday would leave the schedule unchanged or empty.
     pub fn without_weekday(&self, weekday: Weekday) -> Option<Self> {
         let mut days: BTreeSet<_> = match self {
-            Self::EveryDay => [
-                Weekday::Monday,
-                Weekday::Tuesday,
-                Weekday::Wednesday,
-                Weekday::Thursday,
-                Weekday::Friday,
-                Weekday::Saturday,
-                Weekday::Sunday,
-            ]
-            .into(),
+            Self::EveryDay => ALL_WEEKDAYS.into(),
             Self::Weekdays(days) if days.len() > 1 && days.contains(&weekday) => days.clone(),
             _ => return None,
         };
@@ -199,6 +200,50 @@ impl DeedRule {
             slot: pick(&self.slot, &before.slot, &after.slot),
         }
     }
+
+    /// This rule with an editor's change from `before` to `after` put on it.
+    /// Like `with_changes`, except that when all three schedules are sets of
+    /// weekdays, only the days the edit added or removed change. A day that
+    /// another change added or removed meanwhile, such as the Friday upgrade,
+    /// stays as that change left it (#526). A result with no day left can not
+    /// be saved, so the edit's own schedule wins then, as it does for a
+    /// schedule that is not a set of weekdays.
+    pub fn with_edit(&self, before: &Self, after: &Self) -> Self {
+        let mut edited = self.with_changes(before, after);
+        if self.schedule != before.schedule
+            && before.schedule != after.schedule
+            && let Some(schedule) =
+                merged_weekdays(&self.schedule, &before.schedule, &after.schedule)
+        {
+            edited.schedule = schedule;
+        }
+        edited
+    }
+}
+
+/// The days of a schedule that is a set of weekdays.
+fn weekday_set(schedule: &Schedule) -> Option<BTreeSet<Weekday>> {
+    match schedule {
+        Schedule::EveryDay => Some(ALL_WEEKDAYS.into()),
+        Schedule::Weekdays(days) => Some(days.clone()),
+        _ => None,
+    }
+}
+
+/// `own` with the days added from `before` to `after` and without the days
+/// removed. `None` when a schedule is not a set of weekdays or no day is left.
+fn merged_weekdays(own: &Schedule, before: &Schedule, after: &Schedule) -> Option<Schedule> {
+    let (own, before, after) = (weekday_set(own)?, weekday_set(before)?, weekday_set(after)?);
+    let removed: BTreeSet<Weekday> = before.difference(&after).copied().collect();
+    let added = after.difference(&before);
+    let days: BTreeSet<Weekday> = own.difference(&removed).chain(added).copied().collect();
+    if days.is_empty() {
+        None
+    } else if days.len() == ALL_WEEKDAYS.len() {
+        Some(Schedule::EveryDay)
+    } else {
+        Some(Schedule::Weekdays(days))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -264,7 +309,7 @@ impl Deed {
         after: &DeedRule,
     ) -> Option<Self> {
         let current = self.rule_on(day)?;
-        let edited = current.with_changes(before, after);
+        let edited = current.with_edit(before, after);
         if edited == *current {
             return Some(self.clone());
         }

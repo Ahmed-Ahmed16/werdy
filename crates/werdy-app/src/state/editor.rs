@@ -286,7 +286,7 @@ impl AppState {
                         before: opened.rule.clone(),
                         after: rule.clone(),
                     });
-                    current.with_changes(&opened.rule, &rule)
+                    current.with_edit(&opened.rule, &rule)
                 }
                 _ => rule,
             };
