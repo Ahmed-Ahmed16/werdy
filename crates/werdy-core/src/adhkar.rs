@@ -48,6 +48,10 @@ pub struct ListProgress {
 }
 
 impl ListProgress {
+    /// How many steps Undo can take back. Older steps are dropped, so a
+    /// count far past its target does not grow the saved day without end.
+    pub const MAX_STEPS: usize = 300;
+
     /// How many times this dhikr is said so far. A stored count over the
     /// target, such as after the target was lowered, reads as the target.
     pub fn count(&self, dhikr: &ListDhikr) -> u32 {
@@ -209,6 +213,10 @@ impl ListProgress {
             before_check: self.before_check.get(&dhikr.key).copied(),
             joined: false,
         });
+        if self.steps.len() > Self::MAX_STEPS {
+            let extra = self.steps.len() - Self::MAX_STEPS;
+            self.steps.drain(..extra);
+        }
     }
 }
 

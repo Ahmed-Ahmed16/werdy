@@ -329,3 +329,22 @@ fn the_circle_unmarks_an_open_dhikr_said_past_its_target() {
     assert_eq!(progress.total(&list[0]), 0);
     assert!(!progress.is_read(&list[0]));
 }
+
+#[test]
+fn undo_keeps_only_the_latest_steps_so_a_long_count_stays_small() {
+    let list = vec![open_hundred("h")];
+    let mut progress = ListProgress::default();
+    for _ in 0..1000 {
+        progress.tap(&list, "h");
+    }
+    assert_eq!(progress.total(&list[0]), 1000);
+    let mut undone = 0;
+    while progress.undo(&list).is_some() {
+        undone += 1;
+    }
+    assert_eq!(undone, ListProgress::MAX_STEPS);
+    assert_eq!(
+        progress.total(&list[0]),
+        1000 - ListProgress::MAX_STEPS as u32
+    );
+}
