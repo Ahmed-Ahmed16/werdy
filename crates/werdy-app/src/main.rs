@@ -39,6 +39,13 @@ fn main() {
     dioxus::LaunchBuilder::new()
         .with_cfg(dioxus::mobile::Config::new().with_custom_index(ui::native_start_page()))
         .launch(ui::App);
-    #[cfg(not(feature = "mobile"))]
+    // On the web, a saved value that outgrew localStorage lives in IndexedDB
+    // and loads before the app reads it (#542).
+    #[cfg(all(not(feature = "mobile"), target_arch = "wasm32"))]
+    wasm_bindgen_futures::spawn_local(async {
+        platform::storage_ready().await;
+        dioxus::launch(ui::App);
+    });
+    #[cfg(all(not(feature = "mobile"), not(target_arch = "wasm32")))]
     dioxus::launch(ui::App);
 }
