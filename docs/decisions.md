@@ -5,7 +5,7 @@ Newest first. Each entry: the decision, why, and what would make us revisit it.
 ## 0079 (2026-12-25): The hundreds count past one hundred, and going past it earns gold with two checks
 A tap on one of the hundreds keeps counting after its target, and the counter keeps the number in sight, so a person can say it as many times as they like. Such a dhikr is read once it reaches its target, as before, and it never moves on by itself: its counter offers Next instead. Each hundred plays a pulse on the number and asks the phone for a short vibration, which Android browsers give and iPhone Safari does not. A hundred said more than its target shows a gold circle with two checks in place of the green check, in the list and in the counter.
 
-The hundreds still do not count toward finishing the list or the deed, and the label "optional" stays off them. The phone record stores the full count; an app older than this one reads it as the target, so nothing breaks.
+The hundreds still do not count toward finishing the list or the deed, and the label "optional" stays off them. The phone record stores the full count. An app older than this one reads it as the target, but if that app undoes or unmarks such a count, the count can drop back to the target or lower, and the extra taps are lost.
 
 The gold double check is one component, `BeyondCheck`, with the colour token `--beyond`, so other screens can reuse it for the same "above and beyond" reward later.
 

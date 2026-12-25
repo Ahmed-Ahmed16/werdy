@@ -673,6 +673,7 @@ fn a_hundred_at_its_target_pulses_and_gets_a_green_check() {
     });
     let ring = whole_button(&html, "Count, 100 of 100");
     assert!(ring.contains("adhkar-pulse"), "{ring}");
+    assert!(!ring.contains("adhkar-tick"), "{ring}");
     assert!(ring.contains("data-beyond=\"false\""), "{ring}");
     assert!(ring.contains("class=\"adhkar-badge\""), "{ring}");
     assert!(html.contains("adhkar-next"));

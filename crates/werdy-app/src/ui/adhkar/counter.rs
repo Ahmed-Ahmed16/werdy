@@ -40,11 +40,11 @@ fn beads(count: u32, target: u32, group: u32) -> Vec<Bead> {
 }
 
 /// The class of the number of an open dhikr: a small tick on each count and
-/// a pulse on each hundred.
+/// a bigger pulse in its place on each hundred.
 fn number_class(total: u32) -> &'static str {
     match total {
         0 => "adhkar-number",
-        _ if total.is_multiple_of(100) => "adhkar-number adhkar-tick adhkar-pulse",
+        _ if total.is_multiple_of(100) => "adhkar-number adhkar-pulse",
         _ => "adhkar-number adhkar-tick",
     }
 }
