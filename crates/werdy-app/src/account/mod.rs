@@ -793,13 +793,9 @@ impl AccountStore {
         let records = if saved_as_given {
             records
         } else {
-            with_keys = OwnerData {
-                sync: werdy_store::SyncMeta {
-                    deed_keys,
-                    ..records.clone().sync
-                },
-                ..records.clone()
-            };
+            let mut copy = records.clone();
+            copy.sync.deed_keys = deed_keys;
+            with_keys = copy;
             &with_keys
         };
         let checkpoint = Checkpoint {

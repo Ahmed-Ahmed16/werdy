@@ -85,22 +85,24 @@ fn merging_into_the_stored_copy_matches_merging_a_copy() -> TestResult {
         (None, badges(&["b"]), badges(&["b"])),
         (badges(&["a"]), badges(&["b", "a"]), badges(&["a", "b"])),
     ] {
+        let base_3 = records(3);
+        let base_5 = records(5);
         let stored = OwnerData {
             seen: werdy_store::SeenState {
                 last_seen_version: Some("0.8.1".to_owned()),
                 celebrated_badges: stored_badges,
-                ..records(3).seen
+                ..base_3.seen.clone()
             },
             deleted_deeds: [DeedId(3)].into(),
-            ..records(3)
+            ..base_3
         };
         let local = OwnerData {
             seen: werdy_store::SeenState {
                 celebrated_badges: local_badges,
                 last_seen_version: Some("0.8.5".to_owned()),
-                ..records(5).seen
+                ..base_5.seen.clone()
             },
-            ..records(5)
+            ..base_5
         };
         let merged = merge_records_into(stored.clone(), &local)?;
         assert_eq!(merged.seen.celebrated_badges, merged_badges);
