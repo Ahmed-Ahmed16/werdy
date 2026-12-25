@@ -78,33 +78,22 @@ struct WebVault;
 
 #[cfg(target_arch = "wasm32")]
 impl Vault for WebVault {
+    // The checkpoint can outgrow localStorage, so these go through the
+    // storage that moves it to IndexedDB once it does not fit (#542).
     fn read(&self, file: File) -> Result<Option<String>, StoreError> {
-        browser_storage()?
-            .get_item(&format!("werdy.{}", file.name().trim_end_matches(".json")))
-            .map_err(|_| failure())
+        crate::platform::spill_get(&key(file)).map_err(|_| failure())
     }
     fn write(&self, file: File, text: &str) -> Result<(), StoreError> {
-        browser_storage()?
-            .set_item(
-                &format!("werdy.{}", file.name().trim_end_matches(".json")),
-                text,
-            )
-            .map_err(|_| failure())
+        crate::platform::spill_set(&key(file), text).map_err(|_| failure())
     }
     fn remove(&self, file: File) -> Result<(), StoreError> {
-        browser_storage()?
-            .remove_item(&format!("werdy.{}", file.name().trim_end_matches(".json")))
-            .map_err(|_| failure())
+        crate::platform::spill_remove(&key(file)).map_err(|_| failure())
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-fn browser_storage() -> Result<web_sys::Storage, StoreError> {
-    web_sys::window()
-        .ok_or_else(failure)?
-        .local_storage()
-        .map_err(|_| failure())?
-        .ok_or_else(failure)
+fn key(file: File) -> String {
+    format!("werdy.{}", file.name().trim_end_matches(".json"))
 }
 
 #[cfg(any(test, not(any(target_arch = "wasm32", target_os = "android"))))]

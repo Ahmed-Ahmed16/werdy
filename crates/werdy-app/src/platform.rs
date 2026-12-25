@@ -458,6 +458,16 @@ impl TextStore for NoFolder {
 
 /// Opens browser localStorage on the web or a private JSON file on Android.
 /// Uses memory elsewhere, or when Android's files folder cannot be read.
+/// Loads any saved value that lives in IndexedDB, on the web, before the
+/// app reads storage (#542).
+#[cfg(target_arch = "wasm32")]
+pub async fn storage_ready() {
+    web::storage_ready().await;
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use web::{spill_get, spill_remove, spill_set};
+
 pub fn open_store(mode: DataMode) -> Rc<dyn Store> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -1117,6 +1127,8 @@ mod web {
         document: Option<web_sys::Document>,
         clock: Closure<dyn FnMut(web_sys::Event)>,
         storage: Closure<dyn FnMut(web_sys::StorageEvent)>,
+        /// Another tab changed a value that lives in IndexedDB (#542).
+        spilled: Closure<dyn FnMut(web_sys::Event)>,
         resize: Closure<dyn FnMut(web_sys::Event)>,
         _timer: Closure<dyn FnMut()>,
         interval: Option<i32>,
@@ -1132,6 +1144,10 @@ mod web {
                 let _ = window.remove_event_listener_with_callback(
                     "storage",
                     self.storage.as_ref().unchecked_ref(),
+                );
+                let _ = window.remove_event_listener_with_callback(
+                    SPILL_EVENT,
+                    self.spilled.as_ref().unchecked_ref(),
                 );
                 let _ = window.remove_event_listener_with_callback(
                     "resize",
@@ -1153,7 +1169,7 @@ mod web {
     pub fn watch_changes(
         key: &'static str,
         on_clock: impl FnMut() + 'static,
-        mut on_storage: impl FnMut() + 'static,
+        on_storage: impl FnMut() + 'static,
         mut on_resize: impl FnMut() + 'static,
     ) -> WatchHandle {
         let on_clock = Rc::new(RefCell::new(on_clock));
@@ -1161,9 +1177,16 @@ mod web {
         let clock = Closure::wrap(
             Box::new(move |_: web_sys::Event| (clock_event.borrow_mut())()) as Box<dyn FnMut(_)>,
         );
+        let on_storage = Rc::new(RefCell::new(on_storage));
+        let storage_event = on_storage.clone();
         let storage = Closure::wrap(Box::new(move |event: web_sys::StorageEvent| {
             if event.key().as_deref() == Some(key) {
-                on_storage();
+                (storage_event.borrow_mut())();
+            }
+        }) as Box<dyn FnMut(_)>);
+        let spilled = Closure::wrap(Box::new(move |event: web_sys::Event| {
+            if spill_event_key(&event).as_deref() == Some(key) {
+                (on_storage.borrow_mut())();
             }
         }) as Box<dyn FnMut(_)>);
         let resize =
@@ -1176,6 +1199,8 @@ mod web {
                 window.add_event_listener_with_callback("focus", clock.as_ref().unchecked_ref());
             let _ = window
                 .add_event_listener_with_callback("storage", storage.as_ref().unchecked_ref());
+            let _ = window
+                .add_event_listener_with_callback(SPILL_EVENT, spilled.as_ref().unchecked_ref());
             let _ =
                 window.add_event_listener_with_callback("resize", resize.as_ref().unchecked_ref());
             window
@@ -1196,6 +1221,7 @@ mod web {
             document,
             clock,
             storage,
+            spilled,
             resize,
             _timer: timer,
             interval,
@@ -1218,9 +1244,74 @@ mod web {
         }
 
         fn read(&self) -> Result<Option<String>, StoreError> {
-            storage()?
-                .get_item(self.key)
-                .map_err(|error| StoreError::Backend(format!("{error:?}")))
+            spill_get(self.key)
+        }
+    }
+
+    /// The event `spill_storage.js` sends when another tab changed a value
+    /// that lives in IndexedDB.
+    const SPILL_EVENT: &str = "werdy-storage";
+
+    const SPILL_SCRIPT: &str = include_str!("platform/spill_storage.js");
+
+    fn spill_event_key(event: &web_sys::Event) -> Option<String> {
+        let detail = js_sys::Reflect::get(event, &"detail".into()).ok()?;
+        js_sys::Reflect::get(&detail, &"key".into())
+            .ok()?
+            .as_string()
+    }
+
+    /// The records and the sync checkpoint, in localStorage while they fit
+    /// and in IndexedDB after that (#542). Other keys pass straight through.
+    fn spill() -> Result<wasm_bindgen::JsValue, StoreError> {
+        let global = js_sys::global();
+        let key = wasm_bindgen::JsValue::from_str("werdySpill");
+        let mut api = js_sys::Reflect::get(&global, &key).map_err(refused)?;
+        if api.is_undefined() {
+            js_sys::Function::new_no_args(SPILL_SCRIPT)
+                .call0(&wasm_bindgen::JsValue::NULL)
+                .map_err(refused)?;
+            api = js_sys::Reflect::get(&global, &key).map_err(refused)?;
+        }
+        if api.is_undefined() {
+            return Err(StoreError::Backend("no browser storage".to_owned()));
+        }
+        Ok(api)
+    }
+
+    fn spill_call(name: &str, args: &[&str]) -> Result<wasm_bindgen::JsValue, StoreError> {
+        let api = spill()?;
+        let method: js_sys::Function = js_sys::Reflect::get(&api, &name.into())
+            .map_err(refused)?
+            .dyn_into()
+            .map_err(refused)?;
+        let args: js_sys::Array = args
+            .iter()
+            .map(|arg| wasm_bindgen::JsValue::from_str(arg))
+            .collect();
+        method.apply(&api, &args).map_err(refused)
+    }
+
+    pub(crate) fn spill_get(key: &str) -> Result<Option<String>, StoreError> {
+        Ok(spill_call("get", &[key])?.as_string())
+    }
+
+    pub(crate) fn spill_set(key: &str, text: &str) -> Result<(), StoreError> {
+        spill_call("set", &[key, text]).map(drop)
+    }
+
+    pub(crate) fn spill_remove(key: &str) -> Result<(), StoreError> {
+        spill_call("remove", &[key]).map(drop)
+    }
+
+    /// Loads any value that lives in IndexedDB before the app reads storage.
+    /// Returns at once when nothing does.
+    pub(crate) async fn storage_ready() {
+        let Ok(promise) = spill_call("ready", &[]) else {
+            return;
+        };
+        if let Ok(promise) = promise.dyn_into::<js_sys::Promise>() {
+            let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
         }
     }
 
@@ -1263,9 +1354,7 @@ mod web {
         }
 
         fn save_json(&self, _data: &OwnerData, json: &str) -> Result<(), StoreError> {
-            storage()?
-                .set_item(self.key, json)
-                .map_err(|error| StoreError::Backend(format!("{error:?}")))?;
+            spill_set(self.key, json)?;
             self.watch.wrote(json);
             Ok(())
         }
