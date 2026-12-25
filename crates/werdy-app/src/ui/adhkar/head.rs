@@ -105,7 +105,7 @@ pub(super) fn Head(reader: ReaderProp) -> Element {
                             class: "adhkar-part",
                             aria_pressed: if part == here { "true" } else { "false" },
                             onclick: move |_| reader.show_part(part),
-                            span { {part_name(&i18n, data, reader.list, part)} }
+                            span { {part_name(&i18n, reader.list, part)} }
                             " "
                             small { {of(&i18n, read, total)} }
                         }

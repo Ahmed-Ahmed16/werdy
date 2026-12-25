@@ -20,7 +20,6 @@ adhkar-finished-list = تمت القراءة
 # The parts of a list
 adhkar-main = الأذكار
 adhkar-hundreds = المئات
-adhkar-optional = اختياري
 adhkar-parts = أقسام الأذكار
 
 # The list and the counter

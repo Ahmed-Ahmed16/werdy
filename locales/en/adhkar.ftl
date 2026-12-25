@@ -20,7 +20,6 @@ adhkar-finished-list = Read
 # The parts of a list
 adhkar-main = Adhkar
 adhkar-hundreds = The hundreds
-adhkar-optional = Optional
 adhkar-parts = Parts of the adhkar
 
 # The list and the counter

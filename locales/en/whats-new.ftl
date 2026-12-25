@@ -144,7 +144,7 @@ whats-new-0-9-0-fixes-title = Fixes
 whats-new-0-9-0-fixes = Arabic counts above 100 read correctly, saving a deed from an editor left open keeps newer changes to the parts you did not edit, and a student whose numbers can not be worked out stays on the cohort dashboard.
 
 whats-new-0-9-5-adhkar-title = Morning and evening adhkar
-whats-new-0-9-5-adhkar = Read them inside werdy: check a dhikr off, or tap its text and count by tapping anywhere, and Check all marks the rest. Tashkil can be shown or hidden, and the hundreds are optional. Open them from the Adhkar card on Today or from the name of your adhkar deed.
+whats-new-0-9-5-adhkar = Read them inside werdy: check a dhikr off, or tap its text and count by tapping anywhere, and Check all marks the rest. Tashkil can be shown or hidden. Open them from the Adhkar card on Today or from the name of your adhkar deed.
 whats-new-0-9-5-quran-title = Quran tracking
 whats-new-0-9-5-quran = A new page shows what to memorise and revise next, and your progress out of 604 pages. Logging is optional. Open it from Settings. You can also log a page by tapping its square.
 whats-new-0-9-5-decimals-title = Half pages

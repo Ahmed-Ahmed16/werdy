@@ -159,7 +159,6 @@ fn the_card_names_both_lists_in_both_languages_and_counts_the_needed_dhikr() {
         "0 of 21",
         "0 of 19",
         "The hundreds",
-        "Optional",
         "0 of 3",
         "Start",
     ] {
@@ -284,19 +283,13 @@ fn each_group_has_its_heading_above_its_first_dhikr_in_both_languages() {
                 "Said a number of times",
                 "Duas",
                 "Quran",
-                "The hundreds · Optional",
+                "The hundreds",
             ],
         ),
         (
             false,
             "evening",
-            [
-                "أمسينا",
-                "أذكار بعدد",
-                "أدعية",
-                "القرآن",
-                "المئات · اختياري",
-            ],
+            ["أمسينا", "أذكار بعدد", "أدعية", "القرآن", "المئات"],
         ),
     ] {
         let html = rendered(Case {
@@ -593,6 +586,36 @@ fn the_counter_names_its_ring_and_offers_to_skip_only_the_optional_hundreds() {
     assert_eq!(hundred.matches("adhkar-bead").count(), 10, "ten to a bead");
 }
 
+#[test]
+fn the_hundreds_never_say_optional_in_either_language() {
+    // The owner asked for the word to go (2026-12-25), so nobody reads the
+    // hundreds as less worth doing. They still do not finish the deed.
+    for english in [true, false] {
+        let pages = [
+            card(!english, Vec::new()),
+            rendered(Case {
+                english,
+                ..list_page(Vec::new())
+            }),
+            rendered(Case {
+                english,
+                at_hundreds: true,
+                ..list_page(Vec::new())
+            }),
+            rendered(Case {
+                english,
+                open: Some("h_tasbih"),
+                ..list_page(Vec::new())
+            }),
+        ];
+        for html in pages {
+            assert!(!html.contains("Optional"), "{html}");
+            assert!(!html.contains("optional"), "{html}");
+            assert!(!html.contains("اختياري"), "{html}");
+        }
+    }
+}
+
 /// The label of the part button that is pressed.
 fn pressed_part(html: &str) -> String {
     let parts = html.split("adhkar-parts").nth(1).expect("parts");
@@ -644,7 +667,7 @@ fn the_tabs_at_the_top_are_the_groups_then_the_hundreds() {
             "Said a number of times",
             "Duas",
             "Quran",
-            "The hundreds · Optional"
+            "The hundreds"
         ]
     );
     // The first group is the one on screen when the list opens.
@@ -656,13 +679,7 @@ fn the_tabs_at_the_top_are_the_groups_then_the_hundreds() {
     });
     assert_eq!(
         tabs(&html),
-        [
-            "أمسينا",
-            "أذكار بعدد",
-            "أدعية",
-            "القرآن",
-            "المئات · اختياري"
-        ]
+        ["أمسينا", "أذكار بعدد", "أدعية", "القرآن", "المئات"]
     );
 }
 

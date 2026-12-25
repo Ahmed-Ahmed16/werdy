@@ -85,7 +85,7 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                     );
                     // A part's heading sits above its first dhikr.
                     let heading = (index == 0 || shown[index - 1].0 != *part)
-                        .then(|| (part_id(*part), part_name(&i18n, data, reader.list, *part)));
+                        .then(|| (part_id(*part), part_name(&i18n, reader.list, *part)));
                     let mut detail = times(&i18n, line.target);
                     if name_only {
                         detail = format!("{detail} · {}", i18n.t("adhkar-name-only"));

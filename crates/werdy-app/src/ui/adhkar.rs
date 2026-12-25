@@ -119,20 +119,16 @@ fn part_count(data: &Adhkar, list: &List, progress: &ListProgress, part: Part) -
     (read, mine.count())
 }
 
-/// The name of a part: its group's name, or the hundreds with "Optional"
-/// when the list does not need them.
-fn part_name(i18n: &I18n, data: &Adhkar, list: &List, part: Part) -> String {
+/// The name of a part: its group's name, or the hundreds. The hundreds carry
+/// no "optional" label, so nobody reads them as less worth doing; they still
+/// stay out of the count that finishes the deed.
+fn part_name(i18n: &I18n, list: &List, part: Part) -> String {
     match part {
         Part::Group(at) => adhkar::groups(list).get(at).map_or_else(
             || i18n.t("adhkar-main"),
             |group| i18n.t(&format!("adhkar-group-{group}")),
         ),
-        Part::Hundreds if data.hundreds.required => i18n.t("adhkar-hundreds"),
-        Part::Hundreds => format!(
-            "{} · {}",
-            i18n.t("adhkar-hundreds"),
-            i18n.t("adhkar-optional")
-        ),
+        Part::Hundreds => i18n.t("adhkar-hundreds"),
     }
 }
 
