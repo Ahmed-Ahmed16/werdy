@@ -572,7 +572,6 @@ fn Progress(
     }
 }
 
-/// Where the surah names and page numbers come from.
 /// The switch that shows or hides the card on Today. Quran tracking is
 /// optional, so its card can leave Today while this page stays.
 #[component]
@@ -596,6 +595,7 @@ fn TodaySwitch() -> Element {
     }
 }
 
+/// Where the surah names and page numbers come from.
 #[component]
 fn Credit() -> Element {
     let i18n = use_i18n();
