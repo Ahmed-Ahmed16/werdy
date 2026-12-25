@@ -238,7 +238,7 @@ impl AppState {
     }
 
     pub(super) fn check_deed_editable(&self, id: DeedId) -> Result<(), EditorError> {
-        if self.data.cohort_locked_deeds.contains(&id) {
+        if self.data.sync.cohort_locked_deeds.contains(&id) {
             return Err(EditorError::LockedDeed);
         }
         Ok(())
@@ -420,6 +420,7 @@ impl AppState {
 
     pub(super) fn is_support_deed(&self, id: DeedId) -> bool {
         self.data
+            .sync
             .deed_keys
             .get(&id)
             .is_some_and(|key| key.install.starts_with(werdy_store::WATCHER_INSTALL_PREFIX))
@@ -432,12 +433,12 @@ impl AppState {
     /// A copy that starts on a later day, or whose past archive ends on a
     /// later day, counts too, since the day can change before the next sync.
     pub(super) fn starter_restore_conflicts(&self, id: DeedId) -> bool {
-        let Some(key) = self.data.starter_keys.get(&id) else {
+        let Some(key) = self.data.setup.starter_keys.get(&id) else {
             return false;
         };
         self.data.deeds.iter().any(|deed| {
             deed.id != id
-                && self.data.starter_keys.get(&deed.id) == Some(key)
+                && self.data.setup.starter_keys.get(&deed.id) == Some(key)
                 && deed.is_active_on_or_after(self.today)
         })
     }
@@ -464,8 +465,8 @@ impl AppState {
         self.invalidate_kept_days();
         self.data.names.remove(&id);
         self.renamed_deeds.remove(&id);
-        self.data.starter_keys.remove(&id);
-        self.data.friday_upgrade_handled.remove(&id);
+        self.data.setup.starter_keys.remove(&id);
+        self.data.setup.friday_upgrade_handled.remove(&id);
         self.data
             .mark_revisions
             .retain(|(deed_id, _), _| *deed_id != id);

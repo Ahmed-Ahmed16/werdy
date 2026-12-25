@@ -68,7 +68,7 @@ fn add_deed(app: &mut AppState, key: &str, tap: Option<Tap>) {
     app.data.last_deed_id = id.0;
     let rule = crate::starter::rule(starter).unwrap();
     app.data.deeds.push(Deed::new(id, today().unwrap(), rule));
-    app.data.starter_keys.insert(id, key.to_owned());
+    app.data.setup.starter_keys.insert(id, key.to_owned());
     let name = DeedName::Key(starter.name.clone());
     app.data.names.insert(id, name);
     if let Some(tap) = tap {
@@ -84,7 +84,7 @@ fn harness() -> Element {
         let mut app = AppState::start(&MemoryStore::default(), today().unwrap(), Vec::new());
         app.data.settings.language = if case.english { "en" } else { "ar" }.to_owned();
         app.data.settings.digits = werdy_store::Digits::Western;
-        app.data.first_run_complete = true;
+        app.data.setup.first_run_complete = true;
         for &(key, tap) in &case.deeds {
             add_deed(&mut app, key, tap);
         }

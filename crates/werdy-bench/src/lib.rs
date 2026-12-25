@@ -99,8 +99,11 @@ fn pick(deed: u64, day: u32, modulus: u64) -> u64 {
 pub fn history(scale: Scale) -> Result<OwnerData, BenchError> {
     let start = first_day(scale).map_err(fail)?;
     let mut records = OwnerData {
+        setup: werdy_store::SetupState {
+            first_run_complete: true,
+            ..Default::default()
+        },
         last_deed_id: scale.deeds,
-        first_run_complete: true,
         ..OwnerData::default()
     };
     for index in 1..=scale.deeds {

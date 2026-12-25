@@ -144,7 +144,7 @@ impl AppState {
 
     /// Whether the catalog limits this deed to done and missed congregation marks.
     pub fn is_binary_congregation(&self, id: DeedId) -> bool {
-        self.data.starter_keys.get(&id).is_some_and(|key| {
+        self.data.setup.starter_keys.get(&id).is_some_and(|key| {
             crate::editor_data::catalog()
                 .is_ok_and(|catalog| crate::starter::is_binary_congregation(catalog, key))
         })

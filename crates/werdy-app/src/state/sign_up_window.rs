@@ -12,6 +12,7 @@ impl AppState {
     /// Says whether this day sits in the late sign up window.
     pub fn is_in_sign_up_window(&self, day: WerdyDay) -> bool {
         self.data
+            .setup
             .sign_up_window
             .as_ref()
             .is_some_and(|window| first_markable_day(window.end) <= day && day < window.end)
@@ -24,12 +25,12 @@ impl AppState {
             .data
             .deeds
             .iter()
-            .filter(|deed| self.data.first_run.setup_deed_ids.contains(&deed.id))
+            .filter(|deed| self.data.setup.first_run.setup_deed_ids.contains(&deed.id))
             .filter(|deed| deed.archived_from().is_none() && deed.created_on() < self.today)
             .filter(|deed| !self.data.marks.keys().any(|(id, _)| *id == deed.id))
             .map(|deed| deed.id)
             .collect();
-        self.data.sign_up_window = Some(werdy_store::SignUpWindow {
+        self.data.setup.sign_up_window = Some(werdy_store::SignUpWindow {
             end: self.today,
             deeds,
             sit_out: Default::default(),
@@ -46,9 +47,9 @@ impl AppState {
     /// account imports the 90 days before today instead, with no window
     /// (2026-12-16).
     pub(super) fn older_account_sign_up_day(&self) -> Option<WerdyDay> {
-        if !self.data.first_run_complete
-            || self.data.sign_up_window.is_some()
-            || self.data.demo_generation.is_some()
+        if !self.data.setup.first_run_complete
+            || self.data.setup.sign_up_window.is_some()
+            || self.data.setup.demo_generation.is_some()
         {
             return None;
         }
@@ -68,7 +69,7 @@ impl AppState {
         let Some(end) = self.older_account_sign_up_day() else {
             return false;
         };
-        self.data.sign_up_window = Some(werdy_store::SignUpWindow {
+        self.data.setup.sign_up_window = Some(werdy_store::SignUpWindow {
             end,
             deeds: Default::default(),
             sit_out: Default::default(),
@@ -79,11 +80,12 @@ impl AppState {
             .deeds
             .iter()
             .map(|deed| deed.id)
-            .filter(|id| !self.data.cohort_locked_deeds.contains(id))
+            .filter(|id| !self.data.sync.cohort_locked_deeds.contains(id))
             .collect();
         self.join_sign_up_window(&ids);
         let joined: Vec<_> = self
             .data
+            .setup
             .sign_up_window
             .as_ref()
             .map(|window| window.deeds.iter().copied().collect())
@@ -100,7 +102,7 @@ impl AppState {
     /// they join keep their score: the new deeds sit out those days until
     /// the owner marks them there.
     pub(super) fn join_sign_up_window(&mut self, ids: &[werdy_core::DeedId]) {
-        let Some(mut window) = self.data.sign_up_window.clone() else {
+        let Some(mut window) = self.data.setup.sign_up_window.clone() else {
             return;
         };
         let start = first_markable_day(window.end);
@@ -119,7 +121,7 @@ impl AppState {
                 }
             }
         }
-        self.data.sign_up_window = Some(window);
+        self.data.setup.sign_up_window = Some(window);
         self.refresh_sign_up_window();
     }
 
@@ -131,7 +133,7 @@ impl AppState {
 
     /// The deeds as the sheet of `day` reads them.
     pub(super) fn sheet_deeds_on(&self, day: WerdyDay) -> std::borrow::Cow<'_, [Deed]> {
-        match &self.data.sign_up_window {
+        match &self.data.setup.sign_up_window {
             Some(window) if self.is_in_sign_up_window(day) => self
                 .data
                 .deeds
@@ -169,7 +171,7 @@ impl AppState {
 pub(super) fn rebuild_window_archives(
     data: &mut werdy_store::OwnerData,
 ) -> Vec<werdy_core::DeedId> {
-    let Some(window) = data.sign_up_window.clone() else {
+    let Some(window) = data.setup.sign_up_window.clone() else {
         return Vec::new();
     };
     let end = window.end;

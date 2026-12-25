@@ -11,10 +11,10 @@ impl AppState {
     /// The first run screen to resume. A step saved before #422, like
     /// "level" or "extras", opens the sets step again.
     pub(super) fn first_run_view(data: &OwnerData) -> Screen {
-        if data.first_run_complete {
+        if data.setup.first_run_complete {
             return Screen::Sheet;
         }
-        match data.first_run.step.as_str() {
+        match data.setup.first_run.step.as_str() {
             "own_deeds" => Screen::FirstRunOwnDeeds,
             "location" => Screen::FirstRunLocation,
             "watcher" => Screen::FirstRunWatcher,
@@ -24,7 +24,7 @@ impl AppState {
     }
 
     pub(super) fn adopt_first_run_view(&mut self) {
-        if self.data.first_run_complete {
+        if self.data.setup.first_run_complete {
             return;
         }
         self.backfill_setup_deed_ids();
@@ -34,7 +34,7 @@ impl AppState {
     /// Selects update notes. First run records the build without showing a card.
     pub fn show_whats_new_on_open(&mut self, store: &dyn Store) {
         self.whats_new.clear();
-        if !self.data.first_run_complete {
+        if !self.data.setup.first_run_complete {
             self.dismiss_whats_new(store);
             return;
         }
@@ -43,7 +43,7 @@ impl AppState {
         };
         self.whats_new = crate::whats_new::notes_to_show(
             &releases,
-            self.data.last_seen_version.as_deref(),
+            self.data.seen.last_seen_version.as_deref(),
             crate::whats_new::CURRENT_VERSION,
             crate::whats_new::MAX_VERSIONS,
         );
@@ -55,24 +55,24 @@ impl AppState {
     /// Records this build without lowering a version saved by a newer build.
     /// Saves only when the seen version moves, so a normal open writes nothing.
     pub fn dismiss_whats_new(&mut self, store: &dyn Store) {
-        let before = self.data.last_seen_version.clone();
+        let before = self.data.seen.last_seen_version.clone();
         self.acknowledge_whats_new();
-        if self.data.last_seen_version != before {
+        if self.data.seen.last_seen_version != before {
             self.save_to(store);
         }
     }
 
     pub fn acknowledge_whats_new(&mut self) {
         self.whats_new.clear();
-        self.data.last_seen_version = werdy_store::greater_app_version(
-            self.data.last_seen_version.as_deref(),
+        self.data.seen.last_seen_version = werdy_store::greater_app_version(
+            self.data.seen.last_seen_version.as_deref(),
             Some(crate::whats_new::CURRENT_VERSION),
         );
     }
 
     /// Records a welcome before the first sheet renders on this opening.
     pub fn show_welcome_on_open(&mut self, store: &dyn Store) {
-        if !self.data.first_run_complete {
+        if !self.data.setup.first_run_complete {
             return;
         }
         let Some(gap) = crate::consistency_data::notices()
@@ -81,30 +81,30 @@ impl AppState {
         else {
             return;
         };
-        if self.data.last_welcome_day == Some(self.today)
+        if self.data.seen.last_welcome_day == Some(self.today)
             || !welcome_after_gap(&self.data.records(), self.today, gap)
         {
             return;
         }
-        self.data.last_welcome_day = Some(self.today);
+        self.data.seen.last_welcome_day = Some(self.today);
         self.save_to(store);
         self.welcome_visible = true;
     }
 
     pub fn choose_first_run_location(&mut self, choice: werdy_store::LocationChoice) {
         self.clear_location();
-        self.data.first_run.location_choice = choice;
+        self.data.setup.first_run.location_choice = choice;
         self.first_run_dirty = true;
     }
 
     pub fn finish_first_run(&mut self, screen: Screen) {
-        if !self.data.first_run_complete {
+        if !self.data.setup.first_run_complete {
             // A late sign up may still fill the days before today (#170).
             self.redate_setup_deeds(werdy_core::first_markable_day(self.today), self.today);
             self.open_sign_up_window();
         }
-        self.data.first_run_complete = true;
-        self.data.first_run = Default::default();
+        self.data.setup.first_run_complete = true;
+        self.data.setup.first_run = Default::default();
         self.first_run_dirty = true;
         self.screen = screen;
     }
@@ -152,18 +152,18 @@ impl AppState {
     pub fn watch_only_first_run(&mut self) -> Result<(), EditorError> {
         let previous = self.clone();
         let result = (|| {
-            for key in self.data.chosen_sets.clone() {
+            for key in self.data.setup.chosen_sets.clone() {
                 self.toggle_set(&key)?;
             }
-            for id in self.data.first_run.own_deed_ids.clone() {
-                if self.data.cohort_locked_deeds.contains(&id)
+            for id in self.data.setup.first_run.own_deed_ids.clone() {
+                if self.data.sync.cohort_locked_deeds.contains(&id)
                     || self.data.marks.keys().any(|(deed_id, _)| *deed_id == id)
                 {
                     continue;
                 }
                 self.delete_deed_confirmed(id, true)?;
-                self.data.first_run.own_deed_ids.remove(&id);
-                self.data.first_run.setup_deed_ids.remove(&id);
+                self.data.setup.first_run.own_deed_ids.remove(&id);
+                self.data.setup.first_run.setup_deed_ids.remove(&id);
             }
             self.finish_first_run(Screen::Settings);
             Ok(())
@@ -179,7 +179,7 @@ impl AppState {
         name: &str,
         slot: &str,
     ) -> Result<Option<DeedId>, EditorError> {
-        if self.screen != Screen::FirstRunOwnDeeds || self.data.first_run_complete {
+        if self.screen != Screen::FirstRunOwnDeeds || self.data.setup.first_run_complete {
             return Err(EditorError::RuleChange);
         }
         if name.trim().is_empty() {
@@ -197,22 +197,22 @@ impl AppState {
                 ..EditorDraft::default()
             },
         )?;
-        self.data.first_run.own_deed_ids.insert(id);
-        self.data.first_run.setup_deed_ids.insert(id);
+        self.data.setup.first_run.own_deed_ids.insert(id);
+        self.data.setup.first_run.setup_deed_ids.insert(id);
         self.first_run_dirty = true;
         Ok(Some(id))
     }
 
     pub fn remove_first_run_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
         if self.screen != Screen::FirstRunOwnDeeds
-            || !self.data.first_run.own_deed_ids.contains(&id)
+            || !self.data.setup.first_run.own_deed_ids.contains(&id)
             || self.data.marks.keys().any(|(deed_id, _)| *deed_id == id)
         {
             return Err(EditorError::RuleChange);
         }
         self.delete_deed_confirmed(id, true)?;
-        self.data.first_run.own_deed_ids.remove(&id);
-        self.data.first_run.setup_deed_ids.remove(&id);
+        self.data.setup.first_run.own_deed_ids.remove(&id);
+        self.data.setup.first_run.setup_deed_ids.remove(&id);
         self.first_run_dirty = true;
         Ok(())
     }
@@ -284,7 +284,7 @@ impl AppState {
         let mut counted = BTreeSet::new();
         let mut rows = Vec::new();
         for set in &catalog.sets {
-            if self.data.chosen_sets.contains(&set.key) {
+            if self.data.setup.chosen_sets.contains(&set.key) {
                 let count = self.count_first_run_set(set, &live_ids, &mut counted);
                 rows.push((set.key.clone(), count));
             }
@@ -303,6 +303,7 @@ impl AppState {
         counted: &mut BTreeSet<DeedId>,
     ) -> usize {
         self.data
+            .setup
             .starter_keys
             .iter()
             .filter(|(id, key)| {

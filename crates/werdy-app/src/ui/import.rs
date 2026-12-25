@@ -181,7 +181,7 @@ pub fn ImportSettings(on_done: Option<EventHandler<()>>) -> Element {
     // A pick or a confirm that could not be used, shown until the next one works.
     let mut failed = use_signal(|| None::<&'static str>);
     let open = state.read().import_window().is_some();
-    let imported = state.read().data.history_imported;
+    let imported = state.read().data.setup.history_imported;
     let prompt = state.read().import_prompt(i18n.language, source());
     let count = |key: &str, args: &[(&str, usize)]| {
         let args: Vec<(&str, FluentValue<'_>)> = args
@@ -712,7 +712,7 @@ mod tests {
                 app
             });
             use_context_provider(|| state);
-            let closed = state.read().data.history_imported;
+            let closed = state.read().data.setup.history_imported;
             rsx! { super::ImportResult { marks: 3, days: 2, closed } }
         }
         let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { setup });
@@ -723,7 +723,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn set_up(app: &mut crate::state::AppState) {
         app.toggle_set("five_prayers").unwrap();
-        app.data.first_run_complete = true;
+        app.data.setup.first_run_complete = true;
     }
 
     #[test]
@@ -738,7 +738,7 @@ mod tests {
     fn an_account_that_imported_reads_that_import_works_once() {
         let html = rendered(|app| {
             set_up(app);
-            app.data.history_imported = true;
+            app.data.setup.history_imported = true;
         });
         assert!(html.contains("import-closed"), "{html}");
         assert!(
@@ -751,7 +751,7 @@ mod tests {
     #[test]
     fn an_account_still_in_setup_reads_that_import_is_not_available() {
         let html = rendered(|app| {
-            app.data.first_run_complete = false;
+            app.data.setup.first_run_complete = false;
             assert!(app.import_window().is_none());
         });
         assert!(html.contains("import-unavailable"), "{html}");
@@ -763,7 +763,7 @@ mod tests {
     fn a_finished_import_shows_its_result_and_that_import_is_now_closed() {
         let html = rendered_after_import(|app| {
             set_up(app);
-            app.data.history_imported = true;
+            app.data.setup.history_imported = true;
         });
         assert!(html.contains("Added 3 marks on 2 days."), "{html}");
         assert!(html.contains("so it is now closed"), "{html}");

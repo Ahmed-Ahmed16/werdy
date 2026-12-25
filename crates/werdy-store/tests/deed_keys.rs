@@ -14,7 +14,7 @@ fn records() -> Result<OwnerData, Box<dyn std::error::Error>> {
                 slot: SlotKey::new("fajr"),
             },
         ));
-        records.deed_keys.insert(
+        records.sync.deed_keys.insert(
             DeedId(id),
             DeedKey {
                 install: "phone".into(),
@@ -35,14 +35,14 @@ fn identity_round_trip_and_deleted_identity_survive_stale_merge()
     local.deeds.retain(|deed| deed.id != DeedId(1));
     local.deleted_deeds.insert(DeedId(1));
     let merged = merge_records(&stored, &local)?;
-    assert_eq!(merged.deed_keys, stored.deed_keys);
+    assert_eq!(merged.sync.deed_keys, stored.sync.deed_keys);
     assert_eq!(from_json(&to_json(&merged)?)?, merged);
     let mut legacy: serde_json::Value = serde_json::from_str(&to_json(&stored)?)?;
     legacy["schema_version"] = 11.into();
     if let Some(object) = legacy.as_object_mut() {
         object.remove("deed_keys");
     }
-    assert!(from_json(&legacy.to_string())?.deed_keys.is_empty());
+    assert!(from_json(&legacy.to_string())?.sync.deed_keys.is_empty());
     Ok(())
 }
 
@@ -82,10 +82,11 @@ fn merging_two_valid_copies_with_conflicting_identities_returns_an_error()
 -> Result<(), Box<dyn std::error::Error>> {
     let stored = records()?;
     let mut local = stored.clone();
-    local.deed_keys.remove(&DeedId(1));
+    local.sync.deed_keys.remove(&DeedId(1));
     local
+        .sync
         .deed_keys
-        .insert(DeedId(2), stored.deed_keys[&DeedId(1)].clone());
+        .insert(DeedId(2), stored.sync.deed_keys[&DeedId(1)].clone());
     assert_eq!(from_json(&to_json(&local)?)?, local);
     assert!(merge_records(&stored, &local).is_err());
     // Different numeric ids can denote the same remote deed after independent imports.
@@ -94,8 +95,9 @@ fn merging_two_valid_copies_with_conflicting_identities_returns_an_error()
     deed.id = DeedId(3);
     local.deeds.push(deed.clone());
     local
+        .sync
         .deed_keys
-        .insert(deed.id, stored.deed_keys[&DeedId(1)].clone());
+        .insert(deed.id, stored.sync.deed_keys[&DeedId(1)].clone());
     let mut target = stored.clone();
     target.deeds.push(deed);
     assert!(merge_records(&target, &local).is_err());

@@ -77,7 +77,7 @@ pub fn PlanDialog(first: bool, on_close: EventHandler<()>) -> Element {
     let locked = |job| {
         let app = state.read();
         app.quran_deed(job)
-            .is_some_and(|id| app.data.cohort_locked_deeds.contains(&id))
+            .is_some_and(|id| app.data.sync.cohort_locked_deeds.contains(&id))
     };
     let (new_locked, revise_locked) = (locked(Job::Memorise), locked(Job::Revise));
     let close = move || {

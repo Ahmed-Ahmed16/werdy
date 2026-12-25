@@ -298,7 +298,7 @@ pub fn use_back_button() {
                 let Ok(destination) = serde_json::from_value::<Destination>(value) else {
                     continue;
                 };
-                if !state.peek().data.first_run_complete {
+                if !state.peek().data.setup.first_run_complete {
                     history.set(BackHistory::default());
                     continue;
                 }
@@ -337,7 +337,7 @@ pub fn use_back_button() {
     });
     use_effect(move || {
         let app = state.read();
-        if !app.data.first_run_complete {
+        if !app.data.setup.first_run_complete {
             return;
         }
         let target = Entry::shown(&app, &support.read(), &adhkar.read());

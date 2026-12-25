@@ -364,7 +364,14 @@ fn tracked(source: &FakeCohorts, student: &str, key: &str) -> Result<usize> {
         .deeds
         .iter()
         .filter(|deed| !deed.is_archived_on(today().unwrap_or(deed.created_on())))
-        .filter(|deed| info.records.starter_keys.get(&deed.id).map(String::as_str) == Some(key))
+        .filter(|deed| {
+            info.records
+                .setup
+                .starter_keys
+                .get(&deed.id)
+                .map(String::as_str)
+                == Some(key)
+        })
         .count())
 }
 
