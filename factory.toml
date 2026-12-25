@@ -5,6 +5,10 @@ version = 1
 # Agents merge code outside the risky paths below, after CI and a fresh review.
 default_level = 3
 
+# Only Claude models review here (owner, 2026-12-24), so a risky change needs
+# one fresh reviewer, not two models. It still needs the owner's yes.
+risky_review = "fresh"
+
 [checks]
 local = "cargo xtask gates"
 ci = ["check"]
@@ -19,7 +23,8 @@ generated = [
     "crates/werdy-store/src/palettes.gen.rs",
 ]
 # Keep in step with `outside_app` in crates/xtask/src/ci_scope.rs.
-# docs/design/tokens.md is left out on purpose: a test reads it.
+# Tests read docs/design/tokens.md and docs/context/adhkar-texts.md, so the
+# first is left out here and the second is on the risky list below.
 docs = [
     "README.md",
     "docs/*.md",
@@ -57,6 +62,7 @@ paths = [
     "crates/werdy-app/src/state/import.rs",
     "crates/werdy-app/src/state/marks.rs",
     "crates/werdy-app/src/state/editor.rs",
+    "crates/werdy-app/src/state/quran_log.rs",
     "crates/werdy-app/src/state/sign_up_window.rs",
 ]
 
@@ -64,6 +70,11 @@ paths = [
 name = "Scores, statistics and day boundaries"
 why = "The numbers are the product, and a wrong one looks just like a right one"
 paths = ["crates/werdy-core/**", "crates/werdy-calendar/**"]
+
+[[risk]]
+name = "Approved adhkar text"
+why = "The owner approved this text letter by letter"
+paths = ["docs/context/adhkar-texts.md", "data/adhkar.toml"]
 
 [[risk]]
 name = "CI, deploys and scripts"

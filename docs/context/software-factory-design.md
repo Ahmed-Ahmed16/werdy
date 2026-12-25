@@ -16,7 +16,7 @@ The main idea: **a rule that matters gets a check that fails when the rule is sk
 | --- | --- | --- |
 | 1 | Only the risky list waits for the owner. Other code merges after green CI and a review | Approving every wording fix teaches people to approve without reading |
 | 2 | The owner's yes is recorded as an `owner-approved` label. A new commit cancels it | He approved one exact version, not whatever comes after it |
-| 3 | The debate review covers risky code. One fresh reviewer covers other code. Docs need none | A second model costs time and usage, so it goes where mistakes are hard to undo |
+| 3 | Every code change gets one fresh Claude reviewer, and risky code also needs the owner. Docs need no review | The interview chose two models for risky code. The owner then decided on 2026-12-24 that only Claude models work on werdy, and the newer decision wins. Each project chooses with `risky_review` |
 | 4 | An area becomes stricter at once, and looser only under the conditions in section 4 | Trusting too much can cost someone their data. Trusting too little costs minutes |
 | 5 | The reusable parts live in their own repo, `software-factory` | CI and cloud sessions can not read a folder on the owner's PC. His own OS can build on the repo later |
 | 6 | That repo is public and written fresh | A public repo can not use a shared action or workflow from a private one. No text from the owner's workplace goes into either repo |
@@ -31,7 +31,7 @@ The level follows from how bad a mistake is and whether it can be undone, never 
 | Level | Used for | Checked automatically | What the owner does |
 | --- | --- | --- | --- |
 | **1. Read the code** | A project with no risk list yet, or a change the owner chooses to read | CI | Reads the diff |
-| **2. Approve the evidence** | The risky list | CI, debate review, the approval label, the file cap | Reads a one page summary and says yes or no |
+| **2. Approve the evidence** | The risky list | CI, one fresh review, the approval label, the file cap | Reads a one page summary and says yes or no |
 | **3. Agents merge** | All other code | CI, one fresh review, the file cap | After every 2 to 4 merges, opens one and checks the result in the app |
 | **Docs** | Text files outside the risky list | CI, which skips the app checks | Nothing |
 
@@ -75,19 +75,20 @@ One required status on GitHub, `factory/gate`, is green only when everything the
 gate(pull request)
   settings = factory.toml from main, never from the pull request
   files    = changed files from the GitHub API, old names of renamed files included
-  review   = newest review record written by the owner's account for this exact commit
+  reviews  = every review record written by the owner's account for this exact commit
 
   if every file is docs and none is risky       -> green
   if counted files > 35                         -> red: split it
+  if a record can not be read                   -> red: correct that comment
   if there is no review record                  -> red: review missing or out of date
-  if the record lists an open P0 or P1          -> red: fix it first
-  if no file is risky and the reviewer agrees   -> green (Level 3)
-  if the review is not a debate review          -> red, unless it gives a reason for the fallback
+  if any record lists an open P0 or P1          -> red: fix it first
+  if no file is risky and every reviewer agrees -> green (Level 3)
+  if the project asks for a debate review       -> red without one, or a fallback with a reason
   if the owner has not approved this commit     -> red: waiting for the owner
   otherwise                                     -> green (Level 2)
 ```
 
-**A review record** is a pull request comment with a fixed block: the commit, the kind of review, the number of open P0 and P1 findings, whether the reviewer calls it risky, and the reason if a fallback was used. Today's fallback from the debate review to `/code-review` stays.
+**A review record** is a pull request comment with a fixed block: the commit, the kind of review, the number of open P0 and P1 findings, whether the reviewer calls it risky, and the reason if a fallback was used. No record cancels a problem that another one reports.
 
 **An approval:** when the label is added, the gate writes a comment with the commit it covers. The owner adds the label himself, or says yes in chat and the agent adds it. A new commit removes the label.
 
@@ -98,6 +99,7 @@ gate(pull request)
 | Settings and workflow come from `main` | A pull request can not loosen the rules that judge it |
 | The gate never checks out or runs the pull request's code | GitHub warns that doing so with this kind of trigger can expose secrets. The gate only needs file names, comments and labels |
 | Only comments from the owner's account count | werdy is public, so anyone can comment |
+| The trigger is open for one file only | GitHub blocks `pull_request_target` on public repos. A policy opens it for `factory-gate.yml`, and a second one keeps it closed for every other workflow |
 | GitHub accepts the status only from GitHub Actions | A status posted by hand does not count |
 | Projects pin the shared action to an exact commit | A change in `software-factory` can not silently change a project's gate |
 
@@ -126,8 +128,9 @@ The worker brief has five parts: the goal, the files it may and may not touch, t
 | Database and access rules | `supabase/**` |
 | Sign in, accounts and secrets | `crates/werdy-app/src/account/**`, `crates/werdy-app/src/cohort/live.rs` |
 | Sync | `crates/werdy-sync/**`, `crates/werdy-flag-scan/**` |
-| Saved data and import | `crates/werdy-store/**`, `crates/werdy-app/src/starter/migrations.rs`, and in `crates/werdy-app/src/state/`: `persistence.rs`, `import.rs`, `marks.rs`, `editor.rs`, `sign_up_window.rs` |
+| Saved data and import | `crates/werdy-store/**`, `crates/werdy-app/src/starter/migrations.rs`, and in `crates/werdy-app/src/state/`: `persistence.rs`, `import.rs`, `marks.rs`, `editor.rs`, `quran_log.rs`, `sign_up_window.rs` |
 | Scores, statistics and day boundaries | `crates/werdy-core/**`, `crates/werdy-calendar/**` |
+| Approved adhkar text | `docs/context/adhkar-texts.md`, `data/adhkar.toml` |
 | CI, deploys and scripts | `.github/workflows/**`, `.github/actions/**`, `scripts/**`, and in `crates/xtask/src/`: `gates.rs`, `ci_scope.rs`, `workflows.rs`, `release.rs`, `clean.rs` |
 | The factory's own rules | `factory.toml`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.coderabbit.yaml` |
 
@@ -142,7 +145,7 @@ Each of these needs the owner's yes, because it changes a rule he wrote.
 | Rule today | New rule | Stricter or looser |
 | --- | --- | --- |
 | Agents merge migrations and other risky changes after CI and a review | They also wait for the owner | Stricter |
-| Every feature needs the debate review | Only risky code does. Other code needs one fresh reviewer | Looser, agreed in the interview |
+| Every feature needs one fresh Claude review | The same, and the review leaves a record for the exact commit | Stricter |
 | Text only pull requests merge without waiting for CI | They wait for the two required checks. On #521 the CI part took about 35 seconds | Stricter |
 | `CLAUDE.md` and `AGENTS.md` count as text only | They are the factory's rules, so they are Level 2 | Stricter |
 | Direct pushes to `main` are possible, for the owner too | Every change goes through a pull request | Stricter |
@@ -152,7 +155,7 @@ Each of these needs the owner's yes, because it changes a rule he wrote.
 | Step | Where | What | Done when |
 | --- | --- | --- | --- |
 | 1 (done) | `software-factory` | Create the public repo with the README, levels and templates | A new project could follow the README |
-| 2 | `software-factory` | The gate with its tests, and the shared action | Every line of the gate in section 5 has a test, and breaking a rule on purpose turns a test red |
+| 2 (done) | `software-factory` | The gate with its tests, and the shared action | Every line of the gate in section 5 has a test, and breaking a rule on purpose turns a test red |
 | 3 | werdy | `factory.toml`, the calling workflow and the rule changes. The gate reports but does not block | It gives the right level on real pull requests |
 | 4 | GitHub settings | Protect `main`: pull requests only, with `check` and `factory/gate` required | A test pull request with no review can not be merged |
 | 5 | werdy | One small Level 3 issue goes through the whole path | It is merged, and the owner has a list of what he still checked by hand |
@@ -172,7 +175,7 @@ The owner writes no code here. The agent writes it and explains it (owner, 2026-
 | Integration branches | werdy merges small pull requests to `main`. Worth another look for a feature of many parts, such as the parked weights work |
 | Local hooks | The gate on GitHub covers every session, cloud ones included. Add a hook when a mistake repeats that the gate can not see |
 | A list of features with their checks, and a reviewer checklist | Useful, but each should grow from real misses |
-| The debate review running in CI | It needs model keys stored in a public repo's CI. Decide that on its own |
+| A review that runs in CI | It needs a model key stored in a public repo's CI. Decide that on its own |
 | Automatic retros | The outer loop in section 4 starts by hand, with the existing `retro` skill |
 
 ## 11. Not verified yet

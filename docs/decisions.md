@@ -3,7 +3,7 @@
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
 ## 0079 (2026-12-25): A merge gate decides what each pull request needs
-Every pull request gets one status, `factory/gate`, from the [software factory](https://github.com/Ahmed-Ahmed16/software-factory). It reads the changed files and `factory.toml` on `main`, and stays red until that exact commit has what its level needs. Risky paths (database, sign in, sync, saved data, scores, CI and these rules) need one fresh Claude review and the owner's yes. Other code needs one fresh reviewer, and an agent may merge it. Docs need only the checks.
+Every pull request gets one status, `factory/gate`, from the [software factory](https://github.com/Ahmed-Ahmed16/software-factory). It reads the changed files and `factory.toml` on `main`, and stays red until that exact commit has what its level needs. Risky paths (database, sign in, sync, saved data, scores, the approved adhkar text, CI and these rules) need one fresh Claude review and the owner's yes. Other code needs one fresh reviewer, and an agent may merge it. Docs need only the checks.
 
 Why: the review rule was written down but nothing enforced it. A sample of 22 merged pull requests on 2026-12-24 showed no posted debate review on any of them. The level follows how bad a mistake would be and whether it can be undone, not the size of the change. Measured on the last 40 merged pull requests, 20 would have needed the owner, 17 a fresh review, and 3 were docs.
 
