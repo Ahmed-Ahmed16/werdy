@@ -123,20 +123,11 @@ The worker brief has five parts: the goal, the files it may and may not touch, t
 
 ## 7. werdy's risky list
 
-| Area | Paths |
-| --- | --- |
-| Database and access rules | `supabase/**` |
-| Sign in, accounts and secrets | `crates/werdy-app/src/account/**`, `crates/werdy-app/src/cohort/live.rs` |
-| Sync | `crates/werdy-sync/**`, `crates/werdy-flag-scan/**` |
-| Saved data and import | `crates/werdy-store/**`, `crates/werdy-app/src/starter/migrations.rs`, and in `crates/werdy-app/src/state/`: `persistence.rs`, `import.rs`, `marks.rs`, `editor.rs`, `quran_log.rs`, `sign_up_window.rs` |
-| Scores, statistics and day boundaries | `crates/werdy-core/**`, `crates/werdy-calendar/**` |
-| Approved adhkar text | `docs/context/adhkar-texts.md`, `data/adhkar.toml` |
-| CI, deploys and scripts | `.github/workflows/**`, `.github/actions/**`, `scripts/**`, and in `crates/xtask/src/`: `gates.rs`, `ci_scope.rs`, `workflows.rs`, `release.rs`, `clean.rs` |
-| The factory's own rules | `factory.toml`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.coderabbit.yaml` |
+The paths and the reason for each area are in `factory.toml`, the only list the gate reads. The areas are: database and access rules; sign in, accounts and secrets; sync; saved data and import; scores, statistics and day boundaries; the approved adhkar text; CI, deploys and scripts; the factory's own rules.
 
-**What this list would cost.** Run against the last 40 merged pull requests (2026-12-12 to 2026-12-23), it puts 20 of them at Level 2, a bit under two a day. That period held the import feature and a large sync refactor, so a normal week may be lower. Listing only the scoring files of `werdy-core` saves just one of the 20, so the whole crate stays on the list.
+**What this list costs.** On the last 40 merged pull requests (#512 to #559) it puts 22 at Level 2, 15 at Level 3, and 3 are docs. That period held the adhkar and Quran pages, which touched much saved data, so a normal week may be lower.
 
-**File cap.** One of the 40 went over 35 files: #476, with 53. Of those, 44 were images and Android XML files for the app icon. Generated files are listed in `factory.toml` and do not count.
+**File cap.** In an earlier sample of 40, one went over 35 files: #476, with 53. Of those, 44 were images and Android XML files for the app icon. Generated files are listed in `factory.toml` and do not count.
 
 ## 8. Existing rules that change
 
@@ -146,9 +137,10 @@ Each of these needs the owner's yes, because it changes a rule he wrote.
 | --- | --- | --- |
 | Agents merge migrations and other risky changes after CI and a review | They also wait for the owner | Stricter |
 | Every feature needs one fresh Claude review | The same, and the review leaves a record for the exact commit | Stricter |
-| Text only pull requests merge without waiting for CI | They wait for the two required checks. On #521 the CI part took about 35 seconds | Stricter |
+| Text only pull requests merge without waiting for CI | They wait for CI and the gate. On #521 the CI part took about 35 seconds | Stricter |
 | `CLAUDE.md` and `AGENTS.md` count as text only | They are the factory's rules, so they are Level 2 | Stricter |
 | Direct pushes to `main` are possible, for the owner too | Every change goes through a pull request | Stricter |
+| No limit on the size of a pull request | At most 35 files, generated ones not counted | Stricter |
 
 ## 9. The first version
 
@@ -156,8 +148,8 @@ Each of these needs the owner's yes, because it changes a rule he wrote.
 | --- | --- | --- | --- |
 | 1 (done) | `software-factory` | Create the public repo with the README, levels and templates | A new project could follow the README |
 | 2 (done) | `software-factory` | The gate with its tests, and the shared action | Every line of the gate in section 5 has a test, and breaking a rule on purpose turns a test red |
-| 3 | werdy | `factory.toml`, the calling workflow and the rule changes. The gate reports but does not block | It gives the right level on real pull requests |
-| 4 | GitHub settings | Protect `main`: pull requests only, with `check` and `factory/gate` required | A test pull request with no review can not be merged |
+| 3 | werdy | `factory.toml`, the calling workflow and the rule changes. The gate reports but does not block. After the merge: the `owner-approved` label, and the trigger opened for `factory-gate.yml` only | It gives the right level on real pull requests |
+| 4 | GitHub settings | Protect `main`: pull requests only, with `check` and `factory/gate` required | A test pull request with no review can not be merged. First, `check` in `ci.yml` must run and require the SQL tests when `supabase/**` changes, because today they report on their own |
 | 5 | werdy | One small Level 3 issue goes through the whole path | It is merged, and the owner has a list of what he still checked by hand |
 
 Step 3 reports before it blocks because a mistake in the gate would otherwise stop the other sessions working on werdy. If the gate breaks after step 4, the owner removes it from the required checks in the GitHub settings.

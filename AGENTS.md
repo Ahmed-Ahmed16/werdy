@@ -49,7 +49,9 @@ The [software factory](https://github.com/Ahmed-Ahmed16/software-factory) decide
 | Any other code (Level 3) | One fresh Claude reviewer who did not write it | An agent may merge |
 | Only docs listed in `factory.toml` | None | An agent may merge |
 
-* Every change reaches `main` through a pull request, with `check` and `factory/gate` green. Docs wait for them too.
+* Every change reaches `main` through a pull request, with every CI check that ran finished and green, and `factory/gate` green. Docs wait for them too. The gate does not read CI, and `check` does not include the SQL tests: a change in `supabase/**` also needs `SQL tests / sql` green.
+* No change merges with an open P0 or P1.
+* The gate only reports until `main` is protected. Until the owner has opened its trigger here (see decision 0079), it can not see his approval. A risky change then merges on green CI, a posted review record and his yes in chat for that commit, and the pull request says so.
 * The reviewer posts a review record for the exact commit, written with `python -m gate.record` from a clone of the software factory repo. A new commit needs a new review, and a new yes at Level 2.
 * Only Claude models review (owner, 2026-12-24), so `factory.toml` sets `risky_review = "fresh"`. When a review agent can not be started, run `/code-review` from the Claude CLI and post its record with `--kind fresh`.
 * A reviewer who is unsure about the effect adds `--risky`, and the owner decides.

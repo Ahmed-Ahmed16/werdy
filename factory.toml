@@ -22,9 +22,11 @@ generated = [
     "crates/werdy-app/src/android/src/main/res/**/*.png",
     "crates/werdy-store/src/palettes.gen.rs",
 ]
-# Keep in step with `outside_app` in crates/xtask/src/ci_scope.rs.
+# A file belongs here only if `outside_app` in crates/xtask/src/ci_scope.rs
+# skips it too and nothing publishes it.
 # Tests read docs/design/tokens.md and docs/context/adhkar-texts.md, so the
-# first is left out here and the second is on the risky list below.
+# first is left out here and the second is on the risky list below. The
+# screenshots in docs/readme are left out too: the live site shows them.
 docs = [
     "README.md",
     "docs/*.md",
@@ -33,7 +35,6 @@ docs = [
     "docs/design/athkar-and-print.md",
     "docs/design/settings-redesign/README.md",
     "docs/store/**/*.md",
-    "docs/readme/*.png",
     "docs/readme/*.svg",
 ]
 
@@ -45,7 +46,13 @@ paths = ["supabase/**"]
 [[risk]]
 name = "Sign in, accounts and secrets"
 why = "A mistake can show one person's record to another"
-paths = ["crates/werdy-app/src/account/**", "crates/werdy-app/src/cohort/live.rs"]
+paths = [
+    "crates/werdy-app/src/account/**",
+    "crates/werdy-app/src/cohort/live.rs",
+    "crates/werdy-app/src/android/src/main/java/com/ahmedhossam/werdy/signin/**",
+    "crates/werdy-app/src/android/src/main/java/com/ahmedhossam/werdy/warnings/**",
+    "crates/xtask/src/cohort.rs",
+]
 
 [[risk]]
 name = "Sync"
@@ -57,19 +64,28 @@ name = "Saved data and import"
 why = "A mistake can lose or change marks a person already made"
 paths = [
     "crates/werdy-store/**",
+    "crates/werdy-app/src/platform.rs",
+    "crates/werdy-app/src/platform/tab_lock.rs",
     "crates/werdy-app/src/starter/migrations.rs",
     "crates/werdy-app/src/state/persistence.rs",
     "crates/werdy-app/src/state/import.rs",
     "crates/werdy-app/src/state/marks.rs",
     "crates/werdy-app/src/state/editor.rs",
+    "crates/werdy-app/src/state/quran.rs",
     "crates/werdy-app/src/state/quran_log.rs",
     "crates/werdy-app/src/state/sign_up_window.rs",
+    "crates/werdy-app/src/state/starter_rules.rs",
 ]
 
 [[risk]]
 name = "Scores, statistics and day boundaries"
 why = "The numbers are the product, and a wrong one looks just like a right one"
-paths = ["crates/werdy-core/**", "crates/werdy-calendar/**"]
+paths = [
+    "crates/werdy-core/**",
+    "crates/werdy-calendar/**",
+    "crates/werdy-app/src/platform/clock.rs",
+    "crates/werdy-app/src/platform/local_time.rs",
+]
 
 [[risk]]
 name = "Approved adhkar text"
@@ -85,6 +101,8 @@ paths = [
     "scripts/**",
     "crates/xtask/src/gates.rs",
     "crates/xtask/src/ci_scope.rs",
+    "crates/xtask/examples/ci_scope.rs",
+    "crates/xtask/src/pages.rs",
     "crates/xtask/src/workflows.rs",
     "crates/xtask/src/release.rs",
     "crates/xtask/src/clean.rs",
