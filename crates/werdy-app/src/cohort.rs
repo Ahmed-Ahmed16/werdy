@@ -126,7 +126,7 @@ pub fn tracks_starter(records: &OwnerData, key: &str, day: WerdyDay) -> bool {
     records.deeds.iter().any(|deed| {
         deed.created_on() <= day
             && !deed.is_archived_on(day)
-            && records.starter_keys.get(&deed.id).map(String::as_str) == Some(key)
+            && records.setup.starter_keys.get(&deed.id).map(String::as_str) == Some(key)
     })
 }
 

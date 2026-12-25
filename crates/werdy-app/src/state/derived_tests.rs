@@ -20,7 +20,7 @@ fn app() -> TestResult<AppState> {
     }
     let mut app = AppState::start(&MemoryStore::default(), start, Vec::new());
     app.toggle_set("five_prayers")?;
-    app.data.first_run_complete = true;
+    app.data.setup.first_run_complete = true;
     let ids: Vec<_> = app.data.deeds.iter().map(|deed| deed.id).collect();
     let mut day = start;
     while day < today()? {

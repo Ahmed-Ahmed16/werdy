@@ -788,13 +788,16 @@ impl AccountStore {
         // Most saves keep the deed keys as they are, so the records are
         // copied only when sync adds or drops one.
         let deed_keys = engine.remembered_deed_keys(records);
-        let saved_as_given = deed_keys == records.deed_keys;
+        let saved_as_given = deed_keys == records.sync.deed_keys;
         let with_keys;
         let records = if saved_as_given {
             records
         } else {
             with_keys = OwnerData {
-                deed_keys,
+                sync: werdy_store::SyncMeta {
+                    deed_keys,
+                    ..records.clone().sync
+                },
                 ..records.clone()
             };
             &with_keys

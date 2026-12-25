@@ -154,7 +154,10 @@ fn student(
 ) -> Option<StudentInfo> {
     let catalog = crate::editor_data::catalog().ok()?;
     let mut records = OwnerData {
-        first_run_complete: true,
+        setup: werdy_store::SetupState {
+            first_run_complete: true,
+            ..Default::default()
+        },
         settings: crate::demo::demo_settings().ok()?,
         ..OwnerData::default()
     };
@@ -170,7 +173,7 @@ fn student(
         records
             .names
             .insert(id, DeedName::Key(catalog_deed.name.clone()));
-        records.starter_keys.insert(id, key.to_owned());
+        records.setup.starter_keys.insert(id, key.to_owned());
         if SUPPORT_KEYS.contains(&key) {
             support_deeds.insert(id);
         }
@@ -265,7 +268,7 @@ impl CohortSource for FakeCohorts {
             records.deeds.push(Deed::new(id, today, deed.rule.clone()));
             records.names.insert(id, deed.name.clone());
             if let Some(key) = &deed.starter_key {
-                records.starter_keys.insert(id, key.clone());
+                records.setup.starter_keys.insert(id, key.clone());
             }
             student.support_deeds.insert(id);
             added += 1;
@@ -316,7 +319,8 @@ impl CohortSource for FakeCohorts {
     }
 
     fn locked_deeds(&self, own: &OwnerData) -> BTreeSet<DeedId> {
-        own.starter_keys
+        own.setup
+            .starter_keys
             .iter()
             .filter(|(_, key)| SUPPORT_KEYS.contains(&key.as_str()))
             .map(|(id, _)| *id)

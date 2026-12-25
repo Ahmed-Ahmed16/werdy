@@ -260,7 +260,10 @@ fn folded_copy(
         .deeds
         .push(werdy_core::Deed::new(COPY, today.previous()?, rule));
     sheet.names.insert(COPY, sheet.names[&DHUHR].clone());
-    sheet.starter_keys.insert(COPY, "dhuhr_on_time".into());
+    sheet
+        .setup
+        .starter_keys
+        .insert(COPY, "dhuhr_on_time".into());
     sheet.last_deed_id = COPY.0;
     let store = MemoryStore::default();
     store.save(&sheet)?;

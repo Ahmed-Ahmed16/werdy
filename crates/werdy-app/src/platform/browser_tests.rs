@@ -156,7 +156,10 @@ fn browser_store_round_trip() {
         let store = open_store(mode);
         let empty = store.load();
         let records = OwnerData {
-            first_run_complete: true,
+            setup: werdy_store::SetupState {
+                first_run_complete: true,
+                ..Default::default()
+            },
             settings: Settings {
                 theme: Theme::Dark,
                 ..Settings::default()

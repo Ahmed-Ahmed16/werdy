@@ -30,7 +30,7 @@ fn add(
     let id = state.data.next_deed_id();
     state.data.last_deed_id = id.0;
     state.data.deeds.push(Deed::new(id, today()?, rule));
-    state.data.starter_keys.insert(id, key.to_owned());
+    state.data.setup.starter_keys.insert(id, key.to_owned());
     Ok(id)
 }
 
@@ -124,7 +124,7 @@ fn a_deed_that_is_archived_or_not_due_is_not_offered_or_marked() -> TestResult {
 fn a_deed_a_mentor_locked_can_be_marked() -> TestResult {
     let mut state = started(&MemoryStore::default())?;
     let id = add(&mut state, "morning_adhkar", |_| {})?;
-    state.data.cohort_locked_deeds.insert(id);
+    state.data.sync.cohort_locked_deeds.insert(id);
 
     state.mark_adhkar_done(list("morning")?, today()?);
 
