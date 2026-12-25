@@ -371,10 +371,10 @@ fn the_shipped_lists_are_grouped_as_the_owner_asked() {
     assert_eq!(
         groups(0),
         [
-            ("asbahna", vec!["m03", "m07", "m06", "m11", "m04"]),
+            ("asbahna", vec!["m03", "m22", "m07", "m06", "m11", "m04"]),
             (
                 "counted",
-                vec!["m14", "m15", "m18", "m19", "m20", "m10", "m17", "m21"]
+                vec!["m14", "m15", "m18", "m19", "m10", "m17", "m21"]
             ),
             ("duas", vec!["m08", "m05", "m13", "m12", "m16", "m09"]),
             ("quran", vec!["m_kursi", "m_muawwidhat"]),
@@ -389,4 +389,18 @@ fn the_shipped_lists_are_grouped_as_the_owner_asked() {
             ("quran", vec!["e_kursi", "e_muawwidhat"]),
         ]
     );
+}
+
+/// The owner decided on 2026-12-25 that this dhikr is said in the evening only.
+#[test]
+fn the_kalimat_dhikr_is_in_the_evening_list_only() {
+    let adhkar = shipped_adhkar();
+    let has = |index: usize| {
+        adhkar.lists[index]
+            .items
+            .iter()
+            .any(|item| item.text.starts_with("أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ"))
+    };
+    assert!(!has(0), "morning");
+    assert!(has(1), "evening");
 }
