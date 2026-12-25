@@ -653,6 +653,18 @@ fn dhikr_words_use_the_naskh_face_and_arabic_gets_a_taller_line() {
     let heading = rule_body(APP_CSS, r#".werdy-root[lang="ar"] .adhkar-heading h1"#)
         .expect("Arabic adhkar heading rule");
     assert!(has_declaration(heading, "font-family", "var(--font-naskh)"));
+    assert!(has_declaration(heading, "font-size", "var(--size-screen)"));
+    // Amiri looks smaller than Plex, so the list line is 0.85 of the counter.
+    let list = rule_body(APP_CSS, ".adhkar-text").expect("list text rule");
+    assert!(has_declaration(
+        list,
+        "font-size",
+        "calc(var(--dhikr-size) * 0.85)"
+    ));
+    assert!(
+        TOKENS_CSS.contains("unicode-range: U+20, U+A0, U+600-6FF,"),
+        "the Amiri faces must cover the Arabic block"
+    );
     let root = rule_body(APP_CSS, ".werdy-root").expect("root rule");
     assert!(has_declaration(
         root,
