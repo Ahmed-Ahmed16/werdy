@@ -957,3 +957,45 @@ fn a_folded_section_forgets_the_name_that_opened_the_page() {
         None
     );
 }
+
+/// The card on Today can be hidden from the Quran page (Ahmed, 2026-12-25).
+/// Hiding it keeps the page, its switch and its history. The start value
+/// can only be set outside the browser build, which reads real storage.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_hidden_card_leaves_today_and_the_page_stays() {
+    use crate::ui::today_quran::{START_FOR_TESTS, TodayQuran};
+    let with = |choice| {
+        START_FOR_TESTS.with(|start| start.set(choice));
+        let today = shell(DataMode::Demo, Screen::Sheet, "en", Some(last_juz()));
+        let page = shell(DataMode::Demo, Screen::Quran, "en", Some(last_juz()));
+        START_FOR_TESTS.with(|start| start.set(TodayQuran::Shown));
+        (today, page)
+    };
+    let (today, page) = with(TodayQuran::Shown);
+    assert!(today.contains("class=\"quran-card\""), "{today}");
+    assert!(page.contains("id=\"quran-today-switch\""), "{page}");
+    assert!(switch_on(&page), "{page}");
+
+    let (today, page) = with(TodayQuran::Hidden);
+    assert!(!today.contains("class=\"quran-card\""), "{today}");
+    assert!(page.contains("quran-screen"), "{page}");
+    assert!(page.contains("Show on Today"), "{page}");
+    assert!(!switch_on(&page), "{page}");
+}
+
+/// Whether the Today switch on the Quran page is on.
+#[cfg(not(target_arch = "wasm32"))]
+fn switch_on(page: &str) -> bool {
+    let start = page.find("id=\"quran-today-switch\"").unwrap();
+    let tag_start = page[..start].rfind('<').unwrap();
+    let tag_end = start + page[start..].find('>').unwrap();
+    page[tag_start..tag_end].contains("checked=true")
+}
+
+#[test]
+fn the_today_switch_reads_in_arabic_too() {
+    let page = page("ar", Some(last_juz()));
+    assert!(page.contains("أظهر بطاقتها في صفحة اليوم"), "{page}");
+    assert!(page.contains("متابعة القرآن اختيارية"), "{page}");
+}

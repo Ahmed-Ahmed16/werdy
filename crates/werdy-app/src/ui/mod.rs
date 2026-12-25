@@ -40,6 +40,7 @@ mod streak;
 mod summary;
 mod support;
 mod surface;
+mod today_quran;
 mod tracker;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod update;
@@ -1188,6 +1189,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         adhkar::AdhkarHandle(Rc::new(werdy_store::AdhkarPhone::new(text)))
     });
     let surface = surface::use_surface_provider();
+    today_quran::use_today_quran_provider();
     // One owner for the badge moment: a replay from the vault, or a badge
     // just earned. A new badge waits while a replay is open.
     let replay = use_signal(|| None::<&'static str>);

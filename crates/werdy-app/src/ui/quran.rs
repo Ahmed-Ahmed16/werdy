@@ -27,6 +27,7 @@ use self::plan::PlanDialog;
 use super::context::{Actions, I18n, use_actions, use_i18n};
 use super::icons::{ChevronBack, ChevronForward};
 use super::sharing::read_only;
+use super::today_quran::{TodayQuran, current_today_quran, set_today_quran};
 use crate::i18n::{Language, amount_value};
 use crate::state::{AppState, NewLog, Screen, SettingsPage};
 use crate::{platform, quran};
@@ -289,7 +290,7 @@ pub fn QuranCard() -> Element {
     let actions = use_actions();
     let state = use_context::<Signal<AppState>>();
     let ui = use_context::<Signal<QuranUi>>();
-    if read_only() {
+    if read_only() || current_today_quran() == TodayQuran::Hidden {
         return rsx! {};
     }
     let app = state.read();
@@ -571,6 +572,29 @@ fn Progress(
     }
 }
 
+/// The switch that shows or hides the card on Today. Quran tracking is
+/// optional, so its card can leave Today while this page stays.
+#[component]
+fn TodaySwitch() -> Element {
+    let i18n = use_i18n();
+    let shown = current_today_quran() == TodayQuran::Shown;
+    rsx! {
+        section { class: "settings-card quran-today-setting",
+            label { class: "reminder-switch",
+                input {
+                    id: "quran-today-switch",
+                    r#type: "checkbox",
+                    role: "switch",
+                    checked: shown,
+                    onchange: move |event| set_today_quran(TodayQuran::from_switch(event.checked())),
+                }
+                span { {i18n.t("quran-today-switch")} }
+            }
+            p { class: "settings-help", {i18n.t("quran-today-help")} }
+        }
+    }
+}
+
 /// Where the surah names and page numbers come from.
 #[component]
 fn Credit() -> Element {
@@ -714,6 +738,9 @@ pub fn QuranScreen() -> Element {
                 }
             }
             History { on_delete: move |id| show(Open::Delete(id)) }
+            if !read_only() {
+                TodaySwitch {}
+            }
             Credit {}
             if let Some(first) = asking() {
                 BeforeQuestion {

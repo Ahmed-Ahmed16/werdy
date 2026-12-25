@@ -3,6 +3,8 @@
 quran-title = Quran tracking
 quran-back = Back
 quran-open = Open Quran tracking
+quran-today-switch = Show on Today
+quran-today-help = Quran tracking is optional. Turn this off to hide its card from Today. This page, your progress and your deeds stay, and you can still open it from Settings. This choice stays on this device only.
 
 ## Progress
 quran-progress = Progress
