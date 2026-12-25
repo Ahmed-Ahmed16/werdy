@@ -959,7 +959,9 @@ fn a_folded_section_forgets_the_name_that_opened_the_page() {
 }
 
 /// The card on Today can be hidden from the Quran page (Ahmed, 2026-12-25).
-/// Hiding it keeps the page, its switch and its history.
+/// Hiding it keeps the page, its switch and its history. The start value
+/// can only be set outside the browser build, which reads real storage.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_hidden_card_leaves_today_and_the_page_stays() {
     use crate::ui::today_quran::{START_FOR_TESTS, TodayQuran};
@@ -983,6 +985,7 @@ fn a_hidden_card_leaves_today_and_the_page_stays() {
 }
 
 /// Whether the Today switch on the Quran page is on.
+#[cfg(not(target_arch = "wasm32"))]
 fn switch_on(page: &str) -> bool {
     let start = page.find("id=\"quran-today-switch\"").unwrap();
     let tag_start = page[..start].rfind('<').unwrap();
