@@ -627,6 +627,47 @@ fn adhkar_controls_are_touch_sized_and_its_sizes_match_the_design() {
 }
 
 #[test]
+fn dhikr_words_use_the_naskh_face_and_arabic_gets_a_taller_line() {
+    // Decision 0080: Amiri for the words of a dhikr, Plex for everything else.
+    for (token, value) in [
+        ("font-naskh", r#""Amiri", "IBM Plex Sans Arabic", serif"#),
+        ("line-height-body", "1.5"),
+        ("line-height-body-ar", "1.7"),
+    ] {
+        assert!(
+            TOKENS_CSS.contains(&format!("--{token}: {value};")),
+            "tokens.css: {token}"
+        );
+        assert!(
+            TOKENS_MD.contains(&format!("| `{token}` | {value}")),
+            "tokens.md: {token}"
+        );
+    }
+    for selector in [".adhkar-dhikr", ".adhkar-text"] {
+        let body = rule_body(APP_CSS, selector).expect(selector);
+        assert!(
+            has_declaration(body, "font-family", "var(--font-naskh)"),
+            "{selector} must use the Naskh face"
+        );
+    }
+    let heading = rule_body(APP_CSS, r#".werdy-root[lang="ar"] .adhkar-heading h1"#)
+        .expect("Arabic adhkar heading rule");
+    assert!(has_declaration(heading, "font-family", "var(--font-naskh)"));
+    let root = rule_body(APP_CSS, ".werdy-root").expect("root rule");
+    assert!(has_declaration(
+        root,
+        "line-height",
+        "var(--line-height-body)"
+    ));
+    let arabic = rule_body(APP_CSS, r#".werdy-root[lang="ar"]"#).expect("Arabic root rule");
+    assert!(has_declaration(
+        arabic,
+        "--line-height-body",
+        "var(--line-height-body-ar)"
+    ));
+}
+
+#[test]
 fn bottom_nav_stays_above_the_sticky_slot_strip_and_headings() {
     let layer = |selector| {
         rule_body(APP_CSS, selector)

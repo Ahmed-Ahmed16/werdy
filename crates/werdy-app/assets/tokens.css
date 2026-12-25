@@ -41,6 +41,28 @@
   src: url("./fonts/IBMPlexSansArabic-Bold.woff2") format("woff2");
 }
 
+/* Local Amiri faces for the words of a dhikr (decision 0080), SIL Open Font
+   License 1.1 (assets/fonts/Amiri-LICENSE.txt). Amiri 1.002, Arabic subset
+   from @fontsource/amiri 6.0.0. The range keeps Latin letters and digits in
+   IBM Plex Sans Arabic. */
+@font-face {
+  font-family: "Amiri";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/Amiri-Regular.woff2") format("woff2");
+  unicode-range: U+20, U+A0, U+600-6FF, U+750-77F, U+8A0-8FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: "Amiri";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/Amiri-Bold.woff2") format("woff2");
+  unicode-range: U+20, U+A0, U+600-6FF, U+750-77F, U+8A0-8FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFF;
+}
+
 :root,
 [data-theme="light"] {
   --bg: #F7F3E6;
@@ -128,7 +150,12 @@
 :root {
   /* Type. Sizes in rem follow the text size the person set on the phone. */
   --font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  /* A Naskh face for the words of a dhikr and the adhkar headings (0080). */
+  --font-naskh: "Amiri", "IBM Plex Sans Arabic", serif;
   --line-height-body: 1.5;
+  /* Arabic text needs room above and below for its marks, so the app in
+     Arabic uses a taller body line (0080). */
+  --line-height-body-ar: 1.7;
   /* Small print under a number or a day, such as a weekday letter. */
   --size-caption-small: 0.6875rem;
   /* The smallest text: a count inside a tiny day cell. */

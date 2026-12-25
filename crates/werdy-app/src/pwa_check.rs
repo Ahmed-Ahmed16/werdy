@@ -57,15 +57,23 @@ fn bundled_fonts_match_font_face_declarations_and_woff2_header() {
                 .0
         })
         .collect();
-    assert_eq!(blocks.len(), 4, "expected 4 bundled weights");
+    assert_eq!(blocks.len(), 6, "expected 4 Plex and 2 Amiri faces");
 
-    let mut weights = BTreeSet::new();
+    let mut faces = BTreeSet::new();
     let mut urls = Vec::new();
     for block in blocks {
-        assert!(
-            block.contains(r#"font-family: "IBM Plex Sans Arabic";"#),
-            "font face must declare IBM Plex Sans Arabic"
-        );
+        let family = if block.contains(r#"font-family: "IBM Plex Sans Arabic";"#) {
+            "IBM Plex Sans Arabic"
+        } else if block.contains(r#"font-family: "Amiri";"#) {
+            // Amiri only draws Arabic, so Latin text keeps IBM Plex Sans Arabic.
+            assert!(
+                block.contains("unicode-range:"),
+                "the Amiri faces must name their Arabic range"
+            );
+            "Amiri"
+        } else {
+            panic!("font face must declare IBM Plex Sans Arabic or Amiri: {block}");
+        };
         assert!(
             block.contains("font-display: swap;"),
             "font face must set font display swap"
@@ -78,7 +86,7 @@ fn bundled_fonts_match_font_face_declarations_and_woff2_header() {
                     .map(|value| value.trim().trim_end_matches(';'))
             })
             .expect("font face must declare a weight");
-        weights.insert(weight);
+        faces.insert((family, weight));
 
         let mut rest = block;
         while let Some((_, after_url)) = rest.split_once("url(") {
@@ -92,11 +100,18 @@ fn bundled_fonts_match_font_face_declarations_and_woff2_header() {
     }
 
     assert_eq!(
-        weights,
-        BTreeSet::from(["400", "500", "600", "700"]),
-        "expected regular, medium, semibold and bold weights"
+        faces,
+        BTreeSet::from([
+            ("Amiri", "400"),
+            ("Amiri", "700"),
+            ("IBM Plex Sans Arabic", "400"),
+            ("IBM Plex Sans Arabic", "500"),
+            ("IBM Plex Sans Arabic", "600"),
+            ("IBM Plex Sans Arabic", "700"),
+        ]),
+        "expected Plex regular, medium, semibold and bold, and Amiri regular and bold"
     );
-    assert_eq!(urls.len(), 4, "every font face must reference a woff2 file");
+    assert_eq!(urls.len(), 6, "every font face must reference a woff2 file");
 
     for url in urls {
         assert!(
@@ -116,6 +131,13 @@ fn bundled_fonts_match_font_face_declarations_and_woff2_header() {
     assert!(
         license.contains("SIL OPEN FONT LICENSE Version 1.1"),
         "font license must record SIL OFL 1.1"
+    );
+    let amiri_license = fs::read_to_string(assets_root.join("fonts/Amiri-LICENSE.txt"))
+        .expect("Amiri OFL license must exist");
+    assert!(
+        amiri_license.contains("SIL OPEN FONT LICENSE Version 1.1")
+            && amiri_license.contains("The Amiri Project Authors"),
+        "Amiri license must record SIL OFL 1.1 and its authors"
     );
 
     // The fonts folder ships whole with the app, so the fonts work offline.

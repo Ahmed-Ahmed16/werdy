@@ -62,6 +62,12 @@ textarea:focus-visible {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-family);
+  line-height: var(--line-height-body);
+}
+
+/* Arabic gets a taller line, so its marks never touch the line above (0080). */
+.werdy-root[lang="ar"] {
+  --line-height-body: var(--line-height-body-ar);
 }
 
 .panes {
@@ -5440,6 +5446,12 @@ button.report-dot-button:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* In Arabic the list's name is a Naskh heading, a size up (0080). */
+.werdy-root[lang="ar"] .adhkar-heading h1 {
+  font-family: var(--font-naskh);
+  font-size: var(--size-screen);
+}
+
 .adhkar-heading p {
   margin: 0;
   color: var(--text-muted);
@@ -5593,7 +5605,10 @@ button.report-dot-button:focus-visible {
   text-align: right;
 }
 
+/* The words of a dhikr are set in Amiri, a Naskh face, in both languages
+   (0080). */
 .adhkar-text {
+  font-family: var(--font-naskh);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -5796,6 +5811,7 @@ button.report-dot-button:focus-visible {
 
 .adhkar-dhikr {
   margin: 0;
+  font-family: var(--font-naskh);
   font-size: var(--dhikr-size);
   line-height: var(--dhikr-line);
   overflow-wrap: anywhere;
