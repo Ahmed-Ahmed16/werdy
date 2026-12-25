@@ -143,7 +143,7 @@ pub fn AdhkarCard() -> Element {
                                 id: "{extra}",
                                 onmounted: focus_back(ui, extra.clone()),
                                 onclick: move |_| open(ui, actions, &extra_key, &extra_opener, true),
-                                span { {part_name(&i18n, data, list, Part::Hundreds)} }
+                                span { {part_name(&i18n, list, Part::Hundreds)} }
                                 small { {of(&i18n, extra_read, extra_total)} }
                                 ChevronForward {}
                             }

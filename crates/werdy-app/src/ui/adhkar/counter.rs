@@ -96,7 +96,7 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
                                 event.stop_propagation();
                                 reader.show_part(reader.needed_part());
                             },
-                            "{i18n.t(\"adhkar-optional\")} · {i18n.t(\"adhkar-skip\")}"
+                            {i18n.t("adhkar-skip")}
                         }
                     }
                     span { class: "adhkar-times", {times(&i18n, line.target)} }
