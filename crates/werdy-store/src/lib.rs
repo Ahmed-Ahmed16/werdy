@@ -602,6 +602,12 @@ impl OwnerData {
             .collect()
     }
 
+    /// The deed that now stands for `id`: the kept copy when duplicate repair
+    /// folded `id` into another deed, otherwise `id` itself.
+    pub fn resolved_deed_id(&self, id: DeedId) -> DeedId {
+        resolve_deed_alias(&self.starter_deed_aliases, id)
+    }
+
     /// Records a starter merge. A cyclic replacement is ignored.
     pub fn keep_starter_deed_alias(&mut self, from: DeedId, into: DeedId) {
         if from != resolve_deed_alias(&self.starter_deed_aliases, into) {

@@ -345,3 +345,46 @@ fn a_field_edit_carries_forward_until_a_later_rule_has_its_own_value() -> Result
     assert_eq!(deed.with_field_edit(day(19)?, &daily(), &moved), None);
     Ok(())
 }
+
+fn on_days(days: &[Weekday]) -> DeedRule {
+    DeedRule {
+        schedule: Schedule::Weekdays(days.iter().copied().collect()),
+        ..daily()
+    }
+}
+
+#[test]
+fn an_edit_moves_only_the_weekdays_it_added_or_removed() {
+    use Weekday::{Friday, Monday, Saturday, Sunday, Thursday, Tuesday, Wednesday};
+    let week = [
+        Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday,
+    ];
+    let no_friday = on_days(&[Monday, Tuesday, Wednesday, Thursday, Saturday, Sunday]);
+    let no_tuesday = on_days(&[Monday, Wednesday, Thursday, Friday, Saturday, Sunday]);
+    let neither = on_days(&[Monday, Wednesday, Thursday, Saturday, Sunday]);
+
+    // #526: an editor opened on every day removes Tuesday, while the Friday
+    // upgrade removed Friday. Friday stays off.
+    assert_eq!(no_friday.with_edit(&daily(), &no_tuesday), neither);
+    // Adding a day keeps a day another change removed.
+    assert_eq!(neither.with_edit(&no_tuesday, &daily()), no_friday);
+    // Nothing changed meanwhile: the edit's schedule as it is.
+    assert_eq!(daily().with_edit(&daily(), &no_tuesday), no_tuesday);
+    // All seven days is every day.
+    assert_eq!(no_tuesday.with_edit(&neither, &no_friday), daily());
+    assert_eq!(no_friday.with_edit(&no_tuesday, &on_days(&week)), no_friday);
+    // No day left can not be saved, so the edit's own schedule wins.
+    let mondays = on_days(&[Monday]);
+    let tuesdays = on_days(&[Tuesday]);
+    assert_eq!(
+        mondays.with_edit(&on_days(&[Monday, Tuesday]), &tuesdays),
+        tuesdays
+    );
+    // A schedule that is not a set of weekdays takes the whole edit.
+    let weekly = DeedRule {
+        schedule: Schedule::OnceAWeek,
+        ..daily()
+    };
+    assert_eq!(weekly.with_edit(&daily(), &no_tuesday), no_tuesday);
+    assert_eq!(no_friday.with_edit(&daily(), &weekly), weekly);
+}

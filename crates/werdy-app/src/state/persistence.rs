@@ -352,6 +352,22 @@ impl AppState {
                         merged.starter_keys.insert(*id, key.clone());
                     }
                 }
+                // A stale tab edited a starter copy that duplicate repair has
+                // since folded into another deed: the edit goes onto the kept
+                // deed (#526).
+                DeedChange::Upsert {
+                    edits: Some(edits), ..
+                } => {
+                    let kept = merged.resolved_deed_id(*id);
+                    if kept != *id
+                        && let Some(existing) =
+                            merged.deeds.iter_mut().find(|existing| existing.id == kept)
+                    {
+                        *existing = edits
+                            .iter()
+                            .fold(existing.clone(), |stored, edit| edit.apply_to(&stored));
+                    }
+                }
                 DeedChange::FridaySelectionEdit { before, after } => {
                     if let Some(existing) =
                         merged.deeds.iter_mut().find(|existing| existing.id == *id)
@@ -385,8 +401,17 @@ impl AppState {
         merged.last_deed_id = merged.last_deed_id.max(self.data.last_deed_id);
         let live_ids: BTreeSet<_> = merged.deeds.iter().map(|deed| deed.id).collect();
         for (id, name) in &self.renamed_deeds {
-            if live_ids.contains(id) {
-                merged.names.insert(*id, name.clone());
+            let kept = merged.resolved_deed_id(*id);
+            // A name typed for a folded copy does not beat a name typed on the
+            // kept deed, as in the fold itself (#526).
+            let kept_has_own_name = kept != *id
+                && (self.renamed_deeds.contains_key(&kept)
+                    || matches!(
+                        merged.names.get(&kept),
+                        Some(werdy_store::DeedName::Text(_))
+                    ));
+            if live_ids.contains(&kept) && !kept_has_own_name {
+                merged.names.insert(kept, name.clone());
             }
         }
         merged.starter_keys.retain(|id, _| live_ids.contains(id));
