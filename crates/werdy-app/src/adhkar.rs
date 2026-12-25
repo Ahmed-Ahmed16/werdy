@@ -90,6 +90,7 @@ pub fn in_order(hundreds: &Hundreds, list: &List) -> Vec<ListDhikr> {
             key: dhikr.key.clone(),
             target: dhikr.count,
             required: part != Part::Hundreds || hundreds.required,
+            open: part == Part::Hundreds,
         })
         .collect()
 }

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::adhkar::{self, Part};
 use crate::ui::context::use_i18n;
-use crate::ui::icons::{CheckIcon, LineIcon, line};
+use crate::ui::icons::{BeyondCheck, CheckIcon, LineIcon, line};
 
 #[component]
 pub(super) fn DhikrList(reader: ReaderProp) -> Element {
@@ -64,6 +64,7 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
             for (index, ((part, dhikr), line)) in shown.iter().zip(&order).enumerate() {
                 {
                     let read = progress.is_read(line);
+                    let beyond = progress.is_beyond(line);
                     let count = progress.count(line);
                     let Words {
                         name,
@@ -90,6 +91,13 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                     if name_only {
                         detail = format!("{detail} · {}", i18n.t("adhkar-name-only"));
                     }
+                    if beyond {
+                        let said = progress.total(line);
+                        detail = format!(
+                            "{detail} · {}",
+                            i18n.t_with("adhkar-said", &[("count", FluentValue::from(said))])
+                        );
+                    }
                     let (check_key, open_key) = (dhikr.key.clone(), dhikr.key.clone());
                     rsx! {
                         Fragment { key: "{dhikr.key}",
@@ -100,13 +108,16 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                                 class: "adhkar-row",
                                 id: row_id(&dhikr.key),
                                 "data-read": if read { "true" } else { "false" },
+                                "data-beyond": if beyond { "true" } else { "false" },
                                 button {
                                     r#type: "button",
                                     class: "adhkar-circle",
                                     aria_pressed: if read { "true" } else { "false" },
                                     aria_label: "{label}",
                                     onclick: move |_| reader.check(&check_key),
-                                    if read {
+                                    if beyond {
+                                        BeyondCheck {}
+                                    } else if read {
                                         CheckIcon {}
                                     } else if line.target > 1 {
                                         span { dir: "ltr", "{count}/{line.target}" }

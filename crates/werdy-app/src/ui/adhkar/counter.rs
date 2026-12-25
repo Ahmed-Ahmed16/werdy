@@ -9,7 +9,7 @@ use fluent_bundle::FluentValue;
 use super::{ReaderProp, Words, times, words};
 use crate::adhkar::{self, Part};
 use crate::ui::context::use_i18n;
-use crate::ui::icons::{CheckIcon, LineIcon, line};
+use crate::ui::icons::{BeyondCheck, CheckIcon, LineIcon, line};
 
 /// One bead of the ring: where it sits, in percent of the ring, and how much
 /// of it is filled, from 0 to 100.
@@ -39,6 +39,16 @@ fn beads(count: u32, target: u32, group: u32) -> Vec<Bead> {
         .collect()
 }
 
+/// The class of the number of an open dhikr: a small tick on each count and
+/// a pulse on each hundred.
+fn number_class(total: u32) -> &'static str {
+    match total {
+        0 => "adhkar-number",
+        _ if total.is_multiple_of(100) => "adhkar-number adhkar-tick adhkar-pulse",
+        _ => "adhkar-number adhkar-tick",
+    }
+}
+
 #[component]
 pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
     let ReaderProp(reader) = reader;
@@ -55,6 +65,11 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
     };
     let count = progress.count(&line);
     let full = progress.is_read(&line);
+    // An open dhikr, one of the hundreds, keeps its number in sight past the
+    // target, so a person sees how far they went.
+    let total = progress.total(&line);
+    let beyond = progress.is_beyond(&line);
+    let keep_number = line.open;
     let Words {
         name,
         text,
@@ -63,7 +78,7 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
     let label = i18n.t_with(
         "adhkar-ring",
         &[
-            ("count", FluentValue::from(count)),
+            ("count", FluentValue::from(total)),
             ("target", FluentValue::from(line.target)),
         ],
     );
@@ -71,7 +86,8 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
         "adhkar-of-target",
         &[("total", FluentValue::from(line.target))],
     );
-    let number = i18n.num(count);
+    let number = i18n.num(if keep_number { total } else { count });
+    let next_key = dhikr.clone();
     let tap_key = dhikr.clone();
 
     rsx! {
@@ -114,6 +130,7 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
                     r#type: "button",
                     class: "adhkar-ring",
                     "data-full": if full { "true" } else { "false" },
+                    "data-beyond": if beyond { "true" } else { "false" },
                     id: "adhkar-ring",
                     aria_label: "{label}",
                     onmounted: move |event: MountedEvent| {
@@ -129,7 +146,24 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
                             style: "left:{bead.left:.2}%;top:{bead.top:.2}%;--filled:{bead.filled}%",
                         }
                     }
-                    if full {
+                    if keep_number {
+                        // Each count is a new span, so its animation plays again;
+                        // each hundred plays a bigger one.
+                        for tick in [total] {
+                            span {
+                                key: "{tick}",
+                                class: number_class(tick),
+                                aria_hidden: "true",
+                                "{number}"
+                                small { "{of_target}" }
+                                if beyond {
+                                    span { class: "adhkar-badge beyond", BeyondCheck {} }
+                                } else if full {
+                                    span { class: "adhkar-badge", CheckIcon {} }
+                                }
+                            }
+                        }
+                    } else if full {
                         span { class: "adhkar-number adhkar-done", aria_hidden: "true", CheckIcon {} }
                     } else {
                         for tick in [count] {
@@ -157,6 +191,18 @@ pub(super) fn Counter(reader: ReaderProp, dhikr: String) -> Element {
                     span { {i18n.t("adhkar-undo")} }
                 }
                 p { class: "adhkar-tap-hint", {i18n.t("adhkar-tap-anywhere")} }
+                // An open dhikr does not move on by itself once read.
+                if keep_number && full {
+                    button {
+                        r#type: "button",
+                        class: "secondary-button adhkar-next",
+                        onclick: move |event: MouseEvent| {
+                            event.stop_propagation();
+                            reader.next_after(&next_key);
+                        },
+                        span { {i18n.t("adhkar-next")} }
+                    }
+                }
             }
         }
     }

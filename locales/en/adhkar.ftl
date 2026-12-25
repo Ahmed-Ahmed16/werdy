@@ -43,6 +43,8 @@ adhkar-quran-credit = Quran text: { $name }, { $licence }
 adhkar-skip = Skip the hundreds
 adhkar-of-target = of { $total }
 adhkar-tap-anywhere = Tap anywhere to count
+adhkar-next = Next
+adhkar-said = Said { $count } times
 adhkar-ring = Count, { $count } of { $target }
 
 # Said and shown

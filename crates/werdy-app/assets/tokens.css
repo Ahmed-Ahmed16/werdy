@@ -205,6 +205,9 @@
   --badge-plum: #B06AD9;
   --badge-teal: #2EC4B6;
   --badge-coral: #FF8A5B;
+  /* Above and beyond: a dhikr said past its target. */
+  --beyond: var(--badge-gold);
+  --on-beyond: #2A2208;
   --badge-shine: #FFFFFF;
   --badge-shade: #050A10;
 

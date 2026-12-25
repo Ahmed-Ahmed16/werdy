@@ -12,6 +12,10 @@ pub struct ListDhikr {
     pub target: u32,
     /// Whether the list needs it to be finished. The hundreds usually not.
     pub required: bool,
+    /// Taps go on counting past `target`, as the hundreds do: a person may
+    /// say them more than a hundred times. It is read once it reaches
+    /// `target`, as any dhikr is.
+    pub open: bool,
 }
 
 /// One dhikr as it was before a tap, a check or an uncheck.
@@ -56,14 +60,30 @@ impl ListProgress {
         self.count(dhikr) == dhikr.target
     }
 
+    /// Every tap so far. Above `target` only for an open dhikr.
+    pub fn total(&self, dhikr: &ListDhikr) -> u32 {
+        let stored = self.counts.get(&dhikr.key).copied().unwrap_or(0);
+        if dhikr.open {
+            stored
+        } else {
+            stored.min(dhikr.target)
+        }
+    }
+
+    /// An open dhikr said more times than its target.
+    pub fn is_beyond(&self, dhikr: &ListDhikr) -> bool {
+        dhikr.open && self.total(dhikr) > dhikr.target
+    }
+
     /// Counts once. Nothing happens at the target or for an unknown key.
     pub fn tap(&mut self, list: &[ListDhikr], key: &str) {
         let Some(dhikr) = find(list, key) else {
             return;
         };
-        if !self.is_read(dhikr) {
+        if dhikr.open || !self.is_read(dhikr) {
             self.remember(dhikr);
-            self.counts.insert(dhikr.key.clone(), self.count(dhikr) + 1);
+            let total = self.total(dhikr).saturating_add(1);
+            self.counts.insert(dhikr.key.clone(), total);
         }
     }
 
@@ -185,7 +205,7 @@ impl ListProgress {
         self.last = Some(dhikr.key.clone());
         self.steps.push(ReadingStep {
             key: dhikr.key.clone(),
-            count: self.count(dhikr),
+            count: self.total(dhikr),
             before_check: self.before_check.get(&dhikr.key).copied(),
             joined: false,
         });

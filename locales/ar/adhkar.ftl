@@ -45,6 +45,8 @@ adhkar-quran-credit = نص القرآن: { $name }، { $licence }
 adhkar-skip = تخطَّ المئات
 adhkar-of-target = من { $total }
 adhkar-tap-anywhere = اضغط في أي مكان للعد
+adhkar-next = التالي
+adhkar-said = قلتها { $count } مرة
 adhkar-ring = العدّ، { $count } من { $target }
 
 # Said and shown
