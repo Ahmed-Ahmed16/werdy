@@ -20,6 +20,7 @@ fn list() -> [ListDhikr; 2] {
         key: key.to_owned(),
         target,
         required: true,
+        open: false,
     })
 }
 

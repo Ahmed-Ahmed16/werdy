@@ -670,6 +670,22 @@ mod tests {
     }
 
     #[test]
+    fn the_count_past_a_hundred_follows_the_arabic_plural_form() {
+        let texts = Texts::load();
+        for (count, arabic) in [
+            (101, "قلتها 101 مرة"),
+            (103, "قلتها 103 مرات"),
+            (110, "قلتها 110 مرات"),
+            (137, "قلتها 137 مرة"),
+            (200, "قلتها 200 مرة"),
+        ] {
+            let args = [("count", FluentValue::from(count))];
+            let rendered = texts.get(Language::Arabic, "adhkar-said", &args);
+            assert_eq!(rendered.replace(['\u{2068}', '\u{2069}'], ""), arabic);
+        }
+    }
+
+    #[test]
     fn counted_report_nouns_follow_arabic_and_english_plural_forms() {
         let texts = Texts::load();
         let due_deeds_arabic = [

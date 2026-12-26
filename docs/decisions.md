@@ -6,6 +6,14 @@ Newest first. Each entry: the decision, why, and what would make us revisit it.
 In the counter, a swipe sideways opens the dhikr just before or after this one in the list, whether it is read or not, and stops at either end. In Arabic a finger moving right brings the next dhikr; in English a finger moving left does. The left and right arrow keys move the same way. A finished dhikr's hint now says to swipe, since a tap there no longer counts. The move after a tap that reaches the count stays as it was.
 
 Why: the owner opened a finished dhikr and was stuck there, with no way to reach the next one but to close the counter. Revisit: if people swipe by mistake while counting, or ask for buttons as well.
+## 0079 (2026-12-25): The hundreds count past one hundred, and going past it earns gold with two checks
+A tap on one of the hundreds keeps counting after its target, and the counter keeps the number in sight, so a person can say it as many times as they like. Such a dhikr is read once it reaches its target, as before, and it never moves on by itself: its counter offers Next instead. Each hundred plays a pulse on the number and asks the phone for a short vibration, which Android browsers give and iPhone Safari does not. A hundred said more than its target shows a gold circle with two checks in place of the green check, in the list and in the counter.
+
+The hundreds still do not count toward finishing the list or the deed, and the label "optional" stays off them. The phone record stores the full count. An app older than this one reads it as the target, but if that app undoes or unmarks such a count, the count can drop back to the target or lower, and the extra taps are lost.
+
+The gold double check is one component, `BeyondCheck`, with the colour token `--beyond`, so other screens can reuse it for the same "above and beyond" reward later.
+
+Why: the owner asked for it on 2026-12-25, since people say some of the hundreds, such as the salah on the Prophet on Friday, as many times as they can. Revisit: if the owner wants a count past the target to change a score, or wants the gold reward on the daily sheet (planned next, with the counter for counted deeds of 100 or more).
 
 ## 0078 (2026-12-24): 0.9.5 opens the adhkar page, the Quran page and decimals to everyone, together
 The demo switches are removed: the adhkar card and the row button, the Quran page, and typing amounts such as 20.5. They go out in one change, since the Quran plan's default of half a page is refused when decimals are off.

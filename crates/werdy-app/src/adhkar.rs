@@ -90,6 +90,7 @@ pub fn in_order(hundreds: &Hundreds, list: &List) -> Vec<ListDhikr> {
             key: dhikr.key.clone(),
             target: dhikr.count,
             required: part != Part::Hundreds || hundreds.required,
+            open: part == Part::Hundreds,
         })
         .collect()
 }
@@ -116,6 +117,7 @@ mod tests {
             key: key.to_owned(),
             target: 1,
             required: true,
+            open: false,
         };
         let order = [line("a"), line("b"), line("c")];
         assert_eq!(neighbour(&order, "b", true), Some("c"));
