@@ -68,11 +68,14 @@ fn days_after(mut day: WerdyDay, count: usize) -> Result<WerdyDay, werdy_core::E
 pub fn demo_records(today: WerdyDay) -> Result<OwnerData, Box<dyn std::error::Error>> {
     let catalog = crate::editor_data::catalog()?;
     let mut data = OwnerData {
-        first_run_complete: true,
+        setup: werdy_store::SetupState {
+            first_run_complete: true,
+            ..Default::default()
+        },
         settings: demo_settings()?,
         ..OwnerData::default()
     };
-    data.chosen_sets.insert("five_prayers".to_owned());
+    data.setup.chosen_sets.insert("five_prayers".to_owned());
     add_demo_deeds(today, catalog, &mut data)?;
     add_demo_marks(today, catalog, &mut data)?;
     add_demo_notes(today, &mut data)?;
@@ -107,7 +110,7 @@ fn add_demo_deeds(
         }
         data.names
             .insert(id, DeedName::Key(catalog_deed.name.clone()));
-        data.starter_keys.insert(id, key.to_owned());
+        data.setup.starter_keys.insert(id, key.to_owned());
         data.deeds.push(deed);
     }
     Ok(())
@@ -132,7 +135,7 @@ fn add_demo_deed(
     data.last_deed_id = id.0;
     data.names
         .insert(id, DeedName::Key(catalog_deed.name.clone()));
-    data.starter_keys.insert(id, key.to_owned());
+    data.setup.starter_keys.insert(id, key.to_owned());
     data.deeds.push(Deed::new(id, created, rule));
     Ok(id)
 }
@@ -239,6 +242,7 @@ fn add_demo_marks(
                 continue;
             }
             let key = data
+                .setup
                 .starter_keys
                 .get(&deed.id)
                 .ok_or("demo deed has no key")?;
@@ -315,7 +319,7 @@ mod tests {
     #[test]
     fn demo_owner_records_survive_store_round_trip() -> TestResult {
         let sample = demo_records(today()?)?;
-        assert!(sample.first_run_complete);
+        assert!(sample.setup.first_run_complete);
         assert_eq!(sample.settings.language, "ar");
         assert_eq!(sample.settings.theme, Theme::System);
         assert_eq!(
@@ -369,11 +373,11 @@ mod tests {
         let kept = kept_days(&sample.records(), today);
         assert!(kept >= 30);
         assert_eq!(
-            milestone_to_show(kept, &[7, 30], &sample.dismissed_milestones),
+            milestone_to_show(kept, &[7, 30], &sample.seen.dismissed_milestones),
             Some(30)
         );
-        assert!(sample.dismissed_milestones.is_empty());
-        assert!(sample.last_welcome_day.is_none());
+        assert!(sample.seen.dismissed_milestones.is_empty());
+        assert!(sample.seen.last_welcome_day.is_none());
         Ok(())
     }
 
@@ -407,6 +411,7 @@ mod tests {
             .iter()
             .find(|deed| {
                 sample
+                    .setup
                     .starter_keys
                     .get(&deed.id)
                     .is_some_and(|key| key == ARCHIVED_KEY)
@@ -430,6 +435,7 @@ mod tests {
             .iter()
             .find(|deed| {
                 sample
+                    .setup
                     .starter_keys
                     .get(&deed.id)
                     .is_some_and(|key| key == SHORT_KEY)

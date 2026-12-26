@@ -290,14 +290,40 @@ fn typing_the_same_amount_again_keeps_the_day_it_was_entered() {
         ("pages", 550, "٥٫٥", logged),
         ("pages", 2000, "20", logged),
         ("pages", 550, "6.5", today),
-        // Whole units write the entry again as before.
-        ("times", 2000, "20", today),
+        // Whole units keep the entry day too (#540).
+        ("times", 2000, "20", logged),
+        ("times", 2000, "٢٠", logged),
+        ("times", 2000, "21", today),
     ] {
         let mut app = counted(amount(10_000), unit, Some(Mark::Count(amount(held))));
         app.today = today;
         assert!(app.type_count(DeedId(1), text), "{text}");
         let entry = app.data.marks.get(&(DeedId(1), logged)).unwrap();
         assert_eq!(entry.entered_on, entered_on, "{unit} {text}");
+    }
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_step_preset_or_tap_that_keeps_the_mark_keeps_the_day_it_was_entered() {
+    // #540: the plus and minus steps and the Half and Goal presets call
+    // set_count; a tap that leaves the mark as it is goes through set_mark.
+    let logged = WerdyDay::new(2026, 12, 9).unwrap();
+    let today = WerdyDay::new(2026, 12, 20).unwrap();
+    let entered_on = |app: &AppState| app.data.marks.get(&(DeedId(1), logged)).unwrap().entered_on;
+    for unit in ["times", "pages"] {
+        let mut app = counted(amount(2000), unit, Some(Mark::Count(amount(1000))));
+        app.today = today;
+
+        app.set_count(DeedId(1), amount(1000));
+        assert_eq!(entered_on(&app), logged, "{unit} same count");
+
+        // A counted deed has no partial button, so this tap keeps the mark.
+        app.tap_counted(DeedId(1), Tap::Partial, amount(2000));
+        assert_eq!(entered_on(&app), logged, "{unit} partial tap");
+
+        app.set_count(DeedId(1), amount(1100));
+        assert_eq!(entered_on(&app), today, "{unit} new count");
     }
 }
 

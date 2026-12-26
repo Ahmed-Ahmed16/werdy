@@ -72,6 +72,10 @@ fn legacy_level_sheet() -> OwnerData {
         slot: SlotKey::new("any_time"),
     };
     OwnerData {
+        setup: werdy_store::SetupState {
+            starter_keys: [(DeedId(1), "lv_parents".into())].into(),
+            ..Default::default()
+        },
         deeds: vec![Deed::new(DeedId(1), day(), rule)],
         last_deed_id: 1,
         names: [(
@@ -79,7 +83,6 @@ fn legacy_level_sheet() -> OwnerData {
             werdy_store::DeedName::Key("deed-lv-parents".into()),
         )]
         .into(),
-        starter_keys: [(DeedId(1), "lv_parents".into())].into(),
         ..OwnerData::default()
     }
 }
@@ -109,14 +112,15 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
         rule.schedule = DeedSchedule::EveryDay;
         let mut local = records();
         local.deeds = vec![Deed::new(source, day(), rule)];
-        local.starter_keys.insert(source, starter.key.clone());
-        local.first_run_complete = true;
+        local.setup.starter_keys.insert(source, starter.key.clone());
+        local.setup.first_run_complete = true;
         store.sign_in(session(), &local).unwrap();
         let mut backend = FakeBackend::new(1000);
         let mut upgraded = AppState::start(&store, thursday, crate::starter::slot_order());
         apply_flight(&store, &mut backend, &mut upgraded);
         let replacement = upgraded
             .data
+            .setup
             .starter_keys
             .iter()
             .find_map(|(&id, key)| (key == "jumuah_prayer").then_some(id))
@@ -175,6 +179,7 @@ fn sync_copies_an_offline_friday_dhuhr_mark_once() {
         );
         run(old_phone.sync(&mut backend, &mut old_records, || 4000)).unwrap();
         let old_phone_replacement = old_records
+            .setup
             .starter_keys
             .iter()
             .find_map(|(&id, key)| (key == "jumuah_prayer").then_some(id))
@@ -224,11 +229,14 @@ fn check_first_sync_upgrades_dhuhr(key: &str, change_slot: bool) {
         legacy.change_rule(thursday, old_rule).unwrap();
     }
     let mut older = OwnerData {
+        setup: werdy_store::SetupState {
+            first_run_complete: true,
+            chosen_sets: ["five_prayers".into()].into(),
+            starter_keys: [(source, starter.key.clone())].into(),
+            ..Default::default()
+        },
         deeds: vec![legacy],
         last_deed_id: source.0,
-        starter_keys: [(source, starter.key.clone())].into(),
-        chosen_sets: ["five_prayers".into()].into(),
-        first_run_complete: true,
         ..OwnerData::default()
     };
     let mut backend = FakeBackend::new(1000);
@@ -248,7 +256,8 @@ fn check_first_sync_upgrades_dhuhr(key: &str, change_slot: bool) {
         data.deeds
             .iter()
             .filter(|deed| {
-                data.starter_keys
+                data.setup
+                    .starter_keys
                     .get(&deed.id)
                     .is_some_and(|stored| stored == key)
             })
@@ -273,12 +282,15 @@ fn first_sync_preserves_a_same_day_edit_after_the_friday_upgrade() {
     let mut old_rule = crate::starter::rule(starter).unwrap();
     old_rule.schedule = DeedSchedule::EveryDay;
     let local = OwnerData {
+        setup: werdy_store::SetupState {
+            chosen_sets: ["mosque_prayer".into()].into(),
+            starter_keys: [(source, starter.key.clone())].into(),
+            first_run_complete: true,
+            ..Default::default()
+        },
         deeds: vec![Deed::new(source, day(), old_rule.clone())],
         last_deed_id: source.0,
         names: [(source, werdy_store::DeedName::Key(starter.name.clone()))].into(),
-        starter_keys: [(source, starter.key.clone())].into(),
-        chosen_sets: ["mosque_prayer".into()].into(),
-        first_run_complete: true,
         ..OwnerData::default()
     };
 
@@ -290,6 +302,7 @@ fn first_sync_preserves_a_same_day_edit_after_the_friday_upgrade() {
         apply_flight(&first, &mut backend, &mut owner);
         let replacement = owner
             .data
+            .setup
             .starter_keys
             .iter()
             .find_map(|(&id, key)| (key == "jumuah_prayer").then_some(id))
@@ -316,16 +329,16 @@ fn first_sync_preserves_a_same_day_edit_after_the_friday_upgrade() {
             .data
             .deeds
             .iter()
-            .find(|deed| fresh.data.starter_keys[&deed.id] == starter.key)
+            .find(|deed| fresh.data.setup.starter_keys[&deed.id] == starter.key)
             .unwrap();
         let jumuah = fresh
             .data
             .deeds
             .iter()
-            .find(|deed| fresh.data.starter_keys[&deed.id] == "jumuah_prayer")
+            .find(|deed| fresh.data.setup.starter_keys[&deed.id] == "jumuah_prayer")
             .unwrap();
         assert_eq!(jumuah.is_archived_on(friday), archive_replacement);
-        assert!(fresh.data.friday_upgrade_handled.contains(&dhuhr.id));
+        assert!(fresh.data.setup.friday_upgrade_handled.contains(&dhuhr.id));
         assert_eq!(
             dhuhr.rule_on(friday),
             Some(&old_rule),
@@ -336,7 +349,7 @@ fn first_sync_preserves_a_same_day_edit_after_the_friday_upgrade() {
 
         apply_flight(&second, &mut backend, &mut fresh);
         assert!(run(backend.pull(cursor)).unwrap().changes.is_empty());
-        assert!(fresh.data.chosen_sets.contains("mosque_prayer"));
+        assert!(fresh.data.setup.chosen_sets.contains("mosque_prayer"));
         fresh.toggle_set("quran").unwrap();
         assert_eq!(
             fresh
@@ -401,7 +414,7 @@ fn first_sync_moves_the_pulled_rule_and_queues_it_for_the_next_sync() {
     other
         .names
         .insert(new_id, werdy_store::DeedName::Key("deed-lv-kinship".into()));
-    other.starter_keys.insert(new_id, "lv_kinship".into());
+    other.setup.starter_keys.insert(new_id, "lv_kinship".into());
     run(other_engine.sync(&mut backend, &mut other, || 3000)).unwrap();
     apply_flight(&store, &mut backend, &mut phone);
     let new_deed = phone
@@ -411,6 +424,7 @@ fn first_sync_moves_the_pulled_rule_and_queues_it_for_the_next_sync() {
         .find(|deed| {
             phone
                 .data
+                .setup
                 .starter_keys
                 .get(&deed.id)
                 .is_some_and(|key| key == "lv_kinship")
@@ -443,8 +457,8 @@ fn first_sync_keeps_a_pulled_slot_and_a_later_move_back_to_any_time() {
         store.sign_in(session(), &stale).unwrap();
         let mut phone = AppState::start(&store, today, crate::starter::slot_order());
         apply_flight(&store, &mut backend, &mut phone);
-        assert!(phone.data.level_group_move_handled.is_empty());
-        assert!(phone.data.friday_upgrade_handled.is_empty());
+        assert!(phone.data.setup.level_group_move_handled.is_empty());
+        assert!(phone.data.setup.friday_upgrade_handled.is_empty());
         assert_eq!(phone.data.deeds[0].rule_on(today), Some(&rule));
         assert_eq!(
             phone.data.deeds[0].rule_versions().count(),
@@ -589,7 +603,10 @@ fn first_merge_and_edits_during_sync_keep_marks_and_distinct_deeds() {
 /// A sheet with one starter deed, made by its own install, as setup does.
 fn starter_sheet(mark_day: WerdyDay, mark: Mark) -> OwnerData {
     let mut sheet = records();
-    sheet.starter_keys.insert(DeedId(1), "fajr_on_time".into());
+    sheet
+        .setup
+        .starter_keys
+        .insert(DeedId(1), "fajr_on_time".into());
     sheet.set_mark(
         DeedId(1),
         mark_day,
@@ -638,9 +655,12 @@ fn set_toggle_before_sync_respects_a_dhuhr_hold_in_the_checkpoint() {
         slot: SlotKey::new("dhuhr"),
     };
     let mut remote = OwnerData {
+        setup: werdy_store::SetupState {
+            starter_keys: [(DeedId(1), "dhuhr_on_time".into())].into(),
+            ..Default::default()
+        },
         deeds: vec![Deed::new(DeedId(1), thursday, rule.clone())],
         last_deed_id: 1,
-        starter_keys: [(DeedId(1), "dhuhr_on_time".into())].into(),
         ..OwnerData::default()
     };
     let mut edit = rule.clone();
@@ -657,8 +677,11 @@ fn set_toggle_before_sync_respects_a_dhuhr_hold_in_the_checkpoint() {
 
     let store = store();
     let local = OwnerData {
-        first_run_complete: true,
-        chosen_sets: ["five_prayers".into(), "friday".into()].into(),
+        setup: werdy_store::SetupState {
+            first_run_complete: true,
+            chosen_sets: ["five_prayers".into(), "friday".into()].into(),
+            ..Default::default()
+        },
         ..OwnerData::default()
     };
     store.sign_in(session(), &local).unwrap();
@@ -671,9 +694,10 @@ fn set_toggle_before_sync_respects_a_dhuhr_hold_in_the_checkpoint() {
     opened.toggle_set("quran").unwrap();
     opened.save_to(&store);
     let saved = store.load().unwrap().unwrap();
-    assert!(saved.chosen_sets.contains("quran"));
+    assert!(saved.setup.chosen_sets.contains("quran"));
     assert!(
         saved
+            .setup
             .starter_keys
             .values()
             .all(|key| key != "jumuah_prayer")
@@ -685,12 +709,13 @@ fn set_toggle_before_sync_respects_a_dhuhr_hold_in_the_checkpoint() {
     opened.toggle_set("five_prayers").unwrap();
     opened.save_to(&store);
     let saved = store.load().unwrap().unwrap();
-    assert!(saved.chosen_sets.contains("friday"));
-    assert!(!saved.chosen_sets.contains("five_prayers"));
+    assert!(saved.setup.chosen_sets.contains("friday"));
+    assert!(!saved.setup.chosen_sets.contains("five_prayers"));
     assert!(saved.deleted_deeds.contains(&source));
-    assert!(!saved.starter_keys.contains_key(&source));
+    assert!(!saved.setup.starter_keys.contains_key(&source));
     assert!(
         saved
+            .setup
             .starter_keys
             .values()
             .all(|key| key != "jumuah_prayer")
@@ -727,8 +752,8 @@ fn first_sync_leaves_a_level_deed_with_a_held_rule_untouched() {
     assert_eq!(deed.rule_on(today), original.deeds[0].rule_on(day()));
     assert_eq!(deed.rule_versions().count(), 1);
     assert!(engine.outbox().is_empty());
-    assert!(phone.data.level_group_move_handled.is_empty());
-    assert!(phone.data.friday_upgrade_handled.is_empty());
+    assert!(phone.data.setup.level_group_move_handled.is_empty());
+    assert!(phone.data.setup.friday_upgrade_handled.is_empty());
 }
 
 #[test]
@@ -776,7 +801,7 @@ fn starter_merge_waits_for_held_rule_then_moves_it_to_the_kept_deed() {
     let merged = store.complete(&next, 1, 2000).unwrap().unwrap();
     assert_eq!(merged.deeds.len(), 1);
     let kept = &merged.deeds[0];
-    assert_eq!(merged.deed_keys[&kept.id].install, "a_kept");
+    assert_eq!(merged.sync.deed_keys[&kept.id].install, "a_kept");
     assert_eq!(kept.rule_on(edit_day), Some(&edit));
     assert_eq!(merged.deleted_deeds.len(), 1);
 }
@@ -829,7 +854,9 @@ fn a_mark_made_during_the_first_sync_survives_the_starter_merge() {
         last_deed_id: 1,
         ..OwnerData::default()
     };
-    web.starter_keys.insert(DeedId(1), "fajr_on_time".into());
+    web.setup
+        .starter_keys
+        .insert(DeedId(1), "fajr_on_time".into());
     web.set_mark(
         DeedId(1),
         day(),
@@ -909,7 +936,7 @@ fn signout_clears_secrets_and_rejects_late_completion_without_losing_history() {
     assert!(store.complete(&completed, 1, 1000).unwrap().is_none());
     let kept = store.load().unwrap().unwrap();
     assert_eq!(kept.deeds, records.deeds);
-    assert!(!kept.deed_keys.is_empty());
+    assert!(!kept.sync.deed_keys.is_empty());
 }
 
 #[test]
@@ -1358,7 +1385,7 @@ fn stale_screen_cannot_save_or_reload_old_edits_into_another_account() {
         let mut next = session();
         next.user_id = "00000000-0000-4000-8000-000000000024".into();
         let mut next_records = records();
-        next_records.first_run_complete = true;
+        next_records.setup.first_run_complete = true;
         next_records.settings.language = "en".into();
         first.sign_out(&records()).unwrap();
         first.sign_in(next, &next_records).unwrap();

@@ -156,7 +156,7 @@ fn a_replaced_log_needs_its_own_id() -> TestResult {
 fn a_deed_a_log_filled_keeps_its_identity() -> TestResult {
     let mut records = OwnerData::default();
     records.replace_quran_log(FIRST, Some(log(FIRST, 0..10, &[DeedId(4)])?), 5)?;
-    records.deed_keys.insert(
+    records.sync.deed_keys.insert(
         DeedId(4),
         DeedKey {
             install: "phone".to_owned(),
@@ -166,7 +166,7 @@ fn a_deed_a_log_filled_keeps_its_identity() -> TestResult {
 
     assert!(records.retained_deed_ids().contains(&DeedId(4)));
     let loaded = from_json(&to_json(&records)?)?;
-    assert_eq!(loaded.deed_keys, records.deed_keys);
+    assert_eq!(loaded.sync.deed_keys, records.sync.deed_keys);
     Ok(())
 }
 
@@ -192,6 +192,7 @@ fn merging_two_copies_of_a_starter_deed_moves_what_logs_filled() -> TestResult {
     };
     for id in [1, 2] {
         records
+            .setup
             .starter_keys
             .insert(DeedId(id), "quran_memorising".to_owned());
     }

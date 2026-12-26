@@ -42,7 +42,8 @@ pub(super) fn has_history(data: &OwnerData) -> bool {
 /// The badges settled on this device before it had any history, so the
 /// first history to arrive opens calmly (0068).
 pub(super) fn settled_before_history(data: &OwnerData) -> bool {
-    data.celebrated_badges
+    data.seen
+        .celebrated_badges
         .as_ref()
         .is_some_and(BTreeSet::is_empty)
         && !has_history(data)
@@ -69,12 +70,12 @@ impl AppState {
     /// The owner has the streak on and has not yet seen how it
     /// works.
     pub fn streak_intro_due(&self) -> bool {
-        self.streak_shown() && !self.data.streak_intro_seen
+        self.streak_shown() && !self.data.seen.streak_intro_seen
     }
 
     /// Remembers that the owner has seen how the streak works.
     pub fn mark_streak_intro_seen(&mut self) {
-        self.data.streak_intro_seen = true;
+        self.data.seen.streak_intro_seen = true;
     }
 
     pub fn milestone_notice(&self) -> Option<usize> {
@@ -82,7 +83,7 @@ impl AppState {
         if data
             .milestones
             .iter()
-            .all(|level| self.data.dismissed_milestones.contains(level))
+            .all(|level| self.data.seen.dismissed_milestones.contains(level))
         {
             return None;
         }
@@ -96,7 +97,7 @@ impl AppState {
         } else {
             self.count_kept_days()
         };
-        milestone_to_show(kept, &data.milestones, &self.data.dismissed_milestones)
+        milestone_to_show(kept, &data.milestones, &self.data.seen.dismissed_milestones)
     }
 
     pub(super) fn count_kept_days(&self) -> usize {
@@ -178,7 +179,7 @@ impl AppState {
     /// Earned badges whose moment this device has not shown yet, in table
     /// order, leaving out those another tab earned.
     pub(super) fn waiting_badges(&self) -> Vec<&'static werdy_core::BadgeKind> {
-        let celebrated = self.data.celebrated_badges.as_ref();
+        let celebrated = self.data.seen.celebrated_badges.as_ref();
         let yesterday = self.today.previous().unwrap_or(self.today);
         self.badges()
             .iter()
@@ -195,14 +196,19 @@ impl AppState {
     /// waits while a badge moment is about to open, and a turn a week old
     /// or older arrived with history and is not news.
     pub fn streak_moment(&self) -> Option<StreakMoment> {
-        let badge_waiting = self.data.first_run_complete && self.badge_moment().is_some();
+        let badge_waiting = self.data.setup.first_run_complete && self.badge_moment().is_some();
         if !self.streak_shown() || badge_waiting {
             return None;
         }
         let finished = self.finished_streak();
         let event = finished.last_event()?;
         let day = event.day();
-        if self.data.streak_moment_seen.is_some_and(|seen| day <= seen) {
+        if self
+            .data
+            .seen
+            .streak_moment_seen
+            .is_some_and(|seen| day <= seen)
+        {
             return None;
         }
         let age = self
@@ -236,12 +242,13 @@ impl AppState {
     /// Remembers on this device that the moment of `day` was seen, so it
     /// and every older one stay away for good.
     pub fn dismiss_streak_moment(&mut self, day: WerdyDay) {
-        self.data.streak_moment_seen = self.data.streak_moment_seen.max(Some(day));
+        self.data.seen.streak_moment_seen = self.data.seen.streak_moment_seen.max(Some(day));
     }
 
     /// Remembers on this device that a badge's moment was shown.
     pub fn celebrate_badge(&mut self, id: &str) {
         self.data
+            .seen
             .celebrated_badges
             .get_or_insert_with(BTreeSet::new)
             .insert(id.to_owned());
@@ -250,10 +257,10 @@ impl AppState {
     /// The first time the badges run on this device, marks every badge
     /// already earned as shown, so a long record opens calmly (0068).
     pub fn settle_badges_on_open(&mut self, store: &dyn Store) {
-        if self.data.celebrated_badges.is_some() {
+        if self.data.seen.celebrated_badges.is_some() {
             return;
         }
-        self.data.celebrated_badges = Some(self.earned_badge_ids());
+        self.data.seen.celebrated_badges = Some(self.earned_badge_ids());
         self.baseline_before_history = !has_history(&self.data);
         self.save_to(store);
     }
@@ -288,6 +295,7 @@ impl AppState {
         let earned = self.earned_badge_ids();
         let celebrated = self
             .data
+            .seen
             .celebrated_badges
             .get_or_insert_with(BTreeSet::new);
         let before = celebrated.len();
@@ -305,6 +313,6 @@ impl AppState {
     }
 
     pub fn dismiss_milestone(&mut self, level: usize) {
-        self.data.dismissed_milestones.insert(level);
+        self.data.seen.dismissed_milestones.insert(level);
     }
 }

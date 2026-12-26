@@ -562,7 +562,7 @@ impl Sync {
         let mut staged = self.clone();
         staged.discard_delete_mark_tombstones();
         staged.quarantine_oversized();
-        for (local, remote) in &records.deed_keys {
+        for (local, remote) in &records.sync.deed_keys {
             rows::validate_install(&remote.install)?;
             if remote.sequence == 0
                 || staged.bindings.iter().any(|binding| {
@@ -658,7 +658,7 @@ impl Sync {
     /// After capture, persist these domain identities with the same records.
     /// They survive deletion of the account session and sync cursor.
     pub fn remember_deed_keys(&self, records: &mut OwnerData) {
-        records.deed_keys = self.remembered_deed_keys(records);
+        records.sync.deed_keys = self.remembered_deed_keys(records);
     }
 
     /// The deed keys `remember_deed_keys` would leave in `records`, without
@@ -666,6 +666,7 @@ impl Sync {
     pub fn remembered_deed_keys(&self, records: &OwnerData) -> BTreeMap<DeedId, DeedKey> {
         let ids = records.retained_deed_ids();
         let mut keys: BTreeMap<_, _> = records
+            .sync
             .deed_keys
             .iter()
             .filter(|(id, _)| ids.contains(id))

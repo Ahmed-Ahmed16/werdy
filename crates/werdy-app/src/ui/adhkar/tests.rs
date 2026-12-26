@@ -70,7 +70,7 @@ fn add_deed(app: &mut AppState, key: &str, tap: Option<Tap>) {
     app.data.last_deed_id = id.0;
     let rule = crate::starter::rule(starter).unwrap();
     app.data.deeds.push(Deed::new(id, today().unwrap(), rule));
-    app.data.starter_keys.insert(id, key.to_owned());
+    app.data.setup.starter_keys.insert(id, key.to_owned());
     let name = DeedName::Key(starter.name.clone());
     app.data.names.insert(id, name);
     if let Some(tap) = tap {
@@ -86,7 +86,7 @@ fn harness() -> Element {
         let mut app = AppState::start(&MemoryStore::default(), today().unwrap(), Vec::new());
         app.data.settings.language = if case.english { "en" } else { "ar" }.to_owned();
         app.data.settings.digits = werdy_store::Digits::Western;
-        app.data.first_run_complete = true;
+        app.data.setup.first_run_complete = true;
         for &(key, tap) in &case.deeds {
             add_deed(&mut app, key, tap);
         }
@@ -867,4 +867,27 @@ fn two_done_deeds_of_one_name_are_said_once() {
         vec![("morning_adhkar", done), ("lv_morning_adhkar", done)],
     );
     assert_eq!(html.matches("is already marked").count(), 1, "{html}");
+}
+
+#[test]
+fn a_finished_dhikr_tells_how_to_move_on_since_a_tap_no_longer_counts() {
+    // The owner found himself stuck on a finished dhikr (2026-12-26): a tap
+    // did nothing and nothing showed how to reach the next one.
+    for (english, hint) in [
+        (true, "Swipe to move between the adhkar"),
+        (false, "اسحب للتنقل بين الأذكار"),
+    ] {
+        let html = rendered(Case {
+            english,
+            open: Some("m10"),
+            ..list_page(vec!["m10".to_owned()])
+        });
+        assert!(html.contains(hint), "{html}");
+    }
+    let open = rendered(Case {
+        open: Some("m10"),
+        ..list_page(Vec::new())
+    });
+    assert!(open.contains("Tap anywhere to count"));
+    assert!(!open.contains("Swipe to move"));
 }

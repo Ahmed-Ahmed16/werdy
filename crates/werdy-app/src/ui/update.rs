@@ -2,7 +2,7 @@
 //! shows a non blocking reload toast, and lets the owner clear old cached
 //! files from Settings without touching local records.
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 use dioxus::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
@@ -112,7 +112,7 @@ async fn apply_waiting() -> bool {
 }
 
 /// Shared update state provided at the root shell for both the toast and Settings.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 #[derive(Clone, Copy, PartialEq)]
 pub struct UpdateState {
     support: Signal<UpdateSupport>,
@@ -120,18 +120,21 @@ pub struct UpdateState {
     feedback: Signal<UpdateFeedback>,
 }
 
-#[cfg(target_arch = "wasm32")]
+/// Each operation runs as a root task, not a task of the card that asked for
+/// it. The busy state lives at the root, so a task dropped with the card
+/// would leave Settings on "Checking" with its buttons off until a reload
+/// (#550).
+#[cfg(any(target_arch = "wasm32", test))]
 impl UpdateState {
-    fn check(mut self) {
-        if is_busy((self.feedback)()) {
+    fn run_check(mut self, reply: impl std::future::Future<Output = String> + 'static) {
+        if is_busy(*self.feedback.peek()) {
             return;
         }
         self.feedback.set(UpdateFeedback::Checking);
-        spawn(async move {
-            let reply = run_operation("check").await;
-            let next = feedback_from_reply(&reply);
+        dioxus::dioxus_core::spawn_forever(async move {
+            let next = feedback_from_reply(&reply.await);
             if next == UpdateFeedback::Ready {
-                let mut current = (self.support)();
+                let mut current = *self.support.peek();
                 current.ready = true;
                 self.support.set(current);
                 self.dismissed.set(false);
@@ -140,27 +143,41 @@ impl UpdateState {
         });
     }
 
-    fn apply(mut self) {
-        if is_busy((self.feedback)()) {
+    fn run_apply(mut self, applied: impl std::future::Future<Output = bool> + 'static) {
+        if is_busy(*self.feedback.peek()) {
             return;
         }
         self.feedback.set(UpdateFeedback::Resetting);
-        spawn(async move {
-            if !apply_waiting().await {
+        dioxus::dioxus_core::spawn_forever(async move {
+            if !applied.await {
                 self.feedback.set(UpdateFeedback::Error);
             }
         });
     }
 
-    fn reset_cache(mut self) {
-        if is_busy((self.feedback)()) {
+    fn run_reset(mut self, reply: impl std::future::Future<Output = String> + 'static) {
+        if is_busy(*self.feedback.peek()) {
             return;
         }
         self.feedback.set(UpdateFeedback::Resetting);
-        spawn(async move {
-            let reply = run_operation("reset").await;
-            self.feedback.set(feedback_from_reply(&reply));
+        dioxus::dioxus_core::spawn_forever(async move {
+            self.feedback.set(feedback_from_reply(&reply.await));
         });
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl UpdateState {
+    fn check(self) {
+        self.run_check(run_operation("check"));
+    }
+
+    fn apply(self) {
+        self.run_apply(apply_waiting());
+    }
+
+    fn reset_cache(self) {
+        self.run_reset(run_operation("reset"));
     }
 }
 
@@ -416,5 +433,110 @@ mod tests {
             assert!(feedback_key(feedback).is_some());
         }
         assert_eq!(feedback_key(UpdateFeedback::Idle), None);
+    }
+}
+
+// Native only: the test drives the tasks with a tokio clock.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod leaving_tests {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    use dioxus::core::NoOpMutations;
+
+    use super::*;
+
+    thread_local! {
+        static HELD: Cell<Option<(UpdateState, Signal<bool>)>> = const { Cell::new(None) };
+        static OPERATION: Cell<&'static str> = const { Cell::new("check") };
+    }
+
+    async fn answer<T>(value: T) -> T {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        value
+    }
+
+    /// Stands in for the Settings card: it starts an operation when it opens.
+    #[component]
+    fn Card() -> Element {
+        let update = use_context::<UpdateState>();
+        use_hook(move || match OPERATION.get() {
+            "check" => update.run_check(answer("ready".to_owned())),
+            "reset" => update.run_reset(answer("up-to-date".to_owned())),
+            _ => update.run_apply(answer(false)),
+        });
+        rsx! {}
+    }
+
+    #[component]
+    fn Root() -> Element {
+        let support = use_signal(UpdateSupport::default);
+        let dismissed = use_signal(|| true);
+        let feedback = use_signal(|| UpdateFeedback::Idle);
+        let update = use_context_provider(|| UpdateState {
+            support,
+            dismissed,
+            feedback,
+        });
+        let open = use_signal(|| true);
+        HELD.set(Some((update, open)));
+        // Read here, like the toast does, so an answer wakes the test.
+        let status = feedback();
+        rsx! {
+            p { "{status:?}" }
+            if open() {
+                Card {}
+            }
+        }
+    }
+
+    /// Opens the card, starts `operation`, closes the card before it
+    /// answers, and returns the state once the answer is in.
+    #[allow(clippy::unwrap_used)]
+    fn left_halfway(operation: &'static str) -> (UpdateFeedback, UpdateSupport, bool) {
+        OPERATION.set(operation);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut dom = VirtualDom::new(Root);
+            dom.rebuild_in_place();
+            let (update, mut open) = HELD.get().unwrap();
+            let feedback = |dom: &VirtualDom| dom.in_runtime(|| *update.feedback.peek());
+            assert!(is_busy(feedback(&dom)), "{operation}");
+
+            dom.in_runtime(|| open.set(false));
+            dom.render_immediate(&mut NoOpMutations);
+
+            let finished = tokio::time::timeout(Duration::from_secs(2), async {
+                while is_busy(feedback(&dom)) {
+                    dom.wait_for_work().await;
+                    dom.render_immediate(&mut NoOpMutations);
+                }
+            })
+            .await;
+            assert!(finished.is_ok(), "{operation} still {:?}", feedback(&dom));
+            dom.in_runtime(|| {
+                (
+                    *update.feedback.peek(),
+                    *update.support.peek(),
+                    *update.dismissed.peek(),
+                )
+            })
+        })
+    }
+
+    #[test]
+    fn a_check_left_halfway_still_finishes() {
+        let (feedback, support, dismissed) = left_halfway("check");
+        assert_eq!(feedback, UpdateFeedback::Ready);
+        assert!(support.ready && !dismissed, "the reload toast shows again");
+    }
+
+    #[test]
+    fn a_reset_or_reload_left_halfway_still_finishes() {
+        assert_eq!(left_halfway("reset").0, UpdateFeedback::UpToDate);
+        assert_eq!(left_halfway("apply").0, UpdateFeedback::Error);
     }
 }

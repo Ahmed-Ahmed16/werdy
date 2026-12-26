@@ -42,6 +42,7 @@ adhkar-check-all = Check all
 adhkar-quran-credit = Quran text: { $name }, { $licence }
 adhkar-skip = Skip the hundreds
 adhkar-of-target = of { $total }
+adhkar-swipe-hint = Swipe to move between the adhkar
 adhkar-tap-anywhere = Tap anywhere to count
 adhkar-next = Next
 adhkar-said = Said { $count } times

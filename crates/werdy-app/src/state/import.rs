@@ -131,10 +131,10 @@ impl AppState {
     /// Any other account fills the 90 days before today. `None` hides the
     /// Settings entry. The second day is outside.
     pub fn import_window(&self) -> Option<(WerdyDay, WerdyDay)> {
-        if self.data.history_imported {
+        if self.data.setup.history_imported {
             return None;
         }
-        let sign_up = match &self.data.sign_up_window {
+        let sign_up = match &self.data.setup.sign_up_window {
             Some(window) => Some(window.end),
             None => self.older_account_sign_up_day(),
         };
@@ -144,7 +144,9 @@ impl AppState {
         });
         let first = match recent {
             Some(end) => first_markable_day(end),
-            None if self.data.first_run_complete && self.data.demo_generation.is_none() => {
+            None if self.data.setup.first_run_complete
+                && self.data.setup.demo_generation.is_none() =>
+            {
                 first_markable_day(self.today)
             }
             None => return None,
@@ -247,8 +249,8 @@ impl AppState {
         text: &str,
         choices: &ImportChoices,
     ) -> Result<ImportWritten, EditorError> {
-        if matches!(store.load(), Ok(Some(stored)) if stored.history_imported) {
-            self.data.history_imported = true;
+        if matches!(store.load(), Ok(Some(stored)) if stored.setup.history_imported) {
+            self.data.setup.history_imported = true;
             return Err(EditorError::RuleChange);
         }
         self.apply_import_with(text, choices)
@@ -346,7 +348,7 @@ impl AppState {
         let marks = &self.data.marks;
         // An account past its window, or with none, fills only days its
         // deeds were already on.
-        let window = self.data.sign_up_window.as_ref();
+        let window = self.data.setup.sign_up_window.as_ref();
         // A deed in the sign up window reads as open from the window's first
         // day. Each day takes the goal the deed had on that day, so a goal
         // changed since then never rescales an old day.
@@ -413,7 +415,7 @@ impl AppState {
         // An older account's window opens with its first import. A failed
         // confirm puts the whole state back, window included.
         self.open_window_for_older_account();
-        let window = self.data.sign_up_window.clone();
+        let window = self.data.setup.sign_up_window.clone();
         let live: BTreeSet<DeedId> = self
             .data
             .deeds
@@ -454,7 +456,7 @@ impl AppState {
             return Some(ImportWritten::default());
         }
         // Import works once: the Settings entry goes away after this.
-        self.data.history_imported = true;
+        self.data.setup.history_imported = true;
         // Only days before sign up get the sit out rule. Days since sign up
         // are ordinary days, where a blank already counts as it always has.
         if let Some(mut window) = window {
@@ -468,7 +470,7 @@ impl AppState {
                     }
                 }
             }
-            self.data.sign_up_window = Some(window);
+            self.data.setup.sign_up_window = Some(window);
             self.refresh_sign_up_window();
         }
         self.invalidate_kept_days();

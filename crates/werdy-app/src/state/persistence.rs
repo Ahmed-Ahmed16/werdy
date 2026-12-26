@@ -216,7 +216,7 @@ impl AppState {
                 (matches!(change, DeedChange::Upsert { created: true, .. })
                     && (stored.deeds.iter().any(|deed| deed.id == *id)
                         || stored.deleted_deeds.contains(id)
-                        || stored.deed_keys.contains_key(id)))
+                        || stored.sync.deed_keys.contains_key(id)))
                 .then_some(*id)
             })
             .collect();
@@ -234,18 +234,18 @@ impl AppState {
     }
 
     pub(super) fn move_deed_id(&mut self, old_id: DeedId, new_id: DeedId) {
-        let own_moved = self.data.first_run.own_deed_ids.remove(&old_id);
-        let setup_moved = self.data.first_run.setup_deed_ids.remove(&old_id);
+        let own_moved = self.data.setup.first_run.own_deed_ids.remove(&old_id);
+        let setup_moved = self.data.setup.first_run.setup_deed_ids.remove(&old_id);
         if own_moved {
-            self.data.first_run.own_deed_ids.insert(new_id);
+            self.data.setup.first_run.own_deed_ids.insert(new_id);
         }
         if setup_moved {
-            self.data.first_run.setup_deed_ids.insert(new_id);
+            self.data.setup.first_run.setup_deed_ids.insert(new_id);
         }
         if own_moved || setup_moved {
             self.first_run_dirty = true;
         }
-        if let Some(window) = &mut self.data.sign_up_window {
+        if let Some(window) = &mut self.data.setup.sign_up_window {
             if window.deeds.remove(&old_id) {
                 window.deeds.insert(new_id);
             }
@@ -253,8 +253,8 @@ impl AppState {
                 window.sit_out.insert(new_id, days);
             }
         }
-        if let Some(key) = self.data.deed_keys.remove(&old_id) {
-            self.data.deed_keys.insert(new_id, key);
+        if let Some(key) = self.data.sync.deed_keys.remove(&old_id) {
+            self.data.sync.deed_keys.insert(new_id, key);
         }
         self.invalidate_kept_days();
         self.data.last_deed_id = self.data.last_deed_id.max(new_id.0);
@@ -267,14 +267,14 @@ impl AppState {
         if let Some(name) = self.data.names.remove(&old_id) {
             self.data.names.insert(new_id, name);
         }
-        if let Some(key) = self.data.starter_keys.remove(&old_id) {
-            self.data.starter_keys.insert(new_id, key);
+        if let Some(key) = self.data.setup.starter_keys.remove(&old_id) {
+            self.data.setup.starter_keys.insert(new_id, key);
         }
-        if self.data.level_group_move_handled.remove(&old_id) {
-            self.data.level_group_move_handled.insert(new_id);
+        if self.data.setup.level_group_move_handled.remove(&old_id) {
+            self.data.setup.level_group_move_handled.insert(new_id);
         }
-        if self.data.friday_upgrade_handled.remove(&old_id) {
-            self.data.friday_upgrade_handled.insert(new_id);
+        if self.data.setup.friday_upgrade_handled.remove(&old_id) {
+            self.data.setup.friday_upgrade_handled.insert(new_id);
         }
         self.move_mark_ids(old_id, new_id);
         for note in &mut self.data.deed_notes {
@@ -348,8 +348,24 @@ impl AppState {
                         merged.deeds.push(*deed.clone());
                         merged.names.insert(*id, name.clone());
                     }
-                    if let Some(key) = self.data.starter_keys.get(id) {
-                        merged.starter_keys.insert(*id, key.clone());
+                    if let Some(key) = self.data.setup.starter_keys.get(id) {
+                        merged.setup.starter_keys.insert(*id, key.clone());
+                    }
+                }
+                // A stale tab edited a starter copy that duplicate repair has
+                // since folded into another deed: the edit goes onto the kept
+                // deed (#526).
+                DeedChange::Upsert {
+                    edits: Some(edits), ..
+                } => {
+                    let kept = merged.resolved_deed_id(*id);
+                    if kept != *id
+                        && let Some(existing) =
+                            merged.deeds.iter_mut().find(|existing| existing.id == kept)
+                    {
+                        *existing = edits
+                            .iter()
+                            .fold(existing.clone(), |stored, edit| edit.apply_to(&stored));
                     }
                 }
                 DeedChange::FridaySelectionEdit { before, after } => {
@@ -367,7 +383,7 @@ impl AppState {
                     merged.deleted_deeds.insert(*id);
                     delete_deed(&mut merged.deeds, &mut merged.marks, *id);
                     merged.names.remove(id);
-                    merged.starter_keys.remove(id);
+                    merged.setup.starter_keys.remove(id);
                     merged
                         .mark_revisions
                         .retain(|(deed_id, _), _| deed_id != id);
@@ -376,8 +392,9 @@ impl AppState {
                 _ => {}
             }
         }
-        for (id, key) in &self.data.starter_keys {
+        for (id, key) in &self.data.setup.starter_keys {
             merged
+                .setup
                 .starter_keys
                 .entry(*id)
                 .or_insert_with(|| key.clone());
@@ -385,11 +402,23 @@ impl AppState {
         merged.last_deed_id = merged.last_deed_id.max(self.data.last_deed_id);
         let live_ids: BTreeSet<_> = merged.deeds.iter().map(|deed| deed.id).collect();
         for (id, name) in &self.renamed_deeds {
-            if live_ids.contains(id) {
-                merged.names.insert(*id, name.clone());
+            let kept = merged.resolved_deed_id(*id);
+            // A name typed for a folded copy does not beat a name typed on the
+            // kept deed, as in the fold itself (#526).
+            let kept_has_own_name = kept != *id
+                && (self.renamed_deeds.contains_key(&kept)
+                    || matches!(
+                        merged.names.get(&kept),
+                        Some(werdy_store::DeedName::Text(_))
+                    ));
+            if live_ids.contains(&kept) && !kept_has_own_name {
+                merged.names.insert(kept, name.clone());
             }
         }
-        merged.starter_keys.retain(|id, _| live_ids.contains(id));
+        merged
+            .setup
+            .starter_keys
+            .retain(|id, _| live_ids.contains(id));
         merged.merge_deed_keys(&self.data)
     }
 
@@ -522,7 +551,7 @@ impl AppState {
         self.held_deed_ids = held_deed_ids;
         self.location_request = location_request;
         self.baseline_before_history |= baseline_before_history;
-        if self.data.first_run_complete
+        if self.data.setup.first_run_complete
             && matches!(
                 screen,
                 Screen::Sheet
@@ -643,7 +672,7 @@ impl AppState {
                     || merged.deed_notes != self.data.deed_notes
                     || merged.deeds != self.data.deeds
                     || merged.settings.calendar != self.data.settings.calendar
-                    || merged.starter_keys != self.data.starter_keys;
+                    || merged.setup.starter_keys != self.data.setup.starter_keys;
                 let saved = if already_saved {
                     Ok(())
                 } else {
@@ -702,10 +731,11 @@ impl AppState {
             Ok(Some(stored)) => {
                 let had_history = has_history(&self.data);
                 self.held_deed_ids = store.held_deed_ids();
-                if !self.data.first_run_complete
-                    && (stored.first_run_complete
-                        || stored.first_run.step != self.data.first_run.step
-                        || stored.first_run.location_choice != self.data.first_run.location_choice
+                if !self.data.setup.first_run_complete
+                    && (stored.setup.first_run_complete
+                        || stored.setup.first_run.step != self.data.setup.first_run.step
+                        || stored.setup.first_run.location_choice
+                            != self.data.setup.first_run.location_choice
                         || stored.settings.location != self.data.settings.location)
                 {
                     self.location_request.cancel();
@@ -755,7 +785,9 @@ impl AppState {
     }
 
     pub(super) fn adopt_demo_reset(&mut self, stored: &OwnerData) -> bool {
-        if stored.demo_generation.is_none() || stored.demo_generation == self.data.demo_generation {
+        if stored.setup.demo_generation.is_none()
+            || stored.setup.demo_generation == self.data.setup.demo_generation
+        {
             return false;
         }
         *self.data = stored.clone();
@@ -780,12 +812,12 @@ impl AppState {
         mut merged: OwnerData,
     ) -> Result<OwnerData, werdy_store::StoreError> {
         self.pending_settings.apply_to(&mut merged.settings);
-        merged.first_run_complete |= self.data.first_run_complete;
+        merged.setup.first_run_complete |= self.data.setup.first_run_complete;
         if self.first_run_dirty {
-            merged.first_run = self.data.first_run.clone();
+            merged.setup.first_run = self.data.setup.first_run.clone();
         }
         if self.sets_dirty {
-            merged.chosen_sets = self.data.chosen_sets.clone();
+            merged.setup.chosen_sets = self.data.setup.chosen_sets.clone();
         }
         self.apply_deed_changes(&mut merged)?;
         // A deed change carries this tab's periods; rebuild them from the

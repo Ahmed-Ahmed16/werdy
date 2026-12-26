@@ -2,6 +2,10 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0080 (2026-12-26): A swipe sideways moves between the adhkar, finished or not
+In the counter, a swipe sideways opens the dhikr just before or after this one in the list, whether it is read or not, and stops at either end. In Arabic a finger moving right brings the next dhikr; in English a finger moving left does. The left and right arrow keys move the same way. A finished dhikr's hint now says to swipe, since a tap there no longer counts. The move after a tap that reaches the count stays as it was.
+
+Why: the owner opened a finished dhikr and was stuck there, with no way to reach the next one but to close the counter. Revisit: if people swipe by mistake while counting, or ask for buttons as well.
 ## 0079 (2026-12-25): The hundreds count past one hundred, and going past it earns gold with two checks
 A tap on one of the hundreds keeps counting after its target, and the counter keeps the number in sight, so a person can say it as many times as they like. Such a dhikr is read once it reaches its target, as before, and it never moves on by itself: its counter offers Next instead. Each hundred plays a pulse on the number and asks the phone for a short vibration, which Android browsers give and iPhone Safari does not. A hundred said more than its target shows a gold circle with two checks in place of the green check, in the list and in the counter.
 

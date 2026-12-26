@@ -35,7 +35,7 @@ pub fn list_opened_from(app: &AppState, deed: DeedId) -> Option<&'static str> {
     if !app.is_today() || read_only() {
         return None;
     }
-    let key = app.data.starter_keys.get(&deed)?;
+    let key = app.data.setup.starter_keys.get(&deed)?;
     adhkar::data()?
         .lists
         .iter()

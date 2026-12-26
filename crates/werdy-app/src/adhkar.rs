@@ -95,9 +95,37 @@ pub fn in_order(hundreds: &Hundreds, list: &List) -> Vec<ListDhikr> {
         .collect()
 }
 
+/// The dhikr just after `key` in the list, or just before it, read or not.
+/// Nothing past either end.
+pub fn neighbour<'a>(order: &'a [ListDhikr], key: &str, forward: bool) -> Option<&'a str> {
+    let at = order.iter().position(|dhikr| dhikr.key == key)?;
+    let to = if forward {
+        at.checked_add(1)?
+    } else {
+        at.checked_sub(1)?
+    };
+    order.get(to).map(|dhikr| dhikr.key.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_swipe_moves_to_the_dhikr_next_to_it_and_stops_at_either_end() {
+        let line = |key: &str| ListDhikr {
+            key: key.to_owned(),
+            target: 1,
+            required: true,
+            open: false,
+        };
+        let order = [line("a"), line("b"), line("c")];
+        assert_eq!(neighbour(&order, "b", true), Some("c"));
+        assert_eq!(neighbour(&order, "b", false), Some("a"));
+        assert_eq!(neighbour(&order, "c", true), None);
+        assert_eq!(neighbour(&order, "a", false), None);
+        assert_eq!(neighbour(&order, "gone", true), None);
+    }
 
     fn dhikr(key: &str, count: u32) -> Dhikr {
         Dhikr {

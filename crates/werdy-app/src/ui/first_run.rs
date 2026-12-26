@@ -69,7 +69,7 @@ pub fn SetsStep() -> Element {
     let state = use_context::<Signal<AppState>>();
     let watcher_step = use_context::<AccountHandle>().0.enabled;
     let mut error = use_signal(|| false);
-    let chosen = state.read().data.chosen_sets.clone();
+    let chosen = state.read().data.setup.chosen_sets.clone();
     let Ok(catalog) = editor_data::catalog() else {
         return rsx! { p { class: "editor-error", role: "alert", {i18n.t("sets-data-error")} } };
     };
@@ -183,6 +183,7 @@ pub fn OwnDeedsStep() -> Element {
     let own = state
         .read()
         .data
+        .setup
         .first_run
         .own_deed_ids
         .iter()
@@ -246,7 +247,7 @@ pub fn OwnDeedsStep() -> Element {
                     }
                 }, {i18n.t("first-run-next")} }
                 div { class: "first-run-secondary-links",
-                    if state.read().data.first_run.own_deed_ids.is_empty() {
+                    if state.read().data.setup.first_run.own_deed_ids.is_empty() {
                         button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.continue_first_run_own_deeds()), {i18n.t("first-run-skip")} }
                     }
                     button { r#type: "button", class: "ghost-link", onclick: move |_| actions.change(|state| state.back_first_run_own_deeds()), {i18n.t("first-run-back")} }
@@ -352,9 +353,9 @@ pub fn LocationStep() -> Element {
     let countries: BTreeSet<_> = cities.iter().map(|city| city.country.clone()).collect();
     let mut state = use_context::<Signal<AppState>>();
     let selected = state.read().data.settings.location.clone();
-    let first_run = !state.read().data.first_run_complete;
+    let first_run = !state.read().data.setup.first_run_complete;
     let view = location::first_run_location_view(
-        state.read().data.first_run.location_choice,
+        state.read().data.setup.first_run.location_choice,
         state.read().location_request.is_finding(),
         selected.as_ref().map(|place| place.city_key.is_none()),
     );
@@ -485,7 +486,7 @@ pub fn SetPicker() -> Element {
     let state = use_context::<Signal<AppState>>();
     let mut error = use_signal(|| false);
     let app = state.read();
-    let chosen = app.data.chosen_sets.clone();
+    let chosen = app.data.setup.chosen_sets.clone();
     let confirmation = place_summary(&i18n, &app.data.settings);
     let Ok(catalog) = editor_data::catalog() else {
         return rsx! { p { class: "editor-error", {i18n.t("sets-data-error")} } };

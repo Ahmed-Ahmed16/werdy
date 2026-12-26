@@ -19,7 +19,7 @@ pub fn migrate_legacy_prayers(data: &mut OwnerData) -> bool {
     let mut prayer_keys = catalog.fard_prayers.iter().map(|prayer| &prayer.on_time);
     let mut changed = false;
     for deed in &data.deeds {
-        if data.starter_keys.contains_key(&deed.id) {
+        if data.setup.starter_keys.contains_key(&deed.id) {
             continue;
         }
         let Some(DeedName::Key(name)) = data.names.get(&deed.id) else {
@@ -33,12 +33,14 @@ pub fn migrate_legacy_prayers(data: &mut OwnerData) -> bool {
                     .is_some_and(|stem| name == &format!("starter-{stem}"))
             })
         }) {
-            data.starter_keys.insert(deed.id, key.clone());
+            data.setup.starter_keys.insert(deed.id, key.clone());
             changed = true;
         }
     }
-    if changed && prayer_keys.all(|key| data.starter_keys.values().any(|stored| stored == key)) {
-        data.chosen_sets.insert("five_prayers".to_owned());
+    if changed
+        && prayer_keys.all(|key| data.setup.starter_keys.values().any(|stored| stored == key))
+    {
+        data.setup.chosen_sets.insert("five_prayers".to_owned());
     }
     changed
 }
@@ -57,14 +59,17 @@ pub fn move_level_deeds_to_groups(
     // A held copy can have an earlier edit that still needs to fold into the kept deed.
     let held_starter_keys: BTreeSet<_> = held_deed_ids
         .iter()
-        .filter_map(|id| data.starter_keys.get(id))
+        .filter_map(|id| data.setup.starter_keys.get(id))
         .collect();
     let mut moved = Vec::new();
     for deed in &mut data.deeds {
-        if held_deed_ids.contains(&deed.id) || data.level_group_move_handled.contains(&deed.id) {
+        if held_deed_ids.contains(&deed.id)
+            || data.setup.level_group_move_handled.contains(&deed.id)
+        {
             continue;
         }
         let Some(group) = data
+            .setup
             .starter_keys
             .get(&deed.id)
             .filter(|key| !held_starter_keys.contains(key))
@@ -81,7 +86,7 @@ pub fn move_level_deeds_to_groups(
         };
         rule.slot = SlotKey::new(group);
         if deed.change_rule(today, rule).is_ok() {
-            data.level_group_move_handled.insert(deed.id);
+            data.setup.level_group_move_handled.insert(deed.id);
             moved.push(deed.id);
         }
     }
@@ -117,11 +122,11 @@ pub fn apply_friday_jumuah(
     // A held copy can have an earlier edit that still needs to fold into the kept deed.
     let held_keys = held_deed_ids
         .iter()
-        .filter_map(|id| data.starter_keys.get(id).cloned())
+        .filter_map(|id| data.setup.starter_keys.get(id).cloned())
         .collect();
     let changes = apply_friday_rules(data, catalog, today, &held_keys, None).unwrap_or_default();
-    if !data.first_run_complete {
-        data.first_run.setup_deed_ids.extend(&changes.created);
+    if !data.setup.first_run_complete {
+        data.setup.first_run.setup_deed_ids.extend(&changes.created);
     }
     changes
 }
@@ -200,7 +205,7 @@ impl FridayUpdate<'_> {
             .iter()
             .enumerate()
             .filter_map(|(index, deed)| {
-                let key = data.starter_keys.get(&deed.id)?;
+                let key = data.setup.starter_keys.get(&deed.id)?;
                 (!data.deleted_deeds.contains(&deed.id) && entry.for_deeds.contains(key))
                     .then_some((index, deed, key.as_str()))
             })
@@ -270,12 +275,12 @@ impl FridayUpdate<'_> {
                 return Some(());
             }
             let id = add_starter_deed(data, self.catalog, &entry.deed, day)?;
-            data.friday_upgrade_handled.insert(id);
+            data.setup.friday_upgrade_handled.insert(id);
             changes.created.push(id);
         }
         for (index, deed, hidden) in edits {
             if hidden {
-                data.friday_upgrade_handled.insert(deed.id);
+                data.setup.friday_upgrade_handled.insert(deed.id);
             }
             changes.edited.push(deed.id);
             data.deeds[index] = deed;
@@ -290,6 +295,7 @@ impl FridayUpdate<'_> {
             .filter(|(_, deed)| {
                 !data.deleted_deeds.contains(&deed.id)
                     && data
+                        .setup
                         .starter_keys
                         .get(&deed.id)
                         .is_some_and(|stored| stored == key)
@@ -347,7 +353,7 @@ impl FridayUpdate<'_> {
         let day = self.start_day(self.selection.is_none());
         for index in 0..data.deeds.len() {
             let deed = &data.deeds[index];
-            let Some(key) = data.starter_keys.get(&deed.id) else {
+            let Some(key) = data.setup.starter_keys.get(&deed.id) else {
                 continue;
             };
             if self.held_keys.contains(key)
@@ -366,7 +372,7 @@ impl FridayUpdate<'_> {
             }
             if let Some((revised, hidden)) = self.edit_source(data, deed, key, day) {
                 if hidden {
-                    data.friday_upgrade_handled.insert(deed.id);
+                    data.setup.friday_upgrade_handled.insert(deed.id);
                 }
                 changes.edited.push(deed.id);
                 data.deeds[index] = revised;
@@ -387,7 +393,7 @@ impl FridayUpdate<'_> {
             return None;
         }
         let current = deed.rule_on(day)?;
-        let handled = data.friday_upgrade_handled.contains(&deed.id);
+        let handled = data.setup.friday_upgrade_handled.contains(&deed.id);
         if !handled
             && let Some((rule, hidden)) = friday_rule(
                 current,
@@ -418,9 +424,10 @@ impl FridayUpdate<'_> {
 
 fn friday_editable(data: &OwnerData, id: DeedId) -> bool {
     !data.deleted_deeds.contains(&id)
-        && !data.cohort_locked_deeds.contains(&id)
-        && !data.added_by.contains_key(&id)
+        && !data.sync.cohort_locked_deeds.contains(&id)
+        && !data.sync.added_by.contains_key(&id)
         && !data
+            .sync
             .deed_keys
             .get(&id)
             .is_some_and(|key| key.install.starts_with(WATCHER_INSTALL_PREFIX))
@@ -510,7 +517,7 @@ pub(crate) fn copy_hidden_friday_marks(
 ) {
     let held_keys: BTreeSet<_> = held_deed_ids
         .iter()
-        .filter_map(|id| records.starter_keys.get(id))
+        .filter_map(|id| records.setup.starter_keys.get(id))
         .collect();
     let held_replacements: BTreeSet<_> = catalog
         .friday
@@ -560,6 +567,7 @@ fn editable_starter_deeds<'a>(
     records.deeds.iter().filter(move |deed| {
         friday_editable(records, deed.id)
             && records
+                .setup
                 .starter_keys
                 .get(&deed.id)
                 .is_some_and(|saved| saved == key)
@@ -598,7 +606,7 @@ fn hidden_friday_marks(
 }
 
 fn friday_switch_day(records: &OwnerData, source: &Deed) -> Option<WerdyDay> {
-    if records.friday_upgrade_handled.contains(&source.id) {
+    if records.setup.friday_upgrade_handled.contains(&source.id) {
         // A change on the day the source was added replaces its first rule in place.
         return source
             .rule_versions()

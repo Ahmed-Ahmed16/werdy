@@ -25,10 +25,11 @@ fn history() -> OwnerData {
     let mut state = crate::state::AppState::start(&scratch, today, crate::starter::slot_order());
     state.settle_badges_on_open(&scratch);
     records
+        .seen
         .celebrated_badges
-        .clone_from(&state.data.celebrated_badges);
-    records.last_seen_version = Some(crate::whats_new::CURRENT_VERSION.to_owned());
-    records.last_welcome_day = Some(today);
+        .clone_from(&state.data.seen.celebrated_badges);
+    records.seen.last_seen_version = Some(crate::whats_new::CURRENT_VERSION.to_owned());
+    records.seen.last_welcome_day = Some(today);
     records
 }
 
