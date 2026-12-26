@@ -5746,7 +5746,11 @@ button.report-dot-button:focus-visible {
   display: flex;
   flex-direction: column;
   cursor: pointer;
+  /* A sideways swipe moves between the adhkar, so the browser keeps only
+     scrolling up and down and the pinch. Where pan-y pinch-zoom is unknown,
+     manipulation stays. */
   touch-action: manipulation;
+  touch-action: pan-y pinch-zoom;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;

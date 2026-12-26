@@ -793,3 +793,26 @@ fn two_done_deeds_of_one_name_are_said_once() {
     );
     assert_eq!(html.matches("is already marked").count(), 1, "{html}");
 }
+
+#[test]
+fn a_finished_dhikr_tells_how_to_move_on_since_a_tap_no_longer_counts() {
+    // The owner found himself stuck on a finished dhikr (2026-12-26): a tap
+    // did nothing and nothing showed how to reach the next one.
+    for (english, hint) in [
+        (true, "Swipe to move between the adhkar"),
+        (false, "اسحب للتنقل بين الأذكار"),
+    ] {
+        let html = rendered(Case {
+            english,
+            open: Some("m10"),
+            ..list_page(vec!["m10".to_owned()])
+        });
+        assert!(html.contains(hint), "{html}");
+    }
+    let open = rendered(Case {
+        open: Some("m10"),
+        ..list_page(Vec::new())
+    });
+    assert!(open.contains("Tap anywhere to count"));
+    assert!(!open.contains("Swipe to move"));
+}

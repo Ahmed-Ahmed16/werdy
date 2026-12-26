@@ -2,6 +2,11 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0080 (2026-12-26): A swipe sideways moves between the adhkar, finished or not
+In the counter, a swipe sideways opens the dhikr just before or after this one in the list, whether it is read or not, and stops at either end. In Arabic a finger moving right brings the next dhikr; in English a finger moving left does. The left and right arrow keys move the same way. A finished dhikr's hint now says to swipe, since a tap there no longer counts. The move after a tap that reaches the count stays as it was.
+
+Why: the owner opened a finished dhikr and was stuck there, with no way to reach the next one but to close the counter. Revisit: if people swipe by mistake while counting, or ask for buttons as well.
+
 ## 0078 (2026-12-24): 0.9.5 opens the adhkar page, the Quran page and decimals to everyone, together
 The demo switches are removed: the adhkar card and the row button, the Quran page, and typing amounts such as 20.5. They go out in one change, since the Quran plan's default of half a page is refused when decimals are off.
 
