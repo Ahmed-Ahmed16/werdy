@@ -785,26 +785,51 @@ fn the_adhkar_card_keeps_each_list_to_one_row() {
     assert!(has_declaration(hundreds, "max-inline-size", "40%"));
 }
 
-/// A mark answers the finger, iOS Safari included, and stays still for people
-/// who ask for less motion (0082).
+/// Marking is the most repeated tap in the app, so a button changes at once,
+/// with no press or tick animation (decision 0084).
 #[test]
-fn a_tap_on_a_mark_is_felt() {
-    let pressed =
-        rule_body(APP_CSS, ".mark-button:active:not(:disabled) .mark-face").expect("pressed face");
-    assert!(has_declaration(pressed, "transform", "scale(0.84)"));
-    // A mark that is on keeps its colour while it is pressed.
-    assert!(
-        rule_body(
-            APP_CSS,
-            r#".mark-button[aria-pressed="false"]:active:not(:disabled) .mark-face"#
-        )
-        .is_some()
-    );
+fn a_mark_changes_at_once_when_tapped() {
+    let buttons = [
+        ".mark-button",
+        ".mark-face",
+        ".slot-done-rest",
+        ".open-count",
+    ];
+    for line in APP_CSS.lines().filter(|line| line.contains(":active")) {
+        assert!(
+            !buttons.iter().any(|button| line.contains(button)),
+            "{line}"
+        );
+    }
+    // Every rule for these buttons, a shared one included.
+    for (open, _) in APP_CSS.match_indices('{') {
+        let start = APP_CSS[..open].rfind(['{', '}']).map_or(0, |at| at + 1);
+        let head = APP_CSS[start..open].rsplit("*/").next().unwrap_or_default();
+        if !head
+            .split(',')
+            .any(|selector| buttons.contains(&selector.trim()))
+        {
+            continue;
+        }
+        let body = APP_CSS[open + 1..].split('}').next().unwrap_or_default();
+        // The browser's own highlight answers the finger at once, so it stays.
+        for property in ["transition:", "animation:", "transform:", "tap-highlight"] {
+            assert!(!body.contains(property), "{head} {property}");
+        }
+    }
+    let marks = include_str!("ui/marks.rs");
+    assert!(!marks.contains("tick"), "a mark's face stays still");
+}
+
+/// The finished section still closes gently, and the found row's flash stops
+/// for people who ask for less motion (decision 0082).
+#[test]
+fn a_finished_section_closes_gently() {
     let still = APP_CSS
         .match_indices("@media (prefers-reduced-motion: reduce) {")
         .filter_map(|(at, _)| media_block(&APP_CSS[at..], "(prefers-reduced-motion: reduce)"))
-        .any(|block| block.contains(".mark-face") && block.contains(".deed-row-found"));
-    assert!(still, "the press and the flash need a reduced motion rule");
+        .any(|block| block.contains(".deed-row-found"));
+    assert!(still, "the flash needs a reduced motion rule");
     let closing =
         rule_body(APP_CSS, r#".slot[data-folding="true"] > .slot-rows"#).expect("closing rows");
     assert!(has_declaration(
@@ -812,18 +837,6 @@ fn a_tap_on_a_mark_is_felt() {
         "height",
         "var(--fold-height, auto)"
     ));
-    // iOS Safari shows :active only when something listens for touches.
-    for (name, page) in [
-        ("index.html", include_str!("../index.html")),
-        ("native_index.html", include_str!("native_index.html")),
-    ] {
-        assert!(
-            page.contains(
-                r#"document.addEventListener("touchstart", () => {}, { passive: true });"#
-            ),
-            "{name}"
-        );
-    }
 }
 
 #[test]
