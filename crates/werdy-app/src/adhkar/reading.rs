@@ -83,7 +83,9 @@ impl Reading {
     }
 
     /// Counts once, unless a reached dhikr is waiting to move on. When this
-    /// tap reaches the count, returns the ticket to move on with.
+    /// tap reaches the count, returns the ticket to move on with. An open
+    /// dhikr counts on past its target and never moves on by itself, so a
+    /// person can say it as many times as they like.
     pub fn tap(
         &mut self,
         phone: &AdhkarPhone,
@@ -97,11 +99,13 @@ impl Reading {
         let dhikr = list.dhikr.iter().find(|dhikr| dhikr.key == key)?;
         let was_read = self.progress(list.key).is_read(dhikr);
         let was_finished = self.progress(list.key).is_finished(list.dhikr);
-        if was_read || !self.step(phone, today, list, |progress| progress.tap(list.dhikr, key)) {
+        if (was_read && !dhikr.open)
+            || !self.step(phone, today, list, |progress| progress.tap(list.dhikr, key))
+        {
             return None;
         }
         self.tell(list, dhikr, was_finished);
-        if !self.progress(list.key).is_read(dhikr) {
+        if dhikr.open || !self.progress(list.key).is_read(dhikr) {
             return None;
         }
         let ticket = self.said.0;
@@ -239,7 +243,7 @@ impl Reading {
             Said::Finished
         } else {
             Said::Count {
-                count: progress.count(dhikr),
+                count: progress.total(dhikr),
                 target: dhikr.target,
             }
         });
@@ -270,6 +274,7 @@ mod tests {
             key: key.to_owned(),
             target,
             required,
+            open: false,
         }
     }
 
@@ -296,6 +301,32 @@ mod tests {
     fn memory_phone() -> (Rc<MemoryText>, AdhkarPhone) {
         let store = Rc::new(MemoryText::default());
         (store.clone(), AdhkarPhone::new(store))
+    }
+
+    #[test]
+    fn an_open_hundred_counts_past_its_target_and_does_not_move_on() -> TestResult {
+        let (_store, phone) = memory_phone();
+        let lines = vec![
+            dhikr("a", 1, true),
+            ListDhikr {
+                open: true,
+                ..dhikr("h", 100, false)
+            },
+        ];
+        let mut reading = Reading::open(&phone, today()?);
+        for _ in 0..101 {
+            assert_eq!(reading.tap(&phone, today()?, list(&lines), "h"), None);
+        }
+        assert_eq!(reading.progress("morning").total(&lines[1]), 101);
+        assert!(reading.progress("morning").is_beyond(&lines[1]));
+        assert_eq!(
+            reading.said.1,
+            Some(Said::Count {
+                count: 101,
+                target: 100
+            })
+        );
+        Ok(())
     }
 
     #[test]

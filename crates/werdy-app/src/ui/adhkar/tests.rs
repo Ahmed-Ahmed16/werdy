@@ -30,6 +30,8 @@ struct Case {
     deeds: Vec<(&'static str, Option<Tap>)>,
     /// Render what the name of the first deed opens, not a page.
     link: bool,
+    /// Lines tapped this many times, after `read`.
+    taps: Vec<(&'static str, u32)>,
 }
 
 thread_local! {
@@ -116,6 +118,11 @@ fn harness() -> Element {
                 let progress = record.lists.entry(case.list.to_owned()).or_default();
                 for key in &case.read {
                     progress.toggle_read(&all, key);
+                }
+                for &(key, times) in &case.taps {
+                    for _ in 0..times {
+                        progress.tap(&all, key);
+                    }
                 }
             }
         });
@@ -238,6 +245,14 @@ fn button(html: &str, label: &str) -> String {
     let open = html[..at].rfind("<button").expect("a button");
     let close = at + html[at..].find('>').expect("a tag end");
     html[open..close].to_owned()
+}
+
+/// A button with what is inside it, for a button that holds no other.
+fn whole_button(html: &str, label: &str) -> String {
+    let start = button(html, label);
+    let at = html.find(&start).expect("the button");
+    let end = at + html[at..].find("</button>").expect("its end");
+    html[at..end].to_owned()
 }
 
 #[test]
@@ -614,6 +629,66 @@ fn the_hundreds_never_say_optional_in_either_language() {
             assert!(!html.contains("اختياري"), "{html}");
         }
     }
+}
+
+#[test]
+fn a_hundred_said_past_its_target_shows_gold_with_two_checks_and_its_total() {
+    let html = rendered(Case {
+        taps: vec![("h_tasbih", 137)],
+        ..list_page(Vec::new())
+    });
+    let row = html
+        .split("id=\"adhkar-row-h_tasbih\"")
+        .nth(1)
+        .expect("row");
+    let row = &row[..row.find("adhkar-row-").unwrap_or(row.len())];
+    assert!(html.contains("data-beyond=\"true\""), "{html}");
+    assert!(row.contains("beyond-check"), "{row}");
+    assert!(row.contains("Said 137 times"), "{row}");
+}
+
+#[test]
+fn the_counter_of_a_hundred_counts_on_past_its_target() {
+    let html = rendered(Case {
+        open: Some("h_tasbih"),
+        taps: vec![("h_tasbih", 137)],
+        ..list_page(Vec::new())
+    });
+    let ring = whole_button(&html, "Count, 137 of 100");
+    assert!(ring.contains("data-beyond=\"true\""), "{ring}");
+    assert!(ring.contains(">137<"), "{ring}");
+    assert!(ring.contains("adhkar-badge beyond"), "{ring}");
+    assert!(
+        html.contains("adhkar-next"),
+        "a hundred does not move on by itself"
+    );
+}
+
+#[test]
+fn a_hundred_at_its_target_pulses_and_gets_a_green_check() {
+    let html = rendered(Case {
+        open: Some("h_tasbih"),
+        taps: vec![("h_tasbih", 100)],
+        ..list_page(Vec::new())
+    });
+    let ring = whole_button(&html, "Count, 100 of 100");
+    assert!(ring.contains("adhkar-pulse"), "{ring}");
+    assert!(!ring.contains("adhkar-tick"), "{ring}");
+    assert!(ring.contains("data-beyond=\"false\""), "{ring}");
+    assert!(ring.contains("class=\"adhkar-badge\""), "{ring}");
+    assert!(html.contains("adhkar-next"));
+}
+
+#[test]
+fn a_needed_dhikr_stops_at_its_target_without_gold() {
+    let html = rendered(Case {
+        open: Some("m10"),
+        taps: vec![("m10", 9)],
+        ..list_page(Vec::new())
+    });
+    assert!(!html.contains("data-beyond=\"true\""), "{html}");
+    assert!(!html.contains("adhkar-next"), "{html}");
+    assert!(!html.contains("adhkar-pulse"), "{html}");
 }
 
 /// The label of the part button that is pressed.

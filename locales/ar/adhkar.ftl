@@ -46,6 +46,11 @@ adhkar-skip = تخطَّ المئات
 adhkar-of-target = من { $total }
 adhkar-swipe-hint = اسحب للتنقل بين الأذكار
 adhkar-tap-anywhere = اضغط في أي مكان للعد
+adhkar-next = التالي
+adhkar-said = { $count ->
+        [few] قلتها { $count } مرات
+       *[other] قلتها { $count } مرة
+    }
 adhkar-ring = العدّ، { $count } من { $target }
 
 # Said and shown

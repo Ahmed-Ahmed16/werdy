@@ -5,6 +5,7 @@ fn dhikr(key: &str, target: u32) -> ListDhikr {
         key: key.to_owned(),
         target,
         required: true,
+        open: false,
     }
 }
 
@@ -262,4 +263,88 @@ fn one_undo_takes_back_all_of_a_check_all_and_nothing_before_it() {
     assert_eq!(after, before);
     assert_eq!(progress.undo(&list).as_deref(), Some("b"));
     assert_eq!(progress.count(&list[1]), 0);
+}
+
+/// One of the hundreds, which may be said more than its target.
+fn open_hundred(key: &str) -> ListDhikr {
+    ListDhikr {
+        required: false,
+        open: true,
+        ..dhikr(key, 100)
+    }
+}
+
+#[test]
+fn an_open_dhikr_counts_past_its_target_and_is_read_from_the_target_on() {
+    let list = [dhikr("a", 3), open_hundred("h")];
+    let mut progress = ListProgress::default();
+    for _ in 0..137 {
+        progress.tap(&list, "h");
+    }
+    assert_eq!(progress.total(&list[1]), 137);
+    assert_eq!(progress.count(&list[1]), 100, "count stops at the target");
+    assert!(progress.is_read(&list[1]));
+    assert!(progress.is_beyond(&list[1]));
+    // A dhikr that is not open still stops at its target.
+    for _ in 0..5 {
+        progress.tap(&list, "a");
+    }
+    assert_eq!(progress.total(&list[0]), 3);
+    assert!(!progress.is_beyond(&list[0]));
+}
+
+#[test]
+fn an_open_dhikr_at_its_target_is_read_but_not_beyond() {
+    let list = [open_hundred("h")];
+    let mut progress = ListProgress::default();
+    for _ in 0..100 {
+        progress.tap(&list, "h");
+    }
+    assert!(progress.is_read(&list[0]));
+    assert!(!progress.is_beyond(&list[0]));
+}
+
+#[test]
+fn undo_takes_back_one_tap_past_the_target() {
+    let list = [open_hundred("h")];
+    let mut progress = ListProgress::default();
+    for _ in 0..102 {
+        progress.tap(&list, "h");
+    }
+    assert_eq!(progress.undo(&list).as_deref(), Some("h"));
+    assert_eq!(progress.total(&list[0]), 101);
+    progress.undo(&list);
+    assert_eq!(progress.total(&list[0]), 100);
+    assert!(!progress.is_beyond(&list[0]));
+}
+
+#[test]
+fn the_circle_unmarks_an_open_dhikr_said_past_its_target() {
+    let list = [open_hundred("h")];
+    let mut progress = ListProgress::default();
+    for _ in 0..120 {
+        progress.tap(&list, "h");
+    }
+    progress.toggle_read(&list, "h");
+    assert_eq!(progress.total(&list[0]), 0);
+    assert!(!progress.is_read(&list[0]));
+}
+
+#[test]
+fn undo_keeps_only_the_latest_steps_so_a_long_count_stays_small() {
+    let list = vec![open_hundred("h")];
+    let mut progress = ListProgress::default();
+    for _ in 0..1000 {
+        progress.tap(&list, "h");
+    }
+    assert_eq!(progress.total(&list[0]), 1000);
+    let mut undone = 0;
+    while progress.undo(&list).is_some() {
+        undone += 1;
+    }
+    assert_eq!(undone, ListProgress::MAX_STEPS);
+    assert_eq!(
+        progress.total(&list[0]),
+        1000 - ListProgress::MAX_STEPS as u32
+    );
 }

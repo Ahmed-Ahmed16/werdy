@@ -510,6 +510,7 @@ mod tests {
             key: "a".into(),
             target: 3,
             required: true,
+            open: false,
         }
     }
 

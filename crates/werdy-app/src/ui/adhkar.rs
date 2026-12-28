@@ -140,6 +140,9 @@ struct Jump {
     focus: Option<String>,
 }
 
+/// Vibrates once, briefly, where the Vibration API exists.
+const BUZZ_JS: &str = "if (navigator.vibrate) { navigator.vibrate(40); }";
+
 /// The first thing in the list.
 const TOP_ID: &str = "adhkar-hint";
 const PANEL_ID: &str = "adhkar-finished";
@@ -243,9 +246,40 @@ impl Reader {
 
     fn tap(self, key: &str) {
         let ticket = self.act(|reading, phone, today, list| reading.tap(phone, today, list, key));
+        if ticket.is_some() {
+            self.buzz_at_a_hundred(key);
+        }
         if let Some(Some(ticket)) = ticket {
             self.move_on_after_a_pause(ticket);
         }
+    }
+
+    /// A short buzz when an open dhikr reaches each hundred, where the
+    /// browser lets a page vibrate. iPhone Safari does not, so there the
+    /// number's pulse is the only sign.
+    fn buzz_at_a_hundred(self, key: &str) {
+        let Some(line) = self.order().into_iter().find(|line| line.key == key) else {
+            return;
+        };
+        let total = self.progress().total(&line);
+        if line.open && total > 0 && total.is_multiple_of(100) {
+            document::eval(BUZZ_JS);
+        }
+    }
+
+    /// Opens the dhikr after `key`, or the list when none is left. An open
+    /// dhikr does not move on by itself, so its counter offers this.
+    fn next_after(mut self, key: &str) {
+        let next = self
+            .progress()
+            .next_after(&self.order(), key)
+            .map(str::to_owned);
+        self.reading.write().stop_move();
+        if next.is_none() {
+            let finished = self.finished();
+            self.to_panel.set(finished);
+        }
+        self.ui.write().open = next;
     }
 
     fn move_on_after_a_pause(mut self, ticket: u64) {

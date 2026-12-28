@@ -19,6 +19,33 @@ pub fn CheckIcon() -> Element {
     }
 }
 
+/// Two checks, one behind the other, for going above and beyond: a dhikr
+/// said more times than its target. Drawn in the gold of `.beyond`, so any
+/// screen can reuse it for the same reward.
+#[component]
+pub fn BeyondCheck() -> Element {
+    rsx! {
+        svg { class: "icon beyond-check", view_box: "0 0 24 24", "aria-hidden": "true",
+            path {
+                d: "M2.5 12.5l4.5 4.5L16.5 7.5",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "2.4",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+            }
+            path {
+                d: "M11 16.2l0.8 0.8L21.5 7.5",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "2.4",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+            }
+        }
+    }
+}
+
 /// Half filled circle for Partial.
 #[component]
 pub fn HalfIcon() -> Element {

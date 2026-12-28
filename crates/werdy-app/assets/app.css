@@ -5583,6 +5583,13 @@ button.report-dot-button:focus-visible {
   color: var(--on-mark-done);
 }
 
+/* Above and beyond: said more than its target, in gold with two checks. */
+.adhkar-row[data-beyond="true"] .adhkar-circle {
+  border-color: var(--beyond);
+  background: var(--beyond);
+  color: var(--on-beyond);
+}
+
 .adhkar-line {
   flex: 1;
   min-width: 0;
@@ -5875,6 +5882,51 @@ button.report-dot-button:focus-visible {
   height: 4.5rem;
 }
 
+/* A small check under the number of an open dhikr once it is read. */
+.adhkar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  margin-block-start: var(--gap-xs);
+  border-radius: 50%;
+  background: var(--mark-done);
+  color: var(--on-mark-done);
+}
+
+.adhkar-badge .icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.adhkar-badge.beyond {
+  background: var(--beyond);
+  color: var(--on-beyond);
+}
+
+.adhkar-ring[data-beyond="true"] .adhkar-bead {
+  border-color: var(--beyond);
+  background: var(--beyond);
+}
+
+/* Each hundred: a bigger pulse than one count's tick. */
+.adhkar-pulse {
+  animation: adhkar-pulse 420ms ease-out;
+}
+
+@keyframes adhkar-pulse {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 .adhkar-tick {
   animation: adhkar-tick 140ms ease-out;
 }
@@ -5886,7 +5938,8 @@ button.report-dot-button:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .adhkar-tick {
+  .adhkar-tick,
+  .adhkar-pulse {
     animation: none;
   }
 }
