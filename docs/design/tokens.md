@@ -95,6 +95,8 @@ Each badge (decision 0068) has its own colour, the same in both themes, because 
 
 Type sizes are in rem, so they follow the text size the person sets on the phone or in the browser (#73).
 
+Today reads a step larger than the other screens (decision 0082): there `size-caption-small` is 0.8125 rem, `size-caption` 0.9375 rem and `size-label` 1 rem. The bottom bar keeps the sizes below.
+
 | Token | Value |
 | --- | --- |
 | `font-family` | IBM Plex Sans Arabic (covers Arabic and Latin); Noto Sans Arabic to compare, `___` |

@@ -144,6 +144,9 @@
     </script>
     <!-- End splash. The Android app copies everything from Start splash to here. -->
     <script>
+      // iOS Safari shows a button as pressed only when something listens for
+      // touches.
+      document.addEventListener("touchstart", () => {}, { passive: true });
       // Chrome can offer the install prompt before the app loads; Settings uses it later.
       window.addEventListener("beforeinstallprompt", (event) => {
         event.preventDefault();
