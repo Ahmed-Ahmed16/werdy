@@ -10,7 +10,7 @@ use werdy_store::{DeedName, OwnerData};
 
 mod migrations;
 pub(crate) use migrations::{
-    FridaySelection, apply_selected_friday_jumuah, copy_hidden_friday_marks,
+    FridaySelection, apply_selected_friday_jumuah, copy_hidden_friday_marks, excludes_friday,
 };
 pub use migrations::{apply_friday_jumuah, migrate_legacy_prayers, move_level_deeds_to_groups};
 

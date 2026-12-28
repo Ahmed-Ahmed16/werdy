@@ -630,3 +630,45 @@ fn a_target_edit_on_the_copys_upgrade_day_survives_the_friday_merge() -> TestRes
     assert_eq!(records.setup.friday_upgrade_handled, [DeedId(1)].into());
     Ok(())
 }
+
+#[test]
+fn a_slot_edit_on_the_copys_upgrade_day_survives_the_friday_merge() -> TestResult {
+    let mut records = OwnerData::default();
+    let thursday = day(29)?;
+    add(&mut records, 1, day(20)?, "web", "dhuhr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "dhuhr_on_time");
+    let upgraded = DeedRule {
+        schedule: dhuhr_without_friday().schedule,
+        slot: SlotKey::new("asr"),
+        ..rule()
+    };
+    records.deeds[1].change_rule(thursday, upgraded.clone())?;
+    records.setup.friday_upgrade_handled.insert(DeedId(2));
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+
+    assert_eq!(records.deeds[0].rule_on(day(28)?), Some(&rule()));
+    assert_eq!(records.deeds[0].rule_on(thursday), Some(&upgraded));
+    Ok(())
+}
+
+#[test]
+fn the_upgrades_own_move_to_jumuah_is_not_taken_as_the_owners_slot_edit() -> TestResult {
+    let mut records = OwnerData::default();
+    let thursday = day(29)?;
+    add(&mut records, 1, day(20)?, "web", "dhuhr_on_time");
+    add(&mut records, 2, day(25)?, "phone", "dhuhr_on_time");
+    let upgraded = DeedRule {
+        schedule: dhuhr_without_friday().schedule,
+        slot: SlotKey::new("jumuah"),
+        ..rule()
+    };
+    records.deeds[1].change_rule(thursday, upgraded)?;
+    records.setup.friday_upgrade_handled.insert(DeedId(2));
+
+    assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
+
+    let kept = records.deeds[0].rule_on(thursday).ok_or("kept rule")?;
+    assert_eq!(kept.slot, SlotKey::new("fajr"));
+    Ok(())
+}
