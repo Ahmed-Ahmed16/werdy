@@ -722,6 +722,43 @@ fn the_week_card_keeps_the_word_today_on_one_line() {
     assert!(has_declaration(today, "white-space", "nowrap"));
 }
 
+/// Reports reads a step larger too, its long lists fold, and a tight grid
+/// takes a tap anywhere in a day's column (decision 0083).
+#[test]
+fn reports_read_larger_and_fold_their_long_lists() {
+    let reports = rule_body(APP_CSS, ".reports").expect("Reports");
+    for (token, value) in [
+        ("--size-caption-small", "0.8125rem"),
+        ("--size-caption", "0.9375rem"),
+        ("--size-label", "1rem"),
+    ] {
+        assert!(has_declaration(reports, token, value), "{token}");
+    }
+    let fold = rule_body(APP_CSS, ".report-fold").expect("fold button");
+    assert!(has_declaration(fold, "min-height", "var(--touch-min)"));
+    // `display: flex` would otherwise show a hidden list.
+    let hidden = rule_body(APP_CSS, ".report-fold-list[hidden]").expect("folded list");
+    assert!(has_declaration(hidden, "display", "none"));
+    let target = rule_body(
+        APP_CSS,
+        r#".report-prayer-grid[data-density="dense"] .report-dot-button::after"#,
+    )
+    .expect("tap area");
+    assert!(has_declaration(
+        target,
+        "inset-block",
+        "calc(-1 * var(--gap-s))"
+    ));
+    let close = rule_body(
+        APP_CSS,
+        r#".report-day-strip[data-steps="true"] .report-day-strip-close"#,
+    )
+    .expect("close");
+    assert!(has_declaration(close, "position", "absolute"));
+    let chips = rule_body(APP_CSS, ".period-chips").expect("period tabs");
+    assert!(has_declaration(chips, "--size-label", "0.9375rem"));
+}
+
 /// The open count and the chips stay at the top as one bar, and a row brought
 /// up from the count clears that bar and its section heading (0082).
 #[test]

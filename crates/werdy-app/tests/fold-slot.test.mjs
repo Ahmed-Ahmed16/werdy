@@ -9,7 +9,7 @@ const script = readFileSync(new URL("../src/ui/fold-slot.js", import.meta.url), 
 
 // A finished section with its rows on a page 800px tall. `frame` runs inside
 // every animation frame, before the script's step.
-function page({ top = 300, height = 100, reduced = false, onWait, frame } = {}) {
+function page({ top = 300, height = 100, reduced = false, atEnd = false, onWait, frame } = {}) {
     const properties = new Map();
     const scrolls = [];
     const rows = {
@@ -19,7 +19,16 @@ function page({ top = 300, height = 100, reduced = false, onWait, frame } = {}) 
             removeProperty: name => properties.delete(name),
         },
     };
-    const slot = { isConnected: true, dataset: { folding: "true" }, querySelector: () => rows };
+    const shown = () => parseFloat(properties.get("--fold-height") ?? `${height}`);
+    let scrolled = 0;
+    const slot = {
+        isConnected: true,
+        dataset: { folding: "true" },
+        querySelector: () => rows,
+        // At the end of the page the browser scrolls back as the rows shrink,
+        // so the bottom of the section does not move on the screen.
+        getBoundingClientRect: () => ({ bottom: top + (atEnd ? height : shown()) - scrolled }),
+    };
     const body = { style: { overflowAnchor: "" } };
     const anchors = [];
     let now = 0;
@@ -42,6 +51,8 @@ function page({ top = 300, height = 100, reduced = false, onWait, frame } = {}) 
     context.window.matchMedia = () => ({ matches: reduced });
     context.window.scrollBy = ({ top: delta, behavior }) => {
         assert.equal(behavior, "instant");
+        assert.ok(Number.isInteger(delta), "Safari may drop part of a pixel");
+        scrolled += delta;
         scrolls.push(delta);
     };
     const run = slotId => vm.runInContext(`(async slotId => {\n${script}\n})(${JSON.stringify(slotId)})`, context);
@@ -66,6 +77,14 @@ test("reduced motion closes the rows at once, still holding the place", async ()
     assert.equal(await view.run("slot-fajr"), true);
     assert.equal(view.scrolls.length, 1);
     assert.equal(total(view.scrolls), -100);
+});
+
+test("at the end of the page the browser has scrolled already", async () => {
+    for (const reduced of [false, true]) {
+        const view = page({ atEnd: true, reduced });
+        assert.equal(await view.run("slot-fajr"), true);
+        assert.equal(total(view.scrolls), 0);
+    }
 });
 
 test("rows below the screen close without moving the page", async () => {
