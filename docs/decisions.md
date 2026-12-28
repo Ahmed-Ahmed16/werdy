@@ -3,7 +3,7 @@
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
 ## 0084 (2026-12-28): Buttons change at once, with no press animation
-The press effects of 0082 are removed: a mark button no longer shrinks under the finger, its face no longer ticks when the mark turns on, and the open count and the done rest button no longer shrink. A tap changes the colour at once, as before 0082. The rest of 0082 stays, including the gentle close of a finished section.
+The press effects of 0082 are removed: a mark button no longer shrinks under the finger, its face no longer ticks when the mark turns on, and the open count and the done rest button no longer shrink. A tap changes the colour at once, as before 0082. The mark buttons show the browser's own tap highlight again. The rest of 0082 stays, including the gentle close of a finished section.
 
 Why: the owner used it on 2026-12-28 and found that the buttons felt slow and popped in and out. Marking deeds is the most repeated tap in the app, so any motion there is felt every time. Revisit: only if the owner asks for it.
 

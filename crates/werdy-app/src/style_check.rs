@@ -789,25 +789,32 @@ fn the_adhkar_card_keeps_each_list_to_one_row() {
 /// with no press or tick animation (decision 0084).
 #[test]
 fn a_mark_changes_at_once_when_tapped() {
-    for line in APP_CSS.lines().filter(|line| line.contains(":active")) {
-        for button in [
-            ".mark-button",
-            ".mark-face",
-            ".slot-done-rest",
-            ".open-count",
-        ] {
-            assert!(!line.contains(button), "{line}");
-        }
-    }
-    for selector in [
+    let buttons = [
         ".mark-button",
         ".mark-face",
         ".slot-done-rest",
         ".open-count",
-    ] {
-        let body = rule_body(APP_CSS, selector).expect(selector);
-        for property in ["transition", "animation", "transform"] {
-            assert!(!body.contains(property), "{selector} {property}");
+    ];
+    for line in APP_CSS.lines().filter(|line| line.contains(":active")) {
+        assert!(
+            !buttons.iter().any(|button| line.contains(button)),
+            "{line}"
+        );
+    }
+    // Every rule for these buttons, a shared one included.
+    for (open, _) in APP_CSS.match_indices('{') {
+        let start = APP_CSS[..open].rfind(['{', '}']).map_or(0, |at| at + 1);
+        let head = APP_CSS[start..open].rsplit("*/").next().unwrap_or_default();
+        if !head
+            .split(',')
+            .any(|selector| buttons.contains(&selector.trim()))
+        {
+            continue;
+        }
+        let body = APP_CSS[open + 1..].split('}').next().unwrap_or_default();
+        // The browser's own highlight answers the finger at once, so it stays.
+        for property in ["transition:", "animation:", "transform:", "tap-highlight"] {
+            assert!(!body.contains(property), "{head} {property}");
         }
     }
     let marks = include_str!("ui/marks.rs");

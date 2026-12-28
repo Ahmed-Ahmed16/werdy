@@ -2501,7 +2501,6 @@ main[tabindex="-1"]:focus {
    has a colour and its own shape. Tap areas sit side by side, never overlap. */
 
 .mark-button {
-  -webkit-tap-highlight-color: transparent;
   min-width: var(--mark-touch);
   min-height: var(--mark-touch);
   display: grid;
