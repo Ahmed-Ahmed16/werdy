@@ -621,6 +621,6 @@ fn friday_switch_day(records: &OwnerData, source: &Deed) -> Option<WerdyDay> {
         })
 }
 
-fn excludes_friday(schedule: &Schedule) -> bool {
+pub(crate) fn excludes_friday(schedule: &Schedule) -> bool {
     matches!(schedule, Schedule::Weekdays(days) if !days.contains(&Weekday::Friday))
 }

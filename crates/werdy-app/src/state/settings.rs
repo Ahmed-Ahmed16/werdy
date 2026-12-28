@@ -20,9 +20,20 @@ pub(super) struct PendingSettings {
     pub(super) prayer_method: Option<PrayerMethod>,
     pub(super) offsets: BTreeMap<WerdyDay, HijriOffset>,
     pub(super) slot_reminders: BTreeMap<SlotKey, Option<SlotReminder>>,
-    pub(super) deed_reminders: BTreeMap<DeedId, Option<ClockTime>>,
+    pub(super) deed_reminders: BTreeMap<DeedId, ReminderChange>,
     pub(super) streak_reminder: Option<bool>,
     pub(super) quran_plan: Option<QuranPlan>,
+}
+
+/// A deed reminder this screen changed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ReminderChange {
+    /// The reminder before this screen's first unsaved change. `None` also
+    /// when the screen showed another copy of this starter, so that a kept
+    /// copy's reminder is left alone (#567).
+    pub(super) seen: Option<ClockTime>,
+    /// The reminder to save.
+    pub(super) now: Option<ClockTime>,
 }
 
 impl PendingSettings {
@@ -65,10 +76,10 @@ impl PendingSettings {
                 }
             }
         }
-        for (id, reminder) in &self.deed_reminders {
-            match reminder {
+        for (id, change) in &self.deed_reminders {
+            match change.now {
                 Some(time) => {
-                    settings.reminders.deeds.insert(*id, *time);
+                    settings.reminders.deeds.insert(*id, time);
                 }
                 None => {
                     settings.reminders.deeds.remove(id);
@@ -162,6 +173,16 @@ impl AppState {
     }
 
     pub(super) fn set_deed_reminder(&mut self, id: DeedId, reminder: Option<ClockTime>) {
+        let duplicate = self.starter_restore_conflicts(id);
+        let seen = self.data.settings.reminders.deeds.get(&id).copied();
+        self.pending_settings
+            .deed_reminders
+            .entry(id)
+            .or_insert(ReminderChange {
+                seen: seen.filter(|_| !duplicate),
+                now: reminder,
+            })
+            .now = reminder;
         match reminder {
             Some(time) => {
                 self.data.settings.reminders.deeds.insert(id, time);
@@ -170,7 +191,6 @@ impl AppState {
                 self.data.settings.reminders.deeds.remove(&id);
             }
         }
-        self.pending_settings.deed_reminders.insert(id, reminder);
     }
 
     pub fn set_hijri_offset(&mut self, offset: HijriOffset) -> Result<(), Error> {

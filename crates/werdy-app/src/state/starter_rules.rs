@@ -42,7 +42,12 @@ pub(super) fn apply_friday_selection_edit(
                 rule.slot.clone_from(&edited.slot);
             }
             // An unnecessary future version would block an owner edit today.
-            if !saved_date && previous_rule.as_ref() == Some(&rule) {
+            // A folded copy can start after the kept deed, which then has no
+            // earlier date in this walk (#567).
+            let in_force = previous_rule
+                .as_ref()
+                .or_else(|| stored.rule_on(day.previous().ok()?));
+            if !saved_date && in_force == Some(&rule) {
                 return None;
             }
             previous_rule = Some(rule.clone());
