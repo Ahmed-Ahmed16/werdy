@@ -1937,8 +1937,9 @@ main[tabindex="-1"]:focus {
   display: none;
 }
 
+/* Today is a word, not a date, so its column takes the width it needs. */
 .week-card .report-days {
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr)) auto;
   overflow-x: visible;
 }
 
@@ -1957,6 +1958,8 @@ main[tabindex="-1"]:focus {
 
 .week-card .report-today-compact {
   display: inline;
+  padding-inline: var(--gap-xs);
+  white-space: nowrap;
 }
 
 .week-card .report-link {

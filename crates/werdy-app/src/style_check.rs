@@ -709,6 +709,19 @@ fn today_reads_a_step_larger() {
     assert!(TOKENS_MD.contains("Today reads a step larger"));
 }
 
+/// The word for today in the week card stays whole at Today's larger size.
+#[test]
+fn the_week_card_keeps_the_word_today_on_one_line() {
+    let days = rule_body(APP_CSS, ".week-card .report-days").expect("week card days");
+    assert!(has_declaration(
+        days,
+        "grid-template-columns",
+        "repeat(7, minmax(0, 1fr)) auto"
+    ));
+    let today = rule_body(APP_CSS, ".week-card .report-today-compact").expect("today");
+    assert!(has_declaration(today, "white-space", "nowrap"));
+}
+
 /// The open count and the chips stay at the top as one bar, and a row brought
 /// up from the count clears that bar and its section heading (0082).
 #[test]
