@@ -25,10 +25,10 @@ pub(super) mod model;
 use model::{
     InlineDayStripContent, SelectedPrayerCell, ShareCell, band_name, change_line, day_bar_strip,
     day_in_bounds, deed_name, detail_label, entry_is_noted, entry_label, find_prayer_cell,
-    from_first_record, grid_density, habit_name_key, percent_text, prayer_cell_strip, prayer_deeds,
-    prayer_dot_style, range_text, retain_selected_day, retain_selected_prayer, series_label,
-    share_cell, short_date, toggle_day_selection, toggle_prayer_selection, toggle_slot_selection,
-    trend_sign,
+    from_first_record, grid_density, habit_name_key, neighbour_days, percent_text, prayer_deeds,
+    prayer_dot_style, prayer_strip, range_text, retain_selected_day, retain_selected_prayer,
+    series_label, share_cell, short_date, toggle_day_selection, toggle_prayer_selection,
+    toggle_slot_selection, toggle_whole_day, trend_sign,
 };
 
 const PERIODS: [(Period, &str); 5] = [
@@ -59,28 +59,27 @@ pub fn ReportsScreen() -> Element {
         )
     };
 
+    // A list the person opened stays open while they look at other periods.
+    use_context_provider(|| OpenLists(Signal::new(BTreeSet::new())));
+
     rsx! {
         section { class: "reports",
             ReportHeader { period, steps_back, range: report.as_ref().ok().and_then(|report|
                 report.days.first().copied().zip(report.days.last().copied())) }
-            if streak_shown { super::streak::StreakCard {} }
             match report {
                 Ok(report) if report.overall.due == 0 => rsx! {
                     section { class: "report-surface report-empty",
                         p { {i18n.t("reports-empty")} }
                         TodayLink {}
                     }
+                    if streak_shown { super::streak::StreakCard {} }
                 },
                 Ok(report) => {
                     let prayers_first = prayer_ids.iter().any(|id| report.per_deed_days.contains_key(id) || report.not_due.contains(id));
                     let fresh = nothing_logged(&report.days, first_marked);
                     rsx! {
-                        nav { class: "report-contents", aria_label: i18n.t("reports-contents"),
-                            if prayers_first {
-                                ReportJump { target: "report-prayer-section", label: "reports-prayer-section", icon: line::MOON }
-                            }
-                            ReportJump { target: "report-overview", label: "reports-overview", icon: line::CHART }
-                            ReportJump { target: "report-deed-section", label: "reports-deeds", icon: line::CHECKLIST }
+                        section { class: "report-surface report-answer", aria_label: i18n.t("reports-answer"),
+                            Headline { report: Rc::clone(&report), fresh }
                         }
                         if prayers_first {
                             section { class: "report-surface report-prayers-first", id: "report-prayer-section", tabindex: "-1", aria_label: i18n.t("reports-prayer-section"),
@@ -88,9 +87,17 @@ pub fn ReportsScreen() -> Element {
                                 SunnahBlock { report: Rc::clone(&report), fresh }
                             }
                         }
+                        if streak_shown { super::streak::StreakCard {} }
+                        nav { class: "report-contents", aria_label: i18n.t("reports-contents"),
+                            if prayers_first {
+                                ReportJump { target: "report-prayer-section", label: "reports-prayer-section", icon: line::MOON }
+                            }
+                            ReportJump { target: "report-overview", label: "reports-overview", icon: line::CHART }
+                            ReportJump { target: "report-deed-section", label: "reports-deeds", icon: line::CHECKLIST }
+                        }
                         div { class: "report-layout",
                             section { class: "report-surface", id: "report-overview", tabindex: "-1", aria_label: i18n.t("reports-overview"),
-                                Headline { report: Rc::clone(&report), steps_back, fresh }
+                                if steps_back == 0 { TodayLine {} }
                                 DaysBlock { report: Rc::clone(&report), show_today: steps_back == 0, first_marked }
                                 LoggedOnTime { report: Rc::clone(&report) }
                             }
@@ -108,8 +115,47 @@ pub fn ReportsScreen() -> Element {
                         }
                     }
                 },
-                Err(_) => rsx! { p { class: "status-banner", role: "alert", {i18n.t("reports-error")} } },
+                Err(_) => rsx! {
+                    p { class: "status-banner", role: "alert", {i18n.t("reports-error")} }
+                    if streak_shown { super::streak::StreakCard {} }
+                },
             }
+        }
+    }
+}
+
+/// The titles of the lists that are open on this screen.
+#[derive(Clone, Copy)]
+struct OpenLists(Signal<BTreeSet<&'static str>>);
+
+/// A long list folded under its heading, closed until the person opens it
+/// (decision 0083). `id` names the heading, and `{id}-list` its list.
+#[component]
+fn FoldedList(
+    id: &'static str,
+    title: String,
+    #[props(default)] class: &'static str,
+    children: Element,
+) -> Element {
+    let OpenLists(mut lists) = use_context::<OpenLists>();
+    let open = lists.read().contains(id);
+    rsx! {
+        section { class: "report-block report-folding {class}", aria_labelledby: id,
+            h2 { class: "report-block-title", id,
+                button { class: "report-fold", r#type: "button",
+                    aria_expanded: if open { "true" } else { "false" },
+                    aria_controls: "{id}-list",
+                    onclick: move |_| {
+                        let mut lists = lists.write();
+                        if !lists.remove(id) {
+                            lists.insert(id);
+                        }
+                    },
+                    span { "{title}" }
+                    span { class: "report-fold-arrow", aria_hidden: "true", ChevronForward {} }
+                }
+            }
+            div { class: "report-fold-list", id: "{id}-list", hidden: !open, {children} }
         }
     }
 }
@@ -165,12 +211,12 @@ fn ReportHeader(period: Period, steps_back: usize, range: Option<(WerdyDay, Werd
     }
 }
 
-/// The period's percent, its change from the previous period, and today.
+/// The answer: the period's percent, its change from the previous period and
+/// the most missed deed.
 #[component]
-fn Headline(report: Rc<Report>, steps_back: usize, fresh: bool) -> Element {
+fn Headline(report: Rc<Report>, fresh: bool) -> Element {
     let i18n = use_i18n();
     let state = use_context::<Signal<AppState>>();
-    let today_counts = (steps_back == 0).then(|| state.read().summary_today());
     let lead = match report_lead(&report) {
         ReportLead::MostMissed(id) => i18n.t_with(
             "reports-lead-missed",
@@ -210,17 +256,27 @@ fn Headline(report: Rc<Report>, steps_back: usize, fresh: bool) -> Element {
             } else {
                 p { class: "report-muted", {i18n.t("reports-nothing-logged-hint")} }
             }
-            if let Some(today_counts) = today_counts {
-                div { class: "report-today-line",
-                    span { {i18n.t("reports-today")} }
-                    span { {i18n.t_with("reports-today-counts", &[
-                        ("done", FluentValue::from(today_counts.done)),
-                        ("partial", FluentValue::from(today_counts.partial)),
-                        ("open", FluentValue::from(today_counts.open)),
-                        ("missed", FluentValue::from(today_counts.missed)),
-                    ])} }
-                    TodayLink {}
-                }
+        }
+    }
+}
+
+/// Today's counts, which are not in the period's score yet.
+#[component]
+fn TodayLine() -> Element {
+    let i18n = use_i18n();
+    let state = use_context::<Signal<AppState>>();
+    let counts = state.read().summary_today();
+    rsx! {
+        section { class: "report-block",
+            div { class: "report-today-line",
+                span { {i18n.t("reports-today")} }
+                span { {i18n.t_with("reports-today-counts", &[
+                    ("done", FluentValue::from(counts.done)),
+                    ("partial", FluentValue::from(counts.partial)),
+                    ("open", FluentValue::from(counts.open)),
+                    ("missed", FluentValue::from(counts.missed)),
+                ])} }
+                TodayLink {}
             }
         }
     }
@@ -277,13 +333,21 @@ fn jump_to_day(state: &mut AppState, day: WerdyDay) {
 }
 
 #[component]
-fn InlineDayStrip(content: InlineDayStripContent, on_close: EventHandler) -> Element {
+fn InlineDayStrip(
+    content: InlineDayStripContent,
+    on_close: EventHandler,
+    /// The days before and after this one, for a strip that steps by day.
+    #[props(default)]
+    steps: Option<(Option<WerdyDay>, Option<WerdyDay>)>,
+    #[props(default)] on_step: EventHandler<WerdyDay>,
+) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
     let day = content.day;
     rsx! {
         div {
             class: "report-day-strip",
+            "data-steps": if steps.is_some() { "true" } else { "false" },
             role: "region",
             aria_label: i18n.t("reports-day-strip-label"),
             div { class: "report-day-strip-info",
@@ -297,11 +361,12 @@ fn InlineDayStrip(content: InlineDayStripContent, on_close: EventHandler) -> Ele
                         }
                     }
                 }
-                if let Some(prayer_status) = content.prayer_status {
+                for (index, (kind, status)) in content.prayers.into_iter().enumerate() {
                     span {
+                        key: "{index}",
                         class: "report-day-strip-prayer",
-                        "data-kind": content.prayer_kind.unwrap_or("none"),
-                        "{prayer_status}"
+                        "data-kind": kind,
+                        "{status}"
                     }
                 }
                 if !content.detail.is_empty() {
@@ -309,6 +374,24 @@ fn InlineDayStrip(content: InlineDayStripContent, on_close: EventHandler) -> Ele
                 }
             }
             div { class: "report-day-strip-actions",
+                if let Some((before, after)) = steps {
+                    button {
+                        r#type: "button",
+                        class: "icon-button",
+                        aria_label: i18n.t("reports-day-before"),
+                        disabled: before.is_none(),
+                        onclick: move |_| if let Some(day) = before { on_step.call(day) },
+                        ChevronBack {}
+                    }
+                    button {
+                        r#type: "button",
+                        class: "icon-button",
+                        aria_label: i18n.t("reports-day-after"),
+                        disabled: after.is_none(),
+                        onclick: move |_| if let Some(day) = after { on_step.call(day) },
+                        ChevronForward {}
+                    }
+                }
                 button {
                     r#type: "button",
                     class: "report-day-strip-jump",
@@ -579,8 +662,7 @@ fn RankedBlock(report: Rc<Report>) -> Element {
             )
     };
     rsx! {
-        section { class: "report-block",
-            h2 { class: "report-block-title", {i18n.t("reports-ranked")} }
+        FoldedList { id: "reports-ranked-title", title: i18n.t("reports-ranked"),
             h3 { class: "report-list-title", {i18n.t("reports-weakest")} }
             if ranked.weakest.is_empty() { p { class: "report-muted", {i18n.t("reports-none-weak")} } }
             for rank in ranked.weakest.iter() {
@@ -694,10 +776,35 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     };
     let slots: Vec<String> = day_rows.iter().map(|(slot, _)| slot.clone()).collect();
     let active = retain_selected_prayer(selected.read().as_ref(), by_day, &report.days, &slots);
+    let columns = layout.columns.len();
+    let density = grid_density(columns);
+    // Tight squares are too small to hit one by one, so a tap picks the day.
+    let whole_day = by_day && density == "dense";
     let strip = active.as_ref().and_then(|choice| {
-        find_prayer_cell(&day_rows, choice)
-            .map(|cell| prayer_cell_strip(&i18n, &report, &choice.slot, cell, first_marked))
+        let picked: Vec<(&str, &PrayerDay)> = if whole_day {
+            day_rows
+                .iter()
+                .filter_map(|(slot, cells)| {
+                    let cell = cells.iter().find(|cell| cell.day == choice.day)?;
+                    Some((slot.as_str(), cell))
+                })
+                .collect()
+        } else {
+            find_prayer_cell(&day_rows, choice)
+                .map(|cell| (choice.slot.as_str(), cell))
+                .into_iter()
+                .collect()
+        };
+        prayer_strip(&i18n, &report, &picked, first_marked)
     });
+    let steps = active
+        .as_ref()
+        .filter(|_| whole_day)
+        .map(|choice| neighbour_days(&report.days, choice.day));
+    let step_slot = active
+        .as_ref()
+        .map(|choice| choice.slot.clone())
+        .unwrap_or_default();
     let cells = || grid.iter().flat_map(|row| row.days.iter());
     let congregation = cells().any(|cell| cell.congregation);
     let before = cells().any(|cell| cell.unmarked && before_logging(cell.day, first_marked));
@@ -712,8 +819,6 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
         GridStep::Week => "reports-prayers-by-week",
         GridStep::Month => "reports-prayers-by-month",
     };
-    let columns = layout.columns.len();
-    let density = grid_density(columns);
     let rail_size = if density == "dense" { "small" } else { "large" };
     rsx! {
         section { class: "report-block report-lead-block", aria_labelledby: "reports-prayers-title",
@@ -737,7 +842,7 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
                         let active_for_tap = active.clone();
                         let is_selected = active
                             .as_ref()
-                            .is_some_and(|choice| choice.slot == slot && choice.day == cell.day);
+                            .is_some_and(|choice| (whole_day || choice.slot == slot) && choice.day == cell.day);
                         rsx! {
                             PrayerDot {
                                 key: "{slot}-{cell.day:?}",
@@ -745,11 +850,12 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
                                 before: cell.unmarked && before_logging(cell.day, first_marked),
                                 selected: is_selected,
                                 on_select: move |day| {
-                                    selected.set(toggle_prayer_selection(
-                                        active_for_tap.clone(),
-                                        &slot_for_tap,
-                                        day,
-                                    ));
+                                    let current = active_for_tap.clone();
+                                    selected.set(if whole_day {
+                                        toggle_whole_day(current, &slot_for_tap, day)
+                                    } else {
+                                        toggle_prayer_selection(current, &slot_for_tap, day)
+                                    });
                                 },
                             }
                         }}
@@ -768,6 +874,11 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
                 InlineDayStrip {
                     content,
                     on_close: move |()| selected.set(None),
+                    steps,
+                    on_step: move |day| selected.set(Some(SelectedPrayerCell {
+                        slot: step_slot.clone(),
+                        day,
+                    })),
                 }
             }
             if let Some(range) = range {
@@ -1176,8 +1287,7 @@ fn SlotBlock(report: Rc<Report>) -> Element {
         None
     };
     rsx! {
-        section { class: "report-block report-slots", aria_labelledby: "reports-slot-title",
-            h2 { class: "report-block-title", id: "reports-slot-title", {i18n.t("reports-by-slot")} }
+        FoldedList { id: "reports-slot-title", title: i18n.t("reports-by-slot"), class: "report-slots",
             for (key, slot) in slots {
                 div { key: "{key}", class: "report-slot",
                     button { class: "report-slot-button", r#type: "button",
@@ -1243,8 +1353,7 @@ fn HabitBlock(report: Rc<Report>) -> Element {
     }
     let bands = report.bands;
     rsx! {
-        section { class: "report-block report-habits", aria_labelledby: "reports-habit-title",
-            h2 { class: "report-block-title", id: "reports-habit-title", {i18n.t("reports-by-habit")} }
+        FoldedList { id: "reports-habit-title", title: i18n.t("reports-by-habit"), class: "report-habits",
             for (key, habit) in habits {
                 {
                     let expanded = selected.read().as_deref() == Some(key.as_str());
@@ -1296,8 +1405,7 @@ fn HabitMeterRow(label: String, score: Score, bands: ScoreBands) -> Element {
 fn CategorySplit(report: Rc<Report>) -> Element {
     let i18n = use_i18n();
     rsx! {
-        section { class: "report-block",
-            h2 { class: "report-block-title", {i18n.t("reports-category")} }
+        FoldedList { id: "reports-category-title", title: i18n.t("reports-category"),
             for (category, score) in categories_weakest_first(&report) {
                 MeterRow { key: "{category.0}",
                     label: i18n.t(&format!("category-{}", category.0)),
@@ -1565,6 +1673,128 @@ mod tests {
                 assert_ne!(texts.get(language, &key, &[]), key, "{language:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_answer_comes_first_then_the_prayers_then_the_streak() {
+        for language in ["en", "ar"] {
+            let html = rendered_reports(&["five_prayers", "quran"], language);
+            assert!(
+                in_order(
+                    &html,
+                    &[
+                        "class=\"report-score\"",
+                        "class=\"report-change\"",
+                        "class=\"report-lead\"",
+                        "id=\"report-prayer-section\"",
+                        "id=\"streak-card\"",
+                        "class=\"report-contents\"",
+                        "class=\"report-today-line\"",
+                        "class=\"report-bars\"",
+                        "id=\"report-deed-section\"",
+                    ]
+                ),
+                "{language}"
+            );
+        }
+    }
+
+    #[test]
+    fn long_lists_start_folded_under_their_headings() {
+        let html = rendered_reports(&["five_prayers", "sunnah_prayers", "quran"], "en");
+        for title in [
+            "reports-ranked-title",
+            "reports-slot-title",
+            "reports-habit-title",
+            "reports-category-title",
+        ] {
+            let heading = html
+                .split(&format!("id=\"{title}\""))
+                .nth(1)
+                .and_then(|rest| rest.split("</h2>").next())
+                .unwrap_or_default();
+            assert!(heading.contains("aria-expanded=\"false\""), "{title}");
+            assert!(
+                heading.contains(&format!("aria-controls=\"{title}-list\"")),
+                "{title}"
+            );
+            let list = html
+                .split(&format!("id=\"{title}-list\""))
+                .nth(1)
+                .and_then(|rest| rest.split('>').next())
+                .unwrap_or_default();
+            assert!(list.contains("hidden"), "{title}: {list}");
+        }
+        // The tiles stay in view: they are short and they are a summary.
+        assert!(html.contains("<h2 id=\"reports-rest-title\" class=\"report-block-title\">The"));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_tap_on_a_tight_grid_picks_the_whole_day() {
+        let day_a = WerdyDay::new(2026, 11, 24).unwrap();
+        let day_b = WerdyDay::new(2026, 11, 25).unwrap();
+        let fajr_a = toggle_whole_day(None, "fajr", day_a);
+        assert_eq!(fajr_a.as_ref().map(|choice| choice.day), Some(day_a));
+        // Any prayer of that day is the same column, so it closes the day.
+        assert_eq!(toggle_whole_day(fajr_a.clone(), "isha", day_a), None);
+        let day_b_choice = toggle_whole_day(fajr_a, "isha", day_b);
+        assert_eq!(day_b_choice.map(|choice| choice.day), Some(day_b));
+
+        let days = [day_a, day_b];
+        assert_eq!(neighbour_days(&days, day_a), (None, Some(day_b)));
+        assert_eq!(neighbour_days(&days, day_b), (Some(day_a), None));
+        let outside = WerdyDay::new(2026, 11, 10).unwrap();
+        assert_eq!(neighbour_days(&days, outside), (None, None));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_whole_day_names_every_prayer_once_with_its_own_mark() {
+        let day = WerdyDay::new(2026, 11, 25).unwrap();
+        let mut app = AppState::start(
+            &MemoryStore::default(),
+            WerdyDay::new(2026, 11, 20).unwrap(),
+            Vec::new(),
+        );
+        app.toggle_set("five_prayers").unwrap();
+        app.today = WerdyDay::new(2026, 11, 30).unwrap();
+        app.report_period = Period::Month;
+        let report = app.report().unwrap();
+        let texts = Rc::new(crate::i18n::Texts::load());
+        let i18n = I18n::for_tests(texts, crate::i18n::Language::English);
+        let cell = |dot, added_later| PrayerDay {
+            day,
+            dot,
+            unmarked: false,
+            congregation: false,
+            noted: false,
+            added_later,
+            deed_id: None,
+        };
+        let (fajr, dhuhr) = (cell(DayDot::Done, false), cell(DayDot::Missed, true));
+        let strip = prayer_strip(
+            &i18n,
+            &report,
+            &[("fajr", &fajr), ("dhuhr", &dhuhr)],
+            Some(day),
+        )
+        .unwrap();
+        assert_eq!(strip.day, day);
+        let prayers: Vec<_> = strip
+            .prayers
+            .iter()
+            .map(|(kind, text)| (*kind, text.replace(['\u{2068}', '\u{2069}'], "")))
+            .collect();
+        assert_eq!(
+            prayers,
+            [
+                ("done", "Fajr: Done".to_owned()),
+                ("missed", "Dhuhr: Missed".to_owned())
+            ]
+        );
+        assert!(!strip.detail.is_empty(), "a late mark is still said");
+        assert!(prayer_strip(&i18n, &report, &[], Some(day)).is_none());
     }
 
     #[test]
@@ -2003,10 +2233,11 @@ mod tests {
                 added_later: false,
                 deed_id: None,
             };
-            let prayer = prayer_cell_strip(&i18n, &report, "fajr", &cell, Some(marked_day));
+            let prayer =
+                prayer_strip(&i18n, &report, &[("fajr", &cell)], Some(marked_day)).unwrap();
             assert_eq!(prayer.day, marked_day);
-            assert!(prayer.prayer_status.is_some());
-            assert_eq!(prayer.prayer_kind, Some("done"));
+            assert!(prayer.prayers.len() == 1);
+            assert_eq!(prayer.prayers[0].0, "done");
             assert!(
                 prayer
                     .score_text
@@ -2091,21 +2322,15 @@ mod tests {
         let fajr_a_cell = find_prayer_cell(&day_rows, &fajr_a_choice).unwrap();
         assert_eq!(fajr_a_cell.day, day_a);
         assert_eq!(fajr_a_cell.dot, DayDot::Done);
-        let fajr_a_strip = prayer_cell_strip(
+        let fajr_a_strip = prayer_strip(
             &i18n,
             &report,
-            &fajr_a_choice.slot,
-            fajr_a_cell,
+            &[(fajr_a_choice.slot.as_str(), fajr_a_cell)],
             first_marked,
-        );
-        assert_eq!(fajr_a_strip.prayer_kind, Some("done"));
-        assert!(
-            fajr_a_strip
-                .prayer_status
-                .as_deref()
-                .unwrap()
-                .contains("Fajr")
-        );
+        )
+        .unwrap();
+        assert_eq!(fajr_a_strip.prayers[0].0, "done");
+        assert!(fajr_a_strip.prayers[0].1.contains("Fajr"));
 
         let dhuhr_a_choice = SelectedPrayerCell {
             slot: "dhuhr".to_owned(),
@@ -2114,21 +2339,15 @@ mod tests {
         let dhuhr_a_cell = find_prayer_cell(&day_rows, &dhuhr_a_choice).unwrap();
         assert_eq!(dhuhr_a_cell.day, day_a);
         assert_eq!(dhuhr_a_cell.dot, DayDot::Missed);
-        let dhuhr_a_strip = prayer_cell_strip(
+        let dhuhr_a_strip = prayer_strip(
             &i18n,
             &report,
-            &dhuhr_a_choice.slot,
-            dhuhr_a_cell,
+            &[(dhuhr_a_choice.slot.as_str(), dhuhr_a_cell)],
             first_marked,
-        );
-        assert_eq!(dhuhr_a_strip.prayer_kind, Some("missed"));
-        assert!(
-            dhuhr_a_strip
-                .prayer_status
-                .as_deref()
-                .unwrap()
-                .contains("Dhuhr")
-        );
+        )
+        .unwrap();
+        assert_eq!(dhuhr_a_strip.prayers[0].0, "missed");
+        assert!(dhuhr_a_strip.prayers[0].1.contains("Dhuhr"));
 
         let fajr_b_choice = SelectedPrayerCell {
             slot: "fajr".to_owned(),
@@ -2137,21 +2356,15 @@ mod tests {
         let fajr_b_cell = find_prayer_cell(&day_rows, &fajr_b_choice).unwrap();
         assert_eq!(fajr_b_cell.day, day_b);
         assert_eq!(fajr_b_cell.dot, DayDot::Partial);
-        let fajr_b_strip = prayer_cell_strip(
+        let fajr_b_strip = prayer_strip(
             &i18n,
             &report,
-            &fajr_b_choice.slot,
-            fajr_b_cell,
+            &[(fajr_b_choice.slot.as_str(), fajr_b_cell)],
             first_marked,
-        );
-        assert_eq!(fajr_b_strip.prayer_kind, Some("partial"));
-        assert!(
-            fajr_b_strip
-                .prayer_status
-                .as_deref()
-                .unwrap()
-                .contains("Fajr")
-        );
+        )
+        .unwrap();
+        assert_eq!(fajr_b_strip.prayers[0].0, "partial");
+        assert!(fajr_b_strip.prayers[0].1.contains("Fajr"));
 
         assert_eq!(
             find_prayer_cell(

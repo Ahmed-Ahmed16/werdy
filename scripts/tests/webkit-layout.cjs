@@ -105,6 +105,10 @@ async function checkReportRows(page, section) {
   const block = page.locator(section);
   const buttons = block.locator(".report-slot-button");
   const expanded = block.locator('.report-slot-button[aria-expanded="true"]');
+  // The long lists start folded, and stay open once opened (decision 0083).
+  const closed = block.locator('.report-fold[aria-expanded="false"]');
+  await block.locator(".report-fold").waitFor();
+  if (await closed.count()) await closed.tap();
   await buttons.first().waitFor();
   if (await buttons.evaluateAll(rows => rows.some(row => {
     const box = row.getBoundingClientRect();

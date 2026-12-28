@@ -2752,6 +2752,13 @@ main[tabindex="-1"]:focus {
 
 .reports .report-surface { scroll-margin-block-start: var(--gap-s); }
 
+/* Reports reads a step larger, as Today does (decision 0083). */
+.reports {
+  --size-caption-small: 0.8125rem;
+  --size-caption: 0.9375rem;
+  --size-label: 1rem;
+}
+
 .reports .report-surface:focus-visible {
   outline: var(--stroke-strong) solid var(--primary);
   outline-offset: var(--stroke-thin);
@@ -2784,6 +2791,8 @@ main[tabindex="-1"]:focus {
 }
 
 .period-chips {
+  /* The usual size, so five words stay on one row on a 320px phone. */
+  --size-label: 0.9375rem;
   display: flex;
   flex-wrap: wrap;
   gap: var(--gap-xs);
@@ -2879,10 +2888,62 @@ main[tabindex="-1"]:focus {
   padding: var(--gap-m);
 }
 
-/* Prayers then sunnah, above every other block (issue 244). */
+/* The answer, then prayers and sunnah, above every other block (issue 244,
+   decision 0083). */
 
-.report-prayers-first {
-  margin-block-end: var(--gap-m);
+.report-answer .report-headline {
+  gap: var(--gap-xs);
+}
+
+/* A long list folds under its own heading. */
+
+.report-folding {
+  gap: 0;
+  padding-block: var(--gap-xs);
+}
+
+.report-fold {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gap-s);
+  inline-size: 100%;
+  min-height: var(--touch-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+
+.report-fold-arrow {
+  display: grid;
+  color: var(--primary);
+  transform: rotate(90deg);
+}
+
+.report-fold-arrow:dir(rtl) {
+  transform: rotate(-90deg);
+}
+
+.report-fold[aria-expanded="true"] .report-fold-arrow {
+  transform: rotate(-90deg);
+}
+
+.report-fold[aria-expanded="true"] .report-fold-arrow:dir(rtl) {
+  transform: rotate(90deg);
+}
+
+.report-fold-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+  padding-block-end: var(--gap-s);
+}
+
+.report-fold-list[hidden] {
+  display: none;
 }
 
 .report-score-heading {
@@ -3325,6 +3386,32 @@ button.report-day-bar:focus-visible {
   color: var(--text-muted);
 }
 
+/* A whole day: its prayers share a wrapping row, so the strip stays short. */
+.report-day-strip[data-steps="true"] .report-day-strip-info {
+  flex: 1 1 100%;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--gap-xs);
+}
+
+.report-day-strip[data-steps="true"] .report-day-strip-head {
+  flex-basis: 100%;
+  min-block-size: var(--mark-touch);
+  align-items: center;
+  padding-inline-end: var(--mark-touch);
+}
+
+/* The day buttons fill the row on a 320px phone, so close sits in the corner. */
+.report-day-strip[data-steps="true"] {
+  position: relative;
+}
+
+.report-day-strip[data-steps="true"] .report-day-strip-close {
+  position: absolute;
+  inset-block-start: var(--gap-xs);
+  inset-inline-end: var(--gap-xs);
+}
+
 .report-legend {
   display: flex;
   flex-wrap: wrap;
@@ -3617,6 +3704,15 @@ button.report-dot-button:focus-visible {
 .report-prayer-grid[data-density="dense"] {
   gap: var(--bar-gap);
   padding: var(--gap-xs);
+}
+
+/* The squares are tiny, so each takes the taps of the gap around it and the
+   whole column picks its day. */
+.report-prayer-grid[data-density="dense"] .report-dot-button::after {
+  content: "";
+  position: absolute;
+  inset-block: calc(-1 * var(--gap-s));
+  inset-inline: calc(-1 * var(--bar-gap));
 }
 
 .report-prayer-grid[data-density="dense"] .report-grid-date {

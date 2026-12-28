@@ -50,7 +50,10 @@ pub fn jump_to_deed(deed: werdy_core::DeedId) {
         r#"
         const row = document.querySelector('[aria-labelledby="deed-name-{}"]');
         if (row) {{
-            const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            // A section still closing scrolls the page too, which would stop a
+            // smooth scroll halfway.
+            const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                || document.querySelector('.slot[data-folding="true"]');
             row.setAttribute("tabindex", "-1");
             row.focus({{ preventScroll: true }});
             row.scrollIntoView({{ block: "start", behavior: still ? "auto" : "smooth" }});

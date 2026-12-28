@@ -2,6 +2,15 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0083 (2026-12-28): Reports answers first, then shows the detail
+The first card holds the score, its change from the last period and the most missed deed. The prayer grid follows, then the streak card, then the jump buttons and the rest. The streak keeps its switch (0068); only its place moves. Today's counts, which are not in the period's score, move to the top of the overview.
+
+Four long lists start folded under their headings: strongest and weakest, deeds by prayer time, habits across the prayers, and by category. A list the person opens stays open while they look at other periods, until they leave Reports. The three tiles for the rest of the deeds stay in view, since they are short.
+
+In a grid with more than ten day columns, such as 30 days, a tap picks the whole day and lists every prayer of it, with buttons for the day before and after. A week keeps one tap for one prayer. Reports' small text is a step larger, as Today's is (0082).
+
+Every number is worked out as before. Why: the owner picked the new Reports on 2026-12-28. The first number sat under the tabs and the streak card, the most missed deed was more than a screen down, a week was 4.6 screens long, and a square of the 30 day grid was 8 px wide. Left out from the prototype: sliding a finger along the grid, since the two buttons do the same with less to go wrong. Revisit: if people do not find the folded lists.
+
 ## 0082 (2026-12-28): Today gets to the deeds sooner and answers each tap
 The count of open deeds sits beside the slot chips in one bar that stays at the top. A tap on it opens the section of the first open deed, if it is folded, and brings that row up under the bar. It shows only on today's own sheet: a past day counts missed deeds, and a watched sheet is not the reader's day. At zero it keeps its place with a check.
 

@@ -92,8 +92,8 @@ pub(super) struct InlineDayStripContent {
     pub(super) score_text: Option<String>,
     pub(super) band: Option<Band>,
     pub(super) detail: String,
-    pub(super) prayer_status: Option<String>,
-    pub(super) prayer_kind: Option<&'static str>,
+    /// Each prayer to name: how its mark draws, and the prayer with its mark.
+    pub(super) prayers: Vec<(&'static str, String)>,
     pub(super) open_label: String,
 }
 
@@ -127,6 +127,33 @@ pub(super) fn toggle_prayer_selection(
             day,
         })
     }
+}
+
+/// Toggles a whole day of a tight grid, where the squares are too small to
+/// pick one prayer. Any prayer of the open day closes it.
+pub(super) fn toggle_whole_day(
+    current: Option<SelectedPrayerCell>,
+    slot: &str,
+    day: WerdyDay,
+) -> Option<SelectedPrayerCell> {
+    let open = current.filter(|selected| selected.day == day);
+    let slot = open
+        .as_ref()
+        .map_or(slot, |selected| selected.slot.as_str())
+        .to_owned();
+    toggle_prayer_selection(open, &slot, day)
+}
+
+/// The days before and after `day` in the period, if it has them.
+pub(super) fn neighbour_days(
+    days: &[WerdyDay],
+    day: WerdyDay,
+) -> (Option<WerdyDay>, Option<WerdyDay>) {
+    let Some(at) = days.iter().position(|other| *other == day) else {
+        return (None, None);
+    };
+    let before = at.checked_sub(1).and_then(|index| days.get(index));
+    (before.copied(), days.get(at.saturating_add(1)).copied())
 }
 
 pub(super) fn day_in_bounds(
@@ -224,8 +251,7 @@ pub(super) fn day_bar_strip(
             score_text: None,
             band: None,
             detail,
-            prayer_status: None,
-            prayer_kind: None,
+            prayers: Vec::new(),
             open_label: i18n.t("reports-open-today"),
         });
     }
@@ -253,31 +279,38 @@ pub(super) fn day_bar_strip(
         score_text: Some(score_text),
         band,
         detail,
-        prayer_status: None,
-        prayer_kind: None,
+        prayers: Vec::new(),
         open_label: i18n.t("reports-open-day"),
     })
 }
 
-/// Builds the inline day strip content for a tapped cell in the prayer grid.
-pub(super) fn prayer_cell_strip(
+/// Builds the inline day strip content for the prayers picked in the grid:
+/// one cell, or every prayer of a day. The cells share one day. `None` when
+/// nothing is picked.
+pub(super) fn prayer_strip(
     i18n: &I18n,
     report: &Report,
-    slot: &str,
-    cell: &PrayerDay,
+    picked: &[(&str, &PrayerDay)],
     first_marked: Option<WerdyDay>,
-) -> InlineDayStripContent {
-    let before = cell.unmarked && before_logging(cell.day, first_marked);
-    let (kind, status_key) = prayer_dot_style(cell.dot, cell.unmarked, cell.congregation, before);
-    let prayer_name = i18n.t(&format!("slot-{slot}"));
-    let prayer_status = i18n.t_with(
-        "reports-prayer-status",
-        &[
-            ("prayer", FluentValue::from(prayer_name)),
-            ("status", FluentValue::from(i18n.t(status_key))),
-        ],
-    );
-    let (score_text, band) = match day_entry(report, cell.day) {
+) -> Option<InlineDayStripContent> {
+    let day = picked.first()?.1.day;
+    let prayers = picked
+        .iter()
+        .map(|(slot, cell)| {
+            let before = cell.unmarked && before_logging(cell.day, first_marked);
+            let (kind, status_key) =
+                prayer_dot_style(cell.dot, cell.unmarked, cell.congregation, before);
+            let status = i18n.t_with(
+                "reports-prayer-status",
+                &[
+                    ("prayer", FluentValue::from(i18n.t(&format!("slot-{slot}")))),
+                    ("status", FluentValue::from(i18n.t(status_key))),
+                ],
+            );
+            (kind, status)
+        })
+        .collect();
+    let (score_text, band) = match day_entry(report, day) {
         Some((score, band)) => (
             Some(
                 score
@@ -289,22 +322,21 @@ pub(super) fn prayer_cell_strip(
         None => (None, None),
     };
     let mut detail = String::new();
-    if cell.noted || report.noted_days.contains(&cell.day) {
+    if picked.iter().any(|(_, cell)| cell.noted) || report.noted_days.contains(&day) {
         detail = append_detail(i18n, detail, &i18n.t("reports-note"));
     }
-    if cell.added_later || report.late_noted_days.contains(&cell.day) {
+    if picked.iter().any(|(_, cell)| cell.added_later) || report.late_noted_days.contains(&day) {
         detail = append_detail(i18n, detail, &i18n.t("mark-added-later"));
     }
-    InlineDayStripContent {
-        day: cell.day,
-        date_label: short_date(i18n, cell.day),
+    Some(InlineDayStripContent {
+        day,
+        date_label: short_date(i18n, day),
         score_text,
         band,
         detail,
-        prayer_status: Some(prayer_status),
-        prayer_kind: Some(kind),
+        prayers,
         open_label: i18n.t("reports-open-day"),
-    }
+    })
 }
 
 pub(super) fn entry_label(
