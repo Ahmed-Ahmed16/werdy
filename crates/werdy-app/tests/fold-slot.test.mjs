@@ -51,6 +51,7 @@ function page({ top = 300, height = 100, reduced = false, atEnd = false, onWait,
     context.window.matchMedia = () => ({ matches: reduced });
     context.window.scrollBy = ({ top: delta, behavior }) => {
         assert.equal(behavior, "instant");
+        assert.ok(Number.isInteger(delta), "Safari may drop part of a pixel");
         scrolled += delta;
         scrolls.push(delta);
     };
@@ -66,7 +67,7 @@ test("the rows close step by step and the page scrolls with them", async () => {
     assert.equal(view.properties.get("--fold-height"), "0px");
     assert.ok(view.scrolls.length > 1, "a single jump is not gentle");
     // Exactly the height that left, so what is below stays where it was.
-    assert.ok(Math.abs(total(view.scrolls) + 100) < 0.001);
+    assert.equal(total(view.scrolls), -100);
     assert.ok(view.anchors.slice(0, -1).every(value => value === "none"));
     assert.equal(view.body.style.overflowAnchor, "");
 });
@@ -75,7 +76,7 @@ test("reduced motion closes the rows at once, still holding the place", async ()
     const view = page({ reduced: true });
     assert.equal(await view.run("slot-fajr"), true);
     assert.equal(view.scrolls.length, 1);
-    assert.ok(Math.abs(total(view.scrolls) + 100) < 0.001);
+    assert.equal(total(view.scrolls), -100);
 });
 
 test("at the end of the page the browser has scrolled already", async () => {
@@ -113,7 +114,7 @@ test("a newer run of the same section takes over", async () => {
     const second = view.run("slot-fajr");
     assert.equal(await first, false);
     assert.equal(await second, true);
-    assert.ok(Math.abs(total(view.scrolls) + 100) < 0.001);
+    assert.equal(total(view.scrolls), -100);
 });
 
 test("a section that has left the page is already folded", async () => {

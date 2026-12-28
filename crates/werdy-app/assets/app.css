@@ -3401,6 +3401,10 @@ button.report-day-bar:focus-visible {
   padding-inline-end: var(--mark-touch);
 }
 
+.report-day-strip-actions .icon-button[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
 /* The day buttons fill the row on a 320px phone, so close sits in the corner. */
 .report-day-strip[data-steps="true"] {
   position: relative;

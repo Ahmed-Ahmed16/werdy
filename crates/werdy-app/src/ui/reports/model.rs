@@ -129,20 +129,9 @@ pub(super) fn toggle_prayer_selection(
     }
 }
 
-/// Toggles a whole day of a tight grid, where the squares are too small to
-/// pick one prayer. Any prayer of the open day closes it.
-pub(super) fn toggle_whole_day(
-    current: Option<SelectedPrayerCell>,
-    slot: &str,
-    day: WerdyDay,
-) -> Option<SelectedPrayerCell> {
-    let open = current.filter(|selected| selected.day == day);
-    let slot = open
-        .as_ref()
-        .map_or(slot, |selected| selected.slot.as_str())
-        .to_owned();
-    toggle_prayer_selection(open, &slot, day)
-}
+/// The slot of a selection that is a whole day, in a tight grid whose squares
+/// are too small to pick one prayer. No prayer has this name.
+pub(super) const WHOLE_DAY: &str = "";
 
 /// The days before and after `day` in the period, if it has them.
 pub(super) fn neighbour_days(

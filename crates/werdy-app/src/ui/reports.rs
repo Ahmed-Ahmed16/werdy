@@ -23,12 +23,12 @@ use crate::state::{AppState, Screen};
 pub(super) mod model;
 
 use model::{
-    InlineDayStripContent, SelectedPrayerCell, ShareCell, band_name, change_line, day_bar_strip,
-    day_in_bounds, deed_name, detail_label, entry_is_noted, entry_label, find_prayer_cell,
-    from_first_record, grid_density, habit_name_key, neighbour_days, percent_text, prayer_deeds,
-    prayer_dot_style, prayer_strip, range_text, retain_selected_day, retain_selected_prayer,
-    series_label, share_cell, short_date, toggle_day_selection, toggle_prayer_selection,
-    toggle_slot_selection, toggle_whole_day, trend_sign,
+    InlineDayStripContent, SelectedPrayerCell, ShareCell, WHOLE_DAY, band_name, change_line,
+    day_bar_strip, day_in_bounds, deed_name, detail_label, entry_is_noted, entry_label,
+    find_prayer_cell, from_first_record, grid_density, habit_name_key, neighbour_days,
+    percent_text, prayer_deeds, prayer_dot_style, prayer_strip, range_text, retain_selected_day,
+    retain_selected_prayer, series_label, share_cell, short_date, toggle_day_selection,
+    toggle_prayer_selection, toggle_slot_selection, trend_sign,
 };
 
 const PERIODS: [(Period, &str); 5] = [
@@ -350,7 +350,8 @@ fn InlineDayStrip(
             "data-steps": if steps.is_some() { "true" } else { "false" },
             role: "region",
             aria_label: i18n.t("reports-day-strip-label"),
-            div { class: "report-day-strip-info",
+            // Said aloud when a day button changes the day.
+            div { class: "report-day-strip-info", aria_live: "polite",
                 div { class: "report-day-strip-head",
                     strong { class: "report-day-strip-date", "{content.date_label}" }
                     if let Some(score_text) = content.score_text {
@@ -379,7 +380,7 @@ fn InlineDayStrip(
                         r#type: "button",
                         class: "icon-button",
                         aria_label: i18n.t("reports-day-before"),
-                        disabled: before.is_none(),
+                        aria_disabled: before.is_none(),
                         onclick: move |_| if let Some(day) = before { on_step.call(day) },
                         ChevronBack {}
                     }
@@ -387,7 +388,7 @@ fn InlineDayStrip(
                         r#type: "button",
                         class: "icon-button",
                         aria_label: i18n.t("reports-day-after"),
-                        disabled: after.is_none(),
+                        aria_disabled: after.is_none(),
                         onclick: move |_| if let Some(day) = after { on_step.call(day) },
                         ChevronForward {}
                     }
@@ -774,12 +775,16 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
     } else {
         Vec::new()
     };
-    let slots: Vec<String> = day_rows.iter().map(|(slot, _)| slot.clone()).collect();
-    let active = retain_selected_prayer(selected.read().as_ref(), by_day, &report.days, &slots);
     let columns = layout.columns.len();
     let density = grid_density(columns);
     // Tight squares are too small to hit one by one, so a tap picks the day.
     let whole_day = by_day && density == "dense";
+    let slots: Vec<String> = if whole_day {
+        vec![WHOLE_DAY.to_owned()]
+    } else {
+        day_rows.iter().map(|(slot, _)| slot.clone()).collect()
+    };
+    let active = retain_selected_prayer(selected.read().as_ref(), by_day, &report.days, &slots);
     let strip = active.as_ref().and_then(|choice| {
         let picked: Vec<(&str, &PrayerDay)> = if whole_day {
             day_rows
@@ -801,10 +806,6 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
         .as_ref()
         .filter(|_| whole_day)
         .map(|choice| neighbour_days(&report.days, choice.day));
-    let step_slot = active
-        .as_ref()
-        .map(|choice| choice.slot.clone())
-        .unwrap_or_default();
     let cells = || grid.iter().flat_map(|row| row.days.iter());
     let congregation = cells().any(|cell| cell.congregation);
     let before = cells().any(|cell| cell.unmarked && before_logging(cell.day, first_marked));
@@ -852,7 +853,7 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
                                 on_select: move |day| {
                                     let current = active_for_tap.clone();
                                     selected.set(if whole_day {
-                                        toggle_whole_day(current, &slot_for_tap, day)
+                                        toggle_prayer_selection(current, WHOLE_DAY, day)
                                     } else {
                                         toggle_prayer_selection(current, &slot_for_tap, day)
                                     });
@@ -876,7 +877,7 @@ fn PrayersBlock(report: Rc<Report>, first_marked: Option<WerdyDay>) -> Element {
                     on_close: move |()| selected.set(None),
                     steps,
                     on_step: move |day| selected.set(Some(SelectedPrayerCell {
-                        slot: step_slot.clone(),
+                        slot: WHOLE_DAY.to_owned(),
                         day,
                     })),
                 }
@@ -1734,12 +1735,18 @@ mod tests {
     fn a_tap_on_a_tight_grid_picks_the_whole_day() {
         let day_a = WerdyDay::new(2026, 11, 24).unwrap();
         let day_b = WerdyDay::new(2026, 11, 25).unwrap();
-        let fajr_a = toggle_whole_day(None, "fajr", day_a);
-        assert_eq!(fajr_a.as_ref().map(|choice| choice.day), Some(day_a));
-        // Any prayer of that day is the same column, so it closes the day.
-        assert_eq!(toggle_whole_day(fajr_a.clone(), "isha", day_a), None);
-        let day_b_choice = toggle_whole_day(fajr_a, "isha", day_b);
-        assert_eq!(day_b_choice.map(|choice| choice.day), Some(day_b));
+        let picked = toggle_prayer_selection(None, WHOLE_DAY, day_a);
+        assert_eq!(picked.as_ref().map(|choice| choice.day), Some(day_a));
+        assert_eq!(
+            toggle_prayer_selection(picked.clone(), WHOLE_DAY, day_a),
+            None
+        );
+        // A picked day names no prayer, so the week grid shows none for it.
+        let slots = ["fajr".to_owned(), "isha".to_owned()];
+        assert_eq!(
+            retain_selected_prayer(picked.as_ref(), true, &[day_a, day_b], &slots),
+            None
+        );
 
         let days = [day_a, day_b];
         assert_eq!(neighbour_days(&days, day_a), (None, Some(day_b)));
