@@ -5445,7 +5445,8 @@ button.report-dot-button:focus-visible {
     "bar bar";
   align-content: center;
   column-gap: var(--gap-s);
-  line-height: var(--line-height-body);
+  /* Short labels, so a shorter line than body text keeps the deeds near. */
+  line-height: 1.4;
   padding: 0;
   border: 0;
   background: transparent;
@@ -5501,7 +5502,7 @@ button.report-dot-button:focus-visible {
   background: transparent;
   color: var(--text-muted);
   font-size: var(--size-caption);
-  line-height: var(--line-height-body);
+  line-height: 1.4;
   text-align: start;
 }
 

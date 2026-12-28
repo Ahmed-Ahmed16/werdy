@@ -20,11 +20,11 @@ function page({ top = 300, height = 100, reduced = false, onWait, frame } = {}) 
         },
     };
     const slot = { isConnected: true, dataset: { folding: "true" }, querySelector: () => rows };
-    const root = { style: { overflowAnchor: "" } };
+    const body = { style: { overflowAnchor: "" } };
     const anchors = [];
     let now = 0;
     const context = vm.createContext({
-        document: { getElementById: id => (id === "slot-fajr" ? slot : null), documentElement: root },
+        document: { getElementById: id => (id === "slot-fajr" ? slot : null), body },
         setTimeout: (callback, delay) => {
             assert.equal(delay, 600);
             onWait?.(slot);
@@ -34,7 +34,7 @@ function page({ top = 300, height = 100, reduced = false, onWait, frame } = {}) 
             now += 100;
             frame?.(slot);
             callback(now);
-            anchors.push(root.style.overflowAnchor);
+            anchors.push(body.style.overflowAnchor);
         }),
     });
     context.window = context;
@@ -45,7 +45,7 @@ function page({ top = 300, height = 100, reduced = false, onWait, frame } = {}) 
         scrolls.push(delta);
     };
     const run = slotId => vm.runInContext(`(async slotId => {\n${script}\n})(${JSON.stringify(slotId)})`, context);
-    return { run, slot, root, properties, scrolls, anchors };
+    return { run, slot, body, properties, scrolls, anchors };
 }
 
 const total = scrolls => scrolls.reduce((sum, delta) => sum + delta, 0);
@@ -58,7 +58,7 @@ test("the rows close step by step and the page scrolls with them", async () => {
     // Exactly the height that left, so what is below stays where it was.
     assert.equal(total(view.scrolls), -100);
     assert.ok(view.anchors.slice(0, -1).every(value => value === "none"));
-    assert.equal(view.root.style.overflowAnchor, "");
+    assert.equal(view.body.style.overflowAnchor, "");
 });
 
 test("reduced motion closes the rows at once, still holding the place", async () => {
@@ -86,7 +86,7 @@ test("a section opened again while closing keeps its rows", async () => {
     const view = page({ frame: slot => { if (++frames === 2) slot.dataset.folding = "false"; } });
     assert.equal(await view.run("slot-fajr"), false);
     assert.equal(view.properties.size, 0);
-    assert.equal(view.root.style.overflowAnchor, "");
+    assert.equal(view.body.style.overflowAnchor, "");
 });
 
 test("a newer run of the same section takes over", async () => {

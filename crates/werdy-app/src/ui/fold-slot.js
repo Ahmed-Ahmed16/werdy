@@ -18,15 +18,15 @@ if (!wanted()) return false;
 const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const { top, height } = rows.getBoundingClientRect();
 const onScreen = top < window.innerHeight;
-const page = document.documentElement;
-// The browser's own scroll anchoring would move the page a second time.
-page.style.overflowAnchor = "none";
+// The browser's own scroll anchoring would move the page a second time. It is
+// switched off on the body: Chrome ignores it on the root element.
+document.body.style.overflowAnchor = "none";
 
 return await new Promise(resolve => {
     let start;
     let scrolled = 0;
     const end = folded => {
-        page.style.overflowAnchor = "";
+        document.body.style.overflowAnchor = "";
         if (!folded) rows.style.removeProperty("--fold-height");
         resolve(folded);
     };
