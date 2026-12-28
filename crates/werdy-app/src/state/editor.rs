@@ -139,23 +139,64 @@ impl std::fmt::Display for EditorError {
 
 impl std::error::Error for EditorError {}
 
-/// A rule change made in the editor: the rule it opened with and the rule it
-/// saved. Sync still sends whole rules, so a phone that pushes late can win
-/// for a whole rule on the server.
+/// A change this screen made to a deed: a rule saved in the editor, with the
+/// rule the editor opened with, an archive or a restore. Each goes onto the
+/// stored deed, so what changed there meanwhile stays (#411, #567). Sync still
+/// sends whole rules, so a phone that pushes late can win for a whole rule on
+/// the server.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct RuleEdit {
-    day: WerdyDay,
-    before: DeedRule,
-    after: DeedRule,
+pub(super) enum DeedEdit {
+    Rule {
+        day: WerdyDay,
+        before: Box<DeedRule>,
+        after: Box<DeedRule>,
+    },
+    Archive {
+        day: WerdyDay,
+        /// The screen also showed another active copy of this starter.
+        duplicate: bool,
+    },
+    Restore {
+        day: WerdyDay,
+    },
 }
 
-impl RuleEdit {
+impl DeedEdit {
     /// `deed` with this edit on it. A deed that now starts after the edit
     /// takes it from its first day.
     pub(super) fn apply_to(&self, deed: &Deed) -> Deed {
-        let day = self.day.max(deed.created_on());
-        deed.with_field_edit(day, &self.before, &self.after)
-            .unwrap_or_else(|| deed.clone())
+        let mut edited = deed.clone();
+        match self {
+            Self::Rule { day, before, after } => {
+                let day = (*day).max(deed.created_on());
+                return deed.with_field_edit(day, before, after).unwrap_or(edited);
+            }
+            // Refused when the deed is archived already, or was restored on a
+            // later day. That change is newer, so it stays.
+            Self::Archive { day, .. } => {
+                edited.archive((*day).max(deed.created_on())).ok();
+            }
+            Self::Restore { day } => {
+                if let Some(start) = deed.archived_from() {
+                    // Cannot fail: the day is not before the archive start.
+                    edited.restore((*day).max(start)).ok();
+                }
+            }
+        }
+        edited
+    }
+
+    /// Whether this edit goes onto the kept deed when duplicate repair has
+    /// folded the edited copy into it. Archiving one of two copies on the
+    /// screen removed a duplicate, which the repair has done already.
+    pub(super) fn follows_a_fold(&self) -> bool {
+        !matches!(
+            self,
+            Self::Archive {
+                duplicate: true,
+                ..
+            }
+        )
     }
 }
 
@@ -166,9 +207,9 @@ pub(super) enum DeedChange {
         deed: Box<Deed>,
         name: DeedName,
         created: bool,
-        /// The editor's rule edits, when nothing else is pending for this
-        /// deed. Only these then go onto the stored deed. `None` writes `deed`.
-        edits: Option<Vec<RuleEdit>>,
+        /// This screen's edits, when nothing else is pending for this deed.
+        /// Only these then go onto the stored deed. `None` writes `deed`.
+        edits: Option<Vec<DeedEdit>>,
     },
     FridaySelectionEdit {
         before: Box<Deed>,
@@ -281,10 +322,10 @@ impl AppState {
             // Keep what changed elsewhere since the editor opened.
             let rule = match (&draft.opened, old_rule) {
                 (Some(opened), Some(current)) => {
-                    edit = Some(RuleEdit {
+                    edit = Some(DeedEdit::Rule {
                         day: self.today,
-                        before: opened.rule.clone(),
-                        after: rule.clone(),
+                        before: Box::new(opened.rule.clone()),
+                        after: Box::new(rule.clone()),
                     });
                     current.with_edit(&opened.rule, &rule)
                 }
@@ -360,35 +401,16 @@ impl AppState {
         {
             self.set_deed_reminder(id, draft.reminder);
         }
-        if (created || rule_changed)
-            && let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
-        {
-            let edits = match (self.deed_changes.get(&id), edit) {
-                (None, Some(edit)) => Some(vec![edit]),
-                (
-                    Some(DeedChange::Upsert {
-                        edits: Some(earlier),
-                        ..
-                    }),
-                    Some(edit),
-                ) => Some(earlier.iter().cloned().chain([edit]).collect()),
-                _ => None,
-            };
-            self.deed_changes.insert(
-                id,
-                DeedChange::Upsert {
-                    deed: Box::new(deed.clone()),
-                    name,
-                    created,
-                    edits,
-                },
-            );
+        if created || rule_changed {
+            self.record_change(id, created, edit);
         }
         Ok(id)
     }
 
     pub fn archive_deed(&mut self, id: DeedId) -> Result<(), EditorError> {
         self.check_deed_editable(id)?;
+        // Read before the archive: whether this removes one of two copies.
+        let duplicate = self.starter_restore_conflicts(id);
         let deed = self
             .data
             .deeds
@@ -397,7 +419,8 @@ impl AppState {
             .ok_or(EditorError::MissingDeed)?;
         deed.archive(self.today)
             .map_err(|_| EditorError::RuleChange)?;
-        self.record_upsert(id);
+        let day = self.today;
+        self.record_change(id, false, Some(DeedEdit::Archive { day, duplicate }));
         Ok(())
     }
 
@@ -414,7 +437,8 @@ impl AppState {
             .ok_or(EditorError::MissingDeed)?;
         deed.restore(self.today)
             .map_err(|_| EditorError::RuleChange)?;
-        self.record_upsert(id);
+        let day = self.today;
+        self.record_change(id, false, Some(DeedEdit::Restore { day }));
         Ok(())
     }
 
@@ -482,11 +506,30 @@ impl AppState {
         Ok(())
     }
 
+    /// Records the whole deed for the next save.
     pub(super) fn record_upsert(&mut self, id: DeedId) {
-        let created = matches!(
-            self.deed_changes.get(&id),
-            Some(DeedChange::Upsert { created: true, .. })
-        );
+        self.record_change(id, false, None);
+    }
+
+    /// Records a change for the next save: as `edit` on the stored deed while
+    /// only such edits wait for it, otherwise as the whole deed.
+    fn record_change(&mut self, id: DeedId, created: bool, edit: Option<DeedEdit>) {
+        let created = created
+            || matches!(
+                self.deed_changes.get(&id),
+                Some(DeedChange::Upsert { created: true, .. })
+            );
+        let edits = match (self.deed_changes.get(&id), edit) {
+            (None, Some(edit)) => Some(vec![edit]),
+            (
+                Some(DeedChange::Upsert {
+                    edits: Some(earlier),
+                    ..
+                }),
+                Some(edit),
+            ) => Some(earlier.iter().cloned().chain([edit]).collect()),
+            _ => None,
+        };
         if let Some(deed) = self.data.deeds.iter().find(|deed| deed.id == id)
             && let Some(name) = self.data.names.get(&id)
         {
@@ -496,7 +539,7 @@ impl AppState {
                     deed: Box::new(deed.clone()),
                     name: name.clone(),
                     created,
-                    edits: None,
+                    edits,
                 },
             );
         }

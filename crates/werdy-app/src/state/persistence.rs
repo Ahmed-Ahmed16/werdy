@@ -11,6 +11,7 @@ use super::{
     AppState, DeedChange, Derived, LocationRequest, PendingSettings, Screen,
     apply_friday_selection_edit, has_history, settled_before_history,
 };
+use crate::starter::excludes_friday;
 
 /// Whether the owner's last change could be made and saved.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -354,7 +355,7 @@ impl AppState {
                 }
                 // A stale tab edited a starter copy that duplicate repair has
                 // since folded into another deed: the edit goes onto the kept
-                // deed (#526).
+                // deed (#526, #567).
                 DeedChange::Upsert {
                     edits: Some(edits), ..
                 } => {
@@ -365,18 +366,33 @@ impl AppState {
                     {
                         *existing = edits
                             .iter()
+                            .filter(|edit| edit.follows_a_fold())
                             .fold(existing.clone(), |stored, edit| edit.apply_to(&stored));
                     }
                 }
                 DeedChange::FridaySelectionEdit { before, after } => {
+                    // A folded copy's Friday rules go onto the kept deed (#567).
+                    let kept = merged.resolved_deed_id(*id);
+                    // As in the fold, a kept deed that skipped Friday once was
+                    // upgraded already, so Friday put back on it stays.
                     if let Some(existing) =
-                        merged.deeds.iter_mut().find(|existing| existing.id == *id)
+                        merged.deeds.iter_mut().find(|existing| existing.id == kept)
+                        && (kept == *id
+                            || !existing
+                                .rule_versions()
+                                .any(|(_, rule)| excludes_friday(&rule.schedule)))
                     {
                         *existing = apply_friday_selection_edit(existing, before, after).ok_or(
                             werdy_store::StoreError::Corrupt(
                                 werdy_store::Corruption::FridayDeedRules,
                             ),
                         )?;
+                    }
+                    // The records merge dropped the copy's upgrade marker, since
+                    // the kept deed did not skip Friday yet.
+                    if kept != *id && self.data.setup.friday_upgrade_handled.contains(id) {
+                        merged.setup.friday_upgrade_handled.insert(*id);
+                        merged.resolve_friday_upgrade_markers();
                     }
                 }
                 DeedChange::Delete => {
@@ -820,10 +836,36 @@ impl AppState {
             merged.setup.chosen_sets = self.data.setup.chosen_sets.clone();
         }
         self.apply_deed_changes(&mut merged)?;
+        self.move_folded_reminders(&mut merged);
         // A deed change carries this tab's periods; rebuild them from the
         // merged marks so another tab's filled window day still counts.
         super::sign_up_window::rebuild_window_archives(&mut merged);
         Ok(merged)
+    }
+
+    /// Duplicate repair may have folded a deed this screen set a reminder on
+    /// into another one. The change moves to the kept deed, unless that one
+    /// has a reminder of its own that the screen did not see (#567).
+    fn move_folded_reminders(&self, merged: &mut OwnerData) {
+        for (id, change) in &self.pending_settings.deed_reminders {
+            let kept = merged.resolved_deed_id(*id);
+            // A delete of a folded copy is not carried over, so neither is
+            // the reminder it cleared.
+            if kept == *id || matches!(self.deed_changes.get(id), Some(DeedChange::Delete)) {
+                continue;
+            }
+            let live = merged.deeds.iter().any(|deed| deed.id == kept);
+            let reminders = &mut merged.settings.reminders.deeds;
+            reminders.remove(id);
+            let own = reminders.get(&kept).copied();
+            if !live || (own.is_some() && own != change.seen) {
+                continue;
+            }
+            match change.now {
+                Some(time) => reminders.insert(kept, time),
+                None => reminders.remove(&kept),
+            };
+        }
     }
 
     /// Forgets the edits waiting for a save, once they are saved or replaced.

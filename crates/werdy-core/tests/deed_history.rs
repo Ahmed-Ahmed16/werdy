@@ -388,3 +388,68 @@ fn an_edit_moves_only_the_weekdays_it_added_or_removed() {
     assert_eq!(weekly.with_edit(&daily(), &no_tuesday), no_tuesday);
     assert_eq!(no_friday.with_edit(&daily(), &weekly), weekly);
 }
+
+#[test]
+fn a_weekday_edit_reaches_later_rules_that_still_hold_the_day() -> Result<(), Error> {
+    use Weekday::{Friday, Monday, Saturday, Sunday, Thursday, Tuesday, Wednesday};
+    let no_friday = on_days(&[Monday, Tuesday, Wednesday, Thursday, Saturday, Sunday]);
+    let no_tuesday = on_days(&[Monday, Wednesday, Thursday, Friday, Saturday, Sunday]);
+    let neither = on_days(&[Monday, Wednesday, Thursday, Saturday, Sunday]);
+    let mut deed = Deed::new(DeedId(1), day(20)?, daily());
+    // #567: the Friday upgrade queued this rule after the edit day.
+    deed.change_rule(day(22)?, no_friday)?;
+
+    let edited = deed
+        .with_field_edit(day(21)?, &daily(), &no_tuesday)
+        .ok_or(Error::RuleBeforeCreation)?;
+
+    assert_eq!(edited.rule_on(day(20)?), Some(&daily()));
+    assert_eq!(edited.rule_on(day(21)?), Some(&no_tuesday));
+    assert_eq!(edited.rule_on(day(22)?), Some(&neither));
+    Ok(())
+}
+
+#[test]
+fn a_weekday_a_later_rule_set_for_itself_stays_as_that_rule_left_it() -> Result<(), Error> {
+    use Weekday::{Friday, Monday, Saturday, Sunday, Thursday, Tuesday, Wednesday};
+    let no_tuesday = on_days(&[Monday, Wednesday, Thursday, Friday, Saturday, Sunday]);
+    let neither = on_days(&[Monday, Wednesday, Thursday, Saturday, Sunday]);
+    let weekly = DeedRule {
+        schedule: Schedule::OnceAWeek,
+        ..daily()
+    };
+    let mut deed = Deed::new(DeedId(1), day(20)?, daily());
+    deed.change_rule(day(22)?, no_tuesday.clone())?;
+    // Tuesday back on, on purpose: the edit does not return from here on.
+    deed.change_rule(day(23)?, daily())?;
+    deed.change_rule(day(24)?, on_days(&[Tuesday]))?;
+    deed.change_rule(day(25)?, weekly.clone())?;
+    deed.change_rule(day(26)?, daily())?;
+
+    let without_both = deed
+        .with_field_edit(
+            day(21)?,
+            &daily(),
+            &on_days(&[Monday, Wednesday, Thursday, Saturday, Sunday]),
+        )
+        .ok_or(Error::RuleBeforeCreation)?;
+
+    assert_eq!(without_both.rule_on(day(22)?), Some(&neither));
+    // Tuesday is this rule's own from here, Friday still follows the edit.
+    let no_friday = on_days(&[Monday, Tuesday, Wednesday, Thursday, Saturday, Sunday]);
+    assert_eq!(without_both.rule_on(day(23)?), Some(&no_friday));
+    // Removing Friday would leave Tuesday only as it is.
+    assert_eq!(without_both.rule_on(day(24)?), Some(&on_days(&[Tuesday])));
+    // Another kind of schedule is the rule's own, and ends the carry.
+    assert_eq!(without_both.rule_on(day(25)?), Some(&weekly));
+    assert_eq!(without_both.rule_on(day(26)?), Some(&daily()));
+
+    // A later rule with no day left keeps its own schedule.
+    let mut deed = Deed::new(DeedId(1), day(20)?, daily());
+    deed.change_rule(day(22)?, on_days(&[Tuesday]))?;
+    let edited = deed
+        .with_field_edit(day(21)?, &daily(), &no_tuesday)
+        .ok_or(Error::RuleBeforeCreation)?;
+    assert_eq!(edited.rule_on(day(22)?), Some(&on_days(&[Tuesday])));
+    Ok(())
+}

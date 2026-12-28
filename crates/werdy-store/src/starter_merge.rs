@@ -8,6 +8,9 @@ use werdy_core::{Deed, DeedId, DeedRule, Schedule, Weekday, WerdyDay};
 
 use crate::{DeedKey, DeedName, OwnerData, WATCHER_INSTALL_PREFIX};
 
+/// The group the Friday upgrade moves a deed into (decision 0059).
+const JUMUAH_GROUP: &str = "jumuah";
+
 impl OwnerData {
     /// Keeps one deed per starter key. A sheet set up on one device and an
     /// account set up on another each have their own copy of a starter deed,
@@ -201,12 +204,18 @@ impl OwnerData {
                     {
                         *kept_deed = revised;
                     }
-                    // The upgrade never changes a target or category, so a
-                    // change to either that day is the owner's own edit.
+                    // The upgrade never changes a target or category, and
+                    // only ever moves a slot to the Jumuah group. Any other
+                    // change that day is the owner's own edit (#567).
                     if let Some(old) = before {
+                        let slot = if rule.slot.0 == JUMUAH_GROUP {
+                            &old.slot
+                        } else {
+                            &rule.slot
+                        };
                         let owner_edit = DeedRule {
                             schedule: old.schedule.clone(),
-                            slot: old.slot.clone(),
+                            slot: slot.clone(),
                             ..rule.clone()
                         };
                         if let Some(revised) = fold_edit(kept_deed, day, old, &owner_edit) {

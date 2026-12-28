@@ -236,13 +236,57 @@ fn merged_weekdays(own: &Schedule, before: &Schedule, after: &Schedule) -> Optio
     let (own, before, after) = (weekday_set(own)?, weekday_set(before)?, weekday_set(after)?);
     let removed: BTreeSet<Weekday> = before.difference(&after).copied().collect();
     let added = after.difference(&before);
-    let days: BTreeSet<Weekday> = own.difference(&removed).chain(added).copied().collect();
+    schedule_of(own.difference(&removed).chain(added).copied().collect())
+}
+
+/// The schedule for a set of weekdays. `None` for an empty set, which can not
+/// be saved.
+fn schedule_of(days: BTreeSet<Weekday>) -> Option<Schedule> {
     if days.is_empty() {
         None
     } else if days.len() == ALL_WEEKDAYS.len() {
         Some(Schedule::EveryDay)
     } else {
         Some(Schedule::Weekdays(days))
+    }
+}
+
+/// The weekdays an edit of a rule added to or removed from its schedule, kept
+/// while later rules are rewritten.
+struct MovedDays {
+    /// The days the edited rule had before the edit.
+    current: BTreeSet<Weekday>,
+    /// The days still carried forward.
+    moved: BTreeSet<Weekday>,
+}
+
+impl MovedDays {
+    /// `None` when a schedule is not a set of weekdays, so the schedule counts
+    /// as one field.
+    fn between(current: &Schedule, edited: &Schedule) -> Option<Self> {
+        let current = weekday_set(current)?;
+        let moved = current
+            .symmetric_difference(&weekday_set(edited)?)
+            .copied()
+            .collect();
+        Some(Self { current, moved })
+    }
+
+    /// A later rule's schedule with the carried days moved on it. A day the
+    /// rule set for itself stops carrying from here on, and another kind of
+    /// schedule ends the carry. A rule with no day left keeps its schedule.
+    fn carry_to(&mut self, later: &Schedule) -> Schedule {
+        let Some(days) = weekday_set(later) else {
+            self.moved.clear();
+            return later.clone();
+        };
+        self.moved
+            .retain(|day| days.contains(day) == self.current.contains(day));
+        if self.moved.is_empty() {
+            return later.clone();
+        }
+        schedule_of(days.symmetric_difference(&self.moved).copied().collect())
+            .unwrap_or_else(|| later.clone())
     }
 }
 
@@ -300,7 +344,8 @@ impl Deed {
     /// Puts an edit that turned `before` into `after` onto this deed from
     /// `day`, changing only the fields that edit changed. A later rule takes
     /// a changed field while it still holds the value this deed had on `day`.
-    /// Later rules are never removed.
+    /// Weekdays are taken one by one, so a rule that already dropped Friday
+    /// still takes a removed Tuesday (#567). Later rules are never removed.
     /// Returns `None` for an edit before creation.
     pub fn with_field_edit(
         &self,
@@ -314,13 +359,18 @@ impl Deed {
             return Some(self.clone());
         }
         let mut carried = edited.clone();
+        let mut days = MovedDays::between(&current.schedule, &edited.schedule);
         let later = self
             .rule_versions()
             .filter(|(from, _)| *from > day)
             .map(|(from, rule)| {
                 // A field this rule set for itself stops carrying from here on.
                 carried = carried.with_changes(rule, current);
-                (from, rule.with_changes(current, &carried))
+                let mut next = rule.with_changes(current, &carried);
+                if let Some(days) = &mut days {
+                    next.schedule = days.carry_to(&rule.schedule);
+                }
+                (from, next)
             });
         self.with_rule_edits(std::iter::once((day, edited)).chain(later))
     }
