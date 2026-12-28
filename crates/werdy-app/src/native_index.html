@@ -23,6 +23,11 @@
         // Without a saved look the splash uses the default palette and follows the system.
       }
     </script>
+    <script>
+      // The webview shows a button as pressed only when something listens for
+      // touches, as iOS Safari does.
+      document.addEventListener("touchstart", () => {}, { passive: true });
+    </script>
   </head>
   <body>
     <div id="main"></div>

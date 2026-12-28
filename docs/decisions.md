@@ -2,6 +2,13 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0082 (2026-12-28): Today gets to the deeds sooner and answers each tap
+The count of open deeds sits beside the slot chips in one bar that stays at the top. A tap on it opens the section of the first open deed, if it is folded, and brings that row up under the bar. It shows only on today's own sheet: a past day counts missed deeds, and a watched sheet is not the reader's day. At zero it keeps its place with a check.
+
+Each adhkar list is one row, with its hundreds beside it. The done rest button shows only when a section has two or more deeds without a mark, since one deed has its own button on the row. A section finished by a mark stays for 600 ms and then closes over 240 ms while the page holds still, instead of jumping. A fold made by hand is still at once. A mark button gives way under the finger and its face ticks when the mark turns on, with no motion for people who ask for less. Today's small text is a step larger than on the other screens.
+
+Why: the owner compared the old and new Today on 2026-12-28 and picked the new one with both adhkar lists, the week strip and bigger text. The first deed began below the first screen, the count of open deeds scrolled away, and a finished section made the list jump. This changes how 0046 folds a finished section, not when. Revisit: if people tap the count and lose their place, or miss the done rest button when one deed is left.
+
 ## 0081 (2026-12-25): The words of a dhikr are set in Amiri, and Arabic gets a taller line
 The words of a dhikr, in the list and in the counter, use Amiri, a Naskh face made for Arabic and Quran text, with its tashkeel drawn by the font. The Arabic heading of an adhkar list uses it too, one size up. Every label, button, deed name and number stays in IBM Plex Sans Arabic. The app in Arabic uses a body line of 1.7 instead of 1.5; English keeps 1.5.
 

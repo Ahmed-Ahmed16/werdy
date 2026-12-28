@@ -85,6 +85,11 @@ textarea:focus-visible {
     "install"
     "summary"
     "sheet";
+  /* Today reads a step larger than the other screens (decision 0082). The
+     bottom bar sits outside the page and keeps its sizes. */
+  --size-caption-small: 0.8125rem;
+  --size-caption: 0.9375rem;
+  --size-label: 1rem;
 }
 
 .demo-banner {
@@ -1932,8 +1937,9 @@ main[tabindex="-1"]:focus {
   display: none;
 }
 
+/* Today is a word, not a date, so its column takes the width it needs. */
 .week-card .report-days {
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr)) auto;
   overflow-x: visible;
 }
 
@@ -1952,6 +1958,8 @@ main[tabindex="-1"]:focus {
 
 .week-card .report-today-compact {
   display: inline;
+  padding-inline: var(--gap-xs);
+  white-space: nowrap;
 }
 
 .week-card .report-link {
@@ -2149,19 +2157,50 @@ main[tabindex="-1"]:focus {
   color: var(--text-muted);
 }
 
-.slot-strip {
+/* The count of open deeds and the slot chips stay at the top as one bar. */
+.sheet-top {
   position: sticky;
   inset-block-start: 0;
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: var(--gap-xs);
   margin-inline: calc(-1 * var(--page-gutter));
+  background: var(--bg);
+}
+
+.open-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  min-height: var(--mark-touch);
+  min-width: var(--mark-touch);
+  margin-inline-start: var(--page-gutter);
+  padding-inline: var(--gap-m);
+  border: var(--stroke-thin) solid var(--primary);
+  border-radius: var(--radius-pill);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+/* After the count the chips start right beside it. */
+.open-count + .slot-strip {
+  padding-inline-start: var(--gap-s);
+}
+
+.slot-strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
   padding-block: var(--gap-xs);
   padding-inline: var(--page-gutter);
   overflow-x: auto;
   scrollbar-width: none;
-  background: var(--bg);
   -webkit-mask-image: linear-gradient(
     to right,
     transparent,
@@ -2181,8 +2220,15 @@ main[tabindex="-1"]:focus {
 /* Beside the summary column the strip stays inside the sheet column; the
    edge to edge bleed would run under the summary card. */
 @media (min-width: 840px) {
-  .slot-strip {
+  .sheet-top {
     margin-inline: 0;
+  }
+
+  .open-count {
+    margin-inline-start: var(--gap-m);
+  }
+
+  .slot-strip {
     padding-inline: var(--gap-m);
     /* A wide window has no swipe, so every chip stays in view. */
     flex-wrap: wrap;
@@ -2325,8 +2371,10 @@ main[tabindex="-1"]:focus {
   transform: rotate(90deg);
 }
 
+/* The name takes its own width, so the bigger heading stays on one line and
+   wraps only when it truly does not fit. */
 .slot-name {
-  flex: 1 1 var(--name-min);
+  flex: 1 1 auto;
   min-inline-size: 0;
 }
 
@@ -2336,6 +2384,25 @@ main[tabindex="-1"]:focus {
   gap: var(--gap-xs);
   color: var(--text-muted);
   font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+@media (max-width: 359px) {
+  .slot-done-rest {
+    margin-inline-end: var(--gap-xs);
+    padding-inline: var(--gap-s);
+  }
+
+  .slot-toggle {
+    gap: var(--gap-xs);
+    padding-inline-end: 0;
+  }
+}
+
+/* A finished section on its way shut (fold-slot.js). */
+.slot[data-folding="true"] > .slot-rows {
+  height: var(--fold-height, auto);
+  overflow: hidden;
 }
 
 .slot-rows {
@@ -2353,6 +2420,19 @@ main[tabindex="-1"]:focus {
   min-height: var(--mark-touch);
   padding-inline: var(--gap-m) var(--gap-xs);
   border-inline-start: 3px solid transparent;
+  /* Brought up from the open count, a row clears the top bar and its heading. */
+  scroll-margin-block-start: calc(var(--strip-block) + var(--mark-touch));
+}
+
+.deed-row-found {
+  animation: deed-row-found 1200ms ease-out;
+}
+
+@keyframes deed-row-found {
+  0%,
+  40% {
+    background: var(--primary-soft);
+  }
 }
 
 .deed-row:has(.mark-button[data-kind="done"][aria-pressed="true"]) {
@@ -2421,6 +2501,7 @@ main[tabindex="-1"]:focus {
    has a colour and its own shape. Tap areas sit side by side, never overlap. */
 
 .mark-button {
+  -webkit-tap-highlight-color: transparent;
   min-width: var(--mark-touch);
   min-height: var(--mark-touch);
   display: grid;
@@ -2438,6 +2519,39 @@ main[tabindex="-1"]:focus {
   block-size: var(--mark-face);
   border-radius: var(--radius-mark);
   background: var(--surface-muted);
+}
+
+/* A tap is felt: the face gives way under the finger and ticks when its mark
+   turns on (decision 0082). */
+.mark-face,
+.slot-done-rest,
+.open-count {
+  transition: transform 80ms ease-out;
+}
+
+.mark-button:active:not(:disabled) .mark-face {
+  transform: scale(0.84);
+}
+
+.mark-button[aria-pressed="false"]:active:not(:disabled) .mark-face {
+  background: var(--primary-soft);
+}
+
+.slot-done-rest:active,
+.open-count:active:not([aria-disabled="true"]) {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark-face,
+  .slot-done-rest,
+  .open-count {
+    transition: none;
+  }
+
+  .deed-row-found {
+    animation: none;
+  }
 }
 
 .mark-face .icon {
@@ -5303,29 +5417,39 @@ button.report-dot-button:focus-visible {
 .adhkar-card {
   display: flex;
   flex-direction: column;
-  gap: var(--gap-s);
-  padding: var(--gap-s) var(--gap-m);
+  gap: var(--gap-xs);
+  padding: var(--gap-xs) var(--gap-m);
   border: var(--stroke-thin) solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface);
 }
 
+/* One row for each list, its hundreds beside it (decision 0082). */
+.adhkar-card-list {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--gap-s);
+}
+
 .adhkar-card-list + .adhkar-card-list {
-  padding-block-start: var(--gap-s);
+  padding-block-start: var(--gap-xs);
   border-block-start: var(--stroke-thin) solid var(--border);
 }
 
 .adhkar-card-line {
-  inline-size: 100%;
+  flex: 1 1 var(--name-min);
+  min-width: 0;
   min-height: var(--touch-min);
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr auto;
   grid-template-areas:
-    "name count word"
-    "bar bar bar";
-  align-items: center;
+    "name name"
+    "count word"
+    "bar bar";
+  align-content: center;
   column-gap: var(--gap-s);
-  row-gap: var(--gap-xs);
+  /* Short labels, so a shorter line than body text keeps the deeds near. */
+  line-height: 1.4;
   padding: 0;
   border: 0;
   background: transparent;
@@ -5366,22 +5490,32 @@ button.report-dot-button:focus-visible {
 }
 
 .adhkar-card-extra {
-  inline-size: 100%;
+  flex: none;
+  max-inline-size: 40%;
+  min-width: var(--touch-min);
   min-height: var(--touch-min);
   display: flex;
-  align-items: center;
-  gap: var(--gap-s);
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   padding: 0;
+  padding-inline-start: var(--gap-s);
   border: 0;
+  border-inline-start: var(--stroke-thin) solid var(--border);
   background: transparent;
   color: var(--text-muted);
   font-size: var(--size-caption);
+  line-height: 1.4;
   text-align: start;
 }
 
 .adhkar-card-extra small {
-  margin-inline-start: auto;
   font-size: var(--size-caption);
+}
+
+/* The whole cell is the button, so it needs no arrow. */
+.adhkar-card-extra .icon {
+  display: none;
 }
 
 /* The screen is fixed over the window, so only its list or its text scrolls. */
@@ -6492,8 +6626,12 @@ span.quran-cell {
   .reports .report-surface {
     scroll-margin-block-start: max(var(--gap-s), env(safe-area-inset-top, 0px));
   }
-  .slot-strip {
+  .sheet-top {
     inset-block-start: env(safe-area-inset-top, 0px);
+  }
+
+  .deed-row {
+    scroll-margin-block-start: calc(var(--strip-block) + var(--mark-touch) + env(safe-area-inset-top, 0px));
   }
 
   .slot-heading {

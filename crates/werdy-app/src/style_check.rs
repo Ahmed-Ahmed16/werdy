@@ -690,8 +690,103 @@ fn bottom_nav_stays_above_the_sticky_slot_strip_and_headings() {
             })
             .expect("z-index")
     };
-    assert!(layer(".bottom-nav") > layer(".slot-strip"));
-    assert!(layer(".slot-strip") > layer(".slot-heading"));
+    assert!(layer(".bottom-nav") > layer(".sheet-top"));
+    assert!(layer(".sheet-top") > layer(".slot-heading"));
+}
+
+/// Today reads a step larger than the rest of the app (decision 0082), and
+/// the bottom bar outside the page keeps its sizes.
+#[test]
+fn today_reads_a_step_larger() {
+    let page = rule_body(APP_CSS, ".panes").expect("Today page");
+    for (token, value) in [
+        ("--size-caption-small", "0.8125rem"),
+        ("--size-caption", "0.9375rem"),
+        ("--size-label", "1rem"),
+    ] {
+        assert!(has_declaration(page, token, value), "{token}");
+    }
+    assert!(TOKENS_MD.contains("Today reads a step larger"));
+}
+
+/// The word for today in the week card stays whole at Today's larger size.
+#[test]
+fn the_week_card_keeps_the_word_today_on_one_line() {
+    let days = rule_body(APP_CSS, ".week-card .report-days").expect("week card days");
+    assert!(has_declaration(
+        days,
+        "grid-template-columns",
+        "repeat(7, minmax(0, 1fr)) auto"
+    ));
+    let today = rule_body(APP_CSS, ".week-card .report-today-compact").expect("today");
+    assert!(has_declaration(today, "white-space", "nowrap"));
+}
+
+/// The open count and the chips stay at the top as one bar, and a row brought
+/// up from the count clears that bar and its section heading (0082).
+#[test]
+fn the_open_count_and_the_chips_stick_together() {
+    let top = rule_body(APP_CSS, ".sheet-top").expect("top bar");
+    assert!(has_declaration(top, "position", "sticky"));
+    let strip = rule_body(APP_CSS, ".slot-strip").expect("strip");
+    assert!(!has_declaration(strip, "position", "sticky"));
+    assert!(mark_touch_sized(APP_CSS, ".open-count"));
+    let row = rule_body(APP_CSS, ".deed-row").expect("row");
+    assert!(has_declaration(
+        row,
+        "scroll-margin-block-start",
+        "calc(var(--strip-block) + var(--mark-touch))"
+    ));
+}
+
+#[test]
+fn the_adhkar_card_keeps_each_list_to_one_row() {
+    let list = rule_body(APP_CSS, ".adhkar-card-list").expect("list row");
+    assert!(has_declaration(list, "display", "flex"));
+    let hundreds = rule_body(APP_CSS, ".adhkar-card-extra").expect("hundreds");
+    assert!(has_declaration(hundreds, "flex-direction", "column"));
+    assert!(has_declaration(hundreds, "max-inline-size", "40%"));
+}
+
+/// A mark answers the finger, iOS Safari included, and stays still for people
+/// who ask for less motion (0082).
+#[test]
+fn a_tap_on_a_mark_is_felt() {
+    let pressed =
+        rule_body(APP_CSS, ".mark-button:active:not(:disabled) .mark-face").expect("pressed face");
+    assert!(has_declaration(pressed, "transform", "scale(0.84)"));
+    // A mark that is on keeps its colour while it is pressed.
+    assert!(
+        rule_body(
+            APP_CSS,
+            r#".mark-button[aria-pressed="false"]:active:not(:disabled) .mark-face"#
+        )
+        .is_some()
+    );
+    let still = APP_CSS
+        .match_indices("@media (prefers-reduced-motion: reduce) {")
+        .filter_map(|(at, _)| media_block(&APP_CSS[at..], "(prefers-reduced-motion: reduce)"))
+        .any(|block| block.contains(".mark-face") && block.contains(".deed-row-found"));
+    assert!(still, "the press and the flash need a reduced motion rule");
+    let closing =
+        rule_body(APP_CSS, r#".slot[data-folding="true"] > .slot-rows"#).expect("closing rows");
+    assert!(has_declaration(
+        closing,
+        "height",
+        "var(--fold-height, auto)"
+    ));
+    // iOS Safari shows :active only when something listens for touches.
+    for (name, page) in [
+        ("index.html", include_str!("../index.html")),
+        ("native_index.html", include_str!("native_index.html")),
+    ] {
+        assert!(
+            page.contains(
+                r#"document.addEventListener("touchstart", () => {}, { passive: true });"#
+            ),
+            "{name}"
+        );
+    }
 }
 
 #[test]

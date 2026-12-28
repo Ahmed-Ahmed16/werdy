@@ -1,5 +1,8 @@
 //! Mark buttons and the count entry on a deed row.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{Amount, DeedId, Mark};
@@ -33,6 +36,14 @@ pub fn MarkButton(
     let on = match target {
         Some(target) => is_on_counted(mark, tap, target),
         None => is_on(mark, tap),
+    };
+    let seen = use_hook(|| Rc::new(Cell::new((on, false))));
+    let drawn = ticks(seen.get(), on);
+    seen.set(drawn);
+    let face = if drawn.1 {
+        "mark-face adhkar-tick"
+    } else {
+        "mark-face"
     };
     let field_is_open = move || count_editing.is_some_and(|editing| *editing.peek());
     let mut armed = use_signal(|| false);
@@ -75,7 +86,7 @@ pub fn MarkButton(
                     editing.set(false);
                 }
             },
-            span { class: "mark-face",
+            span { class: face,
                 match tap {
                     Tap::Done => rsx! { CheckIcon {} },
                     Tap::Partial => rsx! { HalfIcon {} },
@@ -84,6 +95,14 @@ pub fn MarkButton(
             }
         }
     }
+}
+
+/// Whether a mark's face plays its tick, as `(on, ticking)`: it turned on
+/// while the button was on screen. `was` is what the last draw saw. A mark
+/// that was on when the row appeared stays still (decision 0082).
+fn ticks(was: (bool, bool), on: bool) -> (bool, bool) {
+    let (was_on, ticking) = was;
+    (on, on && (ticking || !was_on))
 }
 
 /// The middle control of a counted deed: a number button that opens an inline
@@ -510,6 +529,20 @@ fn select_count_input(deed_id: DeedId) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_face_ticks_when_its_mark_turns_on_in_front_of_the_person() {
+        // A mark already on when the row is drawn is still.
+        let drawn = (true, false);
+        assert_eq!(super::ticks(drawn, true), (true, false));
+        // Turned off and on again, it ticks, and keeps the class through redraws.
+        let off = super::ticks(drawn, false);
+        assert_eq!(off, (false, false));
+        let on = super::ticks(off, true);
+        assert_eq!(on, (true, true));
+        assert_eq!(super::ticks(on, true), (true, true));
+        assert_eq!(super::ticks(on, false), (false, false));
+    }
+
     use std::rc::Rc;
 
     use dioxus::prelude::*;

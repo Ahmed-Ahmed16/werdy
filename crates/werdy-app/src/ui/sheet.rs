@@ -1,5 +1,8 @@
 //! The daily sheet: one surface of foldable slots, with a strip of slot chips.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use fluent_bundle::FluentValue;
 use werdy_core::{Amount, DeedId, RowTag, SheetRow, SheetSlot, SlotKey, WerdyDay};
@@ -12,8 +15,8 @@ use super::marks::{CountEntry, CountTag, MarkButton};
 use super::reminder_open::ReminderTarget;
 use crate::platform;
 use crate::sheet_view::{
-    FoldChoices, SheetJump, SlotProgress, day_is_clear, first_sheet_jump, fold_all_opens,
-    folds_on_its_own, section_name_key, section_views,
+    Drawn, FoldChoices, FoldDelay, SheetJump, SlotProgress, day_is_clear, first_open,
+    first_sheet_jump, fold_all_opens, folds_on_its_own, section_name_key, section_views,
 };
 use crate::state::{AppState, Tap};
 
@@ -97,19 +100,49 @@ pub fn Sheet() -> Element {
     ));
 
     let yellow = state.read().note_candidates(viewed_day);
-    let opens: Vec<bool> = sections
-        .iter()
-        .map(|section| {
+    // A section finished in front of the person closes after a moment.
+    let delay = use_hook(|| Rc::new(RefCell::new(FoldDelay::default())));
+    let mut folds_done = use_signal(|| 0_u32);
+    // Read so that the sheet draws again when a fold ends.
+    let _ = folds_done();
+    let drawn = delay.borrow_mut().draw(
+        viewed_day,
+        sections.iter().map(|section| {
             let slot = &section.slot;
-            choices.read().open(
-                today,
-                viewed_day,
-                &slot.slot,
+            (
+                slot.slot.clone(),
                 folds_on_its_own(slot, &yellow),
+                choices.read().chosen(today, viewed_day, &slot.slot),
             )
-        })
-        .collect();
+        }),
+    );
+    let opens: Vec<bool> = drawn.iter().map(|drawn| *drawn != Drawn::Closed).collect();
     let open_all = fold_all_opens(&opens);
+
+    // Where the count of open deeds leads, and whether that section must open.
+    let next_open = first_open(sections.iter().map(|section| &section.slot)).map(|(key, deed)| {
+        let closed = keys
+            .iter()
+            .zip(&opens)
+            .any(|(other, open)| other == key && !open);
+        (closed.then(|| key.clone()), deed)
+    });
+    let open_args = [("count", FluentValue::from(open_count))];
+    let open_label = i18n.t_with(
+        if open_count == 0 {
+            "sheet-left"
+        } else {
+            "sheet-left-label"
+        },
+        &open_args,
+    );
+    let mut pending_row = use_signal(|| None::<DeedId>);
+    use_effect(move || {
+        if let Some(deed) = pending_row() {
+            pending_row.set(None);
+            platform::jump_to_deed(deed);
+        }
+    });
 
     let mut pending_jump = use_signal(|| None::<SlotKey>);
     use_effect(move || {
@@ -236,21 +269,45 @@ pub fn Sheet() -> Element {
                 p { class: "sheet-clear", role: "status", {i18n.t("sheet-day-clear")} }
             }
             if !sections.is_empty() {
-                nav { class: "slot-strip", aria_label: i18n.t("sheet-slots"),
-                    onmounted: move |_| observe_strip_height(),
-                    for (section, open) in sections.iter().zip(opens.iter().copied()) {
-                        SlotChip {
-                            key: "{section.slot.slot.0}",
-                            jumuah,
-                            slot: section.slot.slot.clone(),
-                            progress: section.progress,
-                            current: section.current,
-                            on_jump: move |key: SlotKey| {
-                                if !open {
-                                    choices.write().set(today, viewed_day, [&key], true);
+                div { class: "sheet-top",
+                    onmounted: move |_| observe_top_height(),
+                    // Past days count missed deeds, and a watched sheet is
+                    // not the reader's day.
+                    if is_today && !read_only {
+                        button {
+                            r#type: "button",
+                            class: "open-count",
+                            aria_disabled: if open_count == 0 { "true" } else { "false" },
+                            aria_label: open_label,
+                            onclick: move |_| {
+                                if let Some((closed, deed)) = next_open.clone() {
+                                    if let Some(key) = closed {
+                                        choices.write().set(today, viewed_day, [&key], true);
+                                    }
+                                    pending_row.set(Some(deed));
                                 }
-                                pending_jump.set(Some(key));
                             },
+                            if open_count == 0 {
+                                span { class: "chip-done", CheckIcon {} }
+                            }
+                            span { {i18n.t_with("sheet-left", &open_args)} }
+                        }
+                    }
+                    nav { class: "slot-strip", aria_label: i18n.t("sheet-slots"),
+                        for (section, open) in sections.iter().zip(opens.iter().copied()) {
+                            SlotChip {
+                                key: "{section.slot.slot.0}",
+                                jumuah,
+                                slot: section.slot.slot.clone(),
+                                progress: section.progress,
+                                current: section.current,
+                                on_jump: move |key: SlotKey| {
+                                    if !open {
+                                        choices.write().set(today, viewed_day, [&key], true);
+                                    }
+                                    pending_jump.set(Some(key));
+                                },
+                            }
                         }
                     }
                 }
@@ -269,16 +326,25 @@ pub fn Sheet() -> Element {
                     }
                 }
                 div { class: "sheet-surface",
-                    for (section, open) in sections.into_iter().zip(opens) {
+                    for (section, drawn) in sections.into_iter().zip(drawn) {
                         SlotGroup {
                             key: "{viewed_day:?}-{section.slot.slot.0}",
                             viewed_day,
                             jumuah,
                             slot: section.slot,
                             progress: section.progress,
-                            open,
+                            open: drawn != Drawn::Closed,
+                            closing: drawn == Drawn::Closing,
                             on_toggle: move |key: SlotKey| {
+                                let open = drawn != Drawn::Closed;
                                 choices.write().set(today, viewed_day, [&key], !open);
+                            },
+                            on_closed: {
+                                let delay = delay.clone();
+                                move |key: SlotKey| {
+                                    delay.borrow_mut().folded(viewed_day, &key);
+                                    folds_done += 1;
+                                }
                             },
                         }
                     }
@@ -288,23 +354,24 @@ pub fn Sheet() -> Element {
     }
 }
 
-fn observe_strip_height() {
-    // Sticky headings and scroll targets both need the height after chips wrap.
+fn observe_top_height() {
+    // Sticky headings and scroll targets both need the height of the bar that
+    // stays at the top, after its chips wrap or its text grows.
     let _ = document::eval(
         r#"
-        const strip = document.querySelector(".slot-strip");
-        if (strip) {
-            const sheet = strip.parentElement;
-            const update = () => sheet.style.setProperty("--strip-block", `${strip.offsetHeight}px`);
+        const top = document.querySelector(".sheet-top");
+        if (top) {
+            const sheet = top.parentElement;
+            const update = () => sheet.style.setProperty("--strip-block", `${top.offsetHeight}px`);
             update();
             const observer = new ResizeObserver(() => {
-                if (strip.isConnected) {
+                if (top.isConnected) {
                     update();
                 } else {
                     observer.disconnect();
                 }
             });
-            observer.observe(strip);
+            observer.observe(top);
         }
         "#,
     );
@@ -488,7 +555,10 @@ fn SlotGroup(
     slot: SheetSlot,
     progress: SlotProgress,
     open: bool,
+    // Finished a moment ago: the rows close, then `on_closed` says so.
+    #[props(default)] closing: bool,
     on_toggle: EventHandler<SlotKey>,
+    #[props(default)] on_closed: EventHandler<SlotKey>,
 ) -> Element {
     let i18n = use_i18n();
     let actions = use_actions();
@@ -501,8 +571,20 @@ fn SlotGroup(
         ],
     );
     let has_late_mark = slot.rows.iter().any(|row| row.added_later);
+    let closing_key = slot.slot.clone();
+    use_effect(use_reactive((&closing,), move |(closing,)| {
+        if closing {
+            let key = closing_key.clone();
+            spawn(async move {
+                if platform::fold_slot(&key.0).await {
+                    on_closed.call(key);
+                }
+            });
+        }
+    }));
     let unmarked = unmarked_slot_deed_ids(&slot.rows);
-    let show_done_rest = open && !unmarked.is_empty() && !super::sharing::read_only();
+    // One open deed has its own done button on the row (decision 0082).
+    let show_done_rest = open && unmarked.len() > 1 && !super::sharing::read_only();
     let key = slot.slot.clone();
     let adhkar = try_use_context::<Signal<super::adhkar::AdhkarUi>>();
     let quran = try_use_context::<Signal<super::quran::QuranUi>>();
@@ -522,6 +604,7 @@ fn SlotGroup(
         div { class: "slot",
             id: "slot-{slot.slot.0}",
             "data-open": if open { "true" } else { "false" },
+            "data-folding": if closing { "true" } else { "false" },
             div { class: "slot-heading",
                 h2 { class: "slot-heading-title",
                     button {
@@ -738,10 +821,8 @@ mod tests {
         fn LaterSheet() -> Element {
             let choices = use_context::<Signal<FoldChoices>>();
             use_hook(move || {
-                let open = choices
-                    .peek()
-                    .open(day(), day(), &SlotKey::new("fajr"), false);
-                assert!(!open, "the fold set by hand was lost");
+                let chosen = choices.peek().chosen(day(), day(), &SlotKey::new("fajr"));
+                assert_eq!(chosen, Some(false), "the fold set by hand was lost");
             });
             rsx! {}
         }
@@ -1225,13 +1306,285 @@ mod tests {
             tag: None,
         }];
 
-        let open_html = render_slot(true, false, unmarked_rows.clone());
+        let two_rows = [unmarked_rows.clone(), unmarked_rows.clone()].concat();
+        let two_rows: Vec<SheetRow> = two_rows
+            .into_iter()
+            .zip(1..)
+            .map(|(row, id)| SheetRow {
+                deed_id: DeedId(id),
+                ..row
+            })
+            .collect();
+
+        let open_html = render_slot(true, false, two_rows.clone());
         assert!(open_html.contains("class=\"slot-done-rest\""));
         assert!(open_html.contains("Done rest"));
 
-        assert!(!render_slot(false, false, unmarked_rows.clone()).contains("slot-done-rest"));
-        assert!(!render_slot(true, true, unmarked_rows).contains("slot-done-rest"));
+        // One open deed has its own done button on the row (0082).
+        assert!(!render_slot(true, false, unmarked_rows).contains("slot-done-rest"));
+        let one_left = [marked_rows.clone(), two_rows[1..].to_vec()].concat();
+        assert!(!render_slot(true, false, one_left).contains("slot-done-rest"));
+        assert!(!render_slot(false, false, two_rows.clone()).contains("slot-done-rest"));
+        assert!(!render_slot(true, true, two_rows).contains("slot-done-rest"));
         assert!(!render_slot(true, false, marked_rows).contains("slot-done-rest"));
+    }
+
+    /// A drawn sheet with two fajr deeds and one dhuhr deed, to tap through.
+    struct DrawnSheet {
+        dom: dioxus::prelude::VirtualDom,
+        open_count: Option<dioxus::dioxus_core::ElementId>,
+    }
+
+    mod drawn {
+        use std::rc::Rc;
+
+        use dioxus::dioxus_core::{AttributeValue, ElementId, Template, WriteMutations};
+        use dioxus::prelude::*;
+        use werdy_core::{CategoryKey, Deed, DeedId, DeedRule, Schedule, SlotKey, WerdyDay};
+        use werdy_store::{MemoryStore, OwnerData, Store};
+
+        use super::super::{Sheet, provide_fold_choices};
+        use crate::state::AppState;
+        use crate::ui::context::Actions;
+        use crate::ui::sharing::ReadOnly;
+
+        pub fn today() -> WerdyDay {
+            WerdyDay::new(2026, 12, 9).unwrap()
+        }
+
+        #[component]
+        pub fn Harness(past: bool, read_only: bool) -> Element {
+            use_context_provider(|| Rc::new(crate::i18n::Texts::load()));
+            let slots = [SlotKey::new("fajr"), SlotKey::new("dhuhr")];
+            let store = use_hook(|| {
+                let store = MemoryStore::default();
+                let start = WerdyDay::new(2026, 12, 1).unwrap();
+                let records = OwnerData {
+                    setup: werdy_store::SetupState {
+                        first_run_complete: true,
+                        ..Default::default()
+                    },
+                    deeds: [(1, "fajr"), (2, "fajr"), (3, "dhuhr")]
+                        .into_iter()
+                        .map(|(id, slot)| {
+                            Deed::new(
+                                DeedId(id),
+                                start,
+                                DeedRule {
+                                    schedule: Schedule::EveryDay,
+                                    target: None,
+                                    category: CategoryKey::new("worship"),
+                                    slot: SlotKey::new(slot),
+                                },
+                            )
+                        })
+                        .collect(),
+                    ..OwnerData::default()
+                };
+                store.save(&records).unwrap();
+                Rc::new(store) as Rc<dyn Store>
+            });
+            let state = use_signal(|| {
+                let mut app = AppState::start(store.as_ref(), today(), slots.to_vec());
+                app.data.settings.language = "en".into();
+                if past {
+                    app.show_previous_day();
+                }
+                app
+            });
+            let store = use_signal(|| store);
+            use_context_provider(|| state);
+            use_context_provider(|| Actions::new(state, store));
+            use_context_provider(|| Signal::new("fajr"));
+            provide_fold_choices(today());
+            if read_only {
+                use_context_provider(|| ReadOnly(true));
+            }
+            rsx! { Sheet {} }
+        }
+
+        /// Remembers the open count, known by the words that name it.
+        #[derive(Default)]
+        pub struct Find(pub Option<ElementId>);
+
+        impl WriteMutations for Find {
+            fn set_attribute(
+                &mut self,
+                name: &'static str,
+                _: Option<&'static str>,
+                value: &AttributeValue,
+                id: ElementId,
+            ) {
+                if let ("aria-label", AttributeValue::Text(text)) = (name, value)
+                    && text.ends_with("Go to the first one.")
+                {
+                    self.0 = Some(id);
+                }
+            }
+
+            fn append_children(&mut self, _: ElementId, _: usize) {}
+            fn assign_node_id(&mut self, _: &'static [u8], _: ElementId) {}
+            fn create_placeholder(&mut self, _: ElementId) {}
+            fn create_text_node(&mut self, _: &str, _: ElementId) {}
+            fn load_template(&mut self, _: Template, _: usize, _: ElementId) {}
+            fn replace_node_with(&mut self, _: ElementId, _: usize) {}
+            fn replace_placeholder_with_nodes(&mut self, _: &'static [u8], _: usize) {}
+            fn insert_nodes_after(&mut self, _: ElementId, _: usize) {}
+            fn insert_nodes_before(&mut self, _: ElementId, _: usize) {}
+            fn set_node_text(&mut self, _: &str, _: ElementId) {}
+            fn create_event_listener(&mut self, _: &'static str, _: ElementId) {}
+            fn remove_event_listener(&mut self, _: &'static str, _: ElementId) {}
+            fn remove_node(&mut self, _: ElementId) {}
+            fn push_root(&mut self, _: ElementId) {}
+        }
+    }
+
+    impl DrawnSheet {
+        fn new(past: bool, read_only: bool) -> Self {
+            use dioxus::prelude::*;
+            dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+            let mut dom =
+                VirtualDom::new_with_props(drawn::Harness, drawn::HarnessProps { past, read_only });
+            let mut find = drawn::Find::default();
+            dom.rebuild(&mut find);
+            Self {
+                dom,
+                open_count: find.0,
+            }
+        }
+
+        fn html(&self) -> String {
+            dioxus_ssr::render(&self.dom).replace(['\u{2068}', '\u{2069}'], "")
+        }
+
+        /// The button or line that holds the count of open deeds.
+        fn open_count(&self) -> Option<String> {
+            let html = self.html();
+            let button = html.split("class=\"open-count\"").nth(1)?;
+            button.split("</button>").next().map(str::to_owned)
+        }
+
+        fn change(&mut self, change: impl FnOnce(&mut crate::state::AppState)) {
+            use dioxus::prelude::*;
+            let mut state = self.dom.in_scope(
+                ScopeId::APP,
+                consume_context::<Signal<crate::state::AppState>>,
+            );
+            self.dom
+                .in_scope(ScopeId::APP, || change(&mut state.write()));
+            self.redraw();
+        }
+
+        fn redraw(&mut self) {
+            self.dom
+                .render_immediate(&mut dioxus::dioxus_core::NoOpMutations);
+        }
+
+        fn click_open_count(&mut self) {
+            use dioxus::prelude::*;
+            let element = self.open_count.expect("the open count");
+            let data = PlatformEventData::new(Box::new(SerializedMouseData::default()));
+            let event = Event::new(
+                std::rc::Rc::new(data) as std::rc::Rc<dyn std::any::Any>,
+                true,
+            );
+            self.dom.runtime().handle_event("click", event, element);
+            self.redraw();
+        }
+    }
+
+    /// Whether the section's rows are on the page, and whether it is closing.
+    fn section(html: &str, slot: &str) -> (bool, bool) {
+        let rows = html.contains(&format!("id=\"slot-rows-{slot}\""));
+        let start = html.split(&format!("id=\"slot-{slot}\"")).nth(1);
+        let closing = start
+            .and_then(|rest| rest.split('>').next())
+            .is_some_and(|tag| tag.contains("data-folding=\"true\""));
+        (rows, closing)
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_open_count_stays_above_todays_sheet() {
+        use werdy_core::DeedId;
+
+        use crate::state::Tap;
+
+        let mut sheet = DrawnSheet::new(false, false);
+        let count = sheet.open_count().unwrap();
+        assert!(count.contains("3 open"), "{count}");
+        assert!(count.contains("aria-disabled=\"false\""), "{count}");
+        // It sits with the chips, in the part that stays at the top.
+        let html = sheet.html();
+        let top = html.find("class=\"sheet-top\"").unwrap();
+        let count_at = html.find("class=\"open-count\"").unwrap();
+        let strip = html.find("class=\"slot-strip\"").unwrap();
+        assert!(top < count_at && count_at < strip, "{html}");
+
+        sheet.change(|app| app.tap(DeedId(1), Tap::Done));
+        assert!(sheet.open_count().unwrap().contains("2 open"));
+
+        sheet.change(|app| {
+            app.tap(DeedId(2), Tap::Missed);
+            app.tap(DeedId(3), Tap::Partial);
+        });
+        let count = sheet.open_count().unwrap();
+        assert!(count.contains("0 open"), "{count}");
+        assert!(count.contains("chip-done"), "{count}");
+        assert!(count.contains("aria-disabled=\"true\""), "{count}");
+
+        // A finished day counts missed deeds, and a watched sheet is not ours.
+        assert_eq!(DrawnSheet::new(true, false).open_count(), None);
+        assert_eq!(DrawnSheet::new(false, true).open_count(), None);
+    }
+
+    #[test]
+    fn a_tap_on_the_open_count_opens_a_folded_section_that_holds_the_first_open_deed() {
+        use dioxus::prelude::*;
+        use werdy_core::{DeedId, SlotKey};
+
+        use crate::sheet_view::FoldChoices;
+        use crate::state::Tap;
+
+        let mut sheet = DrawnSheet::new(false, false);
+        sheet.change(|app| app.tap(DeedId(1), Tap::Done));
+        let mut choices = sheet
+            .dom
+            .in_scope(ScopeId::APP, consume_context::<Signal<FoldChoices>>);
+        sheet.dom.in_scope(ScopeId::APP, || {
+            let slots = [SlotKey::new("fajr"), SlotKey::new("dhuhr")];
+            choices
+                .write()
+                .set(drawn::today(), drawn::today(), &slots, false);
+        });
+        sheet.redraw();
+        assert!(!section(&sheet.html(), "fajr").0);
+
+        sheet.click_open_count();
+        let html = sheet.html();
+        assert!(section(&html, "fajr").0, "{html}");
+        // Only the section with that deed opens.
+        assert!(!section(&html, "dhuhr").0, "{html}");
+    }
+
+    #[test]
+    fn a_section_finished_by_a_mark_keeps_its_rows_until_it_has_closed() {
+        use werdy_core::DeedId;
+
+        use crate::state::Tap;
+
+        let mut sheet = DrawnSheet::new(false, false);
+        assert_eq!(section(&sheet.html(), "fajr"), (true, false));
+        sheet.change(|app| {
+            app.tap(DeedId(1), Tap::Done);
+            app.tap(DeedId(2), Tap::Done);
+        });
+        assert_eq!(section(&sheet.html(), "fajr"), (true, true));
+        assert_eq!(section(&sheet.html(), "dhuhr"), (true, false));
+        // With no page to animate, the fold reports at once.
+        sheet.redraw();
+        sheet.redraw();
+        assert_eq!(section(&sheet.html(), "fajr"), (false, false));
     }
 
     #[test]

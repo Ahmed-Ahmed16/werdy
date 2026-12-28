@@ -1,4 +1,5 @@
-//! Section counts, chip selection and fold choices for the daily sheet.
+//! Section counts, chip selection, fold choices and the first open deed of the
+//! daily sheet.
 
 use std::collections::BTreeMap;
 
@@ -81,22 +82,12 @@ impl FoldChoices {
         }
     }
 
-    /// A manual choice wins for the day. Otherwise a slot with every mark
-    /// entered folds on its own.
-    pub fn open(
-        &self,
-        today: WerdyDay,
-        viewed: WerdyDay,
-        key: &SlotKey,
-        all_entered: bool,
-    ) -> bool {
+    /// What the person chose for this section today, if anything.
+    pub fn chosen(&self, today: WerdyDay, viewed: WerdyDay, key: &SlotKey) -> Option<bool> {
         if !self.is_for(today) {
-            return !all_entered;
+            return None;
         }
-        self.choices
-            .get(&(viewed, key.clone()))
-            .copied()
-            .unwrap_or(!all_entered)
+        self.choices.get(&(viewed, key.clone())).copied()
     }
 
     pub fn set<'a>(
@@ -111,6 +102,76 @@ impl FoldChoices {
             self.choices.insert((viewed, key.clone()), open);
         }
     }
+}
+
+/// How one section is drawn.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Drawn {
+    Open,
+    /// Finished a moment ago: its rows are still there, on their way shut.
+    Closing,
+    Closed,
+}
+
+/// Keeps the rows of a section for a moment after it is finished, so the list
+/// does not jump under the finger (decision 0082). Only a section that was on
+/// screen open closes this way; a fold made by hand happens at once.
+#[derive(Default)]
+pub struct FoldDelay {
+    /// The sections of the last draw.
+    drawn: BTreeMap<(WerdyDay, SlotKey), Drawn>,
+}
+
+impl FoldDelay {
+    /// Takes each section on screen as its key, whether it folds on its own
+    /// now and what the person chose for it, and says how to draw each one.
+    pub fn draw(
+        &mut self,
+        day: WerdyDay,
+        sections: impl IntoIterator<Item = (SlotKey, bool, Option<bool>)>,
+    ) -> Vec<Drawn> {
+        let before = std::mem::take(&mut self.drawn);
+        sections
+            .into_iter()
+            .map(|(key, finished, chosen)| {
+                let key = (day, key);
+                let drawn = match chosen {
+                    Some(true) => Drawn::Open,
+                    Some(false) => Drawn::Closed,
+                    None if !finished => Drawn::Open,
+                    None => match before.get(&key) {
+                        Some(Drawn::Open | Drawn::Closing) => Drawn::Closing,
+                        Some(Drawn::Closed) | None => Drawn::Closed,
+                    },
+                };
+                self.drawn.insert(key, drawn);
+                drawn
+            })
+            .collect()
+    }
+
+    /// The rows of a closing section have left the screen. A fold that was
+    /// cancelled in the meantime is not closing any more and stays as it is.
+    pub fn folded(&mut self, day: WerdyDay, key: &SlotKey) {
+        if let Some(drawn) = self.drawn.get_mut(&(day, key.clone()))
+            && *drawn == Drawn::Closing
+        {
+            *drawn = Drawn::Closed;
+        }
+    }
+}
+
+/// The highest deed on the screen that still waits for a mark, with its
+/// section. An unmarked when it comes up deed is not waiting.
+pub fn first_open<'a>(
+    slots: impl IntoIterator<Item = &'a SheetSlot>,
+) -> Option<(&'a SlotKey, DeedId)> {
+    slots.into_iter().find_map(|slot| {
+        slot.rows
+            .iter()
+            .find(|row| row.mark.is_none() && row.counts_in_section())
+            .map(|row| (&slot.slot, row.deed_id))
+    })
 }
 
 /// Puts each fard prayer first in its section: the on time deed, then its
@@ -281,6 +342,17 @@ mod tests {
             target: None,
             tag: None,
         }
+    }
+
+    /// A choice as the sheet reads it: it wins over folding on its own.
+    fn open(
+        choices: &FoldChoices,
+        today: WerdyDay,
+        viewed: WerdyDay,
+        key: &SlotKey,
+        all_entered: bool,
+    ) -> bool {
+        choices.chosen(today, viewed, key).unwrap_or(!all_entered)
     }
 
     #[test]
@@ -587,15 +659,15 @@ mod tests {
 
         choices.set(today, past, [&fajr], false);
         choices.set(today, past, [&asr], true);
-        assert!(!choices.open(today, past, &fajr, false));
-        assert!(choices.open(today, past, &asr, true));
-        assert!(choices.open(today, today, &fajr, false));
+        assert!(!open(&choices, today, past, &fajr, false));
+        assert!(open(&choices, today, past, &asr, true));
+        assert!(open(&choices, today, today, &fajr, false));
 
         choices.reset_for(tomorrow);
-        assert!(choices.open(tomorrow, past, &fajr, false));
-        assert!(!choices.open(tomorrow, past, &asr, true));
+        assert!(open(&choices, tomorrow, past, &fajr, false));
+        assert!(!open(&choices, tomorrow, past, &asr, true));
         choices.reset_for(today);
-        assert!(choices.open(today, past, &fajr, false));
+        assert!(open(&choices, today, past, &fajr, false));
         Ok(())
     }
 
@@ -683,5 +755,123 @@ mod tests {
         // Past the last slot with deeds, the last one stays current.
         assert_eq!(nearest_slot(&shown, &order, "night"), Some(&shown[2]));
         assert_eq!(nearest_slot(&[], &order, "night"), None);
+    }
+
+    #[test]
+    fn the_first_open_deed_is_the_highest_one_still_waiting_for_a_mark() {
+        let mut later = row(3, None);
+        later.tag = Some(RowTag::WhenItComesUp);
+        let slots = [
+            section("fajr", vec![row(1, Some(Mark::Done))], true, true),
+            // An unmarked when it comes up deed is not waiting for a mark.
+            section(
+                "dhuhr",
+                vec![row(2, Some(Mark::Missed)), later],
+                false,
+                true,
+            ),
+            section(
+                "asr",
+                vec![row(4, Some(Mark::Done)), row(5, None)],
+                false,
+                false,
+            ),
+            section("isha", vec![row(6, None)], false, false),
+        ];
+        assert_eq!(
+            first_open(&slots),
+            Some((&SlotKey("asr".into()), DeedId(5)))
+        );
+        assert_eq!(first_open(&slots[..2]), None);
+        assert_eq!(first_open(&[]), None);
+    }
+
+    fn fold_day(day: u8) -> Result<WerdyDay, werdy_core::Error> {
+        WerdyDay::new(2026, 12, day)
+    }
+
+    /// One section, fajr: whether it is finished and what the person chose.
+    fn draw_one(
+        delay: &mut FoldDelay,
+        day: WerdyDay,
+        finished: bool,
+        chosen: Option<bool>,
+    ) -> Vec<Drawn> {
+        delay.draw(day, [(SlotKey("fajr".into()), finished, chosen)])
+    }
+
+    #[test]
+    fn a_section_finished_on_screen_closes_gently_and_then_stays_closed()
+    -> Result<(), werdy_core::Error> {
+        let (day, fajr) = (fold_day(9)?, SlotKey("fajr".into()));
+        let mut delay = FoldDelay::default();
+        assert_eq!(draw_one(&mut delay, day, false, None), [Drawn::Open]);
+        assert_eq!(draw_one(&mut delay, day, true, None), [Drawn::Closing]);
+        // Another redraw before the fold ends does not cut it short.
+        assert_eq!(draw_one(&mut delay, day, true, None), [Drawn::Closing]);
+        delay.folded(day, &fajr);
+        assert_eq!(draw_one(&mut delay, day, true, None), [Drawn::Closed]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_mark_taken_back_before_the_fold_ends_leaves_the_section_open()
+    -> Result<(), werdy_core::Error> {
+        let (day, fajr) = (fold_day(9)?, SlotKey("fajr".into()));
+        let mut delay = FoldDelay::default();
+        draw_one(&mut delay, day, false, None);
+        draw_one(&mut delay, day, true, None);
+        assert_eq!(draw_one(&mut delay, day, false, None), [Drawn::Open]);
+        // The fold that was cancelled may still report that it ended.
+        delay.folded(day, &fajr);
+        assert_eq!(draw_one(&mut delay, day, false, None), [Drawn::Open]);
+        Ok(())
+    }
+
+    #[test]
+    fn nothing_folds_gently_unless_it_was_on_screen_open() -> Result<(), werdy_core::Error> {
+        // A section finished before the sheet was drawn starts closed.
+        let mut delay = FoldDelay::default();
+        assert_eq!(
+            draw_one(&mut delay, fold_day(9)?, true, None),
+            [Drawn::Closed]
+        );
+        // Another day's section of the same name is not the one that was open.
+        let mut delay = FoldDelay::default();
+        draw_one(&mut delay, fold_day(9)?, false, None);
+        assert_eq!(
+            draw_one(&mut delay, fold_day(8)?, true, None),
+            [Drawn::Closed]
+        );
+        // A section that left the screen and came back finished is closed too.
+        let mut delay = FoldDelay::default();
+        draw_one(&mut delay, fold_day(9)?, false, None);
+        delay.draw(fold_day(9)?, []);
+        assert_eq!(
+            draw_one(&mut delay, fold_day(9)?, true, None),
+            [Drawn::Closed]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_fold_made_by_hand_happens_at_once() -> Result<(), werdy_core::Error> {
+        let day = fold_day(9)?;
+        let mut delay = FoldDelay::default();
+        assert_eq!(draw_one(&mut delay, day, false, None), [Drawn::Open]);
+        assert_eq!(
+            draw_one(&mut delay, day, false, Some(false)),
+            [Drawn::Closed]
+        );
+        // Opened by hand, a finished section stays open.
+        assert_eq!(draw_one(&mut delay, day, true, Some(true)), [Drawn::Open]);
+        // Closed by hand while closing, it closes at once.
+        draw_one(&mut delay, day, false, None);
+        draw_one(&mut delay, day, true, None);
+        assert_eq!(
+            draw_one(&mut delay, day, true, Some(false)),
+            [Drawn::Closed]
+        );
+        Ok(())
     }
 }

@@ -42,6 +42,43 @@ pub fn reveal_current_chip() {
     );
 }
 
+/// Brings a deed's row up under the sticky bar and its heading, gives it the
+/// focus and lets it flash once, so the eye finds it (decision 0082).
+pub fn jump_to_deed(deed: werdy_core::DeedId) {
+    #[cfg(any(target_arch = "wasm32", target_os = "android"))]
+    let _ = dioxus::document::eval(&format!(
+        r#"
+        const row = document.querySelector('[aria-labelledby="deed-name-{}"]');
+        if (row) {{
+            const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            row.setAttribute("tabindex", "-1");
+            row.focus({{ preventScroll: true }});
+            row.scrollIntoView({{ block: "start", behavior: still ? "auto" : "smooth" }});
+            row.classList.remove("deed-row-found");
+            void row.offsetWidth;
+            row.classList.add("deed-row-found");
+        }}
+        "#,
+        deed.0
+    ));
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    let _ = deed;
+}
+
+const FOLD_SLOT_JS: &str = include_str!("../ui/fold-slot.js");
+
+/// Closes the rows of a finished section over a moment (`fold-slot.js`). True
+/// once they are closed, false when the section was opened again meanwhile.
+pub async fn fold_slot(slot: &str) -> bool {
+    let id = crate::ui::js_string(&format!("slot-{slot}"));
+    let script = format!("const slotId = {id};\n{FOLD_SLOT_JS}");
+    // With no page to run it there is nothing to wait for.
+    dioxus::document::eval(&script)
+        .join::<bool>()
+        .await
+        .unwrap_or(true)
+}
+
 /// Restores the top after a new screen has rendered its content.
 pub fn scroll_to_top() {
     #[cfg(target_os = "android")]
