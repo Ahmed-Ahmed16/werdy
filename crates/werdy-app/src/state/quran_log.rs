@@ -131,6 +131,7 @@ impl AppState {
         let deeds: Vec<_> = (self.data.deeds.iter())
             .filter(|deed| {
                 self.data
+                    .setup
                     .starter_keys
                     .get(&deed.id)
                     .is_some_and(|own| own == key)
@@ -534,7 +535,7 @@ impl AppState {
         data: &Quran,
     ) -> Result<(), EditorError> {
         let id = self.plan_deed(job, data)?;
-        if self.data.cohort_locked_deeds.contains(&id) {
+        if self.data.sync.cohort_locked_deeds.contains(&id) {
             return Ok(());
         }
         let mut draft = self.draft_for(id).ok_or(EditorError::MissingDeed)?;
@@ -576,7 +577,7 @@ impl AppState {
         let key = job.key(data);
         let id = crate::starter::add_starter_deed(&mut self.data, catalog, key, self.today)
             .ok_or(EditorError::RuleChange)?;
-        if self.data.first_run_complete {
+        if self.data.setup.first_run_complete {
             self.join_sign_up_window(&[id]);
         }
         self.record_new_starter(id)?;

@@ -85,7 +85,7 @@ impl Backend for WirePull {
 fn wire_history() -> Vec<serde_json::Value> {
     let mut backend = FakeBackend::new(1_000);
     let mut records = history("shared");
-    records.chosen_sets.insert("starter".to_owned());
+    records.setup.chosen_sets.insert("starter".to_owned());
     sync(
         &mut Sync::new("source").unwrap(),
         &mut backend,
@@ -160,6 +160,7 @@ fn held_deed_ids_cover_headers_rules_and_marks() {
     );
     assert_eq!(records.deeds.len(), 4);
     let expected = records
+        .sync
         .deed_keys
         .iter()
         .filter_map(|(id, key)| (key.install != "readable_copy").then_some(*id))
@@ -186,7 +187,7 @@ fn cohort_header_needs_a_capable_reader_while_other_rows_keep_syncing() {
     );
     assert_eq!(records.deeds.len(), 1);
     assert_eq!(records.marks.len(), 1);
-    assert!(records.chosen_sets.contains("starter"));
+    assert!(records.setup.chosen_sets.contains("starter"));
 }
 
 #[test]
@@ -208,7 +209,7 @@ fn unreadable_creation_rule_defers_deed_without_losing_readable_rows() {
     );
     assert!(records.deeds.is_empty());
     assert!(records.marks.is_empty());
-    assert!(records.chosen_sets.contains("starter"));
+    assert!(records.setup.chosen_sets.contains("starter"));
 
     later["from_day"] = serde_json::to_value(day().next().unwrap()).unwrap();
     let cursor = first_cursor + 2;
@@ -389,7 +390,7 @@ fn watch_applies_readable_rows_around_an_unreadable_row() {
     view.apply(serde_json::from_value(page).unwrap()).unwrap();
     assert_eq!(view.cursor(), 3);
     assert_eq!(view.records().settings.language, "en");
-    assert!(view.records().chosen_sets.contains("starter"));
+    assert!(view.records().setup.chosen_sets.contains("starter"));
 }
 
 #[test]
@@ -732,7 +733,7 @@ fn fresh_phone_keeps_account_preferences_and_device_location() {
     let mut first = Sync::new("first").unwrap();
     let mut account = history("shared");
     account.settings.language = "en".to_owned();
-    account.chosen_sets.insert("prayers".to_owned());
+    account.setup.chosen_sets.insert("prayers".to_owned());
     account.settings.prayer_method = werdy_store::PrayerMethod::EgyptianGeneralAuthority;
     sync(&mut first, &mut backend, &mut account);
     let mut second = Sync::new("second").unwrap();
@@ -743,17 +744,17 @@ fn fresh_phone_keeps_account_preferences_and_device_location() {
     sync(&mut second, &mut backend, &mut other);
     assert_eq!(other.settings.language, "en");
     assert_eq!(other.settings.location, Some(location));
-    assert!(other.chosen_sets.contains("prayers"));
+    assert!(other.setup.chosen_sets.contains("prayers"));
     assert_eq!(account.settings.location, None);
 
     let local_id = other.next_deed_id();
     other.deeds.push(Deed::new(local_id, day(), rule("night")));
     other.last_deed_id = local_id.0;
-    other.chosen_sets.clear();
+    other.setup.chosen_sets.clear();
     sync(&mut second, &mut backend, &mut other);
     sync(&mut first, &mut backend, &mut account);
     assert_eq!(account.deeds.len(), 2);
-    assert!(account.chosen_sets.is_empty());
+    assert!(account.setup.chosen_sets.is_empty());
     assert_eq!(other.deeds.len(), 2);
     assert_eq!(
         account.settings.prayer_method,
@@ -1035,7 +1036,10 @@ fn new_note_syncs_between_two_phones() {
 
 fn duplicate_starter() -> OwnerData {
     let mut records = history("prayer");
-    records.starter_keys.insert(DeedId(1), "prayer".into());
+    records
+        .setup
+        .starter_keys
+        .insert(DeedId(1), "prayer".into());
     records.set_mark(
         DeedId(1),
         day(),
@@ -1416,7 +1420,7 @@ fn a_failed_batch_does_not_split_a_starter_merge() {
     sync(&mut second, &mut backend, &mut right);
     sync(&mut first, &mut backend, &mut left);
     for number in 0..31 {
-        left.chosen_sets.insert(format!("set_{number}"));
+        left.setup.chosen_sets.insert(format!("set_{number}"));
     }
     first.capture(&left).unwrap();
     assert!(left.merge_duplicate_starters(&first.unsent_marks(), &first.held_deed_ids()));
@@ -1428,11 +1432,11 @@ fn a_failed_batch_does_not_split_a_starter_merge() {
     assert!(run(first.sync(&mut failing, &mut left, || 1000)).is_err());
     sync(&mut second, &mut failing.inner, &mut right);
     assert_eq!(right.deeds.len(), 2);
-    assert!(right.starter_deed_aliases.is_empty());
+    assert!(right.sync.starter_deed_aliases.is_empty());
     sync(&mut first, &mut failing, &mut left);
     sync(&mut second, &mut failing.inner, &mut right);
     assert_eq!(right.deeds.len(), 1);
-    assert_eq!(right.starter_deed_aliases.len(), 1);
+    assert_eq!(right.sync.starter_deed_aliases.len(), 1);
 }
 
 #[test]
@@ -1463,14 +1467,14 @@ fn incomplete_header_and_marks_wait_for_later_rule_without_stalling_cursor() {
     let mut records = OwnerData::default();
     sync(&mut engine, &mut backend, &mut records);
     assert!(records.deeds.is_empty());
-    assert!(records.deed_keys.is_empty());
+    assert!(records.sync.deed_keys.is_empty());
     assert!(records.marks.is_empty());
     // A restart must preserve the deferred header and its cursor.
     let mut engine: Sync = serde_json::from_str(&serde_json::to_string(&engine).unwrap()).unwrap();
     run(backend.push(&[rule])).unwrap();
     sync(&mut engine, &mut backend, &mut records);
     assert_eq!(records.deeds.len(), 1);
-    assert_eq!(records.deed_keys.len(), 1);
+    assert_eq!(records.sync.deed_keys.len(), 1);
     assert_eq!(records.marks.len(), 1);
 }
 
@@ -1529,10 +1533,10 @@ fn oversized_text_and_keys_stay_local_without_blocking_capture() {
         .insert(DeedId(1), DeedName::Key(String::new()));
     cases.push((keyed_name, RowError::DeedNameKey));
     let mut starter = history("valid");
-    starter.starter_keys.insert(DeedId(1), "ن".repeat(65));
+    starter.setup.starter_keys.insert(DeedId(1), "ن".repeat(65));
     cases.push((starter, RowError::StarterKey));
     let mut chosen = history("valid");
-    chosen.chosen_sets.insert(String::new());
+    chosen.setup.chosen_sets.insert(String::new());
     cases.push((chosen, RowError::ChosenSetKey));
     let mut unit = history("valid");
     let mut changed = rule("fajr");
@@ -1804,7 +1808,7 @@ fn moving_install_keeps_deed_keys_and_renumbers_pending_changes() {
     let mut records = history("first");
     engine.capture(&records).unwrap();
     engine.remember_deed_keys(&mut records);
-    let original = records.deed_keys.clone();
+    let original = records.sync.deed_keys.clone();
     let queued = engine.outbox().to_vec();
     assert!(engine.move_install("").is_err());
     assert!(engine.move_install("old").is_err());
@@ -1820,8 +1824,8 @@ fn moving_install_keeps_deed_keys_and_renumbers_pending_changes() {
     records.deeds.push(Deed::new(second, day(), rule("noon")));
     engine.capture(&records).unwrap();
     engine.remember_deed_keys(&mut records);
-    assert_eq!(records.deed_keys[&DeedId(1)], original[&DeedId(1)]);
-    assert_eq!(records.deed_keys[&second].install, "fresh");
+    assert_eq!(records.sync.deed_keys[&DeedId(1)], original[&DeedId(1)]);
+    assert_eq!(records.sync.deed_keys[&second].install, "fresh");
     assert_eq!(
         engine.outbox()[queued.len()].operation,
         queued.len() as u64 + 1
@@ -1970,7 +1974,7 @@ fn collision_keeps_two_new_deeds_with_their_own_marks() {
             .find(|(_, value)| **value == DeedName::Text(name.into()))
             .unwrap()
             .0;
-        assert_eq!(reader.deed_keys[id].install, install);
+        assert_eq!(reader.sync.deed_keys[id].install, install);
         assert_eq!(reader.marks[&(*id, day())].mark, mark);
     }
 }
@@ -1988,7 +1992,7 @@ fn collision_keeps_local_deed_separate_from_held_server_header() {
     let mut records = history("second");
 
     recover(&mut second, &mut backend, &mut records);
-    assert_eq!(records.deed_keys[&DeedId(1)].install, "fresh");
+    assert_eq!(records.sync.deed_keys[&DeedId(1)].install, "fresh");
     let state = serde_json::to_value(&second).unwrap();
     assert_eq!(state["held"].as_array().unwrap().len(), 1);
     assert_eq!(second.outbox().len(), 3);
@@ -2037,13 +2041,13 @@ fn unlocking_keeps_the_creator_and_plain_headers_do_not_restore_the_lock() {
     view.apply(serde_json::from_value(wire_page(cursor, rows.clone())).unwrap())
         .unwrap();
     let local = view.records().deeds[0].id;
-    assert!(view.records().cohort_locked_deeds.contains(&local));
+    assert!(view.records().sync.cohort_locked_deeds.contains(&local));
     let saved = werdy_store::to_json(view.records()).unwrap();
     let restored = werdy_store::from_json(&saved).unwrap();
-    assert_eq!(restored.added_by, view.records().added_by);
+    assert_eq!(restored.sync.added_by, view.records().sync.added_by);
     assert_eq!(
-        restored.cohort_locked_deeds,
-        view.records().cohort_locked_deeds
+        restored.sync.cohort_locked_deeds,
+        view.records().sync.cohort_locked_deeds
     );
 
     let mut header = header.unwrap();
@@ -2061,9 +2065,9 @@ fn unlocking_keeps_the_creator_and_plain_headers_do_not_restore_the_lock() {
         serde_json::from_value(wire_page(cursor + 2, vec![unlock.clone(), plain.clone()])).unwrap(),
     )
     .unwrap();
-    assert!(view.records().cohort_locked_deeds.is_empty());
+    assert!(view.records().sync.cohort_locked_deeds.is_empty());
     assert_eq!(
-        view.records().added_by.get(&local).map(String::as_str),
+        view.records().sync.added_by.get(&local).map(String::as_str),
         Some("mentor")
     );
 
@@ -2076,9 +2080,9 @@ fn unlocking_keeps_the_creator_and_plain_headers_do_not_restore_the_lock() {
         &mut owner,
     );
     let local = owner.deeds[0].id;
-    assert!(owner.cohort_locked_deeds.is_empty());
+    assert!(owner.sync.cohort_locked_deeds.is_empty());
     assert_eq!(
-        owner.added_by.get(&local).map(String::as_str),
+        owner.sync.added_by.get(&local).map(String::as_str),
         Some("mentor")
     );
 
@@ -2096,7 +2100,7 @@ fn unlocking_keeps_the_creator_and_plain_headers_do_not_restore_the_lock() {
 fn friday_upgrade_marker_only_change_syncs_to_a_fresh_device() {
     let mut records = history("Dhuhr");
     let id = DeedId(1);
-    records.starter_keys.insert(id, "dhuhr".into());
+    records.setup.starter_keys.insert(id, "dhuhr".into());
     let mut engine = Sync::new("source").unwrap();
     let mut backend = FakeBackend::new(1_000);
 
@@ -2113,9 +2117,9 @@ fn friday_upgrade_marker_only_change_syncs_to_a_fresh_device() {
         *legacy_header
     );
     sync(&mut engine, &mut backend, &mut records);
-    assert!(records.friday_upgrade_handled.is_empty());
+    assert!(records.setup.friday_upgrade_handled.is_empty());
 
-    records.friday_upgrade_handled.insert(id);
+    records.setup.friday_upgrade_handled.insert(id);
     engine.capture(&records).unwrap();
     assert_eq!(engine.outbox().len(), 1);
     let wire = serde_json::to_value(&engine.outbox()[0]).unwrap();
@@ -2127,7 +2131,10 @@ fn friday_upgrade_marker_only_change_syncs_to_a_fresh_device() {
     let mut other = OwnerData::default();
     let mut other_engine = Sync::new("other").unwrap();
     sync(&mut other_engine, &mut backend, &mut other);
-    assert_eq!(other.friday_upgrade_handled, [other.deeds[0].id].into());
+    assert_eq!(
+        other.setup.friday_upgrade_handled,
+        [other.deeds[0].id].into()
+    );
     assert_eq!(other.deeds, records.deeds);
     assert_eq!(other.marks, records.marks);
     other_engine.capture(&other).unwrap();
@@ -2159,9 +2166,9 @@ fn friday_upgrade_marker_survives_legacy_support_header() {
 
     let records = view.records();
     let id = records.deeds[0].id;
-    assert_eq!(records.friday_upgrade_handled, [id].into());
-    assert!(records.cohort_locked_deeds.is_empty());
-    assert_eq!(records.added_by[&id], "mentor");
+    assert_eq!(records.setup.friday_upgrade_handled, [id].into());
+    assert!(records.sync.cohort_locked_deeds.is_empty());
+    assert_eq!(records.sync.added_by[&id], "mentor");
     assert_eq!(records.names[&id], DeedName::Text("Shared Dhuhr".into()));
 }
 
@@ -2169,14 +2176,17 @@ fn friday_upgrade_marker_survives_legacy_support_header() {
 fn unlocked_support_starter_captures_only_the_owner_archive_intent() {
     let mut records = history("Support starter");
     let id = DeedId(1);
-    records.deed_keys.insert(
+    records.sync.deed_keys.insert(
         id,
         werdy_store::DeedKey {
             install: "cohort_mentor".into(),
             sequence: 1,
         },
     );
-    records.starter_keys.insert(id, "quran_reading".into());
+    records
+        .setup
+        .starter_keys
+        .insert(id, "quran_reading".into());
     let mut engine = Sync::new("phone").unwrap();
     engine.capture(&records).unwrap();
     records.names.insert(id, DeedName::Text("New name".into()));
@@ -2187,7 +2197,7 @@ fn unlocked_support_starter_captures_only_the_owner_archive_intent() {
     let restored = archived.next().unwrap();
     records.deeds[0].restore(restored).unwrap();
     engine.capture(&records).unwrap();
-    records.friday_upgrade_handled.insert(id);
+    records.setup.friday_upgrade_handled.insert(id);
     engine.capture(&records).unwrap();
 
     let checkpoint = serde_json::to_string(&engine).unwrap();
@@ -2281,7 +2291,7 @@ fn refused_deed_deletion_preserves_history_and_keeps_an_earlier_mark_clear() {
                 install: "phone".into(),
                 operation,
                 change: Change::Mark {
-                    id: records.deed_keys[&deed].clone(),
+                    id: records.sync.deed_keys[&deed].clone(),
                     day: day(),
                     entry: None,
                 },
@@ -2451,7 +2461,7 @@ fn saved_bindings_keep_their_json_and_their_deed_ids() {
     let mut second = Sync::new("tablet").unwrap();
     sync(&mut second, &mut backend, &mut other);
     assert_eq!(other.marks, records.marks);
-    assert_eq!(other.deed_keys, records.deed_keys);
+    assert_eq!(other.sync.deed_keys, records.sync.deed_keys);
 }
 
 fn palette(code: &str) -> werdy_store::Palette {

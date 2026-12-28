@@ -478,7 +478,7 @@ fn a_plan_leaves_a_deed_a_cohort_locked() -> TestResult {
     let (mut state, deed) = planned(&store)?;
     // The lock comes with the synced records.
     let mut records = store.load()?.ok_or("nothing")?;
-    records.cohort_locked_deeds.insert(deed);
+    records.sync.cohort_locked_deeds.insert(deed);
     store.save(&records)?;
     state.reload_from(&store);
     assert!(save_plan(&mut state, &store, &plan(Some(200))));

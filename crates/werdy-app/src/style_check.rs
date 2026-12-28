@@ -628,7 +628,7 @@ fn adhkar_controls_are_touch_sized_and_its_sizes_match_the_design() {
 
 #[test]
 fn dhikr_words_use_the_naskh_face_and_arabic_gets_a_taller_line() {
-    // Decision 0080: Amiri for the words of a dhikr, Plex for everything else.
+    // Decision 0081: Amiri for the words of a dhikr, Plex for everything else.
     for (token, value) in [
         ("font-naskh", r#""Amiri", "IBM Plex Sans Arabic", serif"#),
         ("line-height-body", "1.5"),

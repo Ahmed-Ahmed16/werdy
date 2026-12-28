@@ -11,7 +11,9 @@ mod file_store;
 #[cfg(not(target_arch = "wasm32"))]
 pub use file_store::{FileStore, TextFile};
 
+mod starter_merge;
 mod version;
+use starter_merge::excludes_friday;
 pub use version::{AppVersion, greater_app_version};
 
 #[cfg(test)]
@@ -31,8 +33,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use werdy_core::{
-    CalendarSettings, DayNote, Deed, DeedId, DeedNote, DeedRule, HijriOffset, MarkEntry, NoteId,
-    OwnerRecords, QuranLogEntry, QuranLogId, Schedule, Weekday, WerdyDay,
+    CalendarSettings, DayNote, Deed, DeedId, DeedNote, HijriOffset, MarkEntry, NoteId,
+    OwnerRecords, QuranLogEntry, QuranLogId, WerdyDay,
 };
 
 /// Version of the JSON layout written by this code.
@@ -313,37 +315,19 @@ pub struct SignUpWindow {
     pub sit_out: BTreeMap<DeedId, BTreeSet<WerdyDay>>,
 }
 
-/// Everything the app keeps for one owner, in the shapes core works with.
+/// Everything the app keeps for one owner, in the shapes core works with:
+/// the owner's records and settings, with the server's identity data in
+/// `sync`, setup and catalog state in `setup`, and what this owner has
+/// already been shown in `seen` (#450). The saved JSON layout is the same
+/// flat one as before; only the Rust shape is grouped.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnerData {
-    /// Original mentor identity supplied by the server.
-    pub added_by: BTreeMap<DeedId, String>,
-    /// Deeds the owner can mark but cannot edit while the cohort lock is active.
-    pub cohort_locked_deeds: BTreeSet<DeedId>,
-    /// Lasting deed identities. Kept with records when account state is removed.
-    pub deed_keys: BTreeMap<DeedId, DeedKey>,
-    /// Duplicate starter deeds point to the copy kept by sync.
-    pub starter_deed_aliases: BTreeMap<DeedId, DeedId>,
-    /// Demo seed identity. Normal records leave this empty.
-    pub demo_generation: Option<String>,
-    /// Setup is complete. Older saved records count as complete.
-    pub first_run_complete: bool,
-    /// Local progress through setup.
-    pub first_run: FirstRunProgress,
-    /// The late sign up window, when setup deeds start before the sign up
-    /// day (#170). Days in it count only once marked.
-    pub sign_up_window: Option<SignUpWindow>,
-    /// The owner imported past history once, so import stays closed
-    /// (2026-12-16). Kept on this device, like the sign up window.
-    pub history_imported: bool,
-    /// Set keys currently chosen by the owner.
-    pub chosen_sets: BTreeSet<String>,
-    /// Catalog key of each deed added from a set.
-    pub starter_keys: BTreeMap<DeedId, String>,
-    /// Local deed ids that started in a level group or already moved there.
-    pub level_group_move_handled: BTreeSet<DeedId>,
-    /// Local ids of deeds hidden on Friday and replacements created by the upgrade.
-    pub friday_upgrade_handled: BTreeSet<DeedId>,
+    /// Identities and limits that come from the server.
+    pub sync: SyncMeta,
+    /// Setup progress, chosen sets and the catalog bookkeeping of starter deeds.
+    pub setup: SetupState,
+    /// Notices, moments and release notes already shown.
+    pub seen: SeenState,
     /// Deeds with their dated rules.
     pub deeds: Vec<Deed>,
     /// Highest id issued, including deeds removed later.
@@ -376,6 +360,52 @@ pub struct OwnerData {
     pub quran_log_revisions: BTreeMap<QuranLogId, u64>,
     /// Deleted Quran logs and their change times.
     pub cleared_quran_logs: BTreeMap<QuranLogId, u64>,
+    /// Settings.
+    pub settings: Settings,
+}
+
+/// Identities and limits that come from the server.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SyncMeta {
+    /// Original mentor identity supplied by the server.
+    pub added_by: BTreeMap<DeedId, String>,
+    /// Deeds the owner can mark but cannot edit while the cohort lock is active.
+    pub cohort_locked_deeds: BTreeSet<DeedId>,
+    /// Lasting deed identities. Kept with records when account state is removed.
+    pub deed_keys: BTreeMap<DeedId, DeedKey>,
+    /// Duplicate starter deeds point to the copy kept by sync.
+    pub starter_deed_aliases: BTreeMap<DeedId, DeedId>,
+}
+
+/// Setup progress, chosen sets and the catalog bookkeeping of starter deeds,
+/// including the markers of one time migrations.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetupState {
+    /// Demo seed identity. Normal records leave this empty.
+    pub demo_generation: Option<String>,
+    /// Setup is complete. Older saved records count as complete.
+    pub first_run_complete: bool,
+    /// Local progress through setup.
+    pub first_run: FirstRunProgress,
+    /// The late sign up window, when setup deeds start before the sign up
+    /// day (#170). Days in it count only once marked.
+    pub sign_up_window: Option<SignUpWindow>,
+    /// The owner imported past history once, so import stays closed
+    /// (2026-12-16). Kept on this device, like the sign up window.
+    pub history_imported: bool,
+    /// Set keys currently chosen by the owner.
+    pub chosen_sets: BTreeSet<String>,
+    /// Catalog key of each deed added from a set.
+    pub starter_keys: BTreeMap<DeedId, String>,
+    /// Local deed ids that started in a level group or already moved there.
+    pub level_group_move_handled: BTreeSet<DeedId>,
+    /// Local ids of deeds hidden on Friday and replacements created by the upgrade.
+    pub friday_upgrade_handled: BTreeSet<DeedId>,
+}
+
+/// Notices, moments and release notes the owner has already been shown.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SeenState {
     /// Private milestone notices the owner has dismissed.
     pub dismissed_milestones: BTreeSet<usize>,
     /// Badges whose earn moment this device has shown (decision 0068). None
@@ -393,8 +423,6 @@ pub struct OwnerData {
     /// Whether the owner has seen how the streak works (0068). It syncs, so
     /// the sheet shows once per account, not once per phone.
     pub streak_intro_seen: bool,
-    /// Settings.
-    pub settings: Settings,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -439,7 +467,7 @@ impl OwnerData {
             .iter()
             .map(|deed| deed.id.0)
             .chain(self.deleted_deeds.iter().map(|id| id.0))
-            .chain(self.deed_keys.keys().map(|id| id.0))
+            .chain(self.sync.deed_keys.keys().map(|id| id.0))
             .max()
             .unwrap_or(0)
             .max(self.last_deed_id);
@@ -530,7 +558,7 @@ impl OwnerData {
         self.quran_log_revisions.remove(&id);
         self.cleared_quran_logs.remove(&id);
         if let Some(mut log) = log {
-            log.resolve_filled(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
+            log.resolve_filled(|deed| resolve_deed_alias(&self.sync.starter_deed_aliases, deed));
             self.quran_logs.push(log);
             self.quran_logs.sort_unstable_by_key(QuranLogEntry::id);
             self.quran_log_revisions.insert(id, changed_at);
@@ -561,7 +589,7 @@ impl OwnerData {
         self.deed_note_revisions.remove(&id);
         self.cleared_deed_notes.remove(&id);
         if let Some(mut note) = note {
-            note.resolve_deeds(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
+            note.resolve_deeds(|deed| resolve_deed_alias(&self.sync.starter_deed_aliases, deed));
             self.deed_notes.push(note);
             self.deed_notes.sort_unstable_by_key(DeedNote::id);
             self.deed_note_revisions.insert(id, changed_at);
@@ -595,36 +623,43 @@ impl OwnerData {
                     .flat_map(|log| log.source_filled().iter().copied()),
             )
             .chain(
-                self.starter_deed_aliases
+                self.sync
+                    .starter_deed_aliases
                     .iter()
                     .flat_map(|(&from, &into)| [from, into]),
             )
             .collect()
     }
 
+    /// The deed that now stands for `id`: the kept copy when duplicate repair
+    /// folded `id` into another deed, otherwise `id` itself.
+    pub fn resolved_deed_id(&self, id: DeedId) -> DeedId {
+        resolve_deed_alias(&self.sync.starter_deed_aliases, id)
+    }
+
     /// Records a starter merge. A cyclic replacement is ignored.
     pub fn keep_starter_deed_alias(&mut self, from: DeedId, into: DeedId) {
-        if from != resolve_deed_alias(&self.starter_deed_aliases, into) {
-            self.starter_deed_aliases.insert(from, into);
+        if from != resolve_deed_alias(&self.sync.starter_deed_aliases, into) {
+            self.sync.starter_deed_aliases.insert(from, into);
         }
     }
 
     /// Points the deeds that notes and logs name at the kept starter copy.
     pub fn resolve_referenced_deeds(&mut self) {
         for note in &mut self.deed_notes {
-            note.resolve_deeds(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
+            note.resolve_deeds(|deed| resolve_deed_alias(&self.sync.starter_deed_aliases, deed));
         }
         for log in &mut self.quran_logs {
-            log.resolve_filled(|deed| resolve_deed_alias(&self.starter_deed_aliases, deed));
+            log.resolve_filled(|deed| resolve_deed_alias(&self.sync.starter_deed_aliases, deed));
         }
     }
 
     /// Transfers Friday upgrade markers when the surviving rule keeps the exclusion.
     pub fn resolve_friday_upgrade_markers(&mut self) {
-        self.friday_upgrade_handled = std::mem::take(&mut self.friday_upgrade_handled)
+        self.setup.friday_upgrade_handled = std::mem::take(&mut self.setup.friday_upgrade_handled)
             .into_iter()
             .filter_map(|id| {
-                let retained = resolve_deed_alias(&self.starter_deed_aliases, id);
+                let retained = resolve_deed_alias(&self.sync.starter_deed_aliases, id);
                 if self.deleted_deeds.contains(&retained) {
                     return None;
                 }
@@ -639,277 +674,6 @@ impl OwnerData {
             })
             .collect();
     }
-
-    /// Keeps one deed per starter key. A sheet set up on one device and an
-    /// account set up on another each have their own copy of a starter deed,
-    /// so the first sync brings both. Every device picks the same deed to
-    /// keep: the oldest, then the lowest lasting key, so every moved mark
-    /// falls inside its lifetime. The other copies are deleted and their marks
-    /// move to the kept deed. On a day both have, a mark not yet sent (in
-    /// `unsent`) wins, otherwise the later change. Returns whether anything changed.
-    /// Groups with a deed in `held` wait so unreadable edits are not lost.
-    /// Support copies keep their own history even after a student leaves.
-    pub fn merge_duplicate_starters(
-        &mut self,
-        unsent: &BTreeSet<(DeedId, WerdyDay)>,
-        held: &BTreeSet<DeedId>,
-    ) -> bool {
-        let mut groups: BTreeMap<&str, Vec<DeedId>> = BTreeMap::new();
-        for deed in &self.deeds {
-            if self
-                .deed_keys
-                .get(&deed.id)
-                .is_some_and(|key| key.install.starts_with(WATCHER_INSTALL_PREFIX))
-            {
-                continue;
-            }
-            if let Some(key) = self.starter_keys.get(&deed.id) {
-                groups.entry(key).or_default().push(deed.id);
-            }
-        }
-        let merges: Vec<Vec<DeedId>> = groups
-            .into_values()
-            .filter(|ids| {
-                ids.len() > 1
-                    && ids
-                        .iter()
-                        .all(|id| !held.contains(id) && !self.cohort_locked_deeds.contains(id))
-            })
-            .map(|mut ids| {
-                ids.sort_by_key(|id| self.keep_order(*id));
-                ids
-            })
-            .collect();
-        for ids in &merges {
-            if let Some((kept, copies)) = ids.split_first() {
-                for copy in copies {
-                    self.fold_deed_into(*copy, *kept, unsent);
-                }
-            }
-        }
-        if !merges.is_empty() {
-            self.resolve_referenced_deeds();
-            self.resolve_friday_upgrade_markers();
-        }
-        !merges.is_empty()
-    }
-
-    /// Sort key for choosing the deed to keep. Lower is kept.
-    fn keep_order(&self, id: DeedId) -> (Option<WerdyDay>, bool, Option<DeedKey>) {
-        let created_on = self
-            .deeds
-            .iter()
-            .find(|deed| deed.id == id)
-            .map(Deed::created_on);
-        let key = self.deed_keys.get(&id).cloned();
-        (created_on, key.is_none(), key)
-    }
-
-    fn fold_deed_into(
-        &mut self,
-        copy: DeedId,
-        kept: DeedId,
-        unsent: &BTreeSet<(DeedId, WerdyDay)>,
-    ) {
-        self.fold_marks(copy, kept, unsent);
-        self.fold_rule_edits(copy, kept);
-        self.fold_active_days(copy, kept);
-        self.fold_live_state(copy, kept);
-        self.keep_starter_deed_alias(copy, kept);
-        // A name the owner typed on the copy beats a starter name.
-        if let Some(DeedName::Text(text)) = self.names.remove(&copy)
-            && !matches!(self.names.get(&kept), Some(DeedName::Text(_)))
-        {
-            self.names.insert(kept, DeedName::Text(text));
-        }
-        if let Some(time) = self.settings.reminders.deeds.remove(&copy) {
-            self.settings.reminders.deeds.entry(kept).or_insert(time);
-        }
-        self.deeds.retain(|deed| deed.id != copy);
-        self.marks.retain(|(deed_id, _), _| *deed_id != copy);
-        self.mark_revisions
-            .retain(|(deed_id, _), _| *deed_id != copy);
-        self.cleared_marks
-            .retain(|(deed_id, _), _| *deed_id != copy);
-        self.starter_keys.remove(&copy);
-        self.added_by.remove(&copy);
-        if self.level_group_move_handled.remove(&copy) {
-            self.level_group_move_handled.insert(kept);
-        }
-        self.deleted_deeds.insert(copy);
-    }
-
-    /// Moves the copy's marks and clears. On each day an unsent change wins,
-    /// then the later one. Unsent rows carry no server time yet, so their
-    /// saved time cannot be compared with a synced one.
-    fn fold_marks(&mut self, copy: DeedId, kept: DeedId, unsent: &BTreeSet<(DeedId, WerdyDay)>) {
-        let copy_days: BTreeSet<WerdyDay> = self
-            .marks
-            .keys()
-            .chain(self.cleared_marks.keys())
-            .filter(|(deed_id, _)| *deed_id == copy)
-            .map(|(_, day)| *day)
-            .collect();
-        for day in copy_days {
-            let changed_at = |id: DeedId| {
-                self.mark_revisions
-                    .get(&(id, day))
-                    .or(self.cleared_marks.get(&(id, day)))
-                    .copied()
-            };
-            let copy_time = changed_at(copy).unwrap_or(0);
-            let copy_wins = match (unsent.contains(&(copy, day)), unsent.contains(&(kept, day))) {
-                (true, false) => true,
-                (false, true) => false,
-                _ => changed_at(kept).is_none_or(|kept_time| copy_time > kept_time),
-            };
-            if !copy_wins {
-                continue;
-            }
-            let entry = self.marks.get(&(copy, day)).cloned();
-            self.set_mark(kept, day, entry, copy_time);
-        }
-    }
-
-    /// A live copy means the owner still uses this deed, so an archived kept
-    /// deed comes back from the day the copy started.
-    fn fold_live_state(&mut self, copy: DeedId, kept: DeedId) {
-        let Some(copy_start) = self
-            .deeds
-            .iter()
-            .find(|deed| deed.id == copy && deed.archived_from().is_none())
-            .map(Deed::created_on)
-        else {
-            return;
-        };
-        if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept)
-            && let Some(archived_from) = kept_deed.archived_from()
-        {
-            // Cannot fail: the day is not before the archive start.
-            kept_deed.restore(archived_from.max(copy_start)).ok();
-        }
-    }
-
-    /// The kept deed counts every day the copy counted, so a sign up window
-    /// gap on one copy never hides the other copy's marks.
-    fn fold_active_days(&mut self, copy: DeedId, kept: DeedId) {
-        let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
-            return;
-        };
-        if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept) {
-            kept_deed.reopen_days_active_in(&copy_deed);
-        }
-    }
-
-    /// Replays rule edits made on the copy, taking only the fields each one
-    /// changed. An edit on the copy's creation day replaced its first rule in
-    /// place, so it cannot be told apart from the starter rule and stays out.
-    fn fold_rule_edits(&mut self, copy: DeedId, kept: DeedId) {
-        let Some(copy_deed) = self.deeds.iter().find(|deed| deed.id == copy).cloned() else {
-            return;
-        };
-        let upgrade_day = if self.friday_upgrade_handled.contains(&copy) {
-            copy_deed
-                .rule_versions()
-                .find_map(|(day, rule)| excludes_friday(&rule.schedule).then_some(day))
-        } else {
-            None
-        };
-        if let Some(kept_deed) = self.deeds.iter_mut().find(|deed| deed.id == kept) {
-            let mut previous = None;
-            for (day, rule) in copy_deed.rule_versions() {
-                let before = previous.replace(rule);
-                // On creation day the upgrade replaces the first rule in place.
-                if Some(day) == upgrade_day
-                    && before.is_none_or(|old| {
-                        old.schedule.without_weekday(Weekday::Friday).as_ref()
-                            == Some(&rule.schedule)
-                    })
-                {
-                    if !self.friday_upgrade_handled.contains(&kept)
-                        && let Some(revised) = fold_friday_edit(kept_deed, day)
-                    {
-                        *kept_deed = revised;
-                    }
-                    // The upgrade never changes a target or category, so a
-                    // change to either that day is the owner's own edit.
-                    if let Some(old) = before {
-                        let owner_edit = DeedRule {
-                            schedule: old.schedule.clone(),
-                            slot: old.slot.clone(),
-                            ..rule.clone()
-                        };
-                        if let Some(revised) = fold_edit(kept_deed, day, old, &owner_edit) {
-                            *kept_deed = revised;
-                        }
-                    }
-                } else if let Some(old) = before
-                    && let Some(revised) = fold_edit(kept_deed, day, old, rule)
-                {
-                    *kept_deed = revised;
-                }
-            }
-            if let Some(friday) = upgrade_day.and_then(friday_on_or_after) {
-                self.friday_upgrade_handled.remove(&copy);
-                if kept_deed
-                    .rule_on(friday)
-                    .is_some_and(|rule| excludes_friday(&rule.schedule))
-                {
-                    self.friday_upgrade_handled.insert(kept);
-                }
-            }
-        }
-    }
-}
-
-/// Puts one edit of the removed copy onto the kept deed from `day`. A field
-/// the kept deed changed on a later day keeps the kept history.
-fn fold_edit(kept: &Deed, day: WerdyDay, before: &DeedRule, after: &DeedRule) -> Option<Deed> {
-    let current = kept.rule_on(day)?;
-    let edited = kept
-        .rule_versions()
-        .filter(|(from, _)| *from > day)
-        .fold(current.with_changes(before, after), |edited, (_, later)| {
-            edited.with_changes(later, current)
-        });
-    kept.with_field_edit(day, current, &edited)
-}
-
-fn excludes_friday(schedule: &Schedule) -> bool {
-    matches!(schedule, Schedule::Weekdays(days) if !days.contains(&Weekday::Friday))
-}
-
-fn friday_on_or_after(mut day: WerdyDay) -> Option<WerdyDay> {
-    while day.weekday() != Weekday::Friday {
-        day = day.next().ok()?;
-    }
-    Some(day)
-}
-
-fn fold_friday_edit(kept: &Deed, day: WerdyDay) -> Option<Deed> {
-    // An owner who put Friday back on the retained copy keeps that choice.
-    if kept
-        .rule_versions()
-        .any(|(from, rule)| from <= day && excludes_friday(&rule.schedule))
-    {
-        return None;
-    }
-    let current = kept.rule_on(day)?;
-    let schedule = current.schedule.without_weekday(Weekday::Friday)?;
-    // A target or slot edit retains the exclusion until the schedule itself changes.
-    let later = kept.rule_versions().filter(|(from, _)| *from > day);
-    let edits = std::iter::once((day, current))
-        .chain(later.take_while(|(_, rule)| rule.schedule == current.schedule))
-        .map(|(from, rule)| {
-            (
-                from,
-                DeedRule {
-                    schedule: schedule.clone(),
-                    ..rule.clone()
-                },
-            )
-        });
-    kept.with_rule_edits(edits)
 }
 
 /// Combines marks, notes, deleted deeds and issued ids from tab copies.
@@ -927,33 +691,46 @@ pub fn merge_records(stored: &OwnerData, local: &OwnerData) -> Result<OwnerData,
 pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerData, StoreError> {
     let mut merged = stored;
     merged
+        .setup
         .level_group_move_handled
-        .extend(&local.level_group_move_handled);
+        .extend(&local.setup.level_group_move_handled);
     merged
+        .setup
         .friday_upgrade_handled
-        .extend(&local.friday_upgrade_handled);
+        .extend(&local.setup.friday_upgrade_handled);
     merged
+        .seen
         .dismissed_milestones
-        .extend(&local.dismissed_milestones);
-    if let Some(local_badges) = &local.celebrated_badges {
+        .extend(&local.seen.dismissed_milestones);
+    if let Some(local_badges) = &local.seen.celebrated_badges {
         merged
+            .seen
             .celebrated_badges
             .get_or_insert_with(BTreeSet::new)
             .extend(local_badges.iter().cloned());
     }
-    merged.last_welcome_day = merged.last_welcome_day.max(local.last_welcome_day);
-    merged.streak_moment_seen = merged.streak_moment_seen.max(local.streak_moment_seen);
-    merged.streak_intro_seen |= local.streak_intro_seen;
-    merged.history_imported |= local.history_imported;
-    merged.last_seen_version = greater_app_version(
-        merged.last_seen_version.as_deref(),
-        local.last_seen_version.as_deref(),
+    merged.seen.last_welcome_day = merged
+        .seen
+        .last_welcome_day
+        .max(local.seen.last_welcome_day);
+    merged.seen.streak_moment_seen = merged
+        .seen
+        .streak_moment_seen
+        .max(local.seen.streak_moment_seen);
+    merged.seen.streak_intro_seen |= local.seen.streak_intro_seen;
+    merged.setup.history_imported |= local.setup.history_imported;
+    merged.seen.last_seen_version = greater_app_version(
+        merged.seen.last_seen_version.as_deref(),
+        local.seen.last_seen_version.as_deref(),
     );
     merged.last_deed_id = merged.last_deed_id.max(local.last_deed_id);
     // The window is set once, at the end of setup; a later copy keeps its
     // end. Deeds that joined it later, on this tab or another, all stay in.
-    match (&mut merged.sign_up_window, &local.sign_up_window) {
-        (None, local_window) => merged.sign_up_window.clone_from(local_window),
+    match (
+        &mut merged.setup.sign_up_window,
+        &local.setup.sign_up_window,
+    ) {
+        (None, local_window) => merged.setup.sign_up_window.clone_from(local_window),
         (Some(stored), Some(local_window)) if stored.end == local_window.end => {
             stored.deeds.extend(&local_window.deeds);
             for (deed, days) in &local_window.sit_out {
@@ -991,8 +768,8 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
             merged.replace_quran_log(id, None, time)?;
         }
     }
-    for (&from, &into) in &local.starter_deed_aliases {
-        if !merged.starter_deed_aliases.contains_key(&from) {
+    for (&from, &into) in &local.sync.starter_deed_aliases {
+        if !merged.sync.starter_deed_aliases.contains_key(&from) {
             merged.keep_starter_deed_alias(from, into);
         }
     }
@@ -1005,6 +782,7 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
         .names
         .retain(|id, _| !merged.deleted_deeds.contains(id));
     merged
+        .setup
         .starter_keys
         .retain(|id, _| !merged.deleted_deeds.contains(id));
     merged
@@ -1017,9 +795,11 @@ pub fn merge_records_into(stored: OwnerData, local: &OwnerData) -> Result<OwnerD
         .cleared_marks
         .retain(|(id, _), _| !merged.deleted_deeds.contains(id));
     merged
+        .sync
         .added_by
         .retain(|id, _| !merged.deleted_deeds.contains(id));
     merged
+        .sync
         .cohort_locked_deeds
         .retain(|id| !merged.deleted_deeds.contains(id));
     merged.merge_deed_keys(local)?;
@@ -1031,9 +811,9 @@ impl OwnerData {
     /// Conflicting identities need caller intervention, never silent reassignment.
     pub fn merge_deed_keys(&mut self, local: &Self) -> Result<(), StoreError> {
         let ids = self.retained_deed_ids();
-        let mut keys = self.deed_keys.clone();
+        let mut keys = self.sync.deed_keys.clone();
         keys.retain(|id, _| ids.contains(id));
-        for (id, key) in &local.deed_keys {
+        for (id, key) in &local.sync.deed_keys {
             if ids.contains(id) {
                 if keys.get(id).is_some_and(|stored| stored != key) {
                     return Err(StoreError::Corrupt(Corruption::ConflictingDeedIdentity));
@@ -1045,7 +825,7 @@ impl OwnerData {
         if unique.len() != keys.len() {
             return Err(StoreError::Corrupt(Corruption::DuplicateDeedIdentity));
         }
-        self.deed_keys = keys;
+        self.sync.deed_keys = keys;
         Ok(())
     }
 }
@@ -1406,33 +1186,37 @@ impl<'a> DataFileOut<'a> {
     fn new(data: &'a OwnerData) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
-            added_by: &data.added_by,
-            cohort_locked_deeds: &data.cohort_locked_deeds,
+            added_by: &data.sync.added_by,
+            cohort_locked_deeds: &data.sync.cohort_locked_deeds,
             deed_keys: Rows::new(
-                data.deed_keys.len(),
-                data.deed_keys.iter().map(|(deed_id, key)| DeedKeyEntryOut {
-                    deed_id: *deed_id,
-                    key,
-                }),
+                data.sync.deed_keys.len(),
+                data.sync
+                    .deed_keys
+                    .iter()
+                    .map(|(deed_id, key)| DeedKeyEntryOut {
+                        deed_id: *deed_id,
+                        key,
+                    }),
             ),
-            starter_deed_aliases: &data.starter_deed_aliases,
-            demo_generation: data.demo_generation.as_ref(),
-            first_run_complete: data.first_run_complete,
-            first_run: &data.first_run,
-            sign_up_window: data.sign_up_window.as_ref(),
-            history_imported: data.history_imported,
-            chosen_sets: &data.chosen_sets,
+            starter_deed_aliases: &data.sync.starter_deed_aliases,
+            demo_generation: data.setup.demo_generation.as_ref(),
+            first_run_complete: data.setup.first_run_complete,
+            first_run: &data.setup.first_run,
+            sign_up_window: data.setup.sign_up_window.as_ref(),
+            history_imported: data.setup.history_imported,
+            chosen_sets: &data.setup.chosen_sets,
             starter_keys: Rows::new(
-                data.starter_keys.len(),
-                data.starter_keys
+                data.setup.starter_keys.len(),
+                data.setup
+                    .starter_keys
                     .iter()
                     .map(|(deed_id, key)| StarterKeyEntryOut {
                         deed_id: *deed_id,
                         key,
                     }),
             ),
-            level_group_move_handled: &data.level_group_move_handled,
-            friday_upgrade_handled: &data.friday_upgrade_handled,
+            level_group_move_handled: &data.setup.level_group_move_handled,
+            friday_upgrade_handled: &data.setup.friday_upgrade_handled,
             deeds: &data.deeds,
             last_deed_id: data
                 .last_deed_id
@@ -1503,12 +1287,12 @@ impl<'a> DataFileOut<'a> {
                 }),
             ),
             cleared_quran_logs: &data.cleared_quran_logs,
-            dismissed_milestones: &data.dismissed_milestones,
-            celebrated_badges: data.celebrated_badges.as_ref(),
-            streak_moment_seen: data.streak_moment_seen,
-            last_welcome_day: data.last_welcome_day,
-            last_seen_version: &data.last_seen_version,
-            streak_intro_seen: data.streak_intro_seen,
+            dismissed_milestones: &data.seen.dismissed_milestones,
+            celebrated_badges: data.seen.celebrated_badges.as_ref(),
+            streak_moment_seen: data.seen.streak_moment_seen,
+            last_welcome_day: data.seen.last_welcome_day,
+            last_seen_version: &data.seen.last_seen_version,
+            streak_intro_seen: data.seen.streak_intro_seen,
             settings: &data.settings,
         }
     }
@@ -1765,19 +1549,31 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         }
     }
     let mut records = OwnerData {
-        added_by: file.added_by,
-        cohort_locked_deeds: file.cohort_locked_deeds,
-        deed_keys,
-        starter_deed_aliases: BTreeMap::new(),
-        demo_generation: file.demo_generation,
-        first_run_complete: file.first_run_complete,
-        first_run: file.first_run,
-        sign_up_window: file.sign_up_window,
-        history_imported: file.history_imported,
-        chosen_sets,
-        starter_keys,
-        level_group_move_handled: file.level_group_move_handled,
-        friday_upgrade_handled: file.friday_upgrade_handled,
+        setup: SetupState {
+            first_run_complete: file.first_run_complete,
+            chosen_sets,
+            demo_generation: file.demo_generation,
+            starter_keys,
+            first_run: file.first_run,
+            level_group_move_handled: file.level_group_move_handled,
+            sign_up_window: file.sign_up_window,
+            history_imported: file.history_imported,
+            friday_upgrade_handled: file.friday_upgrade_handled,
+        },
+        seen: SeenState {
+            last_welcome_day: file.last_welcome_day,
+            celebrated_badges: file.celebrated_badges.map(|ids| ids.into_iter().collect()),
+            last_seen_version: file.last_seen_version,
+            streak_moment_seen: file.streak_moment_seen,
+            streak_intro_seen: file.streak_intro_seen,
+            dismissed_milestones,
+        },
+        sync: SyncMeta {
+            added_by: file.added_by,
+            starter_deed_aliases: BTreeMap::new(),
+            deed_keys,
+            cohort_locked_deeds: file.cohort_locked_deeds,
+        },
         deeds: file.deeds,
         last_deed_id,
         deleted_deeds,
@@ -1794,12 +1590,6 @@ pub fn from_json(text: &str) -> Result<OwnerData, StoreError> {
         quran_logs,
         quran_log_revisions,
         cleared_quran_logs: file.cleared_quran_logs,
-        dismissed_milestones,
-        celebrated_badges: file.celebrated_badges.map(|ids| ids.into_iter().collect()),
-        streak_moment_seen: file.streak_moment_seen,
-        last_welcome_day: file.last_welcome_day,
-        last_seen_version: file.last_seen_version,
-        streak_intro_seen: file.streak_intro_seen,
         settings: file.settings,
     };
     for (from, into) in file.starter_deed_aliases {

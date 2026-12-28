@@ -61,7 +61,7 @@ pub(super) fn ReminderCard(is_today: bool, welcome: bool) -> Element {
             vapid_configured: !config::VAPID_PUBLIC_KEY.is_empty(),
             enabled: (device.enabled)(),
             dismissed: (device.dismissed)(),
-            first_run_complete: app.data.first_run_complete,
+            first_run_complete: app.data.setup.first_run_complete,
             welcome,
             supported: status.supported,
             permission_denied: status.permission == web_reminders::Permission::Denied,

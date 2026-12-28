@@ -76,9 +76,10 @@ pub(crate) fn capture_starter_edit(change: &mut Change, observed: &[Change], rec
     if row.starter_key.is_none()
         || !id.install.starts_with(werdy_store::WATCHER_INSTALL_PREFIX)
         || !records
+            .sync
             .deed_keys
             .iter()
-            .any(|(local, key)| key == id && !records.cohort_locked_deeds.contains(local))
+            .any(|(local, key)| key == id && !records.sync.cohort_locked_deeds.contains(local))
     {
         return;
     }
@@ -423,8 +424,8 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
                 archived_from: deed.archived_from(),
                 past_archives: deed.past_archives().to_vec(),
                 name: records.names.get(&deed.id).cloned(),
-                starter_key: records.starter_keys.get(&deed.id).cloned(),
-                friday_upgraded: records.friday_upgrade_handled.contains(&deed.id),
+                starter_key: records.setup.starter_keys.get(&deed.id).cloned(),
+                friday_upgraded: records.setup.friday_upgrade_handled.contains(&deed.id),
                 starter_edit: None,
             }),
         });
@@ -434,7 +435,7 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
             rule: rule.clone(),
         }));
     }
-    for (&from, &into) in &records.starter_deed_aliases {
+    for (&from, &into) in &records.sync.starter_deed_aliases {
         snapshot.push(Change::StarterDeedAlias {
             from: engine.wire_id(from)?,
             into: engine.wire_id(into)?,
@@ -522,10 +523,16 @@ pub(crate) fn snapshot(engine: &mut Sync, records: &OwnerData) -> Result<Vec<Cha
             .map(|id| Change::QuranLog { id: *id, log: None }),
     );
     snapshot.extend(settings_snapshot(&records.settings));
-    snapshot.extend(records.chosen_sets.iter().map(|key| Change::ChosenSet {
-        key: key.clone(),
-        chosen: true,
-    }));
+    snapshot.extend(
+        records
+            .setup
+            .chosen_sets
+            .iter()
+            .map(|key| Change::ChosenSet {
+                key: key.clone(),
+                chosen: true,
+            }),
+    );
     retain_removals(&mut snapshot, &engine.observed)?;
     Ok(snapshot)
 }
@@ -782,7 +789,7 @@ fn project_changes(
             }
             deferred.remove(id);
             let local = engine.local_id(id, records)?;
-            records.deed_keys.insert(local, id.clone());
+            records.sync.deed_keys.insert(local, id.clone());
             ids.insert(id.clone(), (local, row.is_some()));
             let replacement = row
                 .as_ref()
@@ -791,7 +798,7 @@ fn project_changes(
             replace_deed(records, local, replacement);
         }
     }
-    records.starter_deed_aliases.clear();
+    records.sync.starter_deed_aliases.clear();
     for (change, _) in changes {
         if let Change::StarterDeedAlias { from, into } = change {
             let from = engine.local_id(from, records)?;
@@ -883,18 +890,18 @@ fn rules_deferred(
 fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Deed, &DeedRow)>) {
     records.deeds.retain(|deed| deed.id != local);
     records.names.remove(&local);
-    records.starter_keys.remove(&local);
+    records.setup.starter_keys.remove(&local);
     if let Some((deed, header)) = replacement {
         if let Some(locked) = header.cohort_locked {
-            records.added_by.remove(&local);
+            records.sync.added_by.remove(&local);
             if locked {
-                records.cohort_locked_deeds.insert(local);
+                records.sync.cohort_locked_deeds.insert(local);
             } else {
-                records.cohort_locked_deeds.remove(&local);
+                records.sync.cohort_locked_deeds.remove(&local);
             }
         }
         if let Some(watcher) = &header.added_by {
-            records.added_by.insert(local, watcher.clone());
+            records.sync.added_by.insert(local, watcher.clone());
         }
         records.deeds.push(deed);
         records.deleted_deeds.remove(&local);
@@ -902,14 +909,14 @@ fn replace_deed(records: &mut OwnerData, local: DeedId, replacement: Option<(Dee
             records.names.insert(local, name.clone());
         }
         if let Some(key) = &header.starter_key {
-            records.starter_keys.insert(local, key.clone());
+            records.setup.starter_keys.insert(local, key.clone());
         }
         if header.friday_upgraded {
-            records.friday_upgrade_handled.insert(local);
+            records.setup.friday_upgrade_handled.insert(local);
         }
     } else {
-        records.added_by.remove(&local);
-        records.cohort_locked_deeds.remove(&local);
+        records.sync.added_by.remove(&local);
+        records.sync.cohort_locked_deeds.remove(&local);
         records.deleted_deeds.insert(local);
         records.marks.retain(|(id, _), _| *id != local);
         records.mark_revisions.retain(|(id, _), _| *id != local);
@@ -987,9 +994,9 @@ fn apply_row(
         Change::Setting(setting) => apply_setting(records, setting),
         Change::ChosenSet { key, chosen } => {
             if *chosen {
-                records.chosen_sets.insert(key.clone());
+                records.setup.chosen_sets.insert(key.clone());
             } else {
-                records.chosen_sets.remove(key);
+                records.setup.chosen_sets.remove(key);
             }
         }
         _ => {}

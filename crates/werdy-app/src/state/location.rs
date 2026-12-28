@@ -81,8 +81,8 @@ impl AppState {
     pub fn set_location(&mut self, location: Location) -> Result<(), EditorError> {
         let method = crate::location::method_for_country(location.country.as_deref().unwrap_or(""))
             .map_err(|_| EditorError::RuleChange)?;
-        if !self.data.first_run_complete && location.city_key.is_some() {
-            self.data.first_run.location_choice = werdy_store::LocationChoice::Manual;
+        if !self.data.setup.first_run_complete && location.city_key.is_some() {
+            self.data.setup.first_run.location_choice = werdy_store::LocationChoice::Manual;
             self.first_run_dirty = true;
         }
         self.data.settings.prayer_method = method;

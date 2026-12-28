@@ -39,7 +39,7 @@ impl AppState {
             .iter()
             .flat_map(|slot| &slot.rows)
             .filter(|row| {
-                let key = self.data.starter_keys.get(&row.deed_id);
+                let key = self.data.setup.starter_keys.get(&row.deed_id);
                 key.is_some_and(|key| list.deeds.contains(key))
             })
             .map(|row| Offered {

@@ -65,7 +65,10 @@ fn sync_copies_only_marks_that_describe_the_friday_replacement() -> TestResult {
     ] {
         let store = MemoryStore::default();
         let mut data = OwnerData {
-            first_run_complete: true,
+            setup: werdy_store::SetupState {
+                first_run_complete: true,
+                ..Default::default()
+            },
             ..OwnerData::default()
         };
         let source_id = add_catalog_deed(&mut data, source, thursday.previous()?, true)?;
@@ -74,6 +77,7 @@ fn sync_copies_only_marks_that_describe_the_friday_replacement() -> TestResult {
         state.apply_friday_jumuah(&store, &BTreeSet::new());
         let mut synced = store.load()?.ok_or("missing upgraded sheet")?;
         let destination_id = synced
+            .setup
             .starter_keys
             .iter()
             .find_map(|(&id, key)| (key == destination).then_some(id))
@@ -112,6 +116,7 @@ fn stale_unrelated_set_toggle_keeps_saved_jumuah() -> TestResult {
     current.apply_friday_jumuah(&store, &BTreeSet::new());
     let id = current
         .data
+        .setup
         .starter_keys
         .iter()
         .find_map(|(&id, key)| (key == replacement.friday).then_some(id))
@@ -132,6 +137,7 @@ fn stale_unrelated_set_toggle_keeps_saved_jumuah() -> TestResult {
     assert_eq!(stale.save_status, SaveStatus::Saved);
     let saved = store.load()?.ok_or("missing sheet after toggle")?;
     let replacements: Vec<_> = saved
+        .setup
         .starter_keys
         .iter()
         .filter_map(|(&id, key)| (key == replacement.friday).then_some(id))
@@ -149,7 +155,7 @@ fn stale_unrelated_set_toggle_keeps_saved_jumuah() -> TestResult {
         saved.marks[&(id, next_friday)],
         before.marks[&(id, next_friday)]
     );
-    assert!(saved.chosen_sets.contains("quran"));
+    assert!(saved.setup.chosen_sets.contains("quran"));
     assert_eq!(stale.data, saved);
     Ok(())
 }
@@ -222,7 +228,7 @@ fn stale_unrelated_set_toggle_preserves_newer_dhuhr_rule() -> TestResult {
                 DayRead::only(replacement.friday, false)
             );
         }
-        assert!(saved.chosen_sets.contains("quran"));
+        assert!(saved.setup.chosen_sets.contains("quran"));
     }
     Ok(())
 }
@@ -324,14 +330,17 @@ fn add_catalog_deed(
     data.deeds.push(Deed::new(id, created, deed_rule));
     data.names
         .insert(id, DeedName::Key(definition.name.clone()));
-    data.starter_keys.insert(id, key.into());
+    data.setup.starter_keys.insert(id, key.into());
     data.last_deed_id = id.0;
     Ok(id)
 }
 
 fn fixture(replacement: Replacement, source: Source, today: WerdyDay) -> TestResult<OwnerData> {
     let mut data = OwnerData {
-        first_run_complete: true,
+        setup: werdy_store::SetupState {
+            first_run_complete: true,
+            ..Default::default()
+        },
         ..OwnerData::default()
     };
     if source == Source::Absent {
@@ -340,7 +349,7 @@ fn fixture(replacement: Replacement, source: Source, today: WerdyDay) -> TestRes
     let created = WerdyDay::new(2026, 11, 20)?;
     let source_id = add_catalog_deed(&mut data, replacement.source, created, true)?;
     if source.selected() {
-        data.chosen_sets.insert(replacement.set.into());
+        data.setup.chosen_sets.insert(replacement.set.into());
     }
     if source.archived() {
         data.deeds[0].archive(today)?;
@@ -400,7 +409,7 @@ fn read_day(data: &OwnerData, replacement: Replacement, day: WerdyDay) -> TestRe
     )?;
     let mut read = DayRead::default();
     for deed in &data.deeds {
-        let Some(key) = data.starter_keys.get(&deed.id) else {
+        let Some(key) = data.setup.starter_keys.get(&deed.id) else {
             continue;
         };
         if key != replacement.source && key != replacement.friday {
@@ -480,7 +489,7 @@ fn stale_deed_name_and_reminder_edits_keep_the_saved_friday_rule() -> TestResult
     assert_eq!(reminder_tab.save_status, SaveStatus::Saved);
     let saved = store.load()?.ok_or("missing sheet after reminder edit")?;
     assert_eq!(saved.deeds, current.data.deeds);
-    assert!(saved.friday_upgrade_handled.contains(&OLD_ID));
+    assert!(saved.setup.friday_upgrade_handled.contains(&OLD_ID));
     assert_eq!(saved.names[&OLD_ID], DeedName::Text(rename.name));
     assert_eq!(
         saved.settings.reminders.deeds.get(&OLD_ID).copied(),
@@ -572,7 +581,7 @@ fn restoring_marked_friday_dhuhr_keeps_existing_jumuah_history() -> TestResult {
     let mut before = fixture(replacement, Source::ArchivedMarked, friday)?;
     before.deeds[0].restore(friday)?;
     before.deeds[0].archive(created)?;
-    before.chosen_sets.insert("mosque_prayer".into());
+    before.setup.chosen_sets.insert("mosque_prayer".into());
     let jumuah = add_catalog_deed(&mut before, replacement.friday, created, false)?;
     let original_jumuah = before.deeds.last_mut().ok_or("missing Jumuah deed")?;
     let mut future_rule = original_jumuah
@@ -653,6 +662,7 @@ fn syncing_restored_friday_dhuhr_preserves_jumuah_and_any_dhuhr_mark() -> TestRe
         state.apply_friday_jumuah(&store, &BTreeSet::new());
         let jumuah = state
             .data
+            .setup
             .starter_keys
             .iter()
             .find_map(|(&id, key)| (key == replacement.friday).then_some(id))
@@ -788,7 +798,8 @@ impl Checks<'_> {
         };
         let deeds = |key: &'static str| {
             data.deeds.iter().filter(move |deed| {
-                data.starter_keys
+                data.setup
+                    .starter_keys
                     .get(&deed.id)
                     .is_some_and(|value| value == key)
             })

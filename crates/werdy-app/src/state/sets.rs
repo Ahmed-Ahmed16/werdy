@@ -21,7 +21,7 @@ impl AppState {
         if catalog.set(key).is_none() {
             return Err(EditorError::RuleChange);
         }
-        let mut selected = self.data.chosen_sets.clone();
+        let mut selected = self.data.setup.chosen_sets.clone();
         if !selected.insert(key.to_owned()) {
             selected.remove(key);
         }
@@ -30,14 +30,14 @@ impl AppState {
         let held_keys = self
             .held_deed_ids
             .iter()
-            .filter_map(|id| self.data.starter_keys.get(id).cloned())
+            .filter_map(|id| self.data.setup.starter_keys.get(id).cloned())
             .collect();
         // The Quran plan adds its deeds without a set, so a change of sets
         // leaves one that no chosen set held.
         let mut kept = wanted.clone();
         let planned = self.data.settings.quran_plan.direction.is_some();
         if let Some(data) = crate::quran::data().filter(|_| planned) {
-            let held = crate::starter::selected_deeds(catalog, &self.data.chosen_sets);
+            let held = crate::starter::selected_deeds(catalog, &self.data.setup.chosen_sets);
             let plan = [&data.page.deeds.memorise, &data.page.deeds.revise];
             kept.extend(plan.into_iter().filter(|key| !held.contains(*key)).cloned());
         }
@@ -72,14 +72,14 @@ impl AppState {
             self.record_friday_selection_edit(id);
         }
         let new_deeds: Vec<DeedId> = added.into_iter().chain(changes.created).collect();
-        if self.data.first_run_complete {
+        if self.data.setup.first_run_complete {
             // A set added after sign up can be filled on the window days too.
             self.join_sign_up_window(&new_deeds);
         }
         for id in new_deeds {
             self.record_new_starter(id)?;
         }
-        self.data.chosen_sets = selected;
+        self.data.setup.chosen_sets = selected;
         self.sets_dirty = true;
         Ok(())
     }
@@ -98,8 +98,8 @@ impl AppState {
             created: true,
             edits: None,
         };
-        if !self.data.first_run_complete {
-            self.data.first_run.setup_deed_ids.insert(id);
+        if !self.data.setup.first_run_complete {
+            self.data.setup.first_run.setup_deed_ids.insert(id);
             self.first_run_dirty = true;
         }
         self.deed_changes.insert(id, change);
@@ -112,10 +112,11 @@ impl AppState {
     ) -> Result<Vec<DeedId>, EditorError> {
         let restore: Vec<_> = self
             .data
+            .setup
             .starter_keys
             .iter()
             .filter(|(_, key)| wanted.contains(*key))
-            .filter(|(id, _)| !self.data.cohort_locked_deeds.contains(id))
+            .filter(|(id, _)| !self.data.sync.cohort_locked_deeds.contains(id))
             .filter_map(|(id, _)| {
                 self.data
                     .deeds
@@ -140,10 +141,11 @@ impl AppState {
     ) -> Result<(), EditorError> {
         let remove: Vec<_> = self
             .data
+            .setup
             .starter_keys
             .iter()
             .filter(|(_, key)| !wanted.contains(*key))
-            .filter(|(id, _)| !self.data.cohort_locked_deeds.contains(id))
+            .filter(|(id, _)| !self.data.sync.cohort_locked_deeds.contains(id))
             .filter(|(id, _)| !self.is_support_deed(**id))
             .filter_map(|(id, _)| {
                 self.data
@@ -172,16 +174,16 @@ impl AppState {
                 });
             // An unmarked setup deed has no real history yet: finishing first
             // run redates it, so removing it during setup deletes it (#422).
-            let setup_only =
-                !self.data.first_run_complete && self.data.first_run.setup_deed_ids.contains(&id);
+            let setup_only = !self.data.setup.first_run_complete
+                && self.data.setup.first_run.setup_deed_ids.contains(&id);
             if (has_past_due && !setup_only)
                 || self.data.marks.keys().any(|(deed_id, _)| *deed_id == id)
             {
                 self.archive_deed(id)?;
             } else {
                 self.delete_deed_confirmed(id, true)?;
-                self.data.starter_keys.remove(&id);
-                self.data.first_run.setup_deed_ids.remove(&id);
+                self.data.setup.starter_keys.remove(&id);
+                self.data.setup.first_run.setup_deed_ids.remove(&id);
             }
         }
         Ok(())

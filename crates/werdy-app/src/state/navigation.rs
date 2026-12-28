@@ -172,7 +172,7 @@ impl AppState {
             self.pending_note_prompt = None;
         }
         self.screen = screen;
-        if !self.data.first_run_complete {
+        if !self.data.setup.first_run_complete {
             let step = match screen {
                 Screen::FirstRunSets => "sets",
                 Screen::FirstRunOwnDeeds => "own_deeds",
@@ -181,8 +181,8 @@ impl AppState {
                 Screen::FirstRunSummary => "summary",
                 _ => return,
             };
-            if self.data.first_run.step != step {
-                self.data.first_run.step = step.to_owned();
+            if self.data.setup.first_run.step != step {
+                self.data.setup.first_run.step = step.to_owned();
                 self.first_run_dirty = true;
             }
         }
@@ -236,7 +236,7 @@ impl AppState {
             self.unmarked_day = None;
             self.invalidate_kept_days();
         }
-        if moved && !self.data.first_run_complete {
+        if moved && !self.data.setup.first_run_complete {
             self.redate_setup_deeds(today, rule_day);
         }
     }

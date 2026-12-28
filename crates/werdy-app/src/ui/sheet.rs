@@ -776,7 +776,7 @@ mod tests {
             let state = use_signal(|| {
                 let slot = SlotKey::new("fajr");
                 let mut app = AppState::start(&MemoryStore::default(), today, vec![slot.clone()]);
-                app.data.first_run_complete = true;
+                app.data.setup.first_run_complete = true;
                 app.data.deeds.push(Deed::new(
                     DeedId(1),
                     today,
@@ -836,6 +836,10 @@ mod tests {
             let store = use_hook(|| {
                 let store = MemoryStore::default();
                 let records = OwnerData {
+                    setup: werdy_store::SetupState {
+                        first_run_complete: true,
+                        ..Default::default()
+                    },
                     deeds: slots
                         .iter()
                         .zip([DeedId(1), DeedId(2)])
@@ -852,7 +856,6 @@ mod tests {
                             )
                         })
                         .collect(),
-                    first_run_complete: true,
                     ..OwnerData::default()
                 };
                 store.save(&records).unwrap();
@@ -945,12 +948,15 @@ mod tests {
                     slot: SlotKey::new("fajr"),
                 };
                 let records = OwnerData {
+                    setup: werdy_store::SetupState {
+                        first_run_complete: true,
+                        ..Default::default()
+                    },
                     deeds: vec![Deed::new(
                         DeedId(1),
                         WerdyDay::new(2026, 12, 1).unwrap(),
                         rule,
                     )],
-                    first_run_complete: true,
                     ..OwnerData::default()
                 };
                 store.save(&records).unwrap();

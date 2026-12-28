@@ -29,12 +29,12 @@ pub fn five_prayers(today: werdy_core::WerdyDay) -> Result<OwnerData, werdy_data
                 data.deeds.push(werdy_core::Deed::new(id, today, deed.1));
                 data.names
                     .insert(id, werdy_store::DeedName::Key(deed.0.name.clone()));
-                data.starter_keys.insert(id, key.clone());
+                data.setup.starter_keys.insert(id, key.clone());
             }
         }
     }
-    data.first_run_complete = true;
-    data.chosen_sets.insert("five_prayers".to_owned());
+    data.setup.first_run_complete = true;
+    data.setup.chosen_sets.insert("five_prayers".to_owned());
     Ok(data)
 }
 
@@ -47,7 +47,8 @@ pub fn friday_section_deeds(data: &OwnerData) -> crate::sheet_view::FridayDeeds 
     };
     let ids = |keys: &mut dyn Iterator<Item = &String>| -> Vec<DeedId> {
         let keys: BTreeSet<&String> = keys.collect();
-        data.starter_keys
+        data.setup
+            .starter_keys
             .iter()
             .filter(|(_, key)| keys.contains(key))
             .map(|(id, _)| *id)
@@ -90,7 +91,8 @@ pub fn fard_prayer_sources(data: &OwnerData) -> Vec<PrayerSource> {
 
 fn prayer_sources_from_catalog(data: &OwnerData, catalog: &Catalog) -> Vec<PrayerSource> {
     let id_of = |key: &str| {
-        data.starter_keys
+        data.setup
+            .starter_keys
             .iter()
             .find(|(_, stored)| *stored == key)
             .map(|(id, _)| *id)
@@ -135,7 +137,8 @@ pub fn sunnah_sources(data: &OwnerData) -> Vec<werdy_core::SunnahSource> {
                 .deeds
                 .iter()
                 .filter_map(|key| {
-                    data.starter_keys
+                    data.setup
+                        .starter_keys
                         .iter()
                         .find(|(_, stored)| *stored == key)
                         .map(|(id, _)| *id)
@@ -160,6 +163,7 @@ pub fn habit_sources(data: &OwnerData) -> Vec<werdy_core::HabitSource> {
                 .iter()
                 .filter_map(|prayer| {
                     let deeds: Vec<_> = data
+                        .setup
                         .starter_keys
                         .iter()
                         .filter(|(_, key)| prayer.deeds.contains(key))
@@ -195,7 +199,8 @@ pub fn sunnah_other_sources(data: &OwnerData) -> Vec<(String, werdy_core::Sunnah
                 .deeds
                 .iter()
                 .filter_map(|key| {
-                    data.starter_keys
+                    data.setup
+                        .starter_keys
                         .iter()
                         .find(|(_, stored)| *stored == key)
                         .map(|(id, _)| *id)
@@ -257,9 +262,9 @@ pub(crate) fn add_starter_deed(
     data.deeds.push(Deed::new(id, start, rule));
     data.names.insert(id, DeedName::Key(starter.name.clone()));
     if catalog.group_of(key).is_some() {
-        data.level_group_move_handled.insert(id);
+        data.setup.level_group_move_handled.insert(id);
     }
-    data.starter_keys.insert(id, key.to_owned());
+    data.setup.starter_keys.insert(id, key.to_owned());
     Some(id)
 }
 
@@ -269,7 +274,7 @@ pub fn missing_deeds(
     data: &OwnerData,
     selected: &BTreeSet<String>,
 ) -> Vec<String> {
-    let mut seen: BTreeSet<_> = data.starter_keys.values().cloned().collect();
+    let mut seen: BTreeSet<_> = data.setup.starter_keys.values().cloned().collect();
     catalog
         .sets
         .iter()
@@ -339,7 +344,9 @@ mod tests {
     fn sources_of(keys: &[(u64, &str)]) -> Vec<(String, Option<u64>, Vec<u64>)> {
         let mut data = OwnerData::default();
         for (id, key) in keys {
-            data.starter_keys.insert(DeedId(*id), (*key).to_owned());
+            data.setup
+                .starter_keys
+                .insert(DeedId(*id), (*key).to_owned());
         }
         fard_prayer_sources(&data)
             .into_iter()
@@ -373,7 +380,7 @@ mod tests {
                 let keys: Vec<_> = prayer
                     .deeds
                     .iter()
-                    .map(|id| app.data.starter_keys[id].as_str())
+                    .map(|id| app.data.setup.starter_keys[id].as_str())
                     .collect();
                 (prayer.prayer.0.as_str(), keys)
             })
@@ -458,7 +465,7 @@ mod tests {
     fn jumuah_uses_the_dhuhr_congregation_source_with_binary_marks() {
         let mut data = OwnerData::default();
         let id = DeedId(1);
-        data.starter_keys.insert(id, "jumuah_prayer".into());
+        data.setup.starter_keys.insert(id, "jumuah_prayer".into());
 
         let sources = fard_prayer_sources(&data);
 
@@ -472,8 +479,11 @@ mod tests {
     fn the_sheet_and_report_follow_the_catalog_binary_key() -> Result<(), werdy_data::Error> {
         let mut catalog = werdy_data::builtin()?;
         let mut data = OwnerData::default();
-        data.starter_keys.insert(DeedId(1), "jumuah_prayer".into());
-        data.starter_keys
+        data.setup
+            .starter_keys
+            .insert(DeedId(1), "jumuah_prayer".into());
+        data.setup
+            .starter_keys
             .insert(DeedId(2), "dhuhr_congregation".into());
         catalog.fard_prayers.retain(|prayer| prayer.slot == "dhuhr");
         for (key, id) in [(Some("dhuhr_congregation"), Some(DeedId(2))), (None, None)] {
@@ -581,7 +591,7 @@ mod tests {
                 },
             ));
             if let Some(key) = key {
-                data.starter_keys.insert(id, key.to_owned());
+                data.setup.starter_keys.insert(id, key.to_owned());
             }
             id
         }
@@ -686,14 +696,15 @@ mod tests {
                     .deeds
                     .iter()
                     .find(|deed| {
-                        data.starter_keys
+                        data.setup
+                            .starter_keys
                             .get(&deed.id)
                             .is_some_and(|stored| stored == key)
                     })
                     .ok_or("missing replacement deed")?;
                 let original = catalog.deed(key).ok_or("missing replacement in catalog")?;
                 assert!(changes.created.contains(&deed.id));
-                assert!(!data.level_group_move_handled.contains(&deed.id));
+                assert!(!data.setup.level_group_move_handled.contains(&deed.id));
                 assert_eq!(deed.created_on(), saturday);
                 assert!(deed.is_due_on(next_friday, &data.settings.calendar, &data.marks));
                 assert_eq!(
@@ -782,7 +793,7 @@ mod tests {
                     return Err(format!("{trigger} should create only {replacement}").into());
                 };
                 assert_eq!(
-                    data.starter_keys.get(id).map(String::as_str),
+                    data.setup.starter_keys.get(id).map(String::as_str),
                     Some(replacement)
                 );
                 let deed = data
@@ -806,7 +817,7 @@ mod tests {
 
                 data.deeds.retain(|deed| deed.id != *id);
                 data.names.remove(id);
-                data.starter_keys.remove(id);
+                data.setup.starter_keys.remove(id);
                 data.deleted_deeds.insert(*id);
                 let after_delete = data.clone();
 
@@ -990,9 +1001,9 @@ mod tests {
                 let support_identity = fresh(support_identity_key);
                 let archived = fresh(archived_key);
                 held.insert(held_id);
-                data.cohort_locked_deeds.insert(locked);
-                data.added_by.insert(support, "mentor".to_owned());
-                data.deed_keys.insert(
+                data.sync.cohort_locked_deeds.insert(locked);
+                data.sync.added_by.insert(support, "mentor".to_owned());
+                data.sync.deed_keys.insert(
                     support_identity,
                     DeedKey {
                         install: format!("{WATCHER_INSTALL_PREFIX}mentor"),
@@ -1069,7 +1080,7 @@ mod tests {
             };
 
             data.deeds.retain(|deed| deed.id != *replacement);
-            data.starter_keys.remove(replacement);
+            data.setup.starter_keys.remove(replacement);
             data.deleted_deeds.insert(*replacement);
             for (deed, old) in data.deeds.iter_mut().zip(&original) {
                 deed.change_rule(
@@ -1162,7 +1173,7 @@ mod tests {
             let [replacement] = applied.created.as_slice() else {
                 return Err("expected one Jumuah replacement".into());
             };
-            assert_eq!(data.starter_keys[replacement], "jumuah_prayer");
+            assert_eq!(data.setup.starter_keys[replacement], "jumuah_prayer");
             assert_eq!(data.deeds[0].rule_on(yesterday), Some(&owner_edit));
             Ok(())
         }
@@ -1181,20 +1192,22 @@ mod tests {
             );
             let held = data.next_deed_id();
             data.last_deed_id = held.0;
-            data.starter_keys.insert(held, "jumuah_prayer".to_owned());
+            data.setup
+                .starter_keys
+                .insert(held, "jumuah_prayer".to_owned());
 
             let changes = apply_friday_jumuah(&mut data, &catalog, today, &[held].into());
 
             assert!(changes.edited.is_empty());
             assert!(changes.created.is_empty());
 
-            data.starter_keys.remove(&held);
+            data.setup.starter_keys.remove(&held);
             let applied = apply_friday_jumuah(&mut data, &catalog, today, &BTreeSet::new());
             assert_eq!(applied.edited, [dhuhr]);
             let [replacement] = applied.created.as_slice() else {
                 return Err("expected one Jumuah replacement".into());
             };
-            assert_eq!(data.starter_keys[replacement], "jumuah_prayer");
+            assert_eq!(data.setup.starter_keys[replacement], "jumuah_prayer");
             Ok(())
         }
 
@@ -1227,7 +1240,7 @@ mod tests {
             let [replacement] = applied.created.as_slice() else {
                 return Err("expected one Jumuah replacement".into());
             };
-            assert_eq!(data.starter_keys[replacement], "jumuah_prayer");
+            assert_eq!(data.setup.starter_keys[replacement], "jumuah_prayer");
             Ok(())
         }
 
@@ -1243,8 +1256,8 @@ mod tests {
 
             assert!(migrate_legacy_prayers(&mut data));
 
-            assert_eq!(data.starter_keys.len(), 5);
-            assert!(data.chosen_sets.contains("five_prayers"));
+            assert_eq!(data.setup.starter_keys.len(), 5);
+            assert!(data.setup.chosen_sets.contains("five_prayers"));
             Ok(())
         }
     }
@@ -1278,7 +1291,7 @@ mod tests {
                 .push(Deed::new(DeedId(1), start, rule("any_time")));
             data.last_deed_id = 1;
             if let Some(key) = key {
-                data.starter_keys.insert(DeedId(1), key.to_owned());
+                data.setup.starter_keys.insert(DeedId(1), key.to_owned());
             }
             data
         }
@@ -1299,15 +1312,19 @@ mod tests {
                 Deed::new(copy, start.next()?, rule("any_time")),
                 Deed::new(other, start, rule("any_time")),
             ]);
-            data.starter_keys.insert(copy, "lv_parents".to_owned());
-            data.starter_keys.insert(other, "lv_kinship".to_owned());
+            data.setup
+                .starter_keys
+                .insert(copy, "lv_parents".to_owned());
+            data.setup
+                .starter_keys
+                .insert(other, "lv_kinship".to_owned());
             let parents_before_move = data.deeds[..2].to_vec();
 
             let moved = move_level_deeds_to_groups(&mut data, &catalog, today, &[copy].into());
 
             assert_eq!(moved, [other]);
             assert_eq!(data.deeds[..2], parents_before_move);
-            assert_eq!(data.level_group_move_handled, [other].into());
+            assert_eq!(data.setup.level_group_move_handled, [other].into());
             Ok(())
         }
 

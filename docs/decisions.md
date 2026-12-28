@@ -2,12 +2,17 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
-## 0080 (2026-12-25): The words of a dhikr are set in Amiri, and Arabic gets a taller line
+## 0081 (2026-12-25): The words of a dhikr are set in Amiri, and Arabic gets a taller line
 The words of a dhikr, in the list and in the counter, use Amiri, a Naskh face made for Arabic and Quran text, with its tashkeel drawn by the font. The Arabic heading of an adhkar list uses it too, one size up. Every label, button, deed name and number stays in IBM Plex Sans Arabic. The app in Arabic uses a body line of 1.7 instead of 1.5; English keeps 1.5.
 
 Amiri ships in `assets/fonts/` (Amiri 1.002, regular and bold, Arabic subset from `@fontsource/amiri` 6.0.0, about 208 KB together) under the SIL Open Font License 1.1, with its licence file beside it. Its faces carry an Arabic unicode range, so Latin letters inside a dhikr fall back to Plex.
 
 Why: the owner saw the Mujib dua app on 2026-12-25 and asked for its Arabic look, which pairs IBM Plex Sans Arabic for the interface with Amiri for the dua text. Mujib's repository has no licence, so none of its code is copied: the fonts come from their own OFL releases, and the CSS here is our own. Revisit: if the owner wants Amiri in more places (Today's headings, the Quran page), or if the font size makes the offline download too heavy.
+
+## 0080 (2026-12-26): A swipe sideways moves between the adhkar, finished or not
+In the counter, a swipe sideways opens the dhikr just before or after this one in the list, whether it is read or not, and stops at either end. In Arabic a finger moving right brings the next dhikr; in English a finger moving left does. The left and right arrow keys move the same way. A finished dhikr's hint now says to swipe, since a tap there no longer counts. The move after a tap that reaches the count stays as it was.
+
+Why: the owner opened a finished dhikr and was stuck there, with no way to reach the next one but to close the counter. Revisit: if people swipe by mistake while counting, or ask for buttons as well.
 
 ## 0078 (2026-12-24): 0.9.5 opens the adhkar page, the Quran page and decimals to everyone, together
 The demo switches are removed: the adhkar card and the row button, the Quran page, and typing amounts such as 20.5. They go out in one change, since the Quran plan's default of half a page is refused when decimals are off.

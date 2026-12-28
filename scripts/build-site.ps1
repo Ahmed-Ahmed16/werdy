@@ -24,7 +24,7 @@ foreach ($weight in 'Regular', 'Medium', 'SemiBold', 'Bold') {
     $font = "IBMPlexSansArabic-$weight.woff2"
     $sources += @{ From = "crates/werdy-app/assets/fonts/$font"; To = "fonts/$font" }
 }
-# tokens.css also names the Amiri faces, so they ship with it (decision 0080).
+# tokens.css also names the Amiri faces, so they ship with it (decision 0081).
 foreach ($weight in 'Regular', 'Bold') {
     $font = "Amiri-$weight.woff2"
     $sources += @{ From = "crates/werdy-app/assets/fonts/$font"; To = "fonts/$font" }

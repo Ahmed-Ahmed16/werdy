@@ -201,7 +201,7 @@ fn a_log_names_a_deed_by_its_lasting_key() {
 
     assert_ne!(filled, DeedId(1));
     assert_eq!(second.names[&filled], DeedName::Text("first".to_owned()));
-    assert_eq!(second.deed_keys[&filled].install, "first");
+    assert_eq!(second.sync.deed_keys[&filled].install, "first");
 }
 
 #[test]
@@ -214,7 +214,8 @@ fn a_log_of_a_merged_starter_copy_follows_the_kept_deed() {
         ..OwnerData::default()
     };
     for id in [1, 2] {
-        a.starter_keys
+        a.setup
+            .starter_keys
             .insert(DeedId(id), "quran_memorising".to_owned());
     }
     sync(&mut first, &mut backend, &mut a);

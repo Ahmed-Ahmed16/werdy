@@ -41,7 +41,10 @@ const STARTER_KEYS: [&str; 10] = [
 fn history() -> Result<OwnerData> {
     let mut records = werdy_bench::history(SCALE).map_err(|error| error.0)?;
     for (id, key) in (1..).zip(STARTER_KEYS) {
-        records.starter_keys.insert(DeedId(id), key.to_owned());
+        records
+            .setup
+            .starter_keys
+            .insert(DeedId(id), key.to_owned());
     }
     Ok(records)
 }

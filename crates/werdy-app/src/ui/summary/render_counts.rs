@@ -28,7 +28,7 @@ fn history() -> AppState {
     app.data.settings.language = "en".into();
     app.data.settings.show_streak = true;
     app.toggle_set("five_prayers").unwrap();
-    app.data.first_run_complete = true;
+    app.data.setup.first_run_complete = true;
     let ids: Vec<_> = app.data.deeds.iter().map(|deed| deed.id).collect();
     let mut day = start;
     let mut index = 0_usize;

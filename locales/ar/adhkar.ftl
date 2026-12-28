@@ -44,6 +44,7 @@ adhkar-check-all = علّم الكل
 adhkar-quran-credit = نص القرآن: { $name }، { $licence }
 adhkar-skip = تخطَّ المئات
 adhkar-of-target = من { $total }
+adhkar-swipe-hint = اسحب للتنقل بين الأذكار
 adhkar-tap-anywhere = اضغط في أي مكان للعد
 adhkar-ring = العدّ، { $count } من { $target }
 

@@ -209,7 +209,7 @@ pub struct LiveCohorts {
 pub fn locked_deeds(own: &OwnerData) -> BTreeSet<DeedId> {
     own.deeds
         .iter()
-        .filter(|deed| own.cohort_locked_deeds.contains(&deed.id))
+        .filter(|deed| own.sync.cohort_locked_deeds.contains(&deed.id))
         .map(|deed| deed.id)
         .collect()
 }
@@ -392,6 +392,7 @@ impl LiveCohorts {
             .iter()
             .map(|id| {
                 records
+                    .sync
                     .deed_keys
                     .get(id)
                     .cloned()
@@ -436,7 +437,7 @@ impl LiveCohorts {
             .records
             .get(student)
             .ok_or(CohortError::UnknownStudent)?;
-        if !records.cohort_locked_deeds.contains(&deed) {
+        if !records.sync.cohort_locked_deeds.contains(&deed) {
             return Err(CohortError::UnknownDeed);
         }
         let stored = records
@@ -445,6 +446,7 @@ impl LiveCohorts {
             .find(|candidate| candidate.id == deed)
             .ok_or(CohortError::UnknownDeed)?;
         let key = records
+            .sync
             .deed_keys
             .get(&deed)
             .cloned()
@@ -456,8 +458,8 @@ impl LiveCohorts {
                 archived_from: stored.archived_from(),
                 past_archives: stored.past_archives().to_vec(),
                 name: records.names.get(&deed).cloned(),
-                starter_key: records.starter_keys.get(&deed).cloned(),
-                friday_upgraded: records.friday_upgrade_handled.contains(&deed),
+                starter_key: records.setup.starter_keys.get(&deed).cloned(),
+                friday_upgraded: records.setup.friday_upgrade_handled.contains(&deed),
                 starter_edit: None,
                 added_by: None,
                 cohort_locked: None,
@@ -659,16 +661,16 @@ mod tests {
         let mut own = OwnerData::default();
         own.deeds.push(Deed::new(DeedId(1), day(), rule()));
         own.deeds.push(Deed::new(DeedId(2), day(), rule()));
-        own.added_by.insert(DeedId(1), "mentor".into());
-        own.cohort_locked_deeds.insert(DeedId(1));
-        own.deed_keys.insert(
+        own.sync.added_by.insert(DeedId(1), "mentor".into());
+        own.sync.cohort_locked_deeds.insert(DeedId(1));
+        own.sync.deed_keys.insert(
             DeedId(1),
             DeedKey {
                 install: "cohort_mentor".into(),
                 sequence: 1,
             },
         );
-        own.deed_keys.insert(
+        own.sync.deed_keys.insert(
             DeedId(2),
             DeedKey {
                 install: "phone".into(),
@@ -1085,11 +1087,13 @@ mod tests {
     #[test]
     fn locks_use_metadata_even_for_custom_deeds_and_ignore_deleted_ids() {
         let mut own = Arc::unwrap_or_clone(source().snapshot.records.remove("s").unwrap());
-        own.cohort_locked_deeds.insert(DeedId(99));
-        own.starter_keys.insert(DeedId(2), "quran_reading".into());
+        own.sync.cohort_locked_deeds.insert(DeedId(99));
+        own.setup
+            .starter_keys
+            .insert(DeedId(2), "quran_reading".into());
         assert_eq!(locked_deeds(&own), [DeedId(1)].into_iter().collect());
-        own.cohort_locked_deeds.remove(&DeedId(1));
-        assert!(own.added_by.contains_key(&DeedId(1)));
+        own.sync.cohort_locked_deeds.remove(&DeedId(1));
+        assert!(own.sync.added_by.contains_key(&DeedId(1)));
         assert!(locked_deeds(&own).is_empty());
     }
 
@@ -1097,6 +1101,7 @@ mod tests {
     fn a_ready_pick_the_student_already_tracks_is_refused_and_queues_nothing() {
         let mut live = source();
         Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
+            .setup
             .starter_keys
             .insert(DeedId(2), "quran_reading".into());
         let pick = NewDeed {
@@ -1190,6 +1195,7 @@ mod tests {
     fn starter_edits_require_the_cursor_of_the_loaded_student() {
         let mut live = source();
         Arc::make_mut(live.snapshot.records.get_mut("s").unwrap())
+            .setup
             .starter_keys
             .insert(DeedId(1), "quran_reading".into());
         live.snapshot.student_cursors.remove("s");

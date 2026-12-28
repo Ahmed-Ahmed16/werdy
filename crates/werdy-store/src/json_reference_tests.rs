@@ -4,7 +4,8 @@
 
 use super::*;
 use werdy_core::{
-    Amount, CategoryKey, ExcuseCredit, HalfAyahs, Mark, QuranLog, QuranLogKind, SlotKey,
+    Amount, CategoryKey, DeedRule, ExcuseCredit, HalfAyahs, Mark, QuranLog, QuranLogKind, Schedule,
+    SlotKey,
 };
 
 /// The `to_json` that copied every collection into a `DataFile` before #447.
@@ -12,9 +13,10 @@ use werdy_core::{
 fn to_json_by_copy(data: &OwnerData) -> Result<String, StoreError> {
     let file = DataFile {
         schema_version: SCHEMA_VERSION,
-        added_by: data.added_by.clone(),
-        cohort_locked_deeds: data.cohort_locked_deeds.clone(),
+        added_by: data.sync.added_by.clone(),
+        cohort_locked_deeds: data.sync.cohort_locked_deeds.clone(),
         deed_keys: data
+            .sync
             .deed_keys
             .iter()
             .map(|(deed_id, key)| DeedKeyEntry {
@@ -22,12 +24,13 @@ fn to_json_by_copy(data: &OwnerData) -> Result<String, StoreError> {
                 key: key.clone(),
             })
             .collect(),
-        starter_deed_aliases: data.starter_deed_aliases.clone(),
-        demo_generation: data.demo_generation.clone(),
-        first_run_complete: data.first_run_complete,
-        first_run: data.first_run.clone(),
-        chosen_sets: data.chosen_sets.iter().cloned().collect(),
+        starter_deed_aliases: data.sync.starter_deed_aliases.clone(),
+        demo_generation: data.setup.demo_generation.clone(),
+        first_run_complete: data.setup.first_run_complete,
+        first_run: data.setup.first_run.clone(),
+        chosen_sets: data.setup.chosen_sets.iter().cloned().collect(),
         starter_keys: data
+            .setup
             .starter_keys
             .iter()
             .map(|(deed_id, key)| StarterKeyEntry {
@@ -35,10 +38,10 @@ fn to_json_by_copy(data: &OwnerData) -> Result<String, StoreError> {
                 key: key.clone(),
             })
             .collect(),
-        level_group_move_handled: data.level_group_move_handled.clone(),
-        friday_upgrade_handled: data.friday_upgrade_handled.clone(),
-        sign_up_window: data.sign_up_window.clone(),
-        history_imported: data.history_imported,
+        level_group_move_handled: data.setup.level_group_move_handled.clone(),
+        friday_upgrade_handled: data.setup.friday_upgrade_handled.clone(),
+        sign_up_window: data.setup.sign_up_window.clone(),
+        history_imported: data.setup.history_imported,
         deeds: data.deeds.clone(),
         last_deed_id: data
             .last_deed_id
@@ -110,15 +113,16 @@ fn to_json_by_copy(data: &OwnerData) -> Result<String, StoreError> {
             })
             .collect(),
         cleared_quran_logs: data.cleared_quran_logs.clone(),
-        dismissed_milestones: data.dismissed_milestones.iter().copied().collect(),
+        dismissed_milestones: data.seen.dismissed_milestones.iter().copied().collect(),
         celebrated_badges: data
+            .seen
             .celebrated_badges
             .as_ref()
             .map(|ids| ids.iter().cloned().collect()),
-        streak_moment_seen: data.streak_moment_seen,
-        last_welcome_day: data.last_welcome_day,
-        last_seen_version: data.last_seen_version.clone(),
-        streak_intro_seen: data.streak_intro_seen,
+        streak_moment_seen: data.seen.streak_moment_seen,
+        last_welcome_day: data.seen.last_welcome_day,
+        last_seen_version: data.seen.last_seen_version.clone(),
+        streak_intro_seen: data.seen.streak_intro_seen,
         settings: data.settings.clone(),
     };
     serde_json::to_string(&file)
@@ -138,19 +142,33 @@ fn rule(slot: &str) -> DeedRule {
 fn every_field() -> OwnerData {
     let start = WerdyDay::new(2026, 10, 1).unwrap();
     let mut data = OwnerData {
-        added_by: BTreeMap::from([(DeedId(1), "mentor".to_owned())]),
-        cohort_locked_deeds: [DeedId(1)].into(),
-        demo_generation: Some("demo-1".to_owned()),
-        first_run_complete: true,
-        first_run: FirstRunProgress {
-            step: "summary".to_owned(),
-            own_deed_ids: [DeedId(2)].into(),
-            ..FirstRunProgress::default()
+        setup: SetupState {
+            demo_generation: Some("demo-1".to_owned()),
+            first_run_complete: true,
+            friday_upgrade_handled: [DeedId(2)].into(),
+            first_run: FirstRunProgress {
+                step: "summary".to_owned(),
+                own_deed_ids: [DeedId(2)].into(),
+                ..FirstRunProgress::default()
+            },
+            starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
+            chosen_sets: ["five_prayers".to_owned(), "quran".to_owned()].into(),
+            level_group_move_handled: [DeedId(1)].into(),
+            ..Default::default()
         },
-        chosen_sets: ["five_prayers".to_owned(), "quran".to_owned()].into(),
-        starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
-        level_group_move_handled: [DeedId(1)].into(),
-        friday_upgrade_handled: [DeedId(2)].into(),
+        sync: SyncMeta {
+            cohort_locked_deeds: [DeedId(1)].into(),
+            added_by: BTreeMap::from([(DeedId(1), "mentor".to_owned())]),
+            ..Default::default()
+        },
+        seen: SeenState {
+            dismissed_milestones: [7, 30].into(),
+            last_welcome_day: Some(start),
+            celebrated_badges: Some(["record-3".to_owned()].into()),
+            streak_moment_seen: Some(start),
+            streak_intro_seen: true,
+            last_seen_version: Some("0.8.5".to_owned()),
+        },
         deeds: vec![
             Deed::new(DeedId(1), start, rule("fajr")),
             Deed::new(DeedId(2), start, rule("morning")),
@@ -162,15 +180,9 @@ fn every_field() -> OwnerData {
             (DeedId(1), DeedName::Key("starter-fajr-on-time".to_owned())),
             (DeedId(2), DeedName::Text("ورد \"القرآن\"".to_owned())),
         ]),
-        dismissed_milestones: [7, 30].into(),
-        celebrated_badges: Some(["record-3".to_owned()].into()),
-        streak_moment_seen: Some(start),
-        last_welcome_day: Some(start),
-        last_seen_version: Some("0.8.5".to_owned()),
-        streak_intro_seen: true,
         ..OwnerData::default()
     };
-    data.deed_keys.insert(
+    data.sync.deed_keys.insert(
         DeedId(1),
         DeedKey {
             install: "install_1".to_owned(),

@@ -153,19 +153,20 @@ impl AppState {
     }
 
     pub(super) fn backfill_setup_deed_ids(&mut self) {
-        if self.data.first_run_complete
-            || !self.data.first_run.setup_deed_ids.is_empty()
-            || self.data.first_run.own_deed_ids.is_empty()
+        if self.data.setup.first_run_complete
+            || !self.data.setup.first_run.setup_deed_ids.is_empty()
+            || self.data.setup.first_run.own_deed_ids.is_empty()
         {
             return;
         }
         // Older saves tracked own deeds but had no separate setup ids.
         let data = &mut *self.data;
-        data.first_run.setup_deed_ids = data.first_run.own_deed_ids.clone();
+        data.setup.first_run.setup_deed_ids = data.setup.first_run.own_deed_ids.clone();
         if let Ok(catalog) = crate::editor_data::catalog() {
-            let selected = crate::starter::selected_deeds(catalog, &data.chosen_sets);
-            data.first_run.setup_deed_ids.extend(
-                data.starter_keys
+            let selected = crate::starter::selected_deeds(catalog, &data.setup.chosen_sets);
+            data.setup.first_run.setup_deed_ids.extend(
+                data.setup
+                    .starter_keys
                     .iter()
                     .filter(|(_, key)| selected.contains(*key))
                     .map(|(id, _)| *id),
@@ -181,7 +182,7 @@ impl AppState {
             .data
             .deeds
             .iter()
-            .filter(|deed| self.data.first_run.setup_deed_ids.contains(&deed.id))
+            .filter(|deed| self.data.setup.first_run.setup_deed_ids.contains(&deed.id))
             .filter(|deed| deed.archived_from().is_none())
             .filter(|deed| !self.data.marks.keys().any(|(id, _)| *id == deed.id))
             .map(|deed| deed.id)
@@ -192,6 +193,7 @@ impl AppState {
             .flat_map(|catalog| &catalog.friday.adds)
             .filter(|entry| {
                 self.data
+                    .setup
                     .starter_keys
                     .iter()
                     .any(|(source, key)| !ids.contains(source) && entry.for_deeds.contains(key))
@@ -201,6 +203,7 @@ impl AppState {
         for &id in &ids {
             let keep_start = self
                 .data
+                .setup
                 .starter_keys
                 .get(&id)
                 .is_some_and(|key| fixed_replacements.contains(key));
@@ -255,13 +258,13 @@ impl AppState {
         for replacement in &catalog.friday.adds {
             let Some(&created_id) = self.deed_changes.iter().find_map(|(id, change)| {
                 (matches!(change, DeedChange::Upsert { created: true, .. })
-                    && self.data.starter_keys.get(id) == Some(&replacement.deed))
+                    && self.data.setup.starter_keys.get(id) == Some(&replacement.deed))
                 .then_some(id)
             }) else {
                 continue;
             };
             let Some(kept) = stored.deeds.iter().find(|deed| {
-                stored.starter_keys.get(&deed.id) == Some(&replacement.deed)
+                stored.setup.starter_keys.get(&deed.id) == Some(&replacement.deed)
                     && !stored.deleted_deeds.contains(&deed.id)
                     && !self.data.deleted_deeds.contains(&deed.id)
                     && deed.is_active_on_or_after(self.today)
@@ -285,13 +288,15 @@ impl AppState {
                 self.deed_changes.get(&deed.id),
                 Some(DeedChange::FridaySelectionEdit { .. })
             ) && data
+                .setup
                 .starter_keys
                 .get(&deed.id)
                 .is_some_and(|key| source_keys.contains(key))
                 && let Some(saved) = stored.deeds.iter().find(|saved| saved.id == deed.id)
-                && stored.friday_upgrade_handled.contains(&deed.id)
+                && stored.setup.friday_upgrade_handled.contains(&deed.id)
                 && !self
                     .last_saved_data
+                    .setup
                     .friday_upgrade_handled
                     .contains(&deed.id)
             {
@@ -317,9 +322,9 @@ impl AppState {
         if let Some(name) = stored.names.get(&kept.id) {
             self.data.names.insert(kept.id, name.clone());
         }
-        self.data.deed_keys.remove(&kept.id);
-        if let Some(key) = stored.deed_keys.get(&kept.id) {
-            self.data.deed_keys.insert(kept.id, key.clone());
+        self.data.sync.deed_keys.remove(&kept.id);
+        if let Some(key) = stored.sync.deed_keys.get(&kept.id) {
+            self.data.sync.deed_keys.insert(kept.id, key.clone());
         }
         self.set_deed_reminder(
             kept.id,

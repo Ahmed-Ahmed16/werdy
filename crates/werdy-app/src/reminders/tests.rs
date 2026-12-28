@@ -454,7 +454,10 @@ fn dhuhr_owner(starter_key: &str) -> Result<OwnerData, Box<dyn std::error::Error
             slot: SlotKey::new("dhuhr"),
         },
     ));
-    owner.starter_keys.insert(DeedId(1), starter_key.into());
+    owner
+        .setup
+        .starter_keys
+        .insert(DeedId(1), starter_key.into());
     owner.last_deed_id = 1;
     Ok(owner)
 }

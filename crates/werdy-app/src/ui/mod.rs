@@ -88,7 +88,7 @@ fn start_app_state(mode: platform::DataMode, store: &AccountStore) -> Result<App
         && !matches!(store.load(), Ok(Some(_)))
         && demo::demo_records(today)
             .and_then(|mut demo_data| {
-                demo_data.demo_generation = Some(platform::demo_generation());
+                demo_data.setup.demo_generation = Some(platform::demo_generation());
                 store.save(&demo_data).map_err(Into::into)
             })
             .is_err();
@@ -126,7 +126,7 @@ fn reset_demo(
 ) -> Result<AppState, String> {
     let today = demo_today()?;
     let mut records = demo::demo_records(today).map_err(|error| error.to_string())?;
-    records.demo_generation = Some(platform::demo_generation());
+    records.setup.demo_generation = Some(platform::demo_generation());
     // A fresh demo opens calmly, as a cold start does. The badges are
     // settled on the seed first, so one write saves the seed and its
     // baseline together.
@@ -134,7 +134,7 @@ fn reset_demo(
     scratch.save(&records).map_err(|error| error.to_string())?;
     let mut settled = AppState::start(&scratch, today, starter::slot_order());
     settled.settle_badges_on_open(&scratch);
-    records.celebrated_badges = settled.data.celebrated_badges.clone();
+    records.seen.celebrated_badges = settled.data.seen.celebrated_badges.clone();
     store.save(&records).map_err(|error| error.to_string())?;
     let mut fresh = AppState::start(store, today, starter::slot_order());
     // The demo's adhkar counts go with its records, and only once the seed
@@ -250,6 +250,16 @@ mod tests {
     ) -> Result<werdy_store::OwnerData, Box<dyn std::error::Error>> {
         let start = today.previous()?;
         let mut records = werdy_store::OwnerData {
+            seen: werdy_store::SeenState {
+                last_welcome_day: Some(today),
+                last_seen_version: Some(crate::whats_new::CURRENT_VERSION.to_owned()),
+                celebrated_badges: Some(std::collections::BTreeSet::new()),
+                ..Default::default()
+            },
+            setup: werdy_store::SetupState {
+                first_run_complete: true,
+                ..Default::default()
+            },
             deeds: vec![Deed::new(
                 DeedId(1),
                 start,
@@ -261,10 +271,6 @@ mod tests {
                 },
             )],
             last_deed_id: 1,
-            first_run_complete: true,
-            last_seen_version: Some(crate::whats_new::CURRENT_VERSION.to_owned()),
-            last_welcome_day: Some(today),
-            celebrated_badges: Some(std::collections::BTreeSet::new()),
             ..Default::default()
         };
         records.set_mark(
@@ -297,6 +303,10 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let start = crate::platform::today()?.previous()?;
         let records = werdy_store::OwnerData {
+            setup: werdy_store::SetupState {
+                starter_keys: [(DeedId(1), "lv_parents".into())].into(),
+                ..Default::default()
+            },
             deeds: vec![Deed::new(
                 DeedId(1),
                 start,
@@ -313,7 +323,6 @@ mod tests {
                 werdy_store::DeedName::Key("deed-lv-parents".into()),
             )]
             .into(),
-            starter_keys: [(DeedId(1), "lv_parents".into())].into(),
             ..Default::default()
         };
         for (mode, signed_in, slot) in [
@@ -355,7 +364,11 @@ mod tests {
         let state = start_app_state(DataMode::Demo, &store)?;
         assert!(state.whats_new.is_empty());
         assert_eq!(
-            store.load()?.ok_or("missing records")?.last_seen_version,
+            store
+                .load()?
+                .ok_or("missing records")?
+                .seen
+                .last_seen_version,
             None
         );
         Ok(())
@@ -394,11 +407,14 @@ mod tests {
     fn a_reset_demo_opens_calmly_like_a_cold_start() -> Result<(), Box<dyn std::error::Error>> {
         let store = demo_store();
         let fresh = reset_demo(&store, &demo_reading())?;
-        assert!(fresh.data.celebrated_badges.is_some(), "badges settled");
+        assert!(
+            fresh.data.seen.celebrated_badges.is_some(),
+            "badges settled"
+        );
         assert_eq!(fresh.badge_moment(), None);
         assert_eq!(
-            store.load()?.and_then(|data| data.celebrated_badges),
-            fresh.data.celebrated_badges,
+            store.load()?.and_then(|data| data.seen.celebrated_badges),
+            fresh.data.seen.celebrated_badges,
             "the settled list is saved"
         );
         Ok(())
@@ -450,9 +466,15 @@ mod tests {
         };
         let fresh = reset_demo(&store, &demo_reading())?;
         let saved = store.load()?.ok_or("missing demo records")?;
-        assert!(saved.celebrated_badges.is_some(), "baseline saved");
-        assert_eq!(saved.celebrated_badges, fresh.data.celebrated_badges);
-        assert_eq!(saved.demo_generation, fresh.data.demo_generation);
+        assert!(saved.seen.celebrated_badges.is_some(), "baseline saved");
+        assert_eq!(
+            saved.seen.celebrated_badges,
+            fresh.data.seen.celebrated_badges
+        );
+        assert_eq!(
+            saved.setup.demo_generation,
+            fresh.data.setup.demo_generation
+        );
         Ok(())
     }
 
@@ -821,8 +843,14 @@ mod tests {
                 let store = demo_store();
                 let today = demo_today().unwrap();
                 let mut saved = werdy_store::OwnerData {
-                    first_run_complete: true,
-                    last_seen_version: Some("0.9.0".to_owned()),
+                    setup: werdy_store::SetupState {
+                        first_run_complete: true,
+                        ..Default::default()
+                    },
+                    seen: werdy_store::SeenState {
+                        last_seen_version: Some("0.9.0".to_owned()),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 };
                 saved.settings.language = "en".into();
@@ -838,7 +866,7 @@ mod tests {
                         id,
                         werdy_store::DeedName::Key(catalog.deed(key).unwrap().name.clone()),
                     );
-                    saved.starter_keys.insert(id, key.into());
+                    saved.setup.starter_keys.insert(id, key.into());
                 }
                 let id = saved.deeds[1].id;
                 let count = werdy_core::Mark::Count(werdy_core::Amount::whole(5));
@@ -1225,7 +1253,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
         let waiting = {
             let app = state.read();
             app.badge_moment()
-                .filter(|_| app.data.first_run_complete)
+                .filter(|_| app.data.setup.first_run_complete)
                 .map(|kind| kind.id)
         };
         if let Some(id) = waiting {
@@ -1283,7 +1311,7 @@ fn Shell(initial: AppState, store: StoreHandle, mode: platform::DataMode) -> Ele
     }
     // The rail and tab bar stay hidden through setup, its import step included (#504).
     let in_app =
-        state.read().data.first_run_complete && state.read().screen != Screen::FirstRunImport;
+        state.read().data.setup.first_run_complete && state.read().screen != Screen::FirstRunImport;
     // The adhkar screen takes the whole window: no tabs and no demo bar.
     let reading = state.read().screen == Screen::Adhkar;
     let demo_banner = texts.get(language, "demo-banner", &[]);

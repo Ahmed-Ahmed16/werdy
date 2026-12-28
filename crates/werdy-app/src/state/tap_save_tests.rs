@@ -188,6 +188,7 @@ fn a_signed_in_save_that_adds_a_deed_key_is_read_back_on_the_next_save() {
             .load()
             .unwrap()
             .unwrap()
+            .sync
             .deed_keys
             .contains_key(&DeedId(99))
     );

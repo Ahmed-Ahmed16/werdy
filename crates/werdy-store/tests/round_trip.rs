@@ -76,18 +76,31 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
     )]);
 
     Ok(OwnerData {
-        added_by: BTreeMap::from([(DeedId(1), "mentor".to_owned())]),
-        cohort_locked_deeds: [DeedId(1)].into(),
-        deed_keys: BTreeMap::new(),
-        starter_deed_aliases: BTreeMap::new(),
-        demo_generation: None,
-        first_run_complete: true,
-        first_run: Default::default(),
-        chosen_sets: ["five_prayers".to_owned()].into(),
-        starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
-        level_group_move_handled: Default::default(),
-        friday_upgrade_handled: Default::default(),
-        sign_up_window: None,
+        setup: werdy_store::SetupState {
+            chosen_sets: ["five_prayers".to_owned()].into(),
+            first_run: Default::default(),
+            level_group_move_handled: Default::default(),
+            history_imported: true,
+            sign_up_window: None,
+            friday_upgrade_handled: Default::default(),
+            demo_generation: None,
+            first_run_complete: true,
+            starter_keys: BTreeMap::from([(DeedId(1), "fajr_on_time".to_owned())]),
+        },
+        sync: werdy_store::SyncMeta {
+            added_by: BTreeMap::from([(DeedId(1), "mentor".to_owned())]),
+            cohort_locked_deeds: [DeedId(1)].into(),
+            deed_keys: BTreeMap::new(),
+            starter_deed_aliases: BTreeMap::new(),
+        },
+        seen: werdy_store::SeenState {
+            dismissed_milestones: [7, 30].into(),
+            celebrated_badges: Some(["record-3".to_owned()].into()),
+            last_welcome_day: Some(WerdyDay::new(2026, 10, 20)?),
+            streak_intro_seen: true,
+            last_seen_version: None,
+            streak_moment_seen: Some(WerdyDay::new(2026, 10, 18)?),
+        },
         deeds: vec![fajr, quran],
         last_deed_id: 2,
         deleted_deeds: Default::default(),
@@ -107,13 +120,6 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         quran_logs: Vec::new(),
         quran_log_revisions: BTreeMap::new(),
         cleared_quran_logs: BTreeMap::new(),
-        dismissed_milestones: [7, 30].into(),
-        streak_intro_seen: true,
-        history_imported: true,
-        celebrated_badges: Some(["record-3".to_owned()].into()),
-        streak_moment_seen: Some(WerdyDay::new(2026, 10, 18)?),
-        last_welcome_day: Some(WerdyDay::new(2026, 10, 20)?),
-        last_seen_version: None,
         settings: Settings {
             language: "ar".to_owned(),
             theme: Theme::Dark,
@@ -258,8 +264,8 @@ fn old_saved_json_with_day_note_loads_and_scores_the_same() -> TestResult {
 fn starter_upgrade_markers_round_trip_and_old_saves_load() -> TestResult {
     let old = sample()?;
     let mut updated = old.clone();
-    updated.level_group_move_handled.insert(DeedId(2));
-    updated.friday_upgrade_handled.insert(DeedId(1));
+    updated.setup.level_group_move_handled.insert(DeedId(2));
+    updated.setup.friday_upgrade_handled.insert(DeedId(1));
     let json = to_json(&updated)?;
     assert_eq!(from_json(&json)?, updated);
 
@@ -278,7 +284,7 @@ fn starter_upgrade_markers_round_trip_and_old_saves_load() -> TestResult {
 fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult {
     let old = sample()?;
     let mut updated = old.clone();
-    updated.sign_up_window = Some(SignUpWindow {
+    updated.setup.sign_up_window = Some(SignUpWindow {
         end: WerdyDay::new(2026, 12, 15)?,
         deeds: [DeedId(1), DeedId(2), DeedId(3)].into(),
         sit_out: [(DeedId(3), [WerdyDay::new(2026, 12, 1)?].into())].into(),
@@ -290,14 +296,14 @@ fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult 
 
     // A save over a copy stored before setup ended keeps the window.
     let merged = werdy_store::merge_records(&old, &updated)?;
-    assert_eq!(merged.sign_up_window, updated.sign_up_window);
+    assert_eq!(merged.setup.sign_up_window, updated.setup.sign_up_window);
     let kept = werdy_store::merge_records(&updated, &old)?;
-    assert_eq!(kept.sign_up_window, updated.sign_up_window);
+    assert_eq!(kept.setup.sign_up_window, updated.setup.sign_up_window);
 
     // A set that joined later on one tab survives a save over a stored copy
     // whose window lacks it, and deeds another tab added stay in too.
     let mut joined = updated.clone();
-    if let Some(window) = joined.sign_up_window.as_mut() {
+    if let Some(window) = joined.setup.sign_up_window.as_mut() {
         window.deeds.insert(DeedId(4));
         window
             .sit_out
@@ -309,11 +315,11 @@ fn the_sign_up_window_round_trips_and_old_saves_load_without_it() -> TestResult 
             .insert(WerdyDay::new(2026, 12, 3)?);
     }
     let mut other_tab = updated.clone();
-    if let Some(window) = other_tab.sign_up_window.as_mut() {
+    if let Some(window) = other_tab.setup.sign_up_window.as_mut() {
         window.deeds.insert(DeedId(5));
     }
     let merged = werdy_store::merge_records(&other_tab, &joined)?;
-    let window = merged.sign_up_window.ok_or("no window")?;
+    let window = merged.setup.sign_up_window.ok_or("no window")?;
     assert_eq!(window.end, WerdyDay::new(2026, 12, 15)?);
     assert_eq!(window.deeds, [1, 2, 3, 4, 5].map(DeedId).into());
     assert_eq!(
@@ -353,36 +359,45 @@ fn a_group_place_and_its_clock_reminder_round_trip() -> TestResult {
 #[test]
 fn first_run_setup_ids_round_trip_and_old_file_defaults() -> TestResult {
     let mut data = sample()?;
-    data.first_run.step = "own_deeds".to_owned();
-    data.first_run.pending_level = Some("level_1".to_owned());
-    data.first_run.own_deed_ids.insert(DeedId(2));
-    data.first_run.setup_deed_ids.insert(DeedId(1));
-    data.first_run.setup_deed_ids.insert(DeedId(2));
+    data.setup.first_run.step = "own_deeds".to_owned();
+    data.setup.first_run.pending_level = Some("level_1".to_owned());
+    data.setup.first_run.own_deed_ids.insert(DeedId(2));
+    data.setup.first_run.setup_deed_ids.insert(DeedId(1));
+    data.setup.first_run.setup_deed_ids.insert(DeedId(2));
     let json = to_json(&data)?;
-    assert_eq!(from_json(&json)?.first_run, data.first_run);
+    assert_eq!(from_json(&json)?.setup.first_run, data.setup.first_run);
     let mut old: serde_json::Value = serde_json::from_str(&json)?;
     old.get_mut("first_run")
         .and_then(serde_json::Value::as_object_mut)
         .ok_or("expected first run object")?
         .remove("setup_deed_ids");
     let loaded = from_json(&old.to_string())?;
-    assert!(loaded.first_run.setup_deed_ids.is_empty());
-    assert_eq!(loaded.first_run.own_deed_ids, data.first_run.own_deed_ids);
+    assert!(loaded.setup.first_run.setup_deed_ids.is_empty());
+    assert_eq!(
+        loaded.setup.first_run.own_deed_ids,
+        data.setup.first_run.own_deed_ids
+    );
     old.as_object_mut()
         .ok_or("expected object")?
         .remove("first_run");
-    assert_eq!(from_json(&old.to_string())?.first_run, Default::default());
+    assert_eq!(
+        from_json(&old.to_string())?.setup.first_run,
+        Default::default()
+    );
     Ok(())
 }
 
 #[test]
 fn first_run_progress_uses_stored_state_during_merge() -> TestResult {
     let mut stored = sample()?;
-    stored.first_run.step = "location".to_owned();
+    stored.setup.first_run.step = "location".to_owned();
     let mut local = stored.clone();
-    local.first_run.step = "summary".to_owned();
+    local.setup.first_run.step = "summary".to_owned();
     assert_eq!(
-        werdy_store::merge_records(&stored, &local)?.first_run.step,
+        werdy_store::merge_records(&stored, &local)?
+            .setup
+            .first_run
+            .step,
         "location"
     );
     Ok(())
@@ -422,8 +437,8 @@ fn older_file_loads_without_notice_history() -> TestResult {
     object.remove("dismissed_milestones");
     object.remove("last_welcome_day");
     let loaded = from_json(&old.to_string())?;
-    assert!(loaded.dismissed_milestones.is_empty());
-    assert_eq!(loaded.last_welcome_day, None);
+    assert!(loaded.seen.dismissed_milestones.is_empty());
+    assert_eq!(loaded.seen.last_welcome_day, None);
     Ok(())
 }
 
@@ -434,7 +449,7 @@ fn a_file_from_before_badges_loads_with_no_celebrated_set() -> TestResult {
     object.remove("celebrated_badges");
     let loaded = from_json(&old.to_string())?;
     assert_eq!(
-        loaded.celebrated_badges, None,
+        loaded.seen.celebrated_badges, None,
         "None means the badges never ran here"
     );
     Ok(())
@@ -444,16 +459,16 @@ fn a_file_from_before_badges_loads_with_no_celebrated_set() -> TestResult {
 fn celebrated_badges_merge_from_stale_tabs() -> TestResult {
     let mut first = sample()?;
     let mut stale = first.clone();
-    first.celebrated_badges = Some(["record-7".to_owned()].into());
-    stale.celebrated_badges = Some(["ramadan".to_owned()].into());
+    first.seen.celebrated_badges = Some(["record-7".to_owned()].into());
+    stale.seen.celebrated_badges = Some(["ramadan".to_owned()].into());
     let merged = werdy_store::merge_records(&first, &stale)?;
     assert_eq!(
-        merged.celebrated_badges,
+        merged.seen.celebrated_badges,
         Some(["ramadan".to_owned(), "record-7".to_owned()].into())
     );
-    stale.celebrated_badges = None;
+    stale.seen.celebrated_badges = None;
     let merged = werdy_store::merge_records(&stale, &first)?;
-    assert_eq!(merged.celebrated_badges, first.celebrated_badges);
+    assert_eq!(merged.seen.celebrated_badges, first.seen.celebrated_badges);
     Ok(())
 }
 
@@ -463,7 +478,7 @@ fn a_file_from_before_streak_moments_loads_with_none_seen() -> TestResult {
     let object = old.as_object_mut().ok_or("expected object")?;
     object.remove("streak_moment_seen");
     let loaded = from_json(&old.to_string())?;
-    assert_eq!(loaded.streak_moment_seen, None);
+    assert_eq!(loaded.seen.streak_moment_seen, None);
     Ok(())
 }
 
@@ -471,15 +486,24 @@ fn a_file_from_before_streak_moments_loads_with_none_seen() -> TestResult {
 fn the_newest_seen_streak_moment_wins_a_merge() -> TestResult {
     let mut first = sample()?;
     let mut stale = first.clone();
-    first.streak_moment_seen = Some(WerdyDay::new(2026, 10, 20)?);
-    stale.streak_moment_seen = Some(WerdyDay::new(2026, 10, 12)?);
+    first.seen.streak_moment_seen = Some(WerdyDay::new(2026, 10, 20)?);
+    stale.seen.streak_moment_seen = Some(WerdyDay::new(2026, 10, 12)?);
     let merged = werdy_store::merge_records(&first, &stale)?;
-    assert_eq!(merged.streak_moment_seen, first.streak_moment_seen);
+    assert_eq!(
+        merged.seen.streak_moment_seen,
+        first.seen.streak_moment_seen
+    );
     let merged = werdy_store::merge_records(&stale, &first)?;
-    assert_eq!(merged.streak_moment_seen, first.streak_moment_seen);
-    stale.streak_moment_seen = None;
+    assert_eq!(
+        merged.seen.streak_moment_seen,
+        first.seen.streak_moment_seen
+    );
+    stale.seen.streak_moment_seen = None;
     let merged = werdy_store::merge_records(&stale, &first)?;
-    assert_eq!(merged.streak_moment_seen, first.streak_moment_seen);
+    assert_eq!(
+        merged.seen.streak_moment_seen,
+        first.seen.streak_moment_seen
+    );
     Ok(())
 }
 
@@ -487,13 +511,13 @@ fn the_newest_seen_streak_moment_wins_a_merge() -> TestResult {
 fn notice_history_merges_from_stale_tabs() -> TestResult {
     let mut first = sample()?;
     let mut stale = first.clone();
-    first.dismissed_milestones.insert(100);
-    first.last_welcome_day = Some(WerdyDay::new(2026, 10, 22)?);
-    stale.dismissed_milestones.insert(7);
-    stale.last_welcome_day = Some(WerdyDay::new(2026, 10, 21)?);
+    first.seen.dismissed_milestones.insert(100);
+    first.seen.last_welcome_day = Some(WerdyDay::new(2026, 10, 22)?);
+    stale.seen.dismissed_milestones.insert(7);
+    stale.seen.last_welcome_day = Some(WerdyDay::new(2026, 10, 21)?);
     let merged = werdy_store::merge_records(&first, &stale)?;
-    assert_eq!(merged.dismissed_milestones, [7, 30, 100].into());
-    assert_eq!(merged.last_welcome_day, first.last_welcome_day);
+    assert_eq!(merged.seen.dismissed_milestones, [7, 30, 100].into());
+    assert_eq!(merged.seen.last_welcome_day, first.seen.last_welcome_day);
     Ok(())
 }
 
@@ -577,8 +601,8 @@ fn both_version_seven_formats_still_load() -> TestResult {
     settings.remove("location");
     settings.remove("prayer_method");
     let mut without_first_run = original;
-    without_first_run.chosen_sets.clear();
-    without_first_run.starter_keys.clear();
+    without_first_run.setup.chosen_sets.clear();
+    without_first_run.setup.starter_keys.clear();
     without_first_run.settings.location = None;
     without_first_run.settings.prayer_method = werdy_store::PrayerMethod::default();
     assert_eq!(from_json(&branch.to_string())?, without_first_run);
@@ -904,15 +928,18 @@ fn version_two_decimal_marks_still_load() -> TestResult {
 #[test]
 fn last_seen_version_round_trips_and_old_file_defaults() -> TestResult {
     let mut data = sample()?;
-    data.last_seen_version = Some("0.2.0".into());
+    data.seen.last_seen_version = Some("0.2.0".into());
     let json = to_json(&data)?;
-    assert_eq!(from_json(&json)?.last_seen_version, data.last_seen_version);
+    assert_eq!(
+        from_json(&json)?.seen.last_seen_version,
+        data.seen.last_seen_version
+    );
     let mut old: serde_json::Value = serde_json::from_str(&json)?;
     old["schema_version"] = 12.into();
     old.as_object_mut()
         .ok_or("expected object")?
         .remove("last_seen_version");
-    assert_eq!(from_json(&old.to_string())?.last_seen_version, None);
+    assert_eq!(from_json(&old.to_string())?.seen.last_seen_version, None);
     Ok(())
 }
 #[test]
@@ -926,11 +953,12 @@ fn last_seen_version_merge_never_lowers_valid_version() -> TestResult {
         (None, Some("0.2.0"), Some("0.2.0")),
     ] {
         let mut first = sample()?;
-        first.last_seen_version = stored.map(str::to_owned);
+        first.seen.last_seen_version = stored.map(str::to_owned);
         let mut second = first.clone();
-        second.last_seen_version = local.map(str::to_owned);
+        second.seen.last_seen_version = local.map(str::to_owned);
         assert_eq!(
             werdy_store::merge_records(&first, &second)?
+                .seen
                 .last_seen_version
                 .as_deref(),
             expected
@@ -983,7 +1011,7 @@ fn a_file_without_the_streak_intro_flag_loads_as_not_seen() -> TestResult {
     let object = old.as_object_mut().ok_or("expected object")?;
     object.remove("streak_intro_seen");
     let loaded = from_json(&old.to_string())?;
-    assert!(!loaded.streak_intro_seen);
+    assert!(!loaded.seen.streak_intro_seen);
     Ok(())
 }
 
@@ -991,10 +1019,18 @@ fn a_file_without_the_streak_intro_flag_loads_as_not_seen() -> TestResult {
 fn the_streak_intro_stays_seen_after_a_merge_from_a_stale_tab() -> TestResult {
     let mut seen = sample()?;
     let mut stale = seen.clone();
-    seen.streak_intro_seen = true;
-    stale.streak_intro_seen = false;
-    assert!(werdy_store::merge_records(&seen, &stale)?.streak_intro_seen);
-    assert!(werdy_store::merge_records(&stale, &seen)?.streak_intro_seen);
+    seen.seen.streak_intro_seen = true;
+    stale.seen.streak_intro_seen = false;
+    assert!(
+        werdy_store::merge_records(&seen, &stale)?
+            .seen
+            .streak_intro_seen
+    );
+    assert!(
+        werdy_store::merge_records(&stale, &seen)?
+            .seen
+            .streak_intro_seen
+    );
     Ok(())
 }
 
@@ -1004,7 +1040,7 @@ fn a_file_without_the_import_flag_loads_as_not_imported() -> TestResult {
     let object = old.as_object_mut().ok_or("expected object")?;
     object.remove("history_imported");
     let loaded = from_json(&old.to_string())?;
-    assert!(!loaded.history_imported);
+    assert!(!loaded.setup.history_imported);
     Ok(())
 }
 
@@ -1012,9 +1048,17 @@ fn a_file_without_the_import_flag_loads_as_not_imported() -> TestResult {
 fn an_import_stays_used_after_a_merge_from_a_stale_tab() -> TestResult {
     let mut imported = sample()?;
     let mut stale = imported.clone();
-    imported.history_imported = true;
-    stale.history_imported = false;
-    assert!(werdy_store::merge_records(&imported, &stale)?.history_imported);
-    assert!(werdy_store::merge_records(&stale, &imported)?.history_imported);
+    imported.setup.history_imported = true;
+    stale.setup.history_imported = false;
+    assert!(
+        werdy_store::merge_records(&imported, &stale)?
+            .setup
+            .history_imported
+    );
+    assert!(
+        werdy_store::merge_records(&stale, &imported)?
+            .setup
+            .history_imported
+    );
     Ok(())
 }

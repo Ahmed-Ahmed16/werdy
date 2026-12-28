@@ -643,7 +643,7 @@ mod tests {
             if language == "ar" {
                 app.data.settings.digits = Digits::ArabicIndic;
             }
-            app.data.streak_intro_seen = intro_seen;
+            app.data.seen.streak_intro_seen = intro_seen;
             #[allow(clippy::unwrap_used)]
             app.toggle_set("five_prayers").unwrap();
             app

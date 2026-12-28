@@ -130,6 +130,7 @@ pub fn opens_from(app: &AppState, deed: DeedId) -> bool {
     };
     let deeds = &data.page.deeds;
     app.data
+        .setup
         .starter_keys
         .get(&deed)
         .is_some_and(|key| [&deeds.memorise, &deeds.revise, &deeds.reading].contains(&key))

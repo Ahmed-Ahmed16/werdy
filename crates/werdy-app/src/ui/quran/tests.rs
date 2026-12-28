@@ -55,7 +55,7 @@ fn Harness(mode: DataMode) -> Element {
     let initial = use_hook(|| {
         let given = GIVEN.with(|given| given.borrow().clone()).unwrap();
         let mut state = start_app_state(mode, &account).unwrap();
-        state.data.first_run_complete = true;
+        state.data.setup.first_run_complete = true;
         state.data.settings.language = given.language.into();
         if given.language == "ar" {
             state.data.settings.digits = Digits::ArabicIndic;
@@ -68,6 +68,7 @@ fn Harness(mode: DataMode) -> Element {
         // The demo keeps this deed; an empty account gets it here.
         if !state
             .data
+            .setup
             .starter_keys
             .values()
             .any(|key| key == "quran_reading")
@@ -78,7 +79,11 @@ fn Harness(mode: DataMode) -> Element {
             let id = state.data.next_deed_id();
             state.data.last_deed_id = id.0;
             state.data.deeds.push(Deed::new(id, state.today, rule));
-            state.data.starter_keys.insert(id, "quran_reading".into());
+            state
+                .data
+                .setup
+                .starter_keys
+                .insert(id, "quran_reading".into());
         }
         if let Some(ranges) = given.before {
             let log = QuranLog {
@@ -711,13 +716,19 @@ fn Watched() -> Element {
         let catalog = crate::editor_data::catalog().unwrap();
         let rule = crate::starter::rule(catalog.deed("quran_reading").unwrap()).unwrap();
         let mut records = werdy_store::OwnerData {
-            first_run_complete: true,
+            setup: werdy_store::SetupState {
+                first_run_complete: true,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let id = records.next_deed_id();
         records.last_deed_id = id.0;
         records.deeds.push(Deed::new(id, day(), rule));
-        records.starter_keys.insert(id, "quran_reading".into());
+        records
+            .setup
+            .starter_keys
+            .insert(id, "quran_reading".into());
         let log = QuranLog {
             kind: QuranLogKind::Before,
             day: None,
@@ -927,9 +938,10 @@ fn a_folded_section_forgets_the_name_that_opened_the_page() {
             let rule = crate::starter::rule(catalog.deed("quran_reading").unwrap()).unwrap();
             let slot = rule.slot.clone();
             let mut app = AppState::start(&MemoryStore::default(), today, vec![slot]);
-            app.data.first_run_complete = true;
+            app.data.setup.first_run_complete = true;
             app.data.deeds.push(Deed::new(DeedId(1), today, rule));
             app.data
+                .setup
                 .starter_keys
                 .insert(DeedId(1), "quran_reading".into());
             app.tap(DeedId(1), Tap::Done);

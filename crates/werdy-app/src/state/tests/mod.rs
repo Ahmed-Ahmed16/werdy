@@ -65,7 +65,10 @@ fn manual_choice_in_another_tab_cancels_pending_detection() -> TestResult {
     second.choose_first_run_location(LocationChoice::Manual);
     second.save_to(&store);
     first.reload_from(&store);
-    assert_eq!(first.data.first_run.location_choice, LocationChoice::Manual);
+    assert_eq!(
+        first.data.setup.first_run.location_choice,
+        LocationChoice::Manual
+    );
     let gps = Location::new(None, None, 31.0, 32.0).ok_or("bad GPS place")?;
     assert!(!first.accept_location(id, gps)?);
     assert!(!first.location_request.fail(id));
@@ -209,6 +212,7 @@ fn whats_new_first_run_records_version_and_stays_hidden_after_finish() -> TestRe
         store
             .load()?
             .ok_or("missing records")?
+            .seen
             .last_seen_version
             .as_deref(),
         Some(env!("CARGO_PKG_VERSION"))
@@ -225,14 +229,14 @@ fn whats_new_legacy_user_sees_notes_until_dismissed() -> TestResult {
     let mut state = started(&store)?;
     state.show_whats_new_on_open(&store);
     assert!(!state.whats_new.is_empty());
-    assert_eq!(state.data.last_seen_version, None);
+    assert_eq!(state.data.seen.last_seen_version, None);
     state.dismiss_whats_new(&store);
     assert!(state.whats_new.is_empty());
     let mut next = started(&store)?;
     next.show_whats_new_on_open(&store);
     assert!(next.whats_new.is_empty());
     assert_eq!(
-        next.data.last_seen_version.as_deref(),
+        next.data.seen.last_seen_version.as_deref(),
         Some(env!("CARGO_PKG_VERSION"))
     );
     Ok(())
@@ -242,8 +246,8 @@ fn whats_new_newer_seen_version_is_never_lowered() -> TestResult {
     for complete in [false, true] {
         let store = MemoryStore::default();
         let mut data = five_prayers(today()?)?;
-        data.first_run_complete = complete;
-        data.last_seen_version = Some("99.0.0".into());
+        data.setup.first_run_complete = complete;
+        data.seen.last_seen_version = Some("99.0.0".into());
         store.save(&data)?;
         let mut state = started(&store)?;
         state.show_whats_new_on_open(&store);
@@ -253,6 +257,7 @@ fn whats_new_newer_seen_version_is_never_lowered() -> TestResult {
             store
                 .load()?
                 .ok_or("missing records")?
+                .seen
                 .last_seen_version
                 .as_deref(),
             Some("99.0.0")
@@ -283,7 +288,7 @@ fn welcome_is_saved_once_per_day_after_gap() -> TestResult {
     let mut second_open = started(&store)?;
     second_open.show_welcome_on_open(&store);
     assert!(!second_open.welcome_visible);
-    assert_eq!(second_open.data.last_welcome_day, Some(today()?));
+    assert_eq!(second_open.data.seen.last_welcome_day, Some(today()?));
     Ok(())
 }
 
@@ -381,7 +386,7 @@ fn badges_earned_before_the_feature_ran_are_celebrated_silently() -> TestResult 
     let store = MemoryStore::default();
     store.save(&prayers_marked_back(5, 5)?)?;
     let mut app = started(&store)?;
-    assert_eq!(app.data.celebrated_badges, None);
+    assert_eq!(app.data.seen.celebrated_badges, None);
     assert_eq!(
         app.badge_moment(),
         None,
@@ -389,12 +394,15 @@ fn badges_earned_before_the_feature_ran_are_celebrated_silently() -> TestResult 
     );
     app.settle_badges_on_open(&store);
     assert_eq!(
-        app.data.celebrated_badges,
+        app.data.seen.celebrated_badges,
         Some(["record-3".to_owned()].into())
     );
     assert_eq!(app.badge_moment(), None);
     let reopened = started(&store)?;
-    assert_eq!(reopened.data.celebrated_badges, app.data.celebrated_badges);
+    assert_eq!(
+        reopened.data.seen.celebrated_badges,
+        app.data.seen.celebrated_badges
+    );
     Ok(())
 }
 
@@ -403,13 +411,13 @@ fn badges_from_history_that_arrives_later_open_calmly() -> TestResult {
     let store = MemoryStore::default();
     let mut app = started(&store)?;
     app.settle_badges_on_open(&store);
-    assert_eq!(app.data.celebrated_badges, Some(BTreeSet::new()));
+    assert_eq!(app.data.seen.celebrated_badges, Some(BTreeSet::new()));
 
     // The account's history lands after the first settle, as after a
     // sign in on a new device: record-3 was earned three days ago.
-    let celebrated = app.data.celebrated_badges.clone();
+    let celebrated = app.data.seen.celebrated_badges.clone();
     *app.data = prayers_marked_back(5, 5)?;
-    app.data.celebrated_badges = celebrated;
+    app.data.seen.celebrated_badges = celebrated;
     app.invalidate_kept_days();
     assert!(
         app.badges()
@@ -458,7 +466,10 @@ fn another_account_mid_session_still_gets_its_new_badges() -> TestResult {
     store.generation.set(1);
     app.reload_from(&store);
     assert_eq!(
-        store.inner.load()?.and_then(|data| data.celebrated_badges),
+        store
+            .inner
+            .load()?
+            .and_then(|data| data.seen.celebrated_badges),
         Some(["record-3".to_owned()].into()),
         "the arrived history is settled and saved"
     );
@@ -503,18 +514,18 @@ fn history_that_arrives_in_a_later_session_opens_calmly() -> TestResult {
     let store = MemoryStore::default();
     let mut first = started(&store)?;
     first.settle_badges_on_open(&store);
-    assert_eq!(first.data.celebrated_badges, Some(BTreeSet::new()));
+    assert_eq!(first.data.seen.celebrated_badges, Some(BTreeSet::new()));
 
     // The app closes. Next time it opens, sign in brings the history.
     let mut later = started(&store)?;
     later.settle_badges_on_open(&store);
     let mut pulled = prayers_marked_back(3, 3)?;
-    pulled.celebrated_badges = None;
+    pulled.seen.celebrated_badges = None;
     store.save(&pulled)?;
     later.reload_from(&store);
     assert_eq!(later.badge_moment(), None);
     assert_eq!(
-        store.load()?.and_then(|data| data.celebrated_badges),
+        store.load()?.and_then(|data| data.seen.celebrated_badges),
         Some(["record-3".to_owned()].into())
     );
     Ok(())
@@ -523,11 +534,14 @@ fn history_that_arrives_in_a_later_session_opens_calmly() -> TestResult {
 #[test]
 fn only_a_settled_empty_device_waits_for_its_history() {
     let mut data = OwnerData {
-        celebrated_badges: Some(BTreeSet::new()),
+        seen: werdy_store::SeenState {
+            celebrated_badges: Some(BTreeSet::new()),
+            ..Default::default()
+        },
         ..OwnerData::default()
     };
     assert!(super::settled_before_history(&data));
-    data.celebrated_badges = None;
+    data.seen.celebrated_badges = None;
     assert!(!super::settled_before_history(&data), "never settled");
 }
 
@@ -540,7 +554,7 @@ fn history_that_a_sync_merges_in_opens_calmly() -> TestResult {
     // The first pull for the signed in account lands in storage, and
     // the next save merges it in.
     let mut pulled = prayers_marked_back(3, 3)?;
-    pulled.celebrated_badges = None;
+    pulled.seen.celebrated_badges = None;
     store.save(&pulled)?;
     app.save_to(&store);
     assert!(!app.data.marks.is_empty());
@@ -605,12 +619,15 @@ fn a_starter_key_from_another_tab_drops_the_cached_badges() -> TestResult {
     // Another tab tags a deed as a fard prayer and saves only that.
     let mut other = store.load()?.ok_or("saved data")?;
     let deed = other.deeds.first().ok_or("a deed")?.id;
-    other.starter_keys.insert(deed, "fajr-other-tab".to_owned());
+    other
+        .setup
+        .starter_keys
+        .insert(deed, "fajr-other-tab".to_owned());
     store.save(&other)?;
 
     app.save_to(&store);
     assert_eq!(
-        app.data.starter_keys.get(&deed).map(String::as_str),
+        app.data.setup.starter_keys.get(&deed).map(String::as_str),
         Some("fajr-other-tab")
     );
     assert!(
@@ -783,8 +800,8 @@ fn a_fresh_start_hides_once_a_new_streak_is_under_way() -> TestResult {
 fn the_streak_line_waits_while_a_badge_moment_can_open() -> TestResult {
     let store = MemoryStore::default();
     let mut data = prayers_with_gaps(4, &[2])?;
-    data.celebrated_badges = Some(BTreeSet::new());
-    data.first_run_complete = true;
+    data.seen.celebrated_badges = Some(BTreeSet::new());
+    data.setup.first_run_complete = true;
     store.save(&data)?;
     let mut app = started(&store)?;
     assert_eq!(app.badge_moment().map(|kind| kind.id), Some("record-3"));
@@ -799,7 +816,7 @@ fn the_streak_line_waits_while_a_badge_moment_can_open() -> TestResult {
         })
     );
 
-    data.first_run_complete = false;
+    data.setup.first_run_complete = false;
     let unfinished = MemoryStore::default();
     unfinished.save(&data)?;
     let app = started(&unfinished)?;
@@ -989,7 +1006,7 @@ fn the_finished_streak_is_kept_until_a_day_or_deed_changes() -> TestResult {
 fn dismissed_milestones_skip_kept_day_count() -> TestResult {
     let store = MemoryStore::default();
     let mut app = started(&store)?;
-    app.data.dismissed_milestones.extend([7, 30, 100]);
+    app.data.seen.dismissed_milestones.extend([7, 30, 100]);
     assert_eq!(app.milestone_notice(), None);
     assert_eq!(*app.kept_days_cache.borrow(), None);
     Ok(())
@@ -1044,8 +1061,11 @@ fn upgraded_mosque_prayer_set_restores_jumuah_when_selected_again() -> TestResul
     let friday = WerdyDay::new(2026, 12, 11)?;
     let dhuhr = DeedId(1);
     let mut old = OwnerData {
-        first_run_complete: true,
-        chosen_sets: ["mosque_prayer".to_owned()].into(),
+        setup: werdy_store::SetupState {
+            chosen_sets: ["mosque_prayer".to_owned()].into(),
+            first_run_complete: true,
+            ..Default::default()
+        },
         last_deed_id: dhuhr.0,
         ..OwnerData::default()
     };
@@ -1063,7 +1083,9 @@ fn upgraded_mosque_prayer_set_restores_jumuah_when_selected_again() -> TestResul
         dhuhr,
         werdy_store::DeedName::Key("deed-dhuhr-congregation".into()),
     );
-    old.starter_keys.insert(dhuhr, "dhuhr_congregation".into());
+    old.setup
+        .starter_keys
+        .insert(dhuhr, "dhuhr_congregation".into());
     let store = MemoryStore::default();
     store.save(&old)?;
     let mut state = AppState::start(&store, friday.previous()?, slot_order());
@@ -1106,8 +1128,10 @@ fn mosque_set_reselected_after_a_friday_upgrade_uses_jumuah_that_day() -> TestRe
     let first_row = DeedId(2);
     let ghusl = DeedId(3);
     let mut old = old_dhuhr_sheet(wednesday.previous()?);
-    old.chosen_sets = ["friday".into(), "mosque_prayer".into()].into();
-    old.starter_keys.insert(dhuhr, "dhuhr_congregation".into());
+    old.setup.chosen_sets = ["friday".into(), "mosque_prayer".into()].into();
+    old.setup
+        .starter_keys
+        .insert(dhuhr, "dhuhr_congregation".into());
     old.deeds[0].archive(wednesday)?;
     old.deeds[0].restore(thursday)?;
     let legacy_rule = old.deeds[0]
@@ -1116,7 +1140,9 @@ fn mosque_set_reselected_after_a_friday_upgrade_uses_jumuah_that_day() -> TestRe
         .clone();
     old.deeds
         .push(Deed::new(first_row, thursday, legacy_rule.clone()));
-    old.starter_keys.insert(first_row, "dhuhr_first_row".into());
+    old.setup
+        .starter_keys
+        .insert(first_row, "dhuhr_first_row".into());
     old.names.insert(
         first_row,
         werdy_store::DeedName::Key("deed-dhuhr-first-row".into()),
@@ -1129,7 +1155,7 @@ fn mosque_set_reselected_after_a_friday_upgrade_uses_jumuah_that_day() -> TestRe
     };
     old.deeds
         .push(Deed::new(ghusl, previous_friday, ghusl_rule));
-    old.starter_keys.insert(ghusl, "friday_ghusl".into());
+    old.setup.starter_keys.insert(ghusl, "friday_ghusl".into());
     old.names.insert(
         ghusl,
         werdy_store::DeedName::Key("deed-friday-ghusl".into()),
@@ -1195,7 +1221,8 @@ fn mosque_set_reselected_after_a_friday_upgrade_uses_jumuah_that_day() -> TestRe
 }
 
 fn starter_id(data: &OwnerData, key: &str) -> Result<DeedId, &'static str> {
-    data.starter_keys
+    data.setup
+        .starter_keys
         .iter()
         .find_map(|(id, stored)| (stored == key).then_some(*id))
         .ok_or("missing starter deed")
@@ -1206,8 +1233,10 @@ fn mosque_set_reselected_on_friday_keeps_dhuhr_if_jumuah_starts_later() -> TestR
     let friday = WerdyDay::new(2026, 12, 11)?;
     let dhuhr = DeedId(1);
     let mut old = old_dhuhr_sheet(friday.previous()?);
-    old.chosen_sets = ["five_prayers".into(), "mosque_prayer".into()].into();
-    old.starter_keys.insert(dhuhr, "dhuhr_congregation".into());
+    old.setup.chosen_sets = ["five_prayers".into(), "mosque_prayer".into()].into();
+    old.setup
+        .starter_keys
+        .insert(dhuhr, "dhuhr_congregation".into());
     let store = MemoryStore::default();
     store.save(&old)?;
     let mut state = AppState::start(&store, friday, slot_order());
@@ -1237,7 +1266,9 @@ fn pre_upgrade_mosque_set_uses_jumuah_when_restored_on_friday() -> TestResult {
     let dhuhr = DeedId(1);
     let sunnah = DeedId(2);
     let mut old = old_dhuhr_sheet(thursday.previous()?);
-    old.starter_keys.insert(dhuhr, "dhuhr_congregation".into());
+    old.setup
+        .starter_keys
+        .insert(dhuhr, "dhuhr_congregation".into());
     old.names.insert(
         dhuhr,
         werdy_store::DeedName::Key("deed-dhuhr-congregation".into()),
@@ -1248,13 +1279,14 @@ fn pre_upgrade_mosque_set_uses_jumuah_when_restored_on_friday() -> TestResult {
         .clone();
     old.deeds[0].archive(thursday)?;
     old.deeds.push(Deed::new(sunnah, thursday, sunnah_rule));
-    old.starter_keys
+    old.setup
+        .starter_keys
         .insert(sunnah, "sunnah_before_dhuhr".into());
     old.names.insert(
         sunnah,
         werdy_store::DeedName::Key("deed-sunnah-before-dhuhr".into()),
     );
-    old.chosen_sets.insert("sunnah_prayers".into());
+    old.setup.chosen_sets.insert("sunnah_prayers".into());
     old.last_deed_id = sunnah.0;
     let store = MemoryStore::default();
     store.save(&old)?;
@@ -1483,7 +1515,10 @@ fn friday_upgrade_on_open_ends_like_the_full_upgrade() -> TestResult {
 fn old_dhuhr_sheet(start: WerdyDay) -> OwnerData {
     let id = DeedId(1);
     let mut old = OwnerData {
-        first_run_complete: true,
+        setup: werdy_store::SetupState {
+            first_run_complete: true,
+            ..Default::default()
+        },
         last_deed_id: id.0,
         ..OwnerData::default()
     };
@@ -1499,7 +1534,7 @@ fn old_dhuhr_sheet(start: WerdyDay) -> OwnerData {
     ));
     old.names
         .insert(id, werdy_store::DeedName::Key("deed-dhuhr-on-time".into()));
-    old.starter_keys.insert(id, "dhuhr_on_time".into());
+    old.setup.starter_keys.insert(id, "dhuhr_on_time".into());
     old
 }
 
@@ -1509,7 +1544,7 @@ fn toggling_unrelated_set_before_first_sync_keeps_the_open_friday_dhuhr_mark() -
     let saturday = friday.next()?;
     let next_friday = WerdyDay::new(2026, 12, 18)?;
     let mut old = old_dhuhr_sheet(friday.previous()?);
-    old.chosen_sets.insert("five_prayers".into());
+    old.setup.chosen_sets.insert("five_prayers".into());
     let store = MemoryStore::default();
     store.save(&old)?;
     let mut state = AppState::start(&store, friday, slot_order());
@@ -1696,7 +1731,10 @@ fn failed_friday_upgrade_waits_for_new_hold_and_preserves_the_merged_edit() -> T
         .deeds
         .push(Deed::new(copy, yesterday.previous()?, rule.clone()));
     sheet.names.insert(copy, sheet.names[&kept].clone());
-    sheet.starter_keys.insert(copy, "dhuhr_on_time".into());
+    sheet
+        .setup
+        .starter_keys
+        .insert(copy, "dhuhr_on_time".into());
     store.save(&sheet)?;
     store.held_deed_ids.replace([copy].into());
     state.reload_from(&store);
@@ -1745,7 +1783,7 @@ fn later_sync_applies_friday_rules_after_the_starter_hold_clears() -> TestResult
         Some(saturday)
     );
     let added = saved.deeds[1].id;
-    assert_eq!(saved.starter_keys[&added], "jumuah_prayer");
+    assert_eq!(saved.setup.starter_keys[&added], "jumuah_prayer");
     assert_eq!(saved.deeds[1].created_on(), saturday);
     assert_eq!(
         saved.deeds[1]
@@ -1755,8 +1793,8 @@ fn later_sync_applies_friday_rules_after_the_starter_hold_clears() -> TestResult
             .0,
         "dhuhr"
     );
-    assert!(!saved.level_group_move_handled.contains(&added));
-    assert_eq!(saved.friday_upgrade_handled, [dhuhr, added].into());
+    assert!(!saved.setup.level_group_move_handled.contains(&added));
+    assert_eq!(saved.setup.friday_upgrade_handled, [dhuhr, added].into());
     let due_next_friday: Vec<_> = saved
         .deeds
         .iter()
@@ -1792,7 +1830,7 @@ fn opening_moves_a_level_deed_into_its_group_and_saves_it_as_a_deed_edit() -> Te
     ));
     data.names
         .insert(id, werdy_store::DeedName::Key("deed-lv-parents".to_owned()));
-    data.starter_keys.insert(id, "lv_parents".to_owned());
+    data.setup.starter_keys.insert(id, "lv_parents".to_owned());
     store.save(&data)?;
 
     let mut state = AppState::start(&store, today()?, slot_order());
@@ -1833,6 +1871,7 @@ fn a_new_level_deed_can_move_from_its_group_to_any_time() -> TestResult {
     state.toggle_set("level_1")?;
     let id = state
         .data
+        .setup
         .starter_keys
         .iter()
         .find_map(|(id, key)| (key == "lv_parents").then_some(*id))
@@ -1986,7 +2025,7 @@ fn support_lock_blocks_deed_changes_and_preserves_marks() -> TestResult {
     let store = MemoryStore::default();
     let mut state = started(&store)?;
     let id = DeedId(1);
-    state.data.cohort_locked_deeds.insert(id);
+    state.data.sync.cohort_locked_deeds.insert(id);
     state.tap(id, Tap::Done);
     assert_eq!(state.mark(id), Some(Mark::Done));
     let mut draft = state.draft_for(id).ok_or("missing deed draft")?;
@@ -2004,10 +2043,10 @@ fn support_lock_blocks_deed_changes_and_preserves_marks() -> TestResult {
     );
     assert!(state.data == before);
 
-    state.data.cohort_locked_deeds.remove(&id);
+    state.data.sync.cohort_locked_deeds.remove(&id);
     state.update_today(today()?.next()?);
     state.archive_deed(id)?;
-    state.data.cohort_locked_deeds.insert(id);
+    state.data.sync.cohort_locked_deeds.insert(id);
     let archived = state.data.clone();
     assert_eq!(state.restore_deed(id), Err(EditorError::LockedDeed));
     assert!(state.data == archived);
@@ -2027,9 +2066,13 @@ fn restoring_an_unlocked_support_starter_keeps_the_local_score_single() -> TestR
         },
     )?;
     for id in [personal, support] {
-        state.data.starter_keys.insert(id, "quran_reading".into());
+        state
+            .data
+            .setup
+            .starter_keys
+            .insert(id, "quran_reading".into());
     }
-    state.data.deed_keys.insert(
+    state.data.sync.deed_keys.insert(
         support,
         werdy_store::DeedKey {
             install: "cohort_mentor".into(),
@@ -2082,9 +2125,13 @@ fn restoring_a_personal_starter_beside_an_active_support_copy_keeps_one_due() ->
         },
     )?;
     for id in [personal, support] {
-        state.data.starter_keys.insert(id, "quran_reading".into());
+        state
+            .data
+            .setup
+            .starter_keys
+            .insert(id, "quran_reading".into());
     }
-    state.data.deed_keys.insert(
+    state.data.sync.deed_keys.insert(
         support,
         werdy_store::DeedKey {
             install: "cohort_mentor".into(),
@@ -2113,7 +2160,7 @@ fn restoring_a_personal_starter_beside_an_active_support_copy_keeps_one_due() ->
     state.restore_selected_deeds(&BTreeSet::from(["quran_reading".into()]))?;
     assert_eq!(due_tomorrow(&state), 1);
 
-    state.data.cohort_locked_deeds.insert(support);
+    state.data.sync.cohort_locked_deeds.insert(support);
     assert_eq!(
         state.restore_deed(personal),
         Err(EditorError::StarterAlreadyTracked)
@@ -2141,9 +2188,13 @@ fn restoring_a_personal_starter_while_a_support_copy_is_briefly_archived_is_refu
     support_deed.restore(tomorrow)?;
     state.data.deeds.push(support_deed);
     for id in [personal, support] {
-        state.data.starter_keys.insert(id, "quran_reading".into());
+        state
+            .data
+            .setup
+            .starter_keys
+            .insert(id, "quran_reading".into());
     }
-    state.data.deed_keys.insert(
+    state.data.sync.deed_keys.insert(
         support,
         werdy_store::DeedKey {
             install: "cohort_mentor".into(),
@@ -2182,9 +2233,13 @@ fn restoring_a_personal_starter_before_a_support_copy_starts_keeps_one_due() -> 
     let support = state.data.next_deed_id();
     state.data.deeds.push(Deed::new(support, tomorrow, rule));
     for id in [personal, support] {
-        state.data.starter_keys.insert(id, "quran_reading".into());
+        state
+            .data
+            .setup
+            .starter_keys
+            .insert(id, "quran_reading".into());
     }
-    state.data.deed_keys.insert(
+    state.data.sync.deed_keys.insert(
         support,
         werdy_store::DeedKey {
             install: "cohort_mentor".into(),
@@ -2858,9 +2913,10 @@ fn first_run_next_keeps_a_typed_deed_that_was_not_added() -> TestResult {
     state.continue_first_run_sets();
     state.finish_first_run_own_deeds("Morning walk", "any_time")?;
     assert_eq!(state.screen, Screen::FirstRunLocation);
-    assert_eq!(state.data.first_run.own_deed_ids.len(), 1);
+    assert_eq!(state.data.setup.first_run.own_deed_ids.len(), 1);
     let id = *state
         .data
+        .setup
         .first_run
         .own_deed_ids
         .iter()
@@ -2879,7 +2935,7 @@ fn first_run_next_with_an_empty_box_adds_nothing() -> TestResult {
     state.continue_first_run_sets();
     state.finish_first_run_own_deeds("   ", "any_time")?;
     assert_eq!(state.screen, Screen::FirstRunLocation);
-    assert!(state.data.first_run.own_deed_ids.is_empty());
+    assert!(state.data.setup.first_run.own_deed_ids.is_empty());
     Ok(())
 }
 
@@ -2893,7 +2949,7 @@ fn first_run_next_stays_when_the_typed_deed_is_refused() -> TestResult {
             .is_err()
     );
     assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
-    assert!(state.data.first_run.own_deed_ids.is_empty());
+    assert!(state.data.setup.first_run.own_deed_ids.is_empty());
     Ok(())
 }
 
@@ -2939,7 +2995,7 @@ fn first_run_watcher_step_survives_restart() -> TestResult {
     state.save_to(&store);
     let resumed = AppState::start(&store, today()?, slot_order());
     assert_eq!(resumed.screen, Screen::FirstRunWatcher);
-    assert_eq!(resumed.data.first_run.step, "watcher");
+    assert_eq!(resumed.data.setup.first_run.step, "watcher");
     Ok(())
 }
 
@@ -2951,22 +3007,22 @@ fn first_run_watch_only_removes_all_sets_and_own_deeds() -> TestResult {
     let store = MemoryStore::default();
     let mut state = AppState::start(&store, today()?, slot_order());
     pick_first_run_sets(&mut state, &["five_prayers", "fasting_seasons"])?;
-    assert!(state.data.chosen_sets.contains("five_prayers"));
-    assert!(state.data.chosen_sets.contains("fasting_seasons"));
+    assert!(state.data.setup.chosen_sets.contains("five_prayers"));
+    assert!(state.data.setup.chosen_sets.contains("fasting_seasons"));
     state.add_first_run_deed("Walk", "morning")?;
     state.save_to(&store);
     state.back_first_run_own_deeds();
     assert_eq!(state.screen, Screen::FirstRunSets);
     state.watch_only_first_run()?;
-    assert!(state.data.first_run_complete);
+    assert!(state.data.setup.first_run_complete);
     assert_eq!(state.screen, Screen::Settings);
-    assert!(state.data.chosen_sets.is_empty());
+    assert!(state.data.setup.chosen_sets.is_empty());
     assert!(state.data.deeds.is_empty());
     state.save_to(&store);
     assert_eq!(state.save_status, SaveStatus::Saved);
     let loaded = AppState::start(&store, today()?, slot_order());
-    assert!(loaded.data.first_run_complete);
-    assert!(loaded.data.chosen_sets.is_empty());
+    assert!(loaded.data.setup.first_run_complete);
+    assert!(loaded.data.setup.chosen_sets.is_empty());
     assert!(loaded.data.deeds.is_empty());
     Ok(())
 }
@@ -2984,7 +3040,7 @@ fn first_run_watch_only_keeps_marked_own_deeds() -> TestResult {
     state.watch_only_first_run()?;
     state.save_to(&store);
     let loaded = AppState::start(&store, today()?, slot_order());
-    assert!(loaded.data.first_run_complete);
+    assert!(loaded.data.setup.first_run_complete);
     assert!(loaded.data.deeds.iter().any(|deed| deed.id == id));
     assert_eq!(loaded.mark(id), Some(Mark::Done));
     Ok(())
@@ -2996,7 +3052,7 @@ fn first_run_watch_only_rolls_back_all_changes_on_error() -> TestResult {
     pick_first_run_sets(&mut state, &["five_prayers", "quran"])?;
     state.add_first_run_deed("Walk", "morning")?;
     state.back_first_run_own_deeds();
-    state.data.chosen_sets.insert("unknown_set".into());
+    state.data.setup.chosen_sets.insert("unknown_set".into());
     let previous = state.clone();
     assert_eq!(state.watch_only_first_run(), Err(EditorError::RuleChange));
     assert_eq!(state.data, previous.data);
@@ -3015,7 +3071,7 @@ fn finishing_old_setup_preserves_the_friday_prayer_schedule() -> TestResult {
     let next_friday = WerdyDay::new(2026, 12, 18)?;
     for (upgrade_day, marked_history) in [(thursday, false), (thursday, true), (friday, false)] {
         let mut old = old_dhuhr_sheet(last_friday);
-        old.first_run_complete = false;
+        old.setup.first_run_complete = false;
         let dhuhr = starter_id(&old, "dhuhr_on_time")?;
         if marked_history {
             old.marks.insert(
@@ -3023,14 +3079,14 @@ fn finishing_old_setup_preserves_the_friday_prayer_schedule() -> TestResult {
                 werdy_core::MarkEntry::new(Mark::Done, last_friday),
             );
         }
-        old.chosen_sets.insert("five_prayers".into());
-        old.first_run.setup_deed_ids.insert(dhuhr);
+        old.setup.chosen_sets.insert("five_prayers".into());
+        old.setup.first_run.setup_deed_ids.insert(dhuhr);
         let store = MemoryStore::default();
         store.save(&old)?;
         let mut state = AppState::start(&store, upgrade_day, slot_order());
         state.apply_friday_jumuah(&store, &BTreeSet::new());
         let jumuah = starter_id(&state.data, "jumuah_prayer")?;
-        assert!(state.data.first_run.setup_deed_ids.contains(&jumuah));
+        assert!(state.data.setup.first_run.setup_deed_ids.contains(&jumuah));
         state.finish_first_run(Screen::Sheet);
         state.save_to(&store);
 
@@ -3084,20 +3140,21 @@ fn first_run_old_save_redates_only_unmarked_active_setup_deeds() -> TestResult {
         .add_first_run_deed("Rest", "night")?
         .ok_or("missing archived deed")?;
     state.archive_deed(archived)?;
-    let setup_ids = state.data.first_run.setup_deed_ids.clone();
-    state.data.first_run.setup_deed_ids.clear();
+    let setup_ids = state.data.setup.first_run.setup_deed_ids.clone();
+    state.data.setup.first_run.setup_deed_ids.clear();
     state.save_to(&store);
     assert_eq!(state.save_status, SaveStatus::Saved);
     assert!(
         store
             .load()?
             .ok_or("missing old save")?
+            .setup
             .first_run
             .setup_deed_ids
             .is_empty()
     );
     let mut loaded = AppState::start(&store, start, slot_order());
-    assert_eq!(loaded.data.first_run.setup_deed_ids, setup_ids);
+    assert_eq!(loaded.data.setup.first_run.setup_deed_ids, setup_ids);
     assert!(loaded.first_run_dirty);
     loaded.save_to(&store);
     assert_eq!(loaded.save_status, SaveStatus::Saved);
@@ -3105,6 +3162,7 @@ fn first_run_old_save_redates_only_unmarked_active_setup_deeds() -> TestResult {
         store
             .load()?
             .ok_or("missing recovered save")?
+            .setup
             .first_run
             .setup_deed_ids,
         setup_ids
@@ -3129,11 +3187,11 @@ fn first_run_old_save_redates_only_unmarked_active_setup_deeds() -> TestResult {
         };
         assert_eq!(deed.created_on(), expected, "deed {:?}", deed.id);
     }
-    assert_eq!(loaded.data.first_run.setup_deed_ids, setup_ids);
+    assert_eq!(loaded.data.setup.first_run.setup_deed_ids, setup_ids);
     loaded.save_to(&store);
     assert_eq!(loaded.save_status, SaveStatus::Saved);
     let saved = store.load()?.ok_or("missing saved data")?;
-    assert_eq!(saved.first_run.setup_deed_ids, setup_ids);
+    assert_eq!(saved.setup.first_run.setup_deed_ids, setup_ids);
     assert_eq!(saved.deeds, loaded.data.deeds);
     Ok(())
 }
@@ -3157,8 +3215,8 @@ fn first_run_old_save_added_deeds_do_not_block_redating() -> TestResult {
             .add_first_run_deed("Read", "night")?
             .ok_or("missing marked deed")?;
         state.tap(marked, Tap::Done);
-        let mut setup_ids = state.data.first_run.setup_deed_ids.clone();
-        state.data.first_run.setup_deed_ids.clear();
+        let mut setup_ids = state.data.setup.first_run.setup_deed_ids.clone();
+        state.data.setup.first_run.setup_deed_ids.clear();
         state.save_to(&store);
         assert_eq!(state.save_status, SaveStatus::Saved);
 
@@ -3173,20 +3231,20 @@ fn first_run_old_save_added_deeds_do_not_block_redating() -> TestResult {
             }
             loaded
         };
-        assert!(!loaded.data.first_run_complete);
+        assert!(!loaded.data.setup.first_run_complete);
         let new = loaded
             .add_first_run_deed("Rest", "night")?
             .ok_or("missing new deed")?;
         setup_ids.insert(new);
         loaded.toggle_set("ramadan")?;
-        setup_ids.extend(loaded.data.starter_keys.keys().copied());
+        setup_ids.extend(loaded.data.setup.starter_keys.keys().copied());
         let next = start.next()?;
         loaded.update_today(next);
         loaded.finish_first_run(Screen::Sheet);
         loaded.save_to(&store);
         assert_eq!(loaded.save_status, SaveStatus::Saved);
         let saved = AppState::start(&store, next, slot_order());
-        assert!(saved.data.first_run_complete);
+        assert!(saved.data.setup.first_run_complete);
         for id in setup_ids.iter().copied().chain([outside]) {
             let deed = saved
                 .data
@@ -3278,7 +3336,7 @@ fn first_run_sync_keeps_imported_deed_history_after_finish_and_restart() -> Test
     state.save_to(&store);
     let mut state = AppState::start(&store, start, slot_order());
     assert_eq!(state.screen, Screen::FirstRunWatcher);
-    assert_eq!(state.data.first_run.setup_deed_ids, setup_ids);
+    assert_eq!(state.data.setup.first_run.setup_deed_ids, setup_ids);
     state.update_today(finish);
 
     let imported_id = DeedId(state.data.next_deed_id().0);
@@ -3340,6 +3398,7 @@ fn first_run_summary_counts_weekday_deeds_when_not_due() -> TestResult {
     pick_first_run_sets(&mut state, &["fasting_seasons"])?;
     let fasting_id = *state
         .data
+        .setup
         .starter_keys
         .iter()
         .find_map(|(id, key)| (key == "fasting_monday_thursday").then_some(id))
@@ -3405,7 +3464,10 @@ fn first_run_restart_keeps_step_and_chosen_sets() -> TestResult {
     state.save_to(&store);
     let resumed = AppState::start(&store, today()?, slot_order());
     assert_eq!(resumed.screen, Screen::FirstRunOwnDeeds);
-    assert_eq!(resumed.data.chosen_sets, BTreeSet::from(["quran".into()]));
+    assert_eq!(
+        resumed.data.setup.chosen_sets,
+        BTreeSet::from(["quran".into()])
+    );
     Ok(())
 }
 
@@ -3451,7 +3513,7 @@ fn first_run_tabs_adopt_saved_step_and_stop_writing() -> TestResult {
     assert!(settled, "tabs kept writing on reload");
     assert_eq!(first.screen, Screen::FirstRunOwnDeeds);
     assert_eq!(second.screen, first.screen);
-    assert_eq!(second.data.chosen_sets, first.data.chosen_sets);
+    assert_eq!(second.data.setup.chosen_sets, first.data.setup.chosen_sets);
     assert_eq!(store.load()?.ok_or("missing data")?.settings.language, "en");
     let writes = store.writes.get();
     first.reload_from(&store);
@@ -3473,9 +3535,9 @@ fn first_run_local_step_change_wins_on_reload() -> TestResult {
     other.save_to(&store);
     local.reload_from(&store);
     assert_eq!(local.screen, Screen::FirstRunOwnDeeds);
-    assert_eq!(local.data.first_run.step, "own_deeds");
+    assert_eq!(local.data.setup.first_run.step, "own_deeds");
     assert_eq!(
-        store.load()?.ok_or("missing data")?.first_run.step,
+        store.load()?.ok_or("missing data")?.setup.first_run.step,
         "own_deeds"
     );
     Ok(())
@@ -3501,19 +3563,34 @@ fn first_run_own_deed_survives_id_rebase_and_restart() -> TestResult {
     assert_eq!(resumed.screen, Screen::FirstRunOwnDeeds);
     let own_id = *resumed
         .data
+        .setup
         .first_run
         .own_deed_ids
         .iter()
         .next()
         .ok_or("missing saved own deed")?;
     assert_ne!(own_id, first_id);
-    assert!(resumed.data.first_run.setup_deed_ids.contains(&own_id));
-    assert!(!resumed.data.first_run.setup_deed_ids.contains(&old_id));
+    assert!(
+        resumed
+            .data
+            .setup
+            .first_run
+            .setup_deed_ids
+            .contains(&own_id)
+    );
+    assert!(
+        !resumed
+            .data
+            .setup
+            .first_run
+            .setup_deed_ids
+            .contains(&old_id)
+    );
     resumed.remove_first_run_deed(own_id)?;
     resumed.save_to(&store);
     let after = AppState::start(&store, today()?, slot_order());
     assert!(!after.data.deeds.iter().any(|deed| deed.id == own_id));
-    assert!(!after.data.first_run.setup_deed_ids.contains(&own_id));
+    assert!(!after.data.setup.first_run.setup_deed_ids.contains(&own_id));
     assert!(after.data.deeds.iter().any(|deed| deed.id == first_id));
     Ok(())
 }
@@ -3524,7 +3601,7 @@ fn first_run_unknown_or_old_saved_step_opens_sets() -> TestResult {
     let mut data = OwnerData::default();
     // "level" and "extras" were steps before #422.
     for step in ["future_step", "level", "extras"] {
-        data.first_run.step = step.to_owned();
+        data.setup.first_run.step = step.to_owned();
         store.save(&data)?;
         assert_eq!(
             AppState::start(&store, today()?, slot_order()).screen,
@@ -3540,13 +3617,13 @@ fn first_run_saved_mid_level_resumes_with_its_sets() -> TestResult {
     let mut state = AppState::start(&store, today()?, slot_order());
     state.toggle_set("level_1")?;
     state.toggle_set("quran")?;
-    state.data.first_run.pending_level = Some("level_1".to_owned());
+    state.data.setup.first_run.pending_level = Some("level_1".to_owned());
     state.show_screen(Screen::FirstRunOwnDeeds);
     state.save_to(&store);
     let resumed = AppState::start(&store, today()?, slot_order());
     assert_eq!(resumed.screen, Screen::FirstRunOwnDeeds);
     assert_eq!(
-        resumed.data.chosen_sets,
+        resumed.data.setup.chosen_sets,
         BTreeSet::from(["level_1".into(), "quran".into()])
     );
     assert_quran_active_on_sheet(&resumed)
@@ -3558,28 +3635,29 @@ fn first_run_old_extras_save_shows_its_level_and_can_remove_or_add_it() -> TestR
     let mut state = AppState::start(&store, today()?, slot_order());
     state.toggle_set("level_1")?;
     state.toggle_set("five_prayers")?;
-    state.data.first_run.step = "extras".to_owned();
-    state.data.first_run.pending_level = Some("level_1".to_owned());
+    state.data.setup.first_run.step = "extras".to_owned();
+    state.data.setup.first_run.pending_level = Some("level_1".to_owned());
     state.save_to(&store);
     let mut resumed = AppState::start(&store, today()?, slot_order());
     assert_eq!(resumed.screen, Screen::FirstRunSets);
     resumed.toggle_first_run_set("level_1")?;
     assert_eq!(
-        resumed.data.chosen_sets,
+        resumed.data.setup.chosen_sets,
         BTreeSet::from(["five_prayers".into()])
     );
     // Levels are offered on the sets step again (#496), so it can come back.
     resumed.toggle_first_run_set("level_1")?;
-    assert!(resumed.data.chosen_sets.contains("level_1"));
+    assert!(resumed.data.setup.chosen_sets.contains("level_1"));
     let catalog = werdy_data::builtin()?;
     assert_eq!(
         resumed
             .data
+            .setup
             .starter_keys
             .values()
             .cloned()
             .collect::<BTreeSet<_>>(),
-        crate::starter::selected_deeds(&catalog, &resumed.data.chosen_sets)
+        crate::starter::selected_deeds(&catalog, &resumed.data.setup.chosen_sets)
     );
     Ok(())
 }
@@ -3597,9 +3675,9 @@ fn first_run_set_removed_on_a_later_day_is_deleted_not_archived() -> TestResult 
     let mut next_day = AppState::start(&store, first_day.next()?, slot_order());
     assert_eq!(next_day.screen, Screen::FirstRunSets);
     next_day.toggle_first_run_set("quran")?;
-    assert!(next_day.data.chosen_sets.is_empty());
+    assert!(next_day.data.setup.chosen_sets.is_empty());
     assert!(next_day.data.deeds.is_empty());
-    assert!(next_day.data.first_run.setup_deed_ids.is_empty());
+    assert!(next_day.data.setup.first_run.setup_deed_ids.is_empty());
     for id in quran_ids {
         assert!(next_day.data.deleted_deeds.contains(&id));
     }
@@ -3639,22 +3717,25 @@ fn first_run_sets_step_adds_and_removes_ready_sets() -> TestResult {
     let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
     state.toggle_first_run_set("quran")?;
     assert_eq!(state.screen, Screen::FirstRunSets);
-    assert_eq!(state.data.chosen_sets, BTreeSet::from(["quran".into()]));
+    assert_eq!(
+        state.data.setup.chosen_sets,
+        BTreeSet::from(["quran".into()])
+    );
     assert_eq!(state.data.deeds.len(), 4);
     assert_eq!(
-        state.data.first_run.setup_deed_ids.len(),
+        state.data.setup.first_run.setup_deed_ids.len(),
         state.data.deeds.len()
     );
     assert_quran_active_on_sheet(&state)?;
     let quran_ids: Vec<_> = state.data.deeds.iter().map(|deed| deed.id).collect();
     state.toggle_first_run_set("quran")?;
-    assert!(state.data.chosen_sets.is_empty());
+    assert!(state.data.setup.chosen_sets.is_empty());
     assert!(state.data.deeds.is_empty());
-    assert!(state.data.first_run.setup_deed_ids.is_empty());
+    assert!(state.data.setup.first_run.setup_deed_ids.is_empty());
     // Never saved, so they leave no tombstone to sync.
     for id in quran_ids {
         assert!(!state.data.deleted_deeds.contains(&id));
-        assert!(!state.data.starter_keys.contains_key(&id));
+        assert!(!state.data.setup.starter_keys.contains_key(&id));
     }
     Ok(())
 }
@@ -3671,7 +3752,7 @@ fn first_run_sets_step_refuses_unknown_sets_and_other_screens() -> TestResult {
         state.toggle_first_run_set("quran"),
         Err(EditorError::RuleChange)
     );
-    assert!(state.data.chosen_sets.is_empty());
+    assert!(state.data.setup.chosen_sets.is_empty());
     assert!(state.data.deeds.is_empty());
     Ok(())
 }
@@ -3728,7 +3809,7 @@ fn first_run_empty_sheet_opens_own_deeds_without_sets_or_deeds() -> TestResult {
     state.continue_first_run_sets();
     assert_eq!(state.screen, Screen::FirstRunOwnDeeds);
     assert!(state.data.deeds.is_empty());
-    assert!(state.data.chosen_sets.is_empty());
+    assert!(state.data.setup.chosen_sets.is_empty());
     Ok(())
 }
 
@@ -3744,6 +3825,7 @@ fn assert_quran_active_on_sheet(state: &AppState) -> TestResult {
     for key in &quran.deeds {
         let id = *state
             .data
+            .setup
             .starter_keys
             .iter()
             .find(|(_, saved_key)| *saved_key == key)
@@ -3791,7 +3873,7 @@ fn first_run_location_and_set_choice_survive_restart() -> TestResult {
     let again = AppState::start(&store, today()?, slot_order());
     assert_eq!(again.screen, Screen::Sheet);
     assert_eq!(again.data.deeds.len(), 6);
-    assert!(again.data.chosen_sets.contains("five_prayers"));
+    assert!(again.data.setup.chosen_sets.contains("five_prayers"));
     assert_eq!(again.data.settings.location, state.data.settings.location);
     Ok(())
 }
@@ -3803,7 +3885,13 @@ fn removing_set_keeps_unmarked_past_due_prayers_in_score() -> TestResult {
     let mut state = AppState::start(&store, yesterday, slot_order());
     state.toggle_set("five_prayers")?;
     state.finish_first_run(Screen::Sheet);
-    let id = *state.data.starter_keys.keys().next().ok_or("no prayer")?;
+    let id = *state
+        .data
+        .setup
+        .starter_keys
+        .keys()
+        .next()
+        .ok_or("no prayer")?;
     state.tap(id, Tap::Done);
     state.save_to(&store);
     state.update_today(yesterday.next()?);
@@ -3845,25 +3933,39 @@ fn stale_set_add_rebases_after_custom_deed() -> TestResult {
     custom.tap(custom_id, Tap::Done);
     custom.save_to(&store);
     stale.toggle_set("five_prayers")?;
-    let prayer_id = *stale.data.starter_keys.keys().next().ok_or("no prayer")?;
+    let prayer_id = *stale
+        .data
+        .setup
+        .starter_keys
+        .keys()
+        .next()
+        .ok_or("no prayer")?;
     stale.tap(prayer_id, Tap::Missed);
     stale.save_to(&store);
     let loaded = AppState::start(&store, today()?, slot_order());
     assert_eq!(loaded.data.deeds.len(), 7);
-    assert_eq!(loaded.data.starter_keys.len(), 6);
-    assert!(!loaded.data.starter_keys.contains_key(&custom_id));
+    assert_eq!(loaded.data.setup.starter_keys.len(), 6);
+    assert!(!loaded.data.setup.starter_keys.contains_key(&custom_id));
     assert_eq!(loaded.data.marks[&(custom_id, today()?)].mark, Mark::Done);
     let rebased_prayer = loaded
         .data
+        .setup
         .starter_keys
         .iter()
         .find_map(|(id, key)| (key == "fajr_on_time").then_some(*id))
         .ok_or("missing Fajr")?;
     assert_ne!(rebased_prayer, custom_id);
-    assert!(!loaded.data.first_run.setup_deed_ids.contains(&custom_id));
+    assert!(
+        !loaded
+            .data
+            .setup
+            .first_run
+            .setup_deed_ids
+            .contains(&custom_id)
+    );
     assert_eq!(
-        loaded.data.first_run.setup_deed_ids,
-        loaded.data.starter_keys.keys().copied().collect()
+        loaded.data.setup.first_run.setup_deed_ids,
+        loaded.data.setup.starter_keys.keys().copied().collect()
     );
     assert_eq!(
         loaded.data.marks[&(rebased_prayer, today()?)].mark,
@@ -3878,7 +3980,13 @@ fn stale_language_save_does_not_restore_deleted_starter_key() -> TestResult {
     let mut initial = AppState::start(&store, today()?, slot_order());
     initial.toggle_set("five_prayers")?;
     initial.save_to(&store);
-    let id = *initial.data.starter_keys.keys().next().ok_or("no prayer")?;
+    let id = *initial
+        .data
+        .setup
+        .starter_keys
+        .keys()
+        .next()
+        .ok_or("no prayer")?;
     let mut deleting = AppState::start(&store, today()?, slot_order());
     let mut stale = AppState::start(&store, today()?, slot_order());
     deleting.delete_deed_confirmed(id, true)?;
@@ -3887,7 +3995,7 @@ fn stale_language_save_does_not_restore_deleted_starter_key() -> TestResult {
     stale.save_to(&store);
     let saved = store.load()?.ok_or("no saved data")?;
     let loaded = werdy_store::from_json(&werdy_store::to_json(&saved)?)?;
-    assert!(!loaded.starter_keys.contains_key(&id));
+    assert!(!loaded.setup.starter_keys.contains_key(&id));
     assert!(!loaded.deeds.iter().any(|deed| deed.id == id));
     assert_eq!(loaded.settings.language, "en");
     Ok(())
@@ -3899,7 +4007,13 @@ fn stale_language_reload_does_not_restore_deleted_starter_key() -> TestResult {
     let mut initial = AppState::start(&store, today()?, slot_order());
     initial.toggle_set("five_prayers")?;
     initial.save_to(&store);
-    let id = *initial.data.starter_keys.keys().next().ok_or("no prayer")?;
+    let id = *initial
+        .data
+        .setup
+        .starter_keys
+        .keys()
+        .next()
+        .ok_or("no prayer")?;
     let mut deleting = AppState::start(&store, today()?, slot_order());
     let mut stale = AppState::start(&store, today()?, slot_order());
     deleting.delete_deed_confirmed(id, true)?;
@@ -3908,7 +4022,7 @@ fn stale_language_reload_does_not_restore_deleted_starter_key() -> TestResult {
     stale.reload_from(&store);
     let saved = store.load()?.ok_or("no saved data")?;
     let loaded = werdy_store::from_json(&werdy_store::to_json(&saved)?)?;
-    assert!(!loaded.starter_keys.contains_key(&id));
+    assert!(!loaded.setup.starter_keys.contains_key(&id));
     assert!(!loaded.deeds.iter().any(|deed| deed.id == id));
     assert_eq!(loaded.settings.language, "en");
     Ok(())
@@ -4000,7 +4114,13 @@ fn finishing_setup_does_not_restore_archived_deed() -> TestResult {
     let start = today()?;
     let mut state = AppState::start(&MemoryStore::default(), start, slot_order());
     state.toggle_set("five_prayers")?;
-    let id = *state.data.starter_keys.keys().next().ok_or("no prayer")?;
+    let id = *state
+        .data
+        .setup
+        .starter_keys
+        .keys()
+        .next()
+        .ok_or("no prayer")?;
     state.archive_deed(id)?;
     state.finish_first_run(Screen::Sheet);
     assert_eq!(state.summary().open, 4);
@@ -4020,11 +4140,11 @@ fn older_prayer_sheet_migrates_without_duplicate_deeds() -> TestResult {
     let day = today()?;
     let mut old = five_prayers(day)?;
     old.deeds
-        .retain(|d| old.starter_keys[&d.id] != "jumuah_prayer");
+        .retain(|d| old.setup.starter_keys[&d.id] != "jumuah_prayer");
     old.names
-        .retain(|id, _| old.starter_keys[id] != "jumuah_prayer");
-    old.starter_keys.clear();
-    old.chosen_sets.clear();
+        .retain(|id, _| old.setup.starter_keys[id] != "jumuah_prayer");
+    old.setup.starter_keys.clear();
+    old.setup.chosen_sets.clear();
     for name in old.names.values_mut() {
         if let werdy_store::DeedName::Key(key) = name {
             *key = key.replacen("deed-", "starter-", 1);
@@ -4052,12 +4172,12 @@ fn older_prayer_sheet_migrates_without_duplicate_deeds() -> TestResult {
     let store = MemoryStore::default();
     store.save(&werdy_store::from_json(&json.to_string())?)?;
     let mut state = AppState::start(&store, later, slot_order());
-    assert!(state.data.chosen_sets.contains("five_prayers"));
-    assert_eq!(state.data.starter_keys.len(), 5);
+    assert!(state.data.setup.chosen_sets.contains("five_prayers"));
+    assert_eq!(state.data.setup.starter_keys.len(), 5);
     state.toggle_set("five_prayers")?;
     state.save_to(&store);
     let mut state = AppState::start(&store, later, slot_order());
-    assert!(!state.data.chosen_sets.contains("five_prayers"));
+    assert!(!state.data.setup.chosen_sets.contains("five_prayers"));
     state.toggle_set("five_prayers")?;
     assert_eq!(state.data.deeds.len(), 6);
     assert_eq!(state.data.marks[&(id, day)].mark, Mark::Done);
@@ -4108,6 +4228,7 @@ fn removing_one_overlapping_set_keeps_shared_deeds() -> TestResult {
     assert_eq!(
         state
             .data
+            .setup
             .starter_keys
             .values()
             .filter(|key| *key == shared)
@@ -4118,6 +4239,7 @@ fn removing_one_overlapping_set_keeps_shared_deeds() -> TestResult {
     assert_eq!(
         state
             .data
+            .setup
             .starter_keys
             .values()
             .filter(|key| *key == shared)
@@ -4149,8 +4271,8 @@ fn changing_an_unrelated_set_keeps_unlocked_support_starters() -> TestResult {
         },
     )?;
     for (id, starter) in [(marked, "quran_reading"), (unmarked, "duha")] {
-        state.data.starter_keys.insert(id, starter.into());
-        state.data.deed_keys.insert(
+        state.data.setup.starter_keys.insert(id, starter.into());
+        state.data.sync.deed_keys.insert(
             id,
             werdy_store::DeedKey {
                 install: "cohort_mentor".into(),
@@ -4171,7 +4293,7 @@ fn changing_an_unrelated_set_keeps_unlocked_support_starters() -> TestResult {
     });
     assert_eq!(active, [true, true]);
     assert_eq!(state.data.marks[&(marked, first_day)].mark, Mark::Done);
-    assert!(state.data.chosen_sets.contains("five_prayers"));
+    assert!(state.data.setup.chosen_sets.contains("five_prayers"));
     Ok(())
 }
 
@@ -4181,6 +4303,7 @@ fn removing_a_marked_set_preserves_history_and_readding_restores_deeds() -> Test
     state.toggle_set("five_prayers")?;
     let id = *state
         .data
+        .setup
         .starter_keys
         .iter()
         .find(|(_, key)| *key == "fajr_on_time")
@@ -4629,11 +4752,11 @@ fn applying_new_deed_restores_its_identity_and_duplicate_identity_refuses_save()
         install: "phone".into(),
         sequence: 1,
     };
-    state.data.deed_keys.insert(id, key.clone());
+    state.data.sync.deed_keys.insert(id, key.clone());
     state.save_to(&store);
     assert_eq!(state.save_status, SaveStatus::Saved);
     let saved = store.load()?.ok_or("missing records")?;
-    assert_eq!(saved.deed_keys.get(&id), Some(&key));
+    assert_eq!(saved.sync.deed_keys.get(&id), Some(&key));
     assert_eq!(
         werdy_store::from_json(&werdy_store::to_json(&saved)?)?,
         saved
@@ -4645,7 +4768,7 @@ fn applying_new_deed_restores_its_identity_and_duplicate_identity_refuses_save()
             ..EditorDraft::default()
         },
     )?;
-    state.data.deed_keys.insert(other, key);
+    state.data.sync.deed_keys.insert(other, key);
     state.save_to(&store);
     assert_eq!(state.save_status, SaveStatus::SaveFailed);
     assert_eq!(store.load()?.ok_or("missing records")?, saved);
@@ -4990,10 +5113,10 @@ fn the_sign_up_window_survives_saving_over_a_stored_setup() -> TestResult {
     state.save_to(&store);
     state.finish_first_run(Screen::Sheet);
     state.save_to(&store);
-    assert!(state.data.sign_up_window.is_some());
+    assert!(state.data.setup.sign_up_window.is_some());
 
     let mut state = AppState::start(&store, start, slot_order());
-    assert!(state.data.sign_up_window.is_some());
+    assert!(state.data.setup.sign_up_window.is_some());
     state.select_day(start.previous()?);
     let rows: usize = state.sheet().slots.iter().map(|slot| slot.rows.len()).sum();
     assert_eq!(rows, 5);
@@ -5133,6 +5256,7 @@ fn deeds_of(
         .collect();
     Ok(state
         .data
+        .setup
         .starter_keys
         .iter()
         .filter(|(_, key)| keys.contains(*key))
@@ -5193,7 +5317,7 @@ fn a_set_added_after_a_saved_setup_stays_in_the_window_after_saving() -> TestRes
     state.toggle_set("quran")?;
     state.save_to(&store);
     let quran = deeds_of(&state, "quran")?;
-    let window = state.data.sign_up_window.clone().ok_or("no window")?;
+    let window = state.data.setup.sign_up_window.clone().ok_or("no window")?;
     assert!(quran.iter().all(|id| window.deeds.contains(id)));
     assert!(quran.iter().all(|id| window.sit_out.contains_key(id)));
 
@@ -5300,7 +5424,7 @@ fn a_set_added_later_keeps_sitting_out_after_a_reload() -> TestResult {
 fn first_run_offers_and_adds_academy_levels_again() -> TestResult {
     let mut state = AppState::start(&MemoryStore::default(), today()?, slot_order());
     state.toggle_first_run_set("level_1")?;
-    assert!(state.data.chosen_sets.contains("level_1"));
+    assert!(state.data.setup.chosen_sets.contains("level_1"));
     assert!(!deeds_of(&state, "level_1")?.is_empty());
     Ok(())
 }

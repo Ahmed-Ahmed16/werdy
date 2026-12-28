@@ -53,7 +53,10 @@ fn sample() -> Result<OwnerData, Box<dyn std::error::Error>> {
         },
     )?;
     let mut owner = OwnerData {
-        first_run_complete: true,
+        setup: werdy_store::SetupState {
+            first_run_complete: true,
+            ..Default::default()
+        },
         deeds: vec![reading],
         last_deed_id: 1,
         names: [(DeedId(1), DeedName::Text("قراءة القرآن".to_owned()))].into(),

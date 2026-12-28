@@ -25,8 +25,11 @@ fn rule() -> DeedRule {
 /// Adds a starter deed made by `install`, created on `created`.
 fn add(records: &mut OwnerData, id: u64, created: WerdyDay, install: &str, key: &str) {
     records.deeds.push(Deed::new(DeedId(id), created, rule()));
-    records.starter_keys.insert(DeedId(id), key.to_owned());
-    records.deed_keys.insert(
+    records
+        .setup
+        .starter_keys
+        .insert(DeedId(id), key.to_owned());
+    records.sync.deed_keys.insert(
         DeedId(id),
         DeedKey {
             install: install.to_owned(),
@@ -79,7 +82,7 @@ fn oldest_copy_is_kept_and_takes_the_other_copys_marks() -> TestResult {
     assert_eq!(records.marks[&(DeedId(2), day(25)?)].mark, Mark::Missed);
     assert_eq!(records.marks.len(), 2);
     assert!(records.deleted_deeds.contains(&DeedId(1)));
-    assert!(!records.starter_keys.contains_key(&DeedId(1)));
+    assert!(!records.setup.starter_keys.contains_key(&DeedId(1)));
     Ok(())
 }
 
@@ -119,7 +122,7 @@ fn friday_upgrade_on_creation_day_survives_duplicate_merge() -> TestResult {
             ..rule()
         },
     )?;
-    records.friday_upgrade_handled.insert(DeedId(2));
+    records.setup.friday_upgrade_handled.insert(DeedId(2));
 
     assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
     let ids: Vec<_> = records.deeds.iter().map(|deed| deed.id).collect();
@@ -147,7 +150,7 @@ fn friday_upgrade_on_creation_day_survives_duplicate_merge() -> TestResult {
         })
     );
     assert_eq!(records.deeds[0].rule_on(next_week), Some(&friday_only));
-    assert_eq!(records.friday_upgrade_handled, [DeedId(1)].into());
+    assert_eq!(records.setup.friday_upgrade_handled, [DeedId(1)].into());
     Ok(())
 }
 
@@ -175,7 +178,7 @@ fn later_friday_upgrade_preserves_retained_starter_customizations() -> TestResul
     records.deeds[0].change_rule(kept_start, retained_rule.clone())?;
     records.deeds[1].change_rule(monday, copy_rule)?;
     records.deeds[1].change_rule(thursday, upgraded_copy_rule.clone())?;
-    records.friday_upgrade_handled.insert(DeedId(2));
+    records.setup.friday_upgrade_handled.insert(DeedId(2));
 
     assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
 
@@ -219,16 +222,16 @@ fn friday_upgrade_marker_follows_the_retained_starter_through_merges() -> TestRe
     records.deeds[0].change_rule(day(20)?, dhuhr_without_friday())?;
     records.deeds[1].change_rule(day(25)?, dhuhr_without_friday())?;
     let unmarked = records.clone();
-    records.friday_upgrade_handled.insert(DeedId(2));
+    records.setup.friday_upgrade_handled.insert(DeedId(2));
     let stale = records.clone();
 
     assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
-    assert_eq!(records.friday_upgrade_handled, [DeedId(1)].into());
+    assert_eq!(records.setup.friday_upgrade_handled, [DeedId(1)].into());
 
     let mut folded_elsewhere = unmarked;
     assert!(folded_elsewhere.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
     let merged = werdy_store::merge_records(&folded_elsewhere, &stale)?;
-    assert_eq!(merged.friday_upgrade_handled, [DeedId(1)].into());
+    assert_eq!(merged.setup.friday_upgrade_handled, [DeedId(1)].into());
     Ok(())
 }
 
@@ -245,14 +248,14 @@ fn merged_upgrade_marker_cannot_override_retained_friday_rule() -> TestResult {
     };
     records.deeds[0].change_rule(friday, retained_rule.clone())?;
     records.deeds[1].change_rule(day(29)?, dhuhr_without_friday())?;
-    records.friday_upgrade_handled.insert(DeedId(2));
+    records.setup.friday_upgrade_handled.insert(DeedId(2));
     let stale = records.clone();
 
     assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
     assert_eq!(records.deeds[0].rule_on(friday), Some(&retained_rule));
-    assert!(records.friday_upgrade_handled.is_empty());
+    assert!(records.setup.friday_upgrade_handled.is_empty());
     let merged = werdy_store::merge_records(&records, &stale)?;
-    assert!(merged.friday_upgrade_handled.is_empty());
+    assert!(merged.setup.friday_upgrade_handled.is_empty());
     Ok(())
 }
 
@@ -310,14 +313,14 @@ fn every_device_keeps_the_same_copy_whatever_its_local_ids() -> TestResult {
     add(&mut there, 7, day(20)?, "a_install", "fajr_on_time");
     add(&mut there, 9, day(20)?, "b_install", "fajr_on_time");
     // Same lasting keys, different local ids.
-    there.deed_keys.insert(
+    there.sync.deed_keys.insert(
         DeedId(7),
         DeedKey {
             install: "a_install".into(),
             sequence: 2,
         },
     );
-    there.deed_keys.insert(
+    there.sync.deed_keys.insert(
         DeedId(9),
         DeedKey {
             install: "b_install".into(),
@@ -329,8 +332,8 @@ fn every_device_keeps_the_same_copy_whatever_its_local_ids() -> TestResult {
     there.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new());
 
     assert_eq!(
-        here.deed_keys[&here.deeds[0].id],
-        there.deed_keys[&there.deeds[0].id]
+        here.sync.deed_keys[&here.deeds[0].id],
+        there.sync.deed_keys[&there.deeds[0].id]
     );
     Ok(())
 }
@@ -515,9 +518,10 @@ fn a_window_gap_on_the_kept_copy_never_hides_the_other_copys_marks() -> TestResu
         .ok_or("did not join")?;
     records.deeds.push(joined);
     records
+        .setup
         .starter_keys
         .insert(DeedId(2), "quran_reading".to_owned());
-    records.deed_keys.insert(
+    records.sync.deed_keys.insert(
         DeedId(2),
         DeedKey {
             install: "phone".to_owned(),
@@ -618,11 +622,11 @@ fn a_target_edit_on_the_copys_upgrade_day_survives_the_friday_merge() -> TestRes
         ..rule()
     };
     records.deeds[1].change_rule(thursday, upgraded.clone())?;
-    records.friday_upgrade_handled.insert(DeedId(2));
+    records.setup.friday_upgrade_handled.insert(DeedId(2));
 
     assert!(records.merge_duplicate_starters(&BTreeSet::new(), &BTreeSet::new()));
 
     assert_eq!(records.deeds[0].rule_on(thursday), Some(&upgraded));
-    assert_eq!(records.friday_upgrade_handled, [DeedId(1)].into());
+    assert_eq!(records.setup.friday_upgrade_handled, [DeedId(1)].into());
     Ok(())
 }

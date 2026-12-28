@@ -354,6 +354,15 @@ impl Reader {
         }
     }
 
+    /// Opens the counter of the dhikr next to `key`, read or not, and drops
+    /// any move the last tap set up.
+    fn step(self, key: &str, forward: bool) {
+        let order = self.order();
+        if let Some(next) = adhkar::neighbour(&order, key, forward) {
+            self.open_counter(next);
+        }
+    }
+
     fn open_counter(mut self, key: &str) {
         self.reading.write().open_counter();
         self.placed.set(false);
