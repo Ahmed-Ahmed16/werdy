@@ -2521,34 +2521,7 @@ main[tabindex="-1"]:focus {
   background: var(--surface-muted);
 }
 
-/* A tap is felt: the face gives way under the finger and ticks when its mark
-   turns on (decision 0082). */
-.mark-face,
-.slot-done-rest,
-.open-count {
-  transition: transform 80ms ease-out;
-}
-
-.mark-button:active:not(:disabled) .mark-face {
-  transform: scale(0.84);
-}
-
-.mark-button[aria-pressed="false"]:active:not(:disabled) .mark-face {
-  background: var(--primary-soft);
-}
-
-.slot-done-rest:active,
-.open-count:active:not([aria-disabled="true"]) {
-  transform: scale(0.96);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .mark-face,
-  .slot-done-rest,
-  .open-count {
-    transition: none;
-  }
-
   .deed-row-found {
     animation: none;
   }

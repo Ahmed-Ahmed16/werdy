@@ -2,6 +2,11 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0084 (2026-12-28): Buttons change at once, with no press animation
+The press effects of 0082 are removed: a mark button no longer shrinks under the finger, its face no longer ticks when the mark turns on, and the open count and the done rest button no longer shrink. A tap changes the colour at once, as before 0082. The rest of 0082 stays, including the gentle close of a finished section.
+
+Why: the owner used it on 2026-12-28 and found that the buttons felt slow and popped in and out. Marking deeds is the most repeated tap in the app, so any motion there is felt every time. Revisit: only if the owner asks for it.
+
 ## 0083 (2026-12-28): Reports answers first, then shows the detail
 The first card holds the score, its change from the last period and the most missed deed. The prayer grid follows, then the streak card, then the jump buttons and the rest. The streak keeps its switch (0068); only its place moves. Today's counts, which are not in the period's score, move to the top of the overview.
 
