@@ -40,8 +40,12 @@
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
-      // Enable the edge to edge viewport only on iOS.
-      if (window.CSS && CSS.supports("-webkit-touch-callout", "none")) {
+      // Draw to the screen's edges on iOS and in the installed app. Without it
+      // Chrome on Android fills the gesture bar area of an installed app with
+      // the manifest's one background colour, a light strip under a dark page
+      // (decision 0085).
+      if ((window.CSS && CSS.supports("-webkit-touch-callout", "none")) ||
+          window.matchMedia?.("(display-mode: standalone)").matches) {
         document.querySelector('meta[name="viewport"]').content += ", viewport-fit=cover";
       }
     </script>

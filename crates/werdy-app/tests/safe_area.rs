@@ -20,7 +20,7 @@ fn section_rule(selector: &str) -> Option<&'static str> {
 }
 
 #[test]
-fn only_ios_opts_into_an_edge_to_edge_viewport() {
+fn ios_and_the_installed_app_draw_to_the_screen_edges() {
     // Without `viewport-fit=cover`, Safari reports every safe area inset as 0.
     let meta = INDEX
         .lines()
@@ -32,7 +32,26 @@ fn only_ios_opts_into_an_edge_to_edge_viewport() {
     let ios_check = INDEX.find(r#"CSS.supports("-webkit-touch-callout", "none")"#);
     let cover = INDEX.find("viewport-fit=cover");
     assert!(ios_check.zip(cover).is_some_and(|(guard, fit)| guard < fit));
-    assert!(section().is_some_and(|css| css.contains("@supports (-webkit-touch-callout: none)")));
+    // An Android tab stays as it was; the installed app asks for the whole
+    // screen, or a light strip shows under a dark page (decision 0085).
+    let installed = INDEX.find(r#"matchMedia?.("(display-mode: standalone)").matches"#);
+    assert!(installed.zip(cover).is_some_and(|(guard, fit)| guard < fit));
+    assert!(section().is_some_and(|css| !css.contains("-webkit-touch-callout")));
+}
+
+#[test]
+fn the_installed_app_keeps_the_whole_gesture_bar_free() {
+    // Chrome can report 0 until the first scroll, and the adhkar page never
+    // scrolls. Safari has no max inset, so the plain one is its fallback.
+    let css = section().unwrap_or_default();
+    let plain = css.find("--safe-bottom: env(safe-area-inset-bottom, 0px);");
+    let installed = css.find("@media (display-mode: standalone) {");
+    let full = css
+        .find("--safe-bottom: env(safe-area-max-inset-bottom, env(safe-area-inset-bottom, 0px));");
+    assert!(plain.zip(installed).is_some_and(|(a, b)| a < b));
+    assert!(installed.zip(full).is_some_and(|(a, b)| a < b));
+    // Every rule goes through the variable.
+    assert_eq!(css.matches("env(safe-area-inset-bottom").count(), 2);
 }
 
 #[test]
@@ -45,10 +64,12 @@ fn everything_at_the_bottom_edge_clears_the_home_indicator() {
         ".cohort-fab",
         ".note-dialog",
         ".note-prompt-toast",
+        ".adhkar-actions",
+        ".quran-question-foot",
     ] {
         let rule = section_rule(selector);
         assert!(
-            rule.is_some_and(|rule| rule.contains("env(safe-area-inset-bottom")),
+            rule.is_some_and(|rule| rule.contains("var(--safe-bottom)")),
             "{selector}: {rule:?}"
         );
     }
@@ -147,9 +168,8 @@ fn ios_safari_touch_viewport_and_release_note_rules_stay_intact() {
     }));
     for selector in [".cohort-fab", ".note-prompt-toast"] {
         assert!(
-            section_rule(selector).is_some_and(|body| {
-                body.contains("var(--gap-l) + env(safe-area-inset-bottom, 0px)")
-            }),
+            section_rule(selector)
+                .is_some_and(|body| { body.contains("var(--gap-l) + var(--safe-bottom)") }),
             "{selector} should keep extra bottom clearance above the navigation bar"
         );
     }
