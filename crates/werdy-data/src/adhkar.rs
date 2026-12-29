@@ -1,4 +1,4 @@
-//! Loads the morning and evening adhkar from `data/adhkar.toml` and checks
+//! Loads the adhkar lists (morning, evening, sleep and waking) from `data/adhkar.toml` and checks
 //! them (issue #528).
 //!
 //! The text and counts are copied from `docs/context/adhkar-texts.md`, and a
@@ -36,7 +36,7 @@ pub struct Adhkar {
     pub quran_credit: Option<Credit>,
     /// The adhkar said 100 times, shared by every list.
     pub hundreds: Hundreds,
-    /// The morning and evening lists.
+    /// The lists: morning, evening, sleep and waking.
     pub lists: Vec<List>,
 }
 
@@ -77,8 +77,16 @@ pub struct List {
     pub key: String,
     /// Starter deed keys this list can mark.
     pub deeds: Vec<String>,
+    /// Whether the hundreds sit at one end of this list. The morning and
+    /// evening lists have them; the sleep and waking lists do not.
+    #[serde(default = "yes")]
+    pub hundreds: bool,
     /// In the order shown.
     pub items: Vec<Dhikr>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl List {
@@ -113,6 +121,10 @@ pub struct Dhikr {
     /// dhikr has one and the hundreds have none.
     #[serde(default)]
     pub group: Option<String>,
+    /// The list is finished without it, as with the hundreds. Only a list
+    /// dhikr can be optional; the hundreds follow `Hundreds::required`.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 impl Dhikr {
@@ -155,6 +167,11 @@ pub enum Error {
     Group { key: String },
     /// A group's dhikr do not sit together in a list.
     SplitGroup { list: String, group: String },
+    /// One of the hundreds is marked optional. They follow
+    /// `Hundreds::required` instead.
+    OptionalHundred { key: String },
+    /// Every dhikr of a list is optional, so the list could never be needed.
+    NothingNeeded { list: String },
     /// The starter catalog, which holds the deed keys, did not load.
     Starters(crate::Error),
 }
@@ -182,6 +199,15 @@ impl fmt::Display for Error {
             ),
             Self::SplitGroup { list, group } => {
                 write!(f, "group {group} of list {list} is split")
+            }
+            Self::OptionalHundred { key } => {
+                write!(
+                    f,
+                    "dhikr {key} is one of the hundreds and cannot be optional"
+                )
+            }
+            Self::NothingNeeded { list } => {
+                write!(f, "every dhikr of list {list} is optional")
             }
             Self::Starters(error) => error.fmt(f),
         }
@@ -222,7 +248,28 @@ fn check(adhkar: &Adhkar, catalog: &Catalog) -> Result<(), Error> {
     }
     check_lists(adhkar, catalog)?;
     check_dhikr(adhkar)?;
-    check_groups(adhkar)
+    check_groups(adhkar)?;
+    check_optional(adhkar)
+}
+
+/// The hundreds are never optional one by one, and a list needs at least one
+/// dhikr that is not optional.
+fn check_optional(adhkar: &Adhkar) -> Result<(), Error> {
+    if let Some(dhikr) = adhkar.hundreds.items.iter().find(|d| d.optional) {
+        return Err(Error::OptionalHundred {
+            key: dhikr.key.clone(),
+        });
+    }
+    if let Some(list) = adhkar
+        .lists
+        .iter()
+        .find(|list| list.items.iter().all(|d| d.optional))
+    {
+        return Err(Error::NothingNeeded {
+            list: list.key.clone(),
+        });
+    }
+    Ok(())
 }
 
 /// Every list dhikr has a group, no hundred has one, and the dhikr of one

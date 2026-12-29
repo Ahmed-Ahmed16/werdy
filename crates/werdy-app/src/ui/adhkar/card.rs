@@ -1,5 +1,6 @@
 //! The ways in from Today: the card, with one line for each list and under it
-//! a smaller line for the hundreds, and the name of an adhkar deed on its row.
+//! a smaller line for the hundreds when the list has them, and the name of an
+//! adhkar deed on its row.
 
 use dioxus::prelude::*;
 use werdy_core::DeedId;
@@ -137,6 +138,7 @@ pub fn AdhkarCard() -> Element {
                                     ChevronForward {}
                                 }
                             }
+                            if list.hundreds {
                             button {
                                 r#type: "button",
                                 class: "adhkar-card-extra",
@@ -146,6 +148,7 @@ pub fn AdhkarCard() -> Element {
                                 span { {part_name(&i18n, list, Part::Hundreds)} }
                                 small { {of(&i18n, extra_read, extra_total)} }
                                 ChevronForward {}
+                            }
                             }
                         }
                     }

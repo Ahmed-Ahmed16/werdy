@@ -891,3 +891,57 @@ fn a_finished_dhikr_tells_how_to_move_on_since_a_tap_no_longer_counts() {
     assert!(open.contains("Tap anywhere to count"));
     assert!(!open.contains("Swipe to move"));
 }
+
+#[test]
+fn the_card_lists_sleep_and_waking_without_a_line_for_the_hundreds() {
+    let english = card(false, Vec::new());
+    // Sleep has 12 dhikr and waking 4, each with one optional passage.
+    for words in [
+        "Adhkar before sleep",
+        "Adhkar on waking",
+        "0 of 11",
+        "0 of 3",
+    ] {
+        assert!(english.contains(words), "missing {words}: {english}");
+    }
+    let arabic = card(true, Vec::new());
+    for words in ["أذكار النوم", "أذكار الاستيقاظ"] {
+        assert!(arabic.contains(words), "missing {words}: {arabic}");
+    }
+    // Only the morning and evening lines have the hundreds under them.
+    assert_eq!(english.matches("class=\"adhkar-card-extra\"").count(), 2);
+    assert_eq!(english.matches("class=\"adhkar-card-line\"").count(), 4);
+}
+
+#[test]
+fn the_sleep_and_waking_lists_have_their_groups_and_no_hundreds_tab() {
+    let sleep = rendered(Case {
+        list: "sleep",
+        ..list_page(Vec::new())
+    });
+    assert_eq!(tabs(&sleep), ["Quran", "Duas", "Said a number of times"]);
+    let waking = rendered(Case {
+        english: false,
+        list: "waking",
+        ..list_page(Vec::new())
+    });
+    assert_eq!(tabs(&waking), ["أدعية", "القرآن"]);
+    assert!(!waking.contains("المئات"), "{waking}");
+}
+
+#[test]
+fn the_sleep_and_waking_deeds_open_their_lists() {
+    for (deed, list) in [
+        ("sleep_adhkar", "sleep"),
+        ("lv_sleep_adhkar", "sleep"),
+        ("waking_adhkar", "waking"),
+        ("lv_waking_adhkar", "waking"),
+    ] {
+        let opens = rendered(Case {
+            link: true,
+            deeds: vec![(deed, None)],
+            ..Case::default()
+        });
+        assert_eq!(opens, format!("Some(&#34;{list}&#34;)"), "{deed}");
+    }
+}

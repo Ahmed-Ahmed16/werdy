@@ -10,6 +10,10 @@ The owner gave two pictures on 2026-12-23, «أذكار الصباح» and «أ�
 
 On 2026-12-25 the owner asked for the text to be checked against [hisnmuslim.com](https://hisnmuslim.com), its morning and evening page, and gave two decisions: add the shorter «أصبحنا وأصبح الملك لله رب العالمين» to the morning list, and keep «أعوذ بكلمات الله التامات» in the evening only. The changes that check made are listed under "Checked against hisnmuslim.com" below.
 
+On 2026-12-29 the owner asked for «أذكار النوم» and «أذكار الاستيقاظ» in the same style as the morning and evening lists. He sent 16 screenshots of the Hisn al Muslim app on his phone and said they are the source of truth. The tables below follow their order, words and counts. The screenshots show only «سُبْحَانَ اللَّهِ» 33 for the last sleep dhikr; the owner confirmed that «الْحَمْدُ لِلَّهِ» 33 and «اللَّهُ أَكْبَرُ» 34 follow it, and their tashkil is copied from the same words in waking dhikr 1 and 2. The hadith references under each screenshot are not shown in werdy, as with the morning and evening lists.
+
+In the sleep and waking lists two long Quran passages are optional until the owner decides: sleep 5 (the end of Al Baqara) and waking 4 (Al Imran 190 to 200). The sleep and waking lists have no hundreds. Their Quran names stand alone for now: the Tanzil words for Al Baqara 285 and 286 and Al Imran 190 to 200 are not copied yet, so the screen shows only the name, as it did for Ayat al Kursi before its words came.
+
 The pictures put a red star on some items. The owner decided on 2026-12-24 that werdy has no star, so it is not recorded here.
 
 ## Morning (أذكار الصباح)
@@ -62,6 +66,32 @@ The pictures put a red star on some items. The owner decided on 2026-12-24 that 
 | 18 | آيَةُ الْكُرْسِيِّ | 1 |
 | 19 | الْمُعَوِّذَاتُ | 3 |
 
+## Sleep (أذكار النوم)
+
+| # | Text | Count |
+| --- | --- | --- |
+| 1 | سُورَةُ الْإِخْلَاصِ | 3 |
+| 2 | سُورَةُ الْفَلَقِ | 3 |
+| 3 | سُورَةُ النَّاسِ | 3 |
+| 4 | آيَةُ الْكُرْسِيِّ | 1 |
+| 5 | آخِرُ آيَتَيْنِ مِنْ سُورَةِ الْبَقَرَةِ (285 و286) | 1 |
+| 6 | بِاسْمِكَ رَبِّي وَضَعْتُ جَنْبِي، وَبِكَ أَرْفَعُهُ، فَإِنْ أَمْسَكْتَ نَفْسِي فَارْحَمْهَا، وَإِنْ أَرْسَلْتَهَا فَاحْفَظْهَا بِمَا تَحْفَظُ بِهِ عِبَادَكَ الصَّالِحِينَ. | 1 |
+| 7 | اللَّهُمَّ إِنَّكَ خَلَقْتَ نَفْسِي وَأَنْتَ تَوَفَّاهَا، لَكَ مَمَاتُهَا وَمَحْيَاهَا، إِنْ أَحْيَيْتَهَا فَاحْفَظْهَا، وَإِنْ أَمَتَّهَا فَاغْفِرْ لَهَا، اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَافِيَةَ. | 1 |
+| 8 | اللَّهُمَّ قِنِي عَذَابَكَ يَوْمَ تَبْعَثُ عِبَادَكَ. | 1 |
+| 9 | بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا. | 1 |
+| 10 | سُبْحَانَ اللَّهِ. | 33 |
+| 11 | الْحَمْدُ لِلَّهِ. | 33 |
+| 12 | اللَّهُ أَكْبَرُ. | 34 |
+
+## Waking (أذكار الاستيقاظ)
+
+| # | Text | Count |
+| --- | --- | --- |
+| 1 | الْحَمْدُ لِلَّهِ الَّذِي أَحْيَانَا بَعْدَمَا أَمَاتَنَا وَإِلَيْهِ النُّشُورُ. | 1 |
+| 2 | لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ، سُبْحَانَ اللَّهِ، وَالْحَمْدُ لِلَّهِ، وَلَا إِلَهَ إِلَّا اللَّهُ، وَاللَّهُ أَكْبَرُ، وَلَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ الْعَلِيِّ الْعَظِيمِ، رَبِّ اغْفِرْ لِي. | 1 |
+| 3 | الْحَمْدُ لِلَّهِ الَّذِي عَافَانِي فِي جَسَدِي، وَرَدَّ عَلَيَّ رُوحِي، وَأَذِنَ لِي بِذِكْرِهِ. | 1 |
+| 4 | سُورَةُ آلِ عِمْرَانَ مِنَ الْآيَةِ 190 إِلَى 200 | 1 |
+
 ## The hundreds (المئات), morning and evening
 
 | # | Text | Count |
@@ -72,7 +102,7 @@ The pictures put a red star on some items. The owner decided on 2026-12-24 that 
 
 ## Quran text
 
-The names in the tables stand for these words. The owner approved taking them from [Tanzil](https://tanzil.net): the Simple text, and Simple Clean for when the tashkil is hidden. They were copied byte for byte by script. Verses of a surah are joined by a space and each surah has its own line. The basmala is as Tanzil has it.
+The names in the tables stand for these words. In the sleep list, Al Ikhlas, Al Falaq and An Nas are each one line of the المعوذات text below, and Ayat al Kursi is the same text as in the morning and evening. The owner approved taking them from [Tanzil](https://tanzil.net): the Simple text, and Simple Clean for when the tashkil is hidden. They were copied byte for byte by script. Verses of a surah are joined by a space and each surah has its own line. The basmala is as Tanzil has it.
 
 ### Ayat al Kursi (2:255), Simple
 
@@ -150,6 +180,9 @@ The pictures have a few printing slips, such as «هَذِا اليوم» for «
 ## Still open
 
 * The wording the app shows for «الصلاة على النبي»: ___.
+* Which sleep and waking items are optional: ___. Until the owner decides, the end of Al Baqara (sleep) and Al Imran 190 to 200 (waking) are optional and the rest are needed.
+* The Tanzil words for Al Baqara 285 and 286 and Al Imran 190 to 200: ___. Copy them by script, as for Ayat al Kursi, then add them here and to `data/adhkar.toml` with their hashes.
+* The source lines that the owner's screenshots cut off, for Al Baqara 285 and 286 and Al Imran 190 to 200: ___. werdy shows no source lines, so nothing waits on them.
 
 ## Checked against hisnmuslim.com (2026-12-25)
 

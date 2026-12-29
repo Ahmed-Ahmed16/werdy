@@ -48,20 +48,30 @@ fn shipped_adhkar() -> Adhkar {
 fn the_shipped_text_and_counts_match_the_approved_tables() {
     let adhkar = shipped_adhkar();
     let keys: Vec<&str> = adhkar.lists.iter().map(|list| list.key.as_str()).collect();
-    assert_eq!(keys, ["morning", "evening"]);
+    assert_eq!(keys, ["morning", "evening", "sleep", "waking"]);
     assert_eq!(shipped(&adhkar.lists[0].items), approved("## Morning"));
     assert_eq!(shipped(&adhkar.lists[1].items), approved("## Evening"));
+    assert_eq!(shipped(&adhkar.lists[2].items), approved("## Sleep"));
+    assert_eq!(shipped(&adhkar.lists[3].items), approved("## Waking"));
     assert_eq!(shipped(&adhkar.hundreds.items), approved("## The hundreds"));
     // Only the Quran has words for its name, so no other wording may ship.
     let [kursi, kursi_plain, three, three_plain] = &quran()[..] else {
         panic!("the Quran section holds four texts");
     };
+    // The sleep list says each of the three surahs on its own: one line each.
+    let (three, three_plain) = (three.as_str(), three_plain.as_str());
+    let line = |text: &'_ str, at: usize| text.lines().nth(at).map(str::to_owned);
     let all = adhkar.lists.iter().flat_map(|list| &list.items);
     for item in all.chain(&adhkar.hundreds.items) {
-        let words = (item.full_text.as_deref(), item.plain_text.as_deref());
+        let words = (item.full_text.clone(), item.plain_text.clone());
         let approved = match item.key.as_str() {
-            "m_kursi" | "e_kursi" => (Some(kursi.as_str()), Some(kursi_plain.as_str())),
-            "m_muawwidhat" | "e_muawwidhat" => (Some(three.as_str()), Some(three_plain.as_str())),
+            "m_kursi" | "e_kursi" | "s_kursi" => (Some(kursi.clone()), Some(kursi_plain.clone())),
+            "m_muawwidhat" | "e_muawwidhat" => {
+                (Some(three.to_owned()), Some(three_plain.to_owned()))
+            }
+            "s_ikhlas" => (line(three, 0), line(three_plain, 0)),
+            "s_falaq" => (line(three, 1), line(three_plain, 1)),
+            "s_nas" => (line(three, 2), line(three_plain, 2)),
             _ => (None, None),
         };
         assert_eq!(words, approved, "{}", item.key);
@@ -279,6 +289,8 @@ fn the_shipped_lists_mark_their_adhkar_deeds_and_the_names_are_flagged() {
         adhkar.lists[1].deeds,
         ["evening_adhkar", "lv_evening_adhkar"]
     );
+    assert_eq!(adhkar.lists[2].deeds, ["sleep_adhkar", "lv_sleep_adhkar"]);
+    assert_eq!(adhkar.lists[3].deeds, ["waking_adhkar", "lv_waking_adhkar"]);
     let names_only: Vec<&str> = adhkar
         .lists
         .iter()
@@ -294,6 +306,12 @@ fn the_shipped_lists_mark_their_adhkar_deeds_and_the_names_are_flagged() {
             "m_muawwidhat",
             "e_kursi",
             "e_muawwidhat",
+            "s_ikhlas",
+            "s_falaq",
+            "s_nas",
+            "s_kursi",
+            "s_baqara",
+            "w_imran",
             "h_salah"
         ]
     );
@@ -388,6 +406,91 @@ fn the_shipped_lists_are_grouped_as_the_owner_asked() {
             ("duas", vec!["e08", "e05", "e13", "e12", "e16", "e09"]),
             ("quran", vec!["e_kursi", "e_muawwidhat"]),
         ]
+    );
+    // The sleep and waking lists keep the order of the owner's screenshots.
+    assert_eq!(
+        groups(2),
+        [
+            (
+                "quran",
+                vec!["s_ikhlas", "s_falaq", "s_nas", "s_kursi", "s_baqara"]
+            ),
+            ("duas", vec!["s01", "s02", "s03", "s04"]),
+            ("counted", vec!["s05", "s06", "s07"]),
+        ]
+    );
+    assert_eq!(
+        groups(3),
+        [
+            ("duas", vec!["w01", "w02", "w03"]),
+            ("quran", vec!["w_imran"]),
+        ]
+    );
+}
+
+/// Until the owner decides, only the two long Quran passages are optional, and
+/// the hundreds stay with the morning and evening lists.
+#[test]
+fn the_sleep_and_waking_lists_have_no_hundreds_and_two_optional_passages() {
+    let adhkar = shipped_adhkar();
+    let with_hundreds: Vec<(&str, bool)> = adhkar
+        .lists
+        .iter()
+        .map(|list| (list.key.as_str(), list.hundreds))
+        .collect();
+    assert_eq!(
+        with_hundreds,
+        [
+            ("morning", true),
+            ("evening", true),
+            ("sleep", false),
+            ("waking", false)
+        ]
+    );
+    let optional: Vec<&str> = adhkar
+        .lists
+        .iter()
+        .flat_map(|list| &list.items)
+        .filter(|item| item.optional)
+        .map(|item| item.key.as_str())
+        .collect();
+    assert_eq!(optional, ["s_baqara", "w_imran"]);
+}
+
+#[test]
+fn a_list_has_the_hundreds_unless_it_says_otherwise() {
+    let catalog = werdy_data::builtin().expect("the shipped starter sets load");
+    let adhkar = load(SMALL, &catalog, SMALL_FTL, SMALL_FTL).expect("the small file loads");
+    assert!(adhkar.lists.iter().all(|list| list.hundreds));
+    let without = SMALL.replace(
+        "deeds = [\"evening_adhkar\"]\n",
+        "deeds = [\"evening_adhkar\"]\nhundreds = false\n",
+    );
+    let adhkar = load(&without, &catalog, SMALL_FTL, SMALL_FTL).expect("the file loads");
+    let hundreds: Vec<bool> = adhkar.lists.iter().map(|list| list.hundreds).collect();
+    assert_eq!(hundreds, [true, false]);
+}
+
+#[test]
+fn one_of_the_hundreds_cannot_be_optional() {
+    assert_eq!(
+        broken("count = 100\n", "count = 100\noptional = true\n"),
+        Error::OptionalHundred {
+            key: "h_one".into()
+        }
+    );
+}
+
+#[test]
+fn a_list_needs_one_dhikr_that_is_not_optional() {
+    assert_eq!(
+        broken(
+            "count = 3\ngroup = \"a\"\n",
+            "count = 3\ngroup = \"a\"\noptional = true\n"
+        ),
+        Error::NothingNeeded {
+            list: "evening".into()
+        }
     );
 }
 

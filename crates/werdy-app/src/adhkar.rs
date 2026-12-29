@@ -48,9 +48,18 @@ fn group_part(list: &List, dhikr: &Dhikr) -> Part {
     Part::Group(at)
 }
 
+/// The hundreds as this list has them: none for a list without them, such as
+/// the sleep and waking lists.
+pub fn hundreds_of<'a>(hundreds: &'a Hundreds, list: &List) -> &'a [Dhikr] {
+    if list.hundreds { &hundreds.items } else { &[] }
+}
+
 /// Which part a key belongs to.
 pub fn part_of(hundreds: &Hundreds, list: &List, key: &str) -> Part {
-    if hundreds.items.iter().any(|dhikr| dhikr.key == key) {
+    if hundreds_of(hundreds, list)
+        .iter()
+        .any(|dhikr| dhikr.key == key)
+    {
         return Part::Hundreds;
     }
     list.items
@@ -60,9 +69,12 @@ pub fn part_of(hundreds: &Hundreds, list: &List, key: &str) -> Part {
 }
 
 /// Every part of a list in shown order: its groups, and the hundreds at
-/// their end.
+/// their end when the list has them.
 pub fn parts(hundreds: &Hundreds, list: &List) -> Vec<Part> {
     let groups = (0..groups(list).len().max(1)).map(Part::Group);
+    if !list.hundreds {
+        return groups.collect();
+    }
     match hundreds.position {
         Position::Start => std::iter::once(Part::Hundreds).chain(groups).collect(),
         Position::End => groups.chain(std::iter::once(Part::Hundreds)).collect(),
@@ -75,7 +87,9 @@ pub fn shown<'a>(hundreds: &'a Hundreds, list: &'a List) -> Vec<(Part, &'a Dhikr
         .items
         .iter()
         .map(|dhikr| (group_part(list, dhikr), dhikr));
-    let extra = hundreds.items.iter().map(|dhikr| (Part::Hundreds, dhikr));
+    let extra = hundreds_of(hundreds, list)
+        .iter()
+        .map(|dhikr| (Part::Hundreds, dhikr));
     match hundreds.position {
         Position::Start => extra.chain(main).collect(),
         Position::End => main.chain(extra).collect(),
@@ -89,7 +103,11 @@ pub fn in_order(hundreds: &Hundreds, list: &List) -> Vec<ListDhikr> {
         .map(|(part, dhikr)| ListDhikr {
             key: dhikr.key.clone(),
             target: dhikr.count,
-            required: part != Part::Hundreds || hundreds.required,
+            required: if part == Part::Hundreds {
+                hundreds.required
+            } else {
+                !dhikr.optional
+            },
             open: part == Part::Hundreds,
         })
         .collect()
@@ -136,6 +154,7 @@ mod tests {
             full_text: None,
             plain_text: None,
             group: None,
+            optional: false,
         }
     }
 
@@ -148,6 +167,7 @@ mod tests {
         let list = List {
             key: "morning".into(),
             deeds: Vec::new(),
+            hundreds: true,
             items: vec![grouped("a", "x"), grouped("b", "x"), grouped("c", "y")],
         };
         let hundreds = Hundreds {
@@ -170,6 +190,7 @@ mod tests {
         let list = List {
             key: "morning".into(),
             deeds: Vec::new(),
+            hundreds: true,
             items: vec![dhikr("a", 1), dhikr("b", 3)],
         };
         for (position, required, expected) in [
@@ -209,5 +230,65 @@ mod tests {
                 .collect();
             assert_eq!(order, expected, "{position:?} {required}");
         }
+    }
+
+    #[test]
+    fn a_list_without_the_hundreds_has_no_hundreds_part_or_lines() {
+        let grouped = |key: &str, group: &str| Dhikr {
+            group: Some(group.to_owned()),
+            ..dhikr(key, 1)
+        };
+        let list = List {
+            key: "sleep".into(),
+            deeds: Vec::new(),
+            hundreds: false,
+            items: vec![grouped("a", "x"), grouped("b", "y")],
+        };
+        for position in [Position::Start, Position::End] {
+            let hundreds = Hundreds {
+                position,
+                required: true,
+                items: vec![dhikr("h", 100)],
+            };
+            assert_eq!(parts(&hundreds, &list), [Part::Group(0), Part::Group(1)]);
+            let keys: Vec<_> = in_order(&hundreds, &list)
+                .into_iter()
+                .map(|dhikr| dhikr.key)
+                .collect();
+            assert_eq!(keys, ["a", "b"], "{position:?}");
+            assert_eq!(part_of(&hundreds, &list, "h"), Part::Group(0));
+        }
+    }
+
+    #[test]
+    fn an_optional_dhikr_is_listed_but_not_needed() {
+        let list = List {
+            key: "waking".into(),
+            deeds: Vec::new(),
+            hundreds: false,
+            items: vec![
+                dhikr("a", 1),
+                Dhikr {
+                    optional: true,
+                    ..dhikr("b", 1)
+                },
+            ],
+        };
+        let hundreds = Hundreds {
+            position: Position::End,
+            required: false,
+            items: vec![dhikr("h", 100)],
+        };
+        let order: Vec<_> = in_order(&hundreds, &list)
+            .into_iter()
+            .map(|dhikr| (dhikr.key, dhikr.required, dhikr.open))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("a".to_owned(), true, false),
+                ("b".to_owned(), false, false)
+            ]
+        );
     }
 }
