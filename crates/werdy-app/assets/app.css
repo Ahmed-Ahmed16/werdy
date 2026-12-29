@@ -6686,9 +6686,23 @@ span.quran-cell {
   }
 }
 
-/* Safe areas: start. Keep this condition in step with the viewport in
-   index.html. The insets are physical in both Arabic and English. */
-@supports (-webkit-touch-callout: none) {
+/* Safe areas: start. The insets are 0 unless index.html asks for the whole
+   screen, which it does on iOS and in the installed app. They are physical in
+   both Arabic and English. */
+@supports (padding: env(safe-area-inset-top, 0px)) {
+  :root {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Chrome on Android can report 0 for the gesture bar until the first scroll,
+     so the installed app keeps the bar's full height free from the start.
+     Safari does not know the max inset and uses the plain one. */
+  @media (display-mode: standalone) {
+    :root {
+      --safe-bottom: env(safe-area-max-inset-bottom, env(safe-area-inset-bottom, 0px));
+    }
+  }
+
   body {
     padding-top: env(safe-area-inset-top, 0px);
     padding-left: env(safe-area-inset-left, 0px);
@@ -6716,15 +6730,15 @@ span.quran-cell {
 
   .rail {
     top: env(safe-area-inset-top, 0px);
-    block-size: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    block-size: calc(100dvh - env(safe-area-inset-top, 0px) - var(--safe-bottom));
   }
 
   .bottom-nav {
-    padding-bottom: calc(var(--gap-xs) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--gap-xs) + var(--safe-bottom));
   }
 
   .first-run-footer {
-    padding-bottom: calc(var(--gap-s) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--gap-s) + var(--safe-bottom));
   }
 
   /* The question covers the page, so it keeps its own insets. */
@@ -6733,7 +6747,7 @@ span.quran-cell {
   }
 
   .quran-question-foot {
-    padding-bottom: calc(var(--gap-l) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--gap-l) + var(--safe-bottom));
   }
 
   /* The adhkar screen is fixed, so it keeps its own insets. */
@@ -6745,11 +6759,11 @@ span.quran-cell {
 
   .adhkar-dock,
   .adhkar-actions {
-    padding-bottom: calc(var(--gap-m) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--gap-m) + var(--safe-bottom));
   }
 
   .note-prompt-toast {
-    bottom: calc(var(--gap-l) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--gap-l) + var(--safe-bottom));
     left: max(var(--page-gutter), env(safe-area-inset-left, 0px));
     right: max(var(--page-gutter), env(safe-area-inset-right, 0px));
   }
@@ -6763,41 +6777,41 @@ span.quran-cell {
   }
 
   .support-sheet {
-    padding-bottom: calc(var(--gap-l) * 2 + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--gap-l) * 2 + var(--safe-bottom));
   }
 
   .cohort-sheet {
-    padding-bottom: calc(var(--gap-l) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--gap-l) + var(--safe-bottom));
   }
 
   .cohort-fab {
-    bottom: calc(var(--gap-m) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--gap-m) + var(--safe-bottom));
   }
 
   /* The badge moment centres in the space the notch and home indicator leave. */
   .badge-moment-shade {
     padding: max(var(--gap-l), env(safe-area-inset-top, 0px)) max(var(--gap-l), env(safe-area-inset-right, 0px))
-      max(var(--gap-l), env(safe-area-inset-bottom, 0px)) max(var(--gap-l), env(safe-area-inset-left, 0px));
+      max(var(--gap-l), var(--safe-bottom)) max(var(--gap-l), env(safe-area-inset-left, 0px));
   }
 
   @media (max-width: 599px) {
     /* A bottom sheet on a phone. */
     .note-dialog {
-      padding-bottom: calc(var(--gap-l) + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(var(--gap-l) + var(--safe-bottom));
     }
   }
 
   @media (max-width: 839px) {
     .cohort-screen {
-      padding-block-end: calc(var(--bottom-nav-height, 4.5rem) + 4.5rem + env(safe-area-inset-bottom, 0px));
+      padding-block-end: calc(var(--bottom-nav-height, 4.5rem) + 4.5rem + var(--safe-bottom));
     }
 
     .cohort-fab {
-      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-l) + env(safe-area-inset-bottom, 0px));
+      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-l) + var(--safe-bottom));
     }
 
     .note-prompt-toast {
-      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-l) + env(safe-area-inset-bottom, 0px));
+      bottom: calc(var(--touch-min) + var(--gap-s) * 2 + var(--gap-l) + var(--safe-bottom));
     }
   }
 }

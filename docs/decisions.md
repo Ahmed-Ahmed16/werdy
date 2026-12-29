@@ -2,6 +2,11 @@
 
 Newest first. Each entry: the decision, why, and what would make us revisit it.
 
+## 0085 (2026-12-29): The installed app draws behind the Android gesture bar
+The web app asks for the whole screen (`viewport-fit=cover`) on iOS, as before, and now also when it runs as an installed app. A tab in Chrome on Android stays as it was. The bars at the bottom keep the gesture bar's full height free from the start.
+
+Why: the owner saw a cream strip under the dark adhkar page on his Android phone. Chrome fills the gesture bar area of an installed app with the manifest's `background_color`. The manifest holds one colour, so it cannot follow the theme or the palette. Drawing the page there gives the strip the right colour in every theme. Making the manifest colour dark would only move the strip to the light theme. Revisit: when Chrome on Android reads a dark colour from the manifest.
+
 ## 0084 (2026-12-28): Buttons change at once, with no press animation
 The press effects of 0082 are removed: a mark button no longer shrinks under the finger, its face no longer ticks when the mark turns on, and the open count and the done rest button no longer shrink. A tap changes the colour at once, as before 0082. The mark buttons show the browser's own tap highlight again. The rest of 0082 stays, including the gentle close of a finished section.
 
