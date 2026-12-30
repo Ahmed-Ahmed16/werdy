@@ -685,6 +685,13 @@ mod tests {
                 "{language}: {about}"
             );
             assert!(about.contains("about-credit"), "{language}");
+            assert!(about.contains("Tanzil Project"), "{language}: {about}");
+            let pasted = if language == "en" {
+                "Al Imran 190 to 200"
+            } else {
+                "آل عمران"
+            };
+            assert!(about.contains(pasted), "{language}: {about}");
         }
     }
 
