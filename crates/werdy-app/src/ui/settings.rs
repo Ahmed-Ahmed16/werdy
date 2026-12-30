@@ -215,8 +215,39 @@ fn AboutSettings() -> Element {
     let version = FluentValue::from(crate::whats_new::CURRENT_VERSION);
     rsx! {
         p { class: "settings-help", {i18n.t_with("about-version", &[("version", version)])} }
+        QuranCredit {}
         {web_update_section()}
         SettingsProjectActions {}
+    }
+}
+
+/// Names and links the source of the adhkar's Quran words, as its licence
+/// asks, and says which two passages came from elsewhere.
+#[component]
+fn QuranCredit() -> Element {
+    let i18n = use_i18n();
+    let Some(credit) = crate::adhkar::data().and_then(|data| data.quran_credit.as_ref()) else {
+        return rsx! {};
+    };
+    let text = i18n.t_with(
+        "about-quran-credit",
+        &[
+            ("name", FluentValue::from(credit.name.as_str())),
+            ("licence", FluentValue::from(credit.licence.as_str())),
+        ],
+    );
+    rsx! {
+        p { class: "settings-help about-credit",
+            a {
+                href: "{credit.url}",
+                target: "_blank",
+                rel: "noopener noreferrer",
+                ..project_link_events(&credit.url),
+                "{text}"
+            }
+            " "
+            {i18n.t("about-quran-pasted")}
+        }
     }
 }
 
@@ -649,6 +680,11 @@ mod tests {
             let version = format!("{version}{}", crate::whats_new::CURRENT_VERSION);
             assert!(about.contains(&version), "{language}: {about}");
             assert!(about.contains("settings-project-button"), "{language}");
+            assert!(
+                about.contains("href=\"https://tanzil.net\""),
+                "{language}: {about}"
+            );
+            assert!(about.contains("about-credit"), "{language}");
         }
     }
 

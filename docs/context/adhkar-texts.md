@@ -183,6 +183,7 @@ The owner pasted these words on 2026-12-30 with a picture of the same mushaf pag
 
 ## Rules the owner set
 
+* The Quran credit (Tanzil, with its link, as its terms ask) is on the About page, not under the lists, as the owner asked on 2026-12-30. It also says that Al Imran 190 to 200 and Al Baqara 285 and 286 come from another Uthmani text.
 * The hundreds are optional in the first version, because they take long. They sit together at the very end (the very beginning is also allowed), never in the middle, and can be skipped. They have counters for people who want to count. They are not needed to finish the adhkar or to mark the deed. He may change this later, so keep it as data.
 * The two items said 10 times stay in the main list as normal items. This is our reading of the rule above; he did not say it in words.
 * The 3 covers only المعوذات. Ayat al Kursi is said once.

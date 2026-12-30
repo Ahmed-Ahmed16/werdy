@@ -228,4 +228,6 @@ settings-quran-summary = Memorisation, revision and progress
 settings-about-summary = Version and project links
 settings-about-summary-web = Version, updates and project links
 about-version = Version { $version }
+about-quran-credit = Quran text in the adhkar: { $name }, { $licence }
+about-quran-pasted = Al Imran 190 to 200 and Al Baqara 285 and 286 come from a separate Uthmani text.
 settings-offset-today = Today: { $date }

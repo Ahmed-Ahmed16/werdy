@@ -6408,6 +6408,10 @@ span.quran-cell {
   font-size: var(--size-caption);
 }
 
+.about-credit a {
+  color: var(--primary);
+}
+
 .quran-credit a {
   display: inline-flex;
   align-items: center;

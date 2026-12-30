@@ -41,7 +41,6 @@ adhkar-dhikr = Dhikr { $number }: { $text }
 adhkar-left = Left: { $count }
 adhkar-undo = Undo
 adhkar-check-all = Check all
-adhkar-quran-credit = Quran text: { $name }, { $licence }
 adhkar-skip = Skip the hundreds
 adhkar-of-target = of { $total }
 adhkar-swipe-hint = Swipe to move between the adhkar
