@@ -1,6 +1,8 @@
 # The adhkar screen (issue #528). List keys come from data/adhkar.toml.
 adhkar-list-morning = Morning adhkar
 adhkar-list-evening = Evening adhkar
+adhkar-list-sleep = Adhkar before sleep
+adhkar-list-waking = Adhkar on waking
 
 # The groups of a list, each with its heading. Keys come from data/adhkar.toml.
 adhkar-group-counted = Said a number of times
