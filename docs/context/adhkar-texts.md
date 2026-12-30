@@ -12,7 +12,7 @@ On 2026-12-25 the owner asked for the text to be checked against [hisnmuslim.com
 
 On 2026-12-29 the owner asked for «أذكار النوم» and «أذكار الاستيقاظ» in the same style as the morning and evening lists. He sent 16 screenshots of the Hisn al Muslim app on his phone and said they are the source of truth. The tables below follow their order, words and counts. The screenshots show only «سُبْحَانَ اللَّهِ» 33 for the last sleep dhikr; the owner confirmed that «الْحَمْدُ لِلَّهِ» 33 and «اللَّهُ أَكْبَرُ» 34 follow it, and their tashkil is copied from the same words in waking dhikr 1 and 2. The hadith references under each screenshot are not shown in werdy, as with the morning and evening lists.
 
-In the sleep and waking lists two long Quran passages are optional until the owner decides: sleep 5 (the end of Al Baqara) and waking 4 (Al Imran 190 to 200). The sleep and waking lists have no hundreds. Their Quran names stand alone for now: the Tanzil words for Al Baqara 285 and 286 and Al Imran 190 to 200 are not copied yet, so the screen shows only the name, as it did for Ayat al Kursi before its words came.
+In the sleep and waking lists two long Quran passages are optional until the owner decides: sleep 5 (the end of Al Baqara) and waking 4 (Al Imran 190 to 200). The sleep and waking lists have no hundreds. Al Imran 190 to 200 shows the words the owner pasted (see the Quran text below). The end of Al Baqara still shows only its name, as Ayat al Kursi did before its words came.
 
 The pictures put a red star on some items. The owner decided on 2026-12-24 that werdy has no star, so it is not recorded here.
 
@@ -132,6 +132,14 @@ The names in the tables stand for these words. In the sleep list, Al Ikhlas, Al 
 بسم الله الرحمن الرحيم قل أعوذ برب الناس ملك الناس إله الناس من شر الوسواس الخناس الذي يوسوس في صدور الناس من الجنة والناس
 ```
 
+### Al Imran 190 to 200, as the owner pasted it
+
+tanzil.net and Quran.com were not reachable from the session that made this change, so the owner pasted these words on 2026-12-30 with a screenshot of the same verses, and they are kept byte for byte. They are in the Uthmani script with the verse numbers, unlike the Tanzil Simple text above, and have no form without tashkil, so hiding the tashkil leaves them as they are.
+
+```text
+إِنَّ فِى خَلْقِ ٱلسَّمَـٰوَٰتِ وَٱلْأَرْضِ وَٱخْتِلَـٰفِ ٱلَّيْلِ وَٱلنَّهَارِ لَـَٔايَـٰتٍۢ لِّأُو۟لِى ٱلْأَلْبَـٰبِ ١٩٠ ٱلَّذِينَ يَذْكُرُونَ ٱللَّهَ قِيَـٰمًۭا وَقُعُودًۭا وَعَلَىٰ جُنُوبِهِمْ وَيَتَفَكَّرُونَ فِى خَلْقِ ٱلسَّمَـٰوَٰتِ وَٱلْأَرْضِ رَبَّنَا مَا خَلَقْتَ هَـٰذَا بَـٰطِلًۭا سُبْحَـٰنَكَ فَقِنَا عَذَابَ ٱلنَّارِ ١٩١ رَبَّنَآ إِنَّكَ مَن تُدْخِلِ ٱلنَّارَ فَقَدْ أَخْزَيْتَهُۥ ۖ وَمَا لِلظَّـٰلِمِينَ مِنْ أَنصَارٍۢ ١٩٢ رَّبَّنَآ إِنَّنَا سَمِعْنَا مُنَادِيًۭا يُنَادِى لِلْإِيمَـٰنِ أَنْ ءَامِنُوا۟ بِرَبِّكُمْ فَـَٔامَنَّا ۚ رَبَّنَا فَٱغْفِرْ لَنَا ذُنُوبَنَا وَكَفِّرْ عَنَّا سَيِّـَٔاتِنَا وَتَوَفَّنَا مَعَ ٱلْأَبْرَارِ ١٩٣ رَبَّنَا وَءَاتِنَا مَا وَعَدتَّنَا عَلَىٰ رُسُلِكَ وَلَا تُخْزِنَا يَوْمَ ٱلْقِيَـٰمَةِ ۗ إِنَّكَ لَا تُخْلِفُ ٱلْمِيعَادَ ١٩٤ فَٱسْتَجَابَ لَهُمْ رَبُّهُمْ أَنِّى لَآ أُضِيعُ عَمَلَ عَـٰمِلٍۢ مِّنكُم مِّن ذَكَرٍ أَوْ أُنثَىٰ ۖ بَعْضُكُم مِّنۢ بَعْضٍۢ ۖ فَٱلَّذِينَ هَاجَرُوا۟ وَأُخْرِجُوا۟ مِن دِيَـٰرِهِمْ وَأُوذُوا۟ فِى سَبِيلِى وَقَـٰتَلُوا۟ وَقُتِلُوا۟ لَأُكَفِّرَنَّ عَنْهُمْ سَيِّـَٔاتِهِمْ وَلَأُدْخِلَنَّهُمْ جَنَّـٰتٍۢ تَجْرِى مِن تَحْتِهَا ٱلْأَنْهَـٰرُ ثَوَابًۭا مِّنْ عِندِ ٱللَّهِ ۗ وَٱللَّهُ عِندَهُۥ حُسْنُ ٱلثَّوَابِ ١٩٥ لَا يَغُرَّنَّكَ تَقَلُّبُ ٱلَّذِينَ كَفَرُوا۟ فِى ٱلْبِلَـٰدِ ١٩٦ مَتَـٰعٌۭ قَلِيلٌۭ ثُمَّ مَأْوَىٰهُمْ جَهَنَّمُ ۚ وَبِئْسَ ٱلْمِهَادُ ١٩٧ لَـٰكِنِ ٱلَّذِينَ ٱتَّقَوْا۟ رَبَّهُمْ لَهُمْ جَنَّـٰتٌۭ تَجْرِى مِن تَحْتِهَا ٱلْأَنْهَـٰرُ خَـٰلِدِينَ فِيهَا نُزُلًۭا مِّنْ عِندِ ٱللَّهِ ۗ وَمَا عِندَ ٱللَّهِ خَيْرٌۭ لِّلْأَبْرَارِ ١٩٨ وَإِنَّ مِنْ أَهْلِ ٱلْكِتَـٰبِ لَمَن يُؤْمِنُ بِٱللَّهِ وَمَآ أُنزِلَ إِلَيْكُمْ وَمَآ أُنزِلَ إِلَيْهِمْ خَـٰشِعِينَ لِلَّهِ لَا يَشْتَرُونَ بِـَٔايَـٰتِ ٱللَّهِ ثَمَنًۭا قَلِيلًا ۗ أُو۟لَـٰٓئِكَ لَهُمْ أَجْرُهُمْ عِندَ رَبِّهِمْ ۗ إِنَّ ٱللَّهَ سَرِيعُ ٱلْحِسَابِ ١٩٩ يَـٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱصْبِرُوا۟ وَصَابِرُوا۟ وَرَابِطُوا۟ وَٱتَّقُوا۟ ٱللَّهَ لَعَلَّكُمْ تُفْلِحُونَ ٢٠٠
+```
+
 ### Tanzil notice
 
 ```text
@@ -181,7 +189,7 @@ The pictures have a few printing slips, such as «هَذِا اليوم» for «
 
 * The wording the app shows for «الصلاة على النبي»: ___.
 * Which sleep and waking items are optional: ___. Until the owner decides, the end of Al Baqara (sleep) and Al Imran 190 to 200 (waking) are optional and the rest are needed.
-* The Tanzil words for Al Baqara 285 and 286 and Al Imran 190 to 200: ___. Copy them by script, as for Ayat al Kursi, then add them here and to `data/adhkar.toml` with their hashes.
+* The words for Al Baqara 285 and 286: ___. Copy them by script from Tanzil, as for Ayat al Kursi, or take them as the owner pastes them, as for Al Imran, then add them here and to `data/adhkar.toml` with their hashes.
 * The source lines that the owner's screenshots cut off, for Al Baqara 285 and 286 and Al Imran 190 to 200: ___. werdy shows no source lines, so nothing waits on them.
 
 ## Checked against hisnmuslim.com (2026-12-25)

@@ -29,3 +29,4 @@ The owner asked for «أذكار النوم» and «أذكار الاستيقا�
 * PR 578 merged after the owner checked the screenshots. The independent review found no P0 or P1.
 * Its P2 finding was that Check all also marked the optional passages (s_baqara, w_imran) read, so the button stayed while one was unread. The owner said "Fix it": Check all now marks only the needed dhikr of the groups; the optional passages keep their own circle.
 * Still open from the review: the finished panel in the waking list sits after w03, before the Quran heading and Al Imran; an optional list dhikr has no Skip in the counter.
+* Dec 30: the owner asked for the full words of Al Imran 190 to 200 and the end of Al Baqara, "even if scrollable". tanzil.net and Quran.com were blocked from the session, so the owner pasted Al Imran 190 to 200 (Uthmani script, verse numbers) with a screenshot. It ships byte for byte as `full_text` of `w_imran`, with no plain form. The end of Al Baqara waits for its words.
