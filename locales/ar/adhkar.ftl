@@ -43,7 +43,6 @@ adhkar-dhikr = الذكر { $number }: { $text }
 adhkar-left = الباقي: { $count }
 adhkar-undo = تراجع
 adhkar-check-all = علّم الكل
-adhkar-quran-credit = نص القرآن: { $name }، { $licence }
 adhkar-skip = تخطَّ المئات
 adhkar-of-target = من { $total }
 adhkar-swipe-hint = اسحب للتنقل بين الأذكار

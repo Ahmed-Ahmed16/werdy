@@ -142,7 +142,6 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                     }
                 }
             }
-            QuranCredit {}
         }
         // Every button keeps its place: a disabled one is unseen but keeps
         // its room, so a second tap never lands on another button.
@@ -174,34 +173,6 @@ pub(super) fn DhikrList(reader: ReaderProp) -> Element {
                     }
                 },
                 "{go}"
-            }
-        }
-    }
-}
-
-/// Names and links the source of the Quran words, as its licence asks.
-#[component]
-fn QuranCredit() -> Element {
-    let i18n = use_i18n();
-    let Some(credit) = adhkar::data().and_then(|data| data.quran_credit.as_ref()) else {
-        return rsx! {};
-    };
-    let text = i18n.t_with(
-        "adhkar-quran-credit",
-        &[
-            ("name", FluentValue::from(credit.name.as_str())),
-            ("licence", FluentValue::from(credit.licence.as_str())),
-        ],
-    );
-
-    rsx! {
-        p { class: "quran-credit",
-            a {
-                href: "{credit.url}",
-                target: "_blank",
-                rel: "noopener noreferrer",
-                ..crate::ui::settings::project_link_events(&credit.url),
-                "{text}"
             }
         }
     }

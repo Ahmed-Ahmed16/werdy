@@ -219,4 +219,6 @@ settings-quran-summary = الحفظ والمراجعة والتقدم
 settings-about-summary = الإصدار وروابط المشروع
 settings-about-summary-web = الإصدار والتحديثات وروابط المشروع
 about-version = الإصدار { $version }
+about-quran-credit = نص القرآن في الأذكار: { $name }، { $licence }
+about-quran-pasted = آيات آل عمران من 190 إلى 200 وآيتا البقرة 285 و286 من نص عثماني آخر.
 settings-offset-today = اليوم: { $date }

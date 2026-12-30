@@ -405,7 +405,7 @@ fn hiding_the_tashkil_hides_it_in_every_line() {
 }
 
 #[test]
-fn the_quran_shows_its_words_under_the_name_and_its_source() {
+fn the_quran_shows_its_words_under_the_name_and_no_source() {
     let data = crate::adhkar::data().expect("adhkar");
     let kursi = data.lists[0]
         .items
@@ -424,7 +424,8 @@ fn the_quran_shows_its_words_under_the_name_and_its_source() {
         };
         assert!(html.contains(words.as_deref().expect("words")), "{html}");
         assert!(html.contains("adhkar-name\""), "{html}");
-        assert!(html.contains("href=\"https://tanzil.net\""), "{html}");
+        // The credit is on About, not under the list.
+        assert!(!html.contains("href=\"https://tanzil.net\""), "{html}");
     }
 }
 
