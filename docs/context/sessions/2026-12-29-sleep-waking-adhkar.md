@@ -21,7 +21,7 @@ The owner asked for «أذكار النوم» and «أذكار الاستيقا�
 ## Pending
 
 * The owner's choice of which sleep and waking dhikr are optional.
-* The Tanzil words for Al Baqara 285 and 286 and Al Imran 190 to 200, copied by script with their hashes.
+* The words for Al Baqara 285 and 286 and Al Imran 190 to 200 with their hashes (done Dec 30 from the owner's pastes, below).
 * Screenshots in Arabic and English, light and dark, before any merge, and the independent Claude review.
 
 ## Follow up, Dec 30

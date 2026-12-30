@@ -431,24 +431,27 @@ fn the_quran_shows_its_words_under_the_name_and_its_source() {
 #[test]
 fn words_with_no_form_without_tashkil_show_as_written_either_way() {
     let data = crate::adhkar::data().expect("adhkar");
-    let imran = data.lists[3]
-        .items
-        .iter()
-        .find(|item| item.key == "w_imran")
-        .expect("Al Imran");
-    assert!(imran.plain_text.is_none());
-    let words = imran.full_text.as_deref().expect("words");
-    for tashkil_off in [false, true] {
-        let html = rendered(Case {
-            tashkil_off,
-            list: "waking",
-            ..list_page(Vec::new())
-        });
-        assert!(html.contains(words), "{html}");
-        assert!(
-            !html.contains("The name of the dhikr, not its wording"),
-            "{html}"
-        );
+    // Al Imran on waking and the end of Al Baqara at sleep, as pasted.
+    for (at, list, key) in [(3, "waking", "w_imran"), (2, "sleep", "s_baqara")] {
+        let passage = data.lists[at]
+            .items
+            .iter()
+            .find(|item| item.key == key)
+            .expect(key);
+        assert!(passage.plain_text.is_none(), "{key}");
+        let words = passage.full_text.as_deref().expect("words");
+        for tashkil_off in [false, true] {
+            let html = rendered(Case {
+                tashkil_off,
+                list,
+                ..list_page(Vec::new())
+            });
+            assert!(html.contains(words), "{key}: {html}");
+            assert!(
+                !html.contains("The name of the dhikr, not its wording"),
+                "{key}: {html}"
+            );
+        }
     }
 }
 
