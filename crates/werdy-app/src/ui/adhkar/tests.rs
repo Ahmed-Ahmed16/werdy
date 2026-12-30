@@ -429,6 +429,30 @@ fn the_quran_shows_its_words_under_the_name_and_its_source() {
 }
 
 #[test]
+fn words_with_no_form_without_tashkil_show_as_written_either_way() {
+    let data = crate::adhkar::data().expect("adhkar");
+    let imran = data.lists[3]
+        .items
+        .iter()
+        .find(|item| item.key == "w_imran")
+        .expect("Al Imran");
+    assert!(imran.plain_text.is_none());
+    let words = imran.full_text.as_deref().expect("words");
+    for tashkil_off in [false, true] {
+        let html = rendered(Case {
+            tashkil_off,
+            list: "waking",
+            ..list_page(Vec::new())
+        });
+        assert!(html.contains(words), "{html}");
+        assert!(
+            !html.contains("The name of the dhikr, not its wording"),
+            "{html}"
+        );
+    }
+}
+
+#[test]
 fn check_all_is_offered_while_the_part_on_screen_has_something_unread() {
     let offered = |case: Case| dock(&rendered(case))[1].1;
     assert!(offered(list_page(Vec::new())));

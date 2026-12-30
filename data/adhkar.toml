@@ -22,7 +22,8 @@ tashkil_on = true
 # Which of the five text sizes shows first, 0 to 4.
 text_step = 2
 
-# The Quran words are Tanzil's, copied by script and never changed. Its notice:
+# The Quran words are Tanzil's, copied by script and never changed, except
+# Al Imran 190 to 200 on waking, which the owner pasted. Tanzil's notice:
 #
 # PLEASE DO NOT REMOVE OR CHANGE THIS COPYRIGHT BLOCK
 #====================================================================

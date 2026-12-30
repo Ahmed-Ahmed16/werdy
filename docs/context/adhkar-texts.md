@@ -102,7 +102,7 @@ The pictures put a red star on some items. The owner decided on 2026-12-24 that 
 
 ## Quran text
 
-The names in the tables stand for these words. In the sleep list, Al Ikhlas, Al Falaq and An Nas are each one line of the المعوذات text below, and Ayat al Kursi is the same text as in the morning and evening. The owner approved taking them from [Tanzil](https://tanzil.net): the Simple text, and Simple Clean for when the tashkil is hidden. They were copied byte for byte by script. Verses of a surah are joined by a space and each surah has its own line. The basmala is as Tanzil has it.
+The names in the tables stand for these words. In the sleep list, Al Ikhlas, Al Falaq and An Nas are each one line of the المعوذات text below, and Ayat al Kursi is the same text as in the morning and evening. Except Al Imran 190 to 200, which the owner pasted (its own section below), the owner approved taking them from [Tanzil](https://tanzil.net): the Simple text, and Simple Clean for when the tashkil is hidden. They were copied byte for byte by script. Verses of a surah are joined by a space and each surah has its own line. The basmala is as Tanzil has it.
 
 ### Ayat al Kursi (2:255), Simple
 
