@@ -441,10 +441,12 @@ fn check_all_is_offered_while_the_part_on_screen_has_something_unread() {
 
 thread_local! {
     static READER: std::cell::Cell<Option<Reader>> = const { std::cell::Cell::new(None) };
+    /// The list the probe reads, by its place in the data: morning unless set.
+    static PROBE_LIST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// A reader of the morning list with nothing drawn, so a test can call what
-/// the buttons call.
+/// A reader of the morning list (or the one `PROBE_LIST` names) with nothing
+/// drawn, so a test can call what the buttons call.
 #[allow(clippy::unwrap_used)]
 fn probe() -> Element {
     let data = crate::adhkar::data().unwrap();
@@ -452,7 +454,7 @@ fn probe() -> Element {
     let phone = use_signal(|| Rc::new(AdhkarPhone::new(Rc::new(MemoryText::default()))));
     READER.set(Some(Reader {
         data,
-        list: &data.lists[0],
+        list: &data.lists[PROBE_LIST.get()],
         state: use_signal(|| AppState::start(&MemoryStore::default(), day, Vec::new())),
         ui: use_signal(AdhkarUi::default),
         reading: use_signal(|| Reading::open(&phone.peek(), day)),
@@ -943,5 +945,68 @@ fn the_sleep_and_waking_deeds_open_their_lists() {
             ..Case::default()
         });
         assert_eq!(opens, format!("Some(&#34;{list}&#34;)"), "{deed}");
+    }
+}
+
+/// Presses Check all on the first group of the list with this key, and
+/// returns the keys of the lines that are then read.
+fn read_after_check_all(list: &str) -> Vec<String> {
+    let data = crate::adhkar::data().expect("adhkar");
+    let at = data
+        .lists
+        .iter()
+        .position(|entry| entry.key == list)
+        .expect("list");
+    PROBE_LIST.set(at);
+    let mut dom = VirtualDom::new(probe);
+    dom.rebuild_in_place();
+    PROBE_LIST.set(0);
+    let reader = READER.get().expect("a reader");
+    dom.in_scope(ScopeId::APP, || {
+        reader.check_all(Part::Group(0));
+        let progress = reader.progress();
+        reader
+            .order()
+            .into_iter()
+            .filter(|line| progress.is_read(line))
+            .map(|line| line.key)
+            .collect()
+    })
+}
+
+#[test]
+fn check_all_marks_every_needed_dhikr_and_leaves_the_optional_passages() {
+    for list in ["sleep", "waking"] {
+        let needed: Vec<String> = lines(list)
+            .into_iter()
+            .filter(|dhikr| dhikr.required)
+            .map(|dhikr| dhikr.key)
+            .collect();
+        assert_eq!(read_after_check_all(list), needed, "{list}");
+    }
+    let read = read_after_check_all("sleep");
+    assert!(!read.contains(&"s_baqara".to_owned()), "{read:?}");
+    let read = read_after_check_all("waking");
+    assert!(!read.contains(&"w_imran".to_owned()), "{read:?}");
+}
+
+#[test]
+fn check_all_goes_away_once_the_needed_dhikr_are_read_though_an_optional_one_is_not() {
+    let offered = |case: Case| dock(&rendered(case))[1].1;
+    for list in ["sleep", "waking"] {
+        assert!(
+            offered(Case {
+                list,
+                ..list_page(Vec::new())
+            }),
+            "{list}"
+        );
+        assert!(
+            !offered(Case {
+                list,
+                ..list_page(needed_but(list, 0))
+            }),
+            "{list}"
+        );
     }
 }

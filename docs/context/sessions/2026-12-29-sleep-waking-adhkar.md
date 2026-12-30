@@ -23,3 +23,9 @@ The owner asked for «أذكار النوم» and «أذكار الاستيقا�
 * The owner's choice of which sleep and waking dhikr are optional.
 * The Tanzil words for Al Baqara 285 and 286 and Al Imran 190 to 200, copied by script with their hashes.
 * Screenshots in Arabic and English, light and dark, before any merge, and the independent Claude review.
+
+## Follow up, Dec 30
+
+* PR 578 merged after the owner checked the screenshots. The independent review found no P0 or P1.
+* Its P2 finding was that Check all also marked the optional passages (s_baqara, w_imran) read, so the button stayed while one was unread. The owner said "Fix it": Check all now marks only the needed dhikr of the groups; the optional passages keep their own circle.
+* Still open from the review: the finished panel in the waking list sits after w03, before the Quran heading and Al Imran; an optional list dhikr has no Skip in the counter.

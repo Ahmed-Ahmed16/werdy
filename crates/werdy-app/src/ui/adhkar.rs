@@ -326,11 +326,15 @@ impl Reader {
     }
 
     /// What Check all marks with this part on screen: the hundreds, or else
-    /// every group of the list, as before the groups had tabs.
+    /// every needed dhikr of the groups, as before the groups had tabs. An
+    /// optional passage is left for the reader to mark by its own circle.
     fn check_all_lines(self, part: Part) -> Vec<ListDhikr> {
         let mut order = self.order();
         let hundreds = part == Part::Hundreds;
-        order.retain(|dhikr| (self.part_of(&dhikr.key) == Part::Hundreds) == hundreds);
+        order.retain(|dhikr| {
+            let in_hundreds = self.part_of(&dhikr.key) == Part::Hundreds;
+            in_hundreds == hundreds && (hundreds || dhikr.required)
+        });
         order
     }
 
