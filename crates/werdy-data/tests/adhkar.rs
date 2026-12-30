@@ -55,8 +55,8 @@ fn the_shipped_text_and_counts_match_the_approved_tables() {
     assert_eq!(shipped(&adhkar.lists[3].items), approved("## Waking"));
     assert_eq!(shipped(&adhkar.hundreds.items), approved("## The hundreds"));
     // Only the Quran has words for its name, so no other wording may ship.
-    let [kursi, kursi_plain, three, three_plain, imran] = &quran()[..] else {
-        panic!("the Quran section holds five texts");
+    let [kursi, kursi_plain, three, three_plain, imran, baqara] = &quran()[..] else {
+        panic!("the Quran section holds six texts");
     };
     // The sleep list says each of the three surahs on its own: one line each.
     let (three, three_plain) = (three.as_str(), three_plain.as_str());
@@ -74,6 +74,7 @@ fn the_shipped_text_and_counts_match_the_approved_tables() {
             "s_nas" => (line(three, 2), line(three_plain, 2)),
             // As the owner pasted it, with no form without tashkil.
             "w_imran" => (Some(imran.clone()), None),
+            "s_baqara" => (Some(baqara.clone()), None),
             _ => (None, None),
         };
         assert_eq!(words, approved, "{}", item.key);
@@ -81,7 +82,7 @@ fn the_shipped_text_and_counts_match_the_approved_tables() {
 }
 
 /// The text blocks of the Quran section: each Tanzil text, then its form
-/// without tashkil, then Al Imran as the owner pasted it. The last block is
+/// without tashkil, then Al Imran and Al Baqara 285 and 286 as the owner pasted them. The last block is
 /// Tanzil's notice.
 fn quran() -> Vec<String> {
     let mut blocks = Vec::new();
@@ -94,7 +95,7 @@ fn quran() -> Vec<String> {
         let block: Vec<&str> = lines.by_ref().take_while(|line| *line != "```").collect();
         blocks.push(block.join("\n"));
     }
-    blocks.truncate(5);
+    blocks.truncate(6);
     blocks
 }
 
@@ -115,6 +116,7 @@ fn the_quran_words_are_the_ones_copied_from_tanzil_or_pasted_by_the_owner() {
             "b52f2b7e7699e331664cc87310392974b427cae19e56802b927b6852dcf95a8e",
             "312244efb0f2d397981d51526e6dff54d4a9d5817f8635017ca3bb892f884cb5",
             "63f2deb110316de6fa74e6df3cc446aa9ff97ed46a2aa9268d1562af56e4c920",
+            "94e63d76acbe441a02065e1b79d45b95acd41cedb2450abcec0aeca42c5013d6",
         ]
     );
 }
