@@ -182,6 +182,58 @@ fn browser_store_round_trip() {
     }
 }
 
+// A localStorage stand in that is full past a few hundred characters, with
+// the real IndexedDB behind it (#542). Each run uses its own database.
+#[wasm_bindgen(inline_js = r#"
+export async function spill_round_trip() {
+    const items = new Map();
+    const local = {
+        getItem: (key) => (items.has(key) ? items.get(key) : null),
+        setItem(key, value) {
+            if (value.length > 200) {
+                const error = new Error("full");
+                error.name = "QuotaExceededError";
+                throw error;
+            }
+            items.set(key, String(value));
+        },
+        removeItem: (key) => items.delete(key),
+    };
+    const name = "werdy-test-" + Math.random().toString(36).slice(2);
+    const kv = globalThis.werdySpillIndexedStore(indexedDB, name);
+    const big = "x".repeat(10000);
+    const first = globalThis.werdySpillCreate(local, kv);
+    first.set("werdy.records", "small");
+    first.set("werdy.records", big);
+    await first.settled();
+    if (items.has("werdy.records")) return "the old copy stayed after the move";
+    if (!items.has("werdy.records.spilled")) return "no marker";
+    const second = globalThis.werdySpillCreate(local, globalThis.werdySpillIndexedStore(indexedDB, name));
+    await second.ready();
+    if (second.get("werdy.records") !== big) return "the value did not load back";
+    second.remove("werdy.records");
+    await second.settled();
+    const third = globalThis.werdySpillCreate(local, globalThis.werdySpillIndexedStore(indexedDB, name));
+    await third.ready();
+    if (third.get("werdy.records") !== null) return "the removed value came back";
+    indexedDB.deleteDatabase(name);
+    return "ok";
+}
+"#)]
+extern "C" {
+    fn spill_round_trip() -> js_sys::Promise;
+}
+
+#[wasm_bindgen_test]
+async fn a_value_that_outgrows_local_storage_moves_to_indexeddb_and_back() {
+    // Installs the spill script, as the app does on its first read.
+    let _ = super::spill_get("werdy.not-a-key");
+    let result = JsFuture::from(spill_round_trip())
+        .await
+        .expect("spill round trip ran");
+    assert_eq!(result.as_string().as_deref(), Some("ok"));
+}
+
 /// Adds an element with an id to the page body.
 fn add(document: &web_sys::Document, tag: &str, id: &str) -> web_sys::HtmlElement {
     let element = document
